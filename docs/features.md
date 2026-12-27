@@ -1,6 +1,6 @@
 # 产品功能说明
 
-> 架构与边界见 [architecture.md](architecture.md)，快速启动与验证见 [runtime-readiness.md](runtime-readiness.md)，S14 真媒体、零 `filesort` 调优、4 大故障演练与双语言评测报告见 `evals/reports/s14-performance-resilience-and-eval-benchmark-2026-12-27.json`（历史 S11–S13 基准报告同目录留存）。
+> 架构与边界见 [architecture.md](architecture.md)，快速启动与验证见 [runtime-readiness.md](runtime-readiness.md)，S15 全网多格式真视音频、1,000 条弹幕微批高并发与多模态 AI 基准见 `evals/reports/s15-multimodal-microbatch-and-ai-benchmark-2026-12-28.json`（S11–S14 历史基准与故障演练报告同目录留存）。
 
 ## 1. 双轨面试复盘闭环
 
@@ -15,8 +15,8 @@
 ## 2. 10 阶段真流式多会话个人助手与宿主守卫记忆 2.0
 
 - **全页工作台（`/assistant`）+ 影院原地可展开伴随卡片双入口**：Flyway **V46–V48** 支持多会话持久化 CRUD、会话搜索、行内重命名、二次确认删除、底部上下文课程选择器、`AbortController` 停止生成、`/` 6 条斜杠命令与可点击澄清选项；播放页助手卡片 `↗` 按钮直达全页工作台。
-- **真上游 SSE 流式编排与 45 轮长会话摘要压缩（`POST /api/v1/companion/chat/stream`）**：依次流式下发 `stage / retrieval / delta / done` 实时事件（TTFE `7.01 ms`）；V48 引入 `turn_seq` 唯一序号与超 16 条自动滚动摘要压缩（45 轮/90 消息实测保留最新 80 条与第 45 轮，P50 `29.87 ms`）；内置 Prompt Injection 拦截、相对时间窗不误复用、工具化查学习计划/薄弱点/追踪与弹幕观点隔离（`AUDIENCE_OPINION_NOT_FACT`）；**100 题双语言评测基准（Python 100/100 + 真实 Java 100/100）** 纳入 CI 硬门禁。
-- **宿主守卫个人记忆 2.0（`/api/v1/memory`）**：管理 `GOAL / PREFERENCE / WEAKNESS / BACKGROUND` 四类个人记忆，模型无写/删记忆工具；每次召回回表复核 `owner_id + ACTIVE + 精确 version` 并递增 `recall_count / last_recalled_at`；支持冲突检测、变更审计、只读 `memory_suggestions`、**全局记忆开关（`PATCH /api/v1/memory/settings`）**、`PINNED` 置顶优先级与「从面试薄弱点一键采纳导入」。
+- **真上游 SSE 流式编排、虚拟线程三路并行与稳定前缀（`POST /api/v1/companion/chat/stream`）**：依次流式下发 `stage / retrieval / delta / done` 实时事件（TTFE `7.01 ms`）；S15 引入 `PreparationCoordinator` 在 Java 21 虚拟线程并行执行 Intent / Mood / Clarification（Mood 独立 120ms 超时降级 `UNKNOWN` 不阻塞主链）、`StablePrefix` vs `DynamicTail` 稳定前缀（10 轮 0 漂移）与视频换版/撤回 `FOLLOWUP_REUSE` 守卫；V48 `turn_seq` 45 轮自动滚动摘要压缩（P50 `29.87 ms`）；内置 Prompt Injection 拦截、相对时间窗不误复用与弹幕观点隔离（`AUDIENCE_OPINION_NOT_FACT`）；**120 题双语言评测基准（Python 120/120 + 真实 Java 100/100）** 纳入 CI 硬门禁。
+- **宿主守卫个人记忆 2.0（`/api/v1/memory`）**：管理 `GOAL / PREFERENCE / WEAKNESS / BACKGROUND` 四类个人记忆，模型无写/删记忆工具；每次召回回表复核 `owner_id + ACTIVE + 精确 version` 并递增 `recall_count / last_recalled_at`；支持 Keyset 游标分页（`cursor_id` 无重无漏）、`RecallManifest`、冲突检测、变更审计、只读 `memory_suggestions`、**全局记忆开关（`PATCH /api/v1/memory/settings`）**、`PINNED` 置顶优先级与「从面试薄弱点一键采纳导入」。
 
 ## 3. Trace Studio 2.0 执行追踪台
 
@@ -33,8 +33,8 @@
 ## 5. 经典影院级学习社区、跨节点弹幕与四合一创作者中心
 
 - **高密度发现广场与顶栏闭环（`/` & `/community`）**：亮/暗四层中性灰阶双主题（WCAG AA ≥4.5:1）、全景顶图、三区导航、全站热搜 Top 500 条、20 门演示课零重复、**V48 零 `filesort` `beforeMetric` 复合游标翻页**、URL Query 双向同步与一键重置、Top 10「本周高能学习榜」、热搜联想搜索框、站内通知铃铛与动态/收藏/历史弹层；热点接口经分层缓存三防与 Redis 断连无感降级保护。
-- **影院播放页、楼中楼可编辑评论与跨节点弹幕（`/watch/:videoId` & `/workbench`）**：支持同视频 `?t=` 平滑跳播、章节刻度点与 hover 气泡、关灯模式、多 P 5 秒连播取消条、Canvas 截帧记笔记、倍速持久化、独立 48px 弹幕发射条与向上高级设置、弹幕抽屉实时搜索（及弹幕删除/举报）、**播放页直挂楼中楼可编辑评论区**、右侧多 P 选集卡/伴随助手/`/related` 推荐；支持 Redis Pub/Sub 跨节点弹幕 SSE（单登录用户单房 2 / 全局 8 并发 429 保护）。
-- **四合一创作者中心（`/creator`）与 7 栏目 UP 主空间（`/space/:userId`）**：创作者中心支持「数据概览」KPI 与 **V48 7 日趋势柱状图（`daily_trend`）**、多 P 合集新建/删除、评论值守、Trace Studio 2.0 与 RBAC/邀请码管理；UP 主空间支持在线编辑简介与 **V48 自定义收藏夹新建与筛选**。
+- **影院播放页、音画融合、四模式洞察与分片微批弹幕（`/watch/:videoId` & `/workbench`）**：支持同视频 `?t=` 平滑跳播、**零二进制 `1280×720` Canvas+WebAudio 实时演示流**、章节刻度点与 hover 气泡、关灯模式、多 P 5 秒连播取消条、高清 PNG 截帧下载、音画融合时序卡（`GET /api/v1/videos/{id}/context`）、四模式结构化洞察报告（`POST/GET /api/v1/videos/{id}/mode-reports`，换版自动 `STALE`）、观众反馈聚类与安全 CSP HTML 导出（冻结 `pf_feedback_snapshot`、排除作者弹幕、编辑/删弹幕触发 fail-closed 失效）、**播放页直挂楼中楼可编辑评论区**、右侧多 P 选集卡/伴随助手/`/related` 推荐；高并发弹幕支持 **按视频分片微批合写（`POST /api/v1/videos/{id}/danmu/batch-ingest`，实测 1,000 条 8 并发入队 `3.72×–4.66×`、0 死锁 0 丢失）** 及 Redis Pub/Sub 跨节点 SSE（单人 429 保护）。
+- **四合一创作者中心（`/creator`）与 7 栏目 UP 主空间（`/space/:userId`）**：创作者中心支持「数据概览」KPI 与 **V48 7 日可切换趋势柱状图（`daily_trend`）**、多 P 合集新建/删除、评论值守、Trace Studio 2.0 与 RBAC/邀请码/**Outbox 死信原子重放台**；UP 主空间支持在线编辑简介与 **V48 自定义收藏夹增删与筛选**。
 
 ## 6. Chrome MV3 全站 `<video>` 三标签伴随侧边栏
 

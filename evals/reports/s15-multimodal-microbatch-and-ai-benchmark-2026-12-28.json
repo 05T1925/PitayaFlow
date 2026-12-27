@@ -1,0 +1,214 @@
+{
+  "schema_version": "s15-benchmark-v1",
+  "generated_at": "2026-12-27T19:12:20.357219+00:00",
+  "environment": {
+    "infrastructure": "Docker MySQL 8.4.13 (Flyway V1-V49) + Redis 7.4 + MinIO + FFmpeg 9.1 + Zulu JDK 21",
+    "live_paid_llm_asr_called": false,
+    "note": "All HTTP endpoints, multi-format public-domain CC0 video/audio uploads, FFmpeg 9.1 keyframe/audio processing, concurrent danmu Before/After micro-batch benchmarks, multimodal reports, feedback snapshots, cache invalidation and security drills executed against real live services."
+  },
+  "real_multiformat_media_pipeline": {
+    "public_videos": {
+      "mdn_flower_960p_mp4": {
+        "source_version": 1,
+        "size_bytes": 1128375,
+        "duration_ms": 5055,
+        "upload_ms": 273.94,
+        "throughput_mib_s": 3.93,
+        "range_206_64kb_ms": 26.24,
+        "range_206_status": 206,
+        "visual_dhash_ms": 285.54,
+        "frames_scanned": 2,
+        "frames_kept_after_dhash": 2,
+        "dedup_ratio": 0.0
+      },
+      "w3c_sintel_720p_mp4": {
+        "source_version": 1,
+        "size_bytes": 4372373,
+        "duration_ms": 52208,
+        "upload_ms": 124.95,
+        "throughput_mib_s": 33.37,
+        "range_206_64kb_ms": 12.49,
+        "range_206_status": 206,
+        "visual_dhash_ms": 130.43,
+        "frames_scanned": 5,
+        "frames_kept_after_dhash": 5,
+        "dedup_ratio": 0.0
+      },
+      "w3c_bbb_10mb_mp4": {
+        "source_version": 1,
+        "size_bytes": 11053871,
+        "duration_ms": 33003,
+        "upload_ms": 208.51,
+        "throughput_mib_s": 50.56,
+        "range_206_64kb_ms": 11.52,
+        "range_206_status": 206,
+        "visual_dhash_ms": 198.78,
+        "frames_scanned": 11,
+        "frames_kept_after_dhash": 7,
+        "dedup_ratio": 0.364
+      }
+    },
+    "private_multiformat_media": {
+      "w3c_sintel_webm": {
+        "size_bytes": 3091780,
+        "upload_ms": 94.73,
+        "range_206_status": 206,
+        "range_206_bytes": 16384,
+        "foreign_user_http_status": 404
+      },
+      "mdn_cc0_mp3": {
+        "size_bytes": 39868,
+        "upload_ms": 61.19,
+        "range_206_status": 206,
+        "range_206_bytes": 16384,
+        "foreign_user_http_status": 404
+      },
+      "real_speech_wav": {
+        "size_bytes": 959992,
+        "upload_ms": 80.84,
+        "range_206_status": 206,
+        "range_206_bytes": 16384,
+        "foreign_user_http_status": 404
+      },
+      "real_speech_flac": {
+        "size_bytes": 1151463,
+        "upload_ms": 75.07,
+        "range_206_status": 206,
+        "range_206_bytes": 16384,
+        "foreign_user_http_status": 404
+      }
+    },
+    "ffmpeg_52s_16khz_wav_extract_ms": 79.52,
+    "large_64mb_mp4_chunked_upload": {
+      "size_bytes": 66320920,
+      "parts": 16,
+      "upload_ms": 1246.08,
+      "throughput_mib_s": 50.76,
+      "range_206_64kb_ms": 7.05,
+      "range_206_status": 206,
+      "range_206_bytes": 65536
+    }
+  },
+  "danmu_microbatch_concurrency_benchmark": {
+    "concurrency_threads": 8,
+    "before_sync_single_write": {
+      "total_events": 24,
+      "waves": 3,
+      "errors": 0,
+      "active_burst_wall_ms": 139.04,
+      "throughput_events_per_s": 172.61,
+      "final_danmu_count": 24,
+      "exact_count_match": true,
+      "latency": {
+        "count": 24,
+        "p50_ms": 29.5,
+        "p95_ms": 44.27,
+        "p99_ms": 45.39,
+        "mean_ms": 31.07
+      }
+    },
+    "after_s15_sharded_microbatch": {
+      "total_events": 1000,
+      "batch_requests": 40,
+      "events_per_batch": 25,
+      "errors": 0,
+      "ingest_wall_ms": 1558.46,
+      "ingest_throughput_events_per_s": 641.66,
+      "flush_convergence_ms": 114.08,
+      "end_to_end_wall_ms": 1672.54,
+      "end_to_end_throughput_events_per_s": 597.89,
+      "final_danmu_count": 1000,
+      "exact_count_match": true,
+      "batch_request_latency": {
+        "count": 40,
+        "p50_ms": 299.73,
+        "p95_ms": 402.18,
+        "p99_ms": 405.53,
+        "mean_ms": 310.0
+      }
+    },
+    "ingest_throughput_speedup_x": 3.72,
+    "end_to_end_throughput_speedup_x": 3.46,
+    "zero_deadlocks_and_zero_loss": true
+  },
+  "multimodal_and_feedback_snapshot_benchmark": {
+    "context_assemble_ms": 9.2,
+    "context_units": 4,
+    "context_coverage": {
+      "narration_count": 2,
+      "asr_status": "MISSING",
+      "degraded": true,
+      "missing_windows_ms": 0,
+      "evidence_version": 1,
+      "ocr_status": "MISSING",
+      "keyframe_count": 2
+    },
+    "four_mode_report_latencies_ms": {
+      "GENERAL": 12.66,
+      "STUDY": 8.24,
+      "AUDIT": 7.44,
+      "CREATOR": 6.34
+    },
+    "four_mode_section_counts": {
+      "GENERAL": 4,
+      "STUDY": 5,
+      "AUDIT": 4,
+      "CREATOR": 4
+    },
+    "feedback_snapshot_generate_ms": 12.93,
+    "feedback_snapshot_id_present": true,
+    "feedback_snapshot_hash_present": true,
+    "creator_self_danmu_excluded": true,
+    "html_export_http_status": 200,
+    "html_export_has_csp": true,
+    "html_export_script_escaped": true,
+    "html_export_foreign_user_status": 404,
+    "comment_edit_invalidates_report_http_status": 404,
+    "comment_edit_fail_closed_invalidated": true
+  },
+  "ai_prefix_memory_and_cache_drills": {
+    "search_cache_eviction_on_withdraw": {
+      "hits_before_withdraw": 1,
+      "hits_after_withdraw": 0,
+      "zero_stale_search_hits": true
+    },
+    "assistant_10_turns_stable_prefix": {
+      "distinct_prefix_hashes": 1,
+      "stable_prefix_zero_drift": true,
+      "latency": {
+        "count": 10,
+        "p50_ms": 13.15,
+        "p95_ms": 32.77,
+        "p99_ms": 32.77,
+        "mean_ms": 15.35
+      }
+    },
+    "followup_reuse_guard_on_withdrawn_video": {
+      "http_status": 404,
+      "followup_reused": false,
+      "rejected_reason": null
+    },
+    "memory_keyset_pagination": {
+      "pages_fetched": 3,
+      "total_items_returned": 5,
+      "unique_items": 5,
+      "zero_duplicates": true
+    }
+  },
+  "offline_eval_gates": {
+    "l1_evidence_rules_version": "evidence-rules-3",
+    "boundary_92_cases": "92/92 (100.00%)",
+    "semantic_holdout_v1_72_cases": "70/72 (97.22%, Macro-F1=0.9722)",
+    "semantic_holdout_v2_120_cases": "118/120 (98.33%, Macro-F1=0.9833)",
+    "assistant_python_60_cases": "60/60 (100.00%)",
+    "assistant_python_100_cases": "100/100 (100.00%)",
+    "assistant_python_120_cases": "120/120 (100.00%)",
+    "assistant_real_java_100_cases": "100/100 (100.00%)"
+  },
+  "frontend_bundle_optimization": {
+    "index_js_kb": 151.88,
+    "index_js_gzip_kb": 49.32,
+    "synthetic_media_engine_static_imports_in_prod": 0,
+    "demo_data_static_imports_in_prod": 0
+  }
+}
