@@ -164,21 +164,23 @@ export class AttemptHost {
   timingSummary() {
     const t = this.timing
     const live = this.modeInfo.live
-    const delta = (from, to) => (from !== null && to !== null ? Math.round(to - from) : 0)
+    const delta = (from, to) => (from !== null && to !== null ? Math.round(to - from) : null)
     const result = this.result ?? {}
+    const bootMs = delta(t.spawn_ms, t.started_ms)
+    const totalMs = delta(t.spawn_ms, t.close_ms)
     const summary = {
       attempt_id: this.attemptId,
       mode: live ? 'live' : 'scripted',
       provider: live ? 'deepseek' : 'pf-scripted',
       t_spawn_ms: 0,
-      t_started_ms: delta(t.spawn_ms, t.started_ms),
-      t_first_progress_ms: t.first_progress_ms === null ? 0 : delta(t.spawn_ms, t.first_progress_ms),
+      t_started_ms: bootMs,
+      t_first_progress_ms: delta(t.spawn_ms, t.first_progress_ms),
       t_result_ms: delta(t.spawn_ms, t.result_ms),
-      t_close_ms: delta(t.spawn_ms, t.close_ms),
-      boot_ms: delta(t.spawn_ms, t.started_ms),
+      t_close_ms: totalMs,
+      boot_ms: bootMs,
       ttft_ms: Number.isFinite(result.runtime_metrics?.ttft_ms) ? Math.round(result.runtime_metrics.ttft_ms) : null,
       run_ms: delta(t.started_ms, t.result_ms),
-      total_ms: delta(t.spawn_ms, t.close_ms),
+      total_ms: totalMs,
       model_calls: Number.isSafeInteger(result.model_calls) ? result.model_calls : 0,
       tool_calls: Number.isSafeInteger(result.tool_calls) ? result.tool_calls : 0,
       // The host never holds prompt or output text, so these are unmeasured, not zero.
@@ -190,7 +192,7 @@ export class AttemptHost {
       plugin_setup_ms: this.bootMarks?.plugin_setup_ms ?? null,
       run_prep_ms: this.bootMarks?.run_prep_ms ?? null,
       boot_breakdown_sum_ms: this.bootMarks?.sum_ms ?? null,
-      boot_breakdown_delta_ms: this.bootMarks ? summary_boot_delta(this.bootMarks.sum_ms, delta(t.spawn_ms, t.started_ms)) : null,
+      boot_breakdown_delta_ms: this.bootMarks && bootMs !== null ? summary_boot_delta(this.bootMarks.sum_ms, bootMs) : null,
       budget: {
         boot_ms: 6000,
         ttft_ms: 8000,
@@ -201,10 +203,10 @@ export class AttemptHost {
       over_budget: [],
     }
     const breakdown = summary.boot_breakdown_sum_ms
-    summary.boot_breakdown_ratio = breakdown === null ? null :
+    summary.boot_breakdown_ratio = (breakdown === null || summary.boot_ms === null) ? null :
       Math.round((summary.boot_breakdown_delta_ms / Math.max(1, summary.boot_ms)) * 1000) / 1000
-    if (summary.boot_ms > summary.budget.boot_ms) summary.over_budget.push('boot')
-    if (summary.total_ms > summary.budget.total_ms) summary.over_budget.push('total')
+    if (summary.boot_ms !== null && summary.boot_ms > summary.budget.boot_ms) summary.over_budget.push('boot')
+    if (summary.total_ms !== null && summary.total_ms > summary.budget.total_ms) summary.over_budget.push('total')
     if (summary.model_calls > summary.budget.model_calls) summary.over_budget.push('model_calls')
     if (summary.tool_calls > summary.budget.tool_calls) summary.over_budget.push('tool_calls')
     return summary

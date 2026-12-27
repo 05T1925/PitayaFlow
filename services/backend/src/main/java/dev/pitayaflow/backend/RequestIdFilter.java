@@ -27,6 +27,14 @@ final class RequestIdFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain)
             throws ServletException, IOException {
+        String existing = MDC.get(MDC_KEY);
+        if (existing != null && !existing.isBlank()) {
+            if (res.getHeader(HEADER) == null) {
+                res.setHeader(HEADER, existing);
+            }
+            chain.doFilter(req, res);
+            return;
+        }
         String incoming = req.getHeader(HEADER);
         String requestId = sanitizeOrGenerate(incoming);
         MDC.put(MDC_KEY, requestId);

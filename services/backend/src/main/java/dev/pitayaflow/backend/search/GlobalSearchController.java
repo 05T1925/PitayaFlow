@@ -31,4 +31,11 @@ public final class GlobalSearchController {
         Long viewerId = attr instanceof Number n ? n.longValue() : null;
         return searchService.search(viewerId, query, scope, limit);
     }
+
+    @GetMapping("/suggest")
+    public Map<String, Object> suggest(
+            @RequestParam("q") String query,
+            @RequestParam(name = "limit", required = false, defaultValue = "8") Integer limit) {
+        return searchService.suggest(query, limit);
+    }
 }

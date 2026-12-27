@@ -1,5 +1,6 @@
 package dev.pitayaflow.backend;
 
+import dev.pitayaflow.backend.community.CommunityReadCache;
 import dev.pitayaflow.backend.community.DanmuRoomBroadcaster;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -34,12 +35,16 @@ final class VideoLearningService {
     private final TransactionTemplate sendTransaction;
     @Nullable
     private final DanmuRoomBroadcaster broadcaster;
+    @Nullable
+    private final CommunityReadCache readCache;
     /** Danmu window page size: default and hard upper bound (a larger limit is a 400, not truncated). */
     static final int WINDOW_DEFAULT=200,WINDOW_MAX=500;
+    private static final Pattern HEX_COLOR = Pattern.compile("^#[0-9a-fA-F]{6}$");
+    private static final Set<String> DANMU_MODES = Set.of("scroll", "top", "bottom");
     @Autowired
     VideoLearningService(JdbcTemplate db,PublicVideoService videos,TransactionTemplate transaction,
-            @Nullable DanmuRoomBroadcaster broadcaster) {
-        this.db=db;this.videos=videos;this.transaction=transaction;this.broadcaster=broadcaster;
+            @Nullable DanmuRoomBroadcaster broadcaster,@Nullable CommunityReadCache readCache) {
+        this.db=db;this.videos=videos;this.transaction=transaction;this.broadcaster=broadcaster;this.readCache=readCache;
         var manager=java.util.Objects.requireNonNull(transaction.getTransactionManager());
         this.snapshot=new TransactionTemplate(manager);
         this.snapshot.setReadOnly(true);
@@ -48,7 +53,11 @@ final class VideoLearningService {
     }
     /** Test seam kept source-compatible for existing storage tests without live SSE rooms. */
     VideoLearningService(JdbcTemplate db,PublicVideoService videos,TransactionTemplate transaction) {
-        this(db,videos,transaction,null);
+        this(db,videos,transaction,null,null);
+    }
+    VideoLearningService(JdbcTemplate db,PublicVideoService videos,TransactionTemplate transaction,
+            @Nullable DanmuRoomBroadcaster broadcaster) {
+        this(db,videos,transaction,broadcaster,null);
     }
     /**
      * PF-LV-10: {@code origin} and {@code timePrecision} come from V18. Handwritten rows (stored origin
@@ -96,11 +105,28 @@ final class VideoLearningService {
     /** PF-S3-03: the client's id for one send, a UUID in its canonical text form. */
     private static final Pattern EVENT_ID=Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
     /** One validated send; the text is already stripped and the event id lower-cased. */
-    private record DanmuSend(String videoId,long sender,long version,long playbackMs,String text,String eventId) {
+    private record DanmuSend(String videoId,long sender,long version,long playbackMs,String text,String eventId,String color,String mode) {
         Map<String,Object> view(long danmuId) {
-            return Map.of("danmu_id",danmuId,"video_id",videoId,"source_version",version,
-                    "playback_ms",playbackMs,"text",text,"sender_id",sender);
+            var out = new LinkedHashMap<String,Object>();
+            out.put("danmu_id",danmuId);out.put("video_id",videoId);out.put("source_version",version);
+            out.put("playback_ms",playbackMs);out.put("text",text);out.put("sender_id",sender);
+            out.put("color",color);out.put("mode",mode);
+            return out;
         }
+    }
+    private static String normalizeColor(@Nullable String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "#FFFFFF";
+        }
+        String trimmed = raw.trim();
+        return HEX_COLOR.matcher(trimmed).matches() ? trimmed.toUpperCase(Locale.ROOT) : "#FFFFFF";
+    }
+    private static String normalizeMode(@Nullable String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "scroll";
+        }
+        String lowered = raw.trim().toLowerCase(Locale.ROOT);
+        return DANMU_MODES.contains(lowered) ? lowered : "scroll";
     }
     /** The rate row refused the send; raised inside the transaction so the rollback runs before the replay check. */
     private static final class RateLimited extends RuntimeException {
@@ -117,15 +143,24 @@ final class VideoLearningService {
      * READ transaction (R1): see {@link #insert}.
      */
     Map<String,Object> sendDanmu(String id,long sender,long version,long playbackMs,String text,String clientEventId) {
+        return sendDanmu(id,sender,version,playbackMs,text,clientEventId,null,null);
+    }
+    Map<String,Object> sendDanmu(String id,long sender,long version,long playbackMs,String text,String clientEventId,
+            @Nullable String rawColor,@Nullable String rawMode) {
         if(text==null||text.isBlank()||text.strip().length()>160)throw ApiError.bad("invalid danmu text");
         if(clientEventId==null||!EVENT_ID.matcher(clientEventId).matches())throw ApiError.bad("clientEventId must be a UUID");
         if(id==null||id.length()>36)throw ApiError.missing();
-        var send=new DanmuSend(id,sender,version,playbackMs,text.strip(),clientEventId.toLowerCase(Locale.ROOT));
+        var send=new DanmuSend(id,sender,version,playbackMs,text.strip(),clientEventId.toLowerCase(Locale.ROOT),
+                normalizeColor(rawColor),normalizeMode(rawMode));
         var replayed=replay(send);
         if(replayed!=null)return replayed;
         try {
             Map<String,Object> created=sendTransaction.execute(tx->insert(send));
             if(broadcaster!=null&&created!=null)broadcaster.publish(send.videoId(),created);
+            if(readCache!=null){
+                readCache.evictDanmuDensity(send.videoId(),send.version());
+                readCache.evictFeedAndTrending();
+            }
             return created;
         } catch(RateLimited|DuplicateKeyException lost) {
             var twin=replay(send);
@@ -172,9 +207,9 @@ final class VideoLearningService {
         }
         // Atomic version check: under REPEATABLE READ the SELECT part share-locks the video row and reads
         // its latest committed state, so a replacement in flight is waited for, never written past.
-        int inserted=db.update("INSERT INTO pf_video_danmu(video_id,source_version,sender_id,playback_ms,text_content,client_event_id) "
-                + "SELECT ?,?,?,?,?,? FROM pf_public_video WHERE id=? AND source_version=? AND status='PUBLISHED' AND ? BETWEEN 0 AND duration_ms",
-                send.videoId(),send.version(),send.sender(),send.playbackMs(),send.text(),send.eventId(),
+        int inserted=db.update("INSERT INTO pf_video_danmu(video_id,source_version,sender_id,playback_ms,text_content,color,mode,client_event_id) "
+                + "SELECT ?,?,?,?,?,?,?,? FROM pf_public_video WHERE id=? AND source_version=? AND status='PUBLISHED' AND ? BETWEEN 0 AND duration_ms",
+                send.videoId(),send.version(),send.sender(),send.playbackMs(),send.text(),send.color(),send.mode(),send.eventId(),
                 send.videoId(),send.version(),send.playbackMs());
         if(inserted!=1)throw refusal(send);
         Long key=db.queryForObject("SELECT LAST_INSERT_ID()",Long.class);
@@ -195,9 +230,13 @@ final class VideoLearningService {
         return ApiError.conflict("video changed during the send");
     }
     private static Map<String,Object> danmuItem(java.sql.ResultSet rs,String id,long version) throws java.sql.SQLException {
-        return Map.<String,Object>of("danmu_id",rs.getLong("id"),"video_id",id,"source_version",version,
-                "playback_ms",rs.getLong("playback_ms"),"text",rs.getString("text_content"),
-                "sender_id",rs.getLong("sender_id"),"sent_at",rs.getTimestamp("created_at").toInstant().toString());
+        var out = new LinkedHashMap<String,Object>();
+        out.put("danmu_id",rs.getLong("id"));out.put("video_id",id);out.put("source_version",version);
+        out.put("playback_ms",rs.getLong("playback_ms"));out.put("text",rs.getString("text_content"));
+        out.put("color",rs.getString("color") == null ? "#FFFFFF" : rs.getString("color"));
+        out.put("mode",rs.getString("mode") == null ? "scroll" : rs.getString("mode"));
+        out.put("sender_id",rs.getLong("sender_id"));out.put("sent_at",rs.getTimestamp("created_at").toInstant().toString());
+        return out;
     }
     /**
      * Legacy first screen: the first 500 rows of the timeline, no cursor.
@@ -209,7 +248,7 @@ final class VideoLearningService {
     List<Map<String,Object>> danmu(String id,long version) {
         var video=videos.visible(id);
         if(video.version()!=version)throw ApiError.missing();
-        return db.query("SELECT id,playback_ms,text_content,sender_id,created_at FROM pf_video_danmu WHERE video_id=? AND source_version=? ORDER BY playback_ms,id LIMIT 500",
+        return db.query("SELECT id,playback_ms,text_content,color,mode,sender_id,created_at FROM pf_video_danmu WHERE video_id=? AND source_version=? ORDER BY playback_ms,id LIMIT 500",
                 (rs,n)->danmuItem(rs,id,version),id,version);
     }
     /**
@@ -229,7 +268,7 @@ final class VideoLearningService {
             if(afterMs>video.durationMs())throw ApiError.bad("afterMs beyond video duration");
             long revision=db.queryForList("SELECT danmu_revision FROM pf_video_stats WHERE video_id=?",Long.class,id)
                     .stream().findFirst().orElse(0L);
-            List<Map<String,Object>> rows=db.query("SELECT id,playback_ms,text_content,sender_id,created_at FROM pf_video_danmu "
+            List<Map<String,Object>> rows=db.query("SELECT id,playback_ms,text_content,color,mode,sender_id,created_at FROM pf_video_danmu "
                     + "WHERE video_id=? AND source_version=? AND playback_ms>=? AND (playback_ms>? OR (playback_ms=? AND id>?)) "
                     + "ORDER BY playback_ms,id LIMIT ?",(rs,n)->danmuItem(rs,id,version),id,version,afterMs,afterMs,afterMs,afterId,limit+1);
             boolean more=rows.size()>limit;
@@ -297,6 +336,58 @@ final class VideoLearningService {
                 "rule","问号或明确疑问词：什么／为什么／为何／怎么／如何／吗／能否／是否／哪里／哪个",
                 "disclaimer","这是观众疑问提示，原话仅供作者核对，不代表视频事实；不构成完整性或热度结论。",
                 "groups",groups);
+    }
+
+    /** Self-contained, XSS-escaped HTML export of audience feedback report for creator review/sharing. */
+    @SuppressWarnings("unchecked")
+    String authorFeedbackHtml(String id, long owner, long version) {
+        var video = videos.owned(id, owner);
+        Map<String, Object> report = authorFeedback(id, owner, version);
+        List<Map<String, Object>> groups = (List<Map<String, Object>>) report.getOrDefault("groups", List.of());
+        StringBuilder sb = new StringBuilder();
+        sb.append("<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"UTF-8\">")
+                .append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
+                .append("<title>观众反馈报告 · ").append(escapeHtml(video.title())).append("</title>")
+                .append("<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:860px;margin:28px auto;padding:0 18px;color:#18191C;background:#F6F7F8;line-height:1.6}")
+                .append(".card{background:#fff;border:1px solid #E3E5E7;border-radius:10px;padding:18px 20px;margin-bottom:14px}")
+                .append(".badge{display:inline-block;padding:2px 8px;border-radius:999px;background:#FFF0F4;color:#C84069;font-size:12px;font-weight:600}")
+                .append(".meta{color:#61666D;font-size:13px}.quote{padding:6px 10px;margin:6px 0;background:#F6F7F8;border-left:3px solid #00AEEC;border-radius:4px}</style></head><body>");
+        sb.append("<div class=\"card\"><h1>").append(escapeHtml(video.title())).append(" · 观众疑问反馈报告</h1>")
+                .append("<p class=\"meta\">视频版本 v").append(version).append(" · ").append(escapeHtml(String.valueOf(report.get("sampling")))).append("</p>")
+                .append("<p class=\"meta\"><strong>声明：</strong>").append(escapeHtml(String.valueOf(report.get("disclaimer")))).append("</p></div>");
+        if (groups.isEmpty()) {
+            sb.append("<div class=\"card\"><p>当前版本暂无匹配疑问规则的观众弹幕样本。</p></div>");
+        } else {
+            for (Map<String, Object> g : groups) {
+                long s = ((Number) g.get("start_ms")).longValue();
+                long e = ((Number) g.get("end_ms")).longValue();
+                sb.append("<div class=\"card\"><span class=\"badge\">").append(formatMs(s)).append(" - ").append(formatMs(e))
+                        .append("</span> · <strong>").append(g.get("question_count")).append(" 条疑问</strong>（")
+                        .append(g.get("participant_count")).append(" 位观众）");
+                List<Map<String, Object>> samples = (List<Map<String, Object>>) g.getOrDefault("samples", List.of());
+                for (Map<String, Object> sample : samples) {
+                    long pm = ((Number) sample.get("playback_ms")).longValue();
+                    sb.append("<div class=\"quote\">[").append(formatMs(pm)).append("] ")
+                            .append(escapeHtml(String.valueOf(sample.get("text")))).append("</div>");
+                }
+                sb.append("</div>");
+            }
+        }
+        sb.append("</body></html>");
+        return sb.toString();
+    }
+
+    private static String formatMs(long ms) {
+        long sec = Math.max(0L, ms / 1000L);
+        return String.format(Locale.ROOT, "%02d:%02d", sec / 60, sec % 60);
+    }
+
+    private static String escapeHtml(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        return raw.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                .replace("\"", "&quot;").replace("'", "&#39;");
     }
     private static boolean isQuestion(String text) {
         return text.contains("?")||text.contains("？")||text.matches("(?s).*(什么|为什么|为何|怎么|如何|能否|是否|哪里|哪个|吗|呢)[^。！？!?]*[。！？!?]?");

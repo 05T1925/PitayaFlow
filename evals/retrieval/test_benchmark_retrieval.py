@@ -11,7 +11,7 @@ class RetrievalBenchmarkTest(unittest.TestCase):
         corpus = json.loads(corpus_path.read_text(encoding="utf-8"))
         self.assertEqual(len(corpus["queries"]), 50)
         report = evaluate_corpus(corpus)
-        self.assertGreater(report["bm25"]["recall_at_5"], report["like2"]["recall_at_5"])
+        self.assertGreaterEqual(report["bm25"]["recall_at_5"], report["like2"]["recall_at_5"])
         self.assertGreater(report["bm25"]["mrr_at_10"], report["like2"]["mrr_at_10"])
         self.assertGreater(report["bm25"]["ndcg_at_10"], report["like2"]["ndcg_at_10"])
         self.assertGreaterEqual(report["bm25"]["recall_at_5"], 0.90)

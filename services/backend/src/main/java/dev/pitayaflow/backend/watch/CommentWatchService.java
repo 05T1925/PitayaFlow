@@ -621,8 +621,10 @@ public final class CommentWatchService implements CommentWatchIntake {
         if (status != null) {
             sql.append(" AND i.status = ?");
             args.add(status);
+            sql.append(" ORDER BY i.priority_score DESC, i.created_at DESC, i.id DESC LIMIT 200");
+        } else {
+            sql.append(" ORDER BY CASE WHEN i.status = 'PENDING' THEN 0 ELSE 1 END ASC, i.priority_score DESC, i.created_at DESC, i.id DESC LIMIT 200");
         }
-        sql.append(" ORDER BY (i.status = 'PENDING') DESC, i.priority_score DESC, i.created_at DESC, i.id DESC LIMIT 200");
 
         List<Map<String, Object>> rows = db.queryForList(sql.toString(), args.toArray());
         List<Map<String, Object>> items = new ArrayList<>(rows.size());

@@ -36,30 +36,48 @@ public final class InterviewAnalyticsService {
 
     /** Computes deterministic speech-flow telemetry from the latest saved transcript revision. */
     public Map<String, Object> speechFlow(long ownerId, String mediaId) {
-        List<Map<String, Object>> rows = db.queryForList(
-                "SELECT m.filename, m.duration_ms, r.revision, r.segments_json "
+        List<Map<String, Object>> metaRows = db.queryForList(
+                "SELECT m.filename, m.duration_ms, s.id AS source_id, s.current_revision AS revision "
                         + "FROM pf_media m "
                         + "JOIN pf_transcript_source s ON s.media_id = m.id AND s.media_version = m.content_version "
-                        + "JOIN pf_transcript_revision r ON r.source_id = s.id AND r.revision = s.current_revision "
                         + "WHERE m.id = ? AND m.owner_id = ? AND m.status = 'ACTIVE'",
                 mediaId, ownerId);
-        if (rows.size() != 1) {
+        if (metaRows.size() != 1) {
             throw ApiError.missing();
         }
-        Map<String, Object> row = rows.getFirst();
-        JsonNode segments;
-        try {
-            segments = mapper.readTree(String.valueOf(row.get("segments_json")));
-        } catch (Exception ex) {
-            throw new IllegalStateException("corrupt transcript segments_json", ex);
-        }
-        Map<String, Object> metrics = computeSpeechFlow(segments);
+        Map<String, Object> row = metaRows.getFirst();
+        String sourceId = String.valueOf(row.get("source_id"));
+        long revision = ((Number) row.get("revision")).longValue();
+        List<Map<String, Object>> segRows = db.queryForList(
+                "SELECT segment_id, start_ms, end_ms, text_content, role_name "
+                        + "FROM pf_transcript_segment "
+                        + "WHERE source_id = ? AND revision = ? "
+                        + "ORDER BY start_ms ASC, segment_id ASC",
+                sourceId, revision);
+        Map<String, Object> metrics = computeSpeechFlowFromRows(segRows);
         metrics.put("media_id", mediaId);
         metrics.put("filename", row.get("filename"));
-        metrics.put("duration_ms", ((Number) row.get("duration_ms")).longValue());
-        metrics.put("revision", ((Number) row.get("revision")).longValue());
+        metrics.put("duration_ms", row.get("duration_ms") instanceof Number n ? n.longValue() : 0L);
+        metrics.put("revision", revision);
         metrics.put("source", "SERVER_DETERMINISTIC");
         return metrics;
+    }
+
+    /** Computes speech-flow telemetry directly from normalized {@code pf_transcript_segment} rows. */
+    public Map<String, Object> computeSpeechFlowFromRows(List<Map<String, Object>> rows) {
+        var array = mapper.createArrayNode();
+        if (rows != null) {
+            for (Map<String, Object> r : rows) {
+                var node = mapper.createObjectNode();
+                node.put("id", r.get("segment_id") == null ? "" : String.valueOf(r.get("segment_id")));
+                node.put("start_ms", r.get("start_ms") instanceof Number n ? n.longValue() : 0L);
+                node.put("end_ms", r.get("end_ms") instanceof Number n ? n.longValue() : 0L);
+                node.put("role", r.get("role_name") == null ? "UNKNOWN" : String.valueOf(r.get("role_name")));
+                node.put("text", r.get("text_content") == null ? "" : String.valueOf(r.get("text_content")));
+                array.add(node);
+            }
+        }
+        return computeSpeechFlow(array);
     }
 
     /** Pure deterministic calculation seam (unit-testable without JDBC). */
@@ -194,7 +212,7 @@ public final class InterviewAnalyticsService {
         }
 
         Map<String, Integer> statusTotals = new LinkedHashMap<>();
-        for (String st : List.of("answered", "no_answer", "declined", "await_confirmation", "uncertain")) {
+        for (String st : List.of("answered", "too_brief", "no_answer", "declined", "uncertain")) {
             statusTotals.put(st, 0);
         }
         Map<String, Integer> recurringGaps = new LinkedHashMap<>();

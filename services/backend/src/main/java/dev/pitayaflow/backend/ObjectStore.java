@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import okhttp3.OkHttpClient;
@@ -19,6 +20,7 @@ public final class ObjectStore {
     private final MinioClient minio;
     private final MinioClient minioStream;
     private final String bucket;
+    private final AtomicBoolean bucketEnsured = new AtomicBoolean(false);
     ObjectStore(@Value("${pf.minio.endpoint}") String endpoint, @Value("${pf.minio.access-key}") String access,
                 @Value("${pf.minio.secret-key}") String secret, @Value("${pf.minio.bucket}") String bucket) {
         OkHttpClient bounded = new OkHttpClient.Builder().connectTimeout(Duration.ofSeconds(5))
@@ -64,7 +66,7 @@ public final class ObjectStore {
             return data;
         }
     }
-    void copyTo(String key,Path destination,long limit) throws Exception {
+    public void copyTo(String key,Path destination,long limit) throws Exception {
         try(InputStream input=minioStream.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build())) {
             try(var output=Files.newOutputStream(destination)) {
                 byte[] buffer=new byte[8192];long total=0;
@@ -84,7 +86,18 @@ public final class ObjectStore {
         }
         return result;
     }
-    private synchronized void ensureBucket() throws Exception {
-        if (!minio.bucketExists(BucketExistsArgs.builder().bucket(bucket).build())) minio.makeBucket(MakeBucketArgs.builder().bucket(bucket).build());
+    private void ensureBucket() throws Exception {
+        if (bucketEnsured.get()) {
+            return;
+        }
+        synchronized (this) {
+            if (bucketEnsured.get()) {
+                return;
+            }
+            if (!minio.bucketExists(BucketExistsArgs.builder().bucket(bucket).build())) {
+                minio.makeBucket(MakeBucketArgs.builder().bucket(bucket).build());
+            }
+            bucketEnsured.set(true);
+        }
     }
 }

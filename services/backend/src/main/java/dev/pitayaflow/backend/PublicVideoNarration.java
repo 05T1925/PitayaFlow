@@ -146,8 +146,10 @@ final class PublicVideoNarration {
                 if(!active.isEmpty())return accepted((String)active.getFirst().get("id"),(String)active.getFirst().get("status"),videoId,sourceVersion);
                 if(queueAdmission!=null)queueAdmission.admitInCurrentTx(owner,OPERATION);
                 String id=UUID.randomUUID().toString();
-                db.update("INSERT INTO pf_job(id,owner_id,media_id,media_version,operation,idempotency_key,request_digest,status,deadline_at,subject_kind) VALUES(?,?,?,?,'VIDEO_ASR',?,?,'QUEUED',DATE_ADD(NOW(3),INTERVAL 300 SECOND),'PUBLIC_VIDEO')",
-                        id,owner,videoId,sourceVersion,idem,digest);
+                long durationMs=((Number)row.get("duration_ms")).longValue();
+                int deadlineSeconds=Math.max(300,(int)Math.ceil(Math.max(1L,durationMs)/1_200_000.0)*300);
+                db.update("INSERT INTO pf_job(id,owner_id,media_id,media_version,operation,idempotency_key,request_digest,status,deadline_at,subject_kind) VALUES(?,?,?,?,'VIDEO_ASR',?,?,'QUEUED',DATE_ADD(NOW(3),INTERVAL ? SECOND),'PUBLIC_VIDEO')",
+                        id,owner,videoId,sourceVersion,idem,digest,deadlineSeconds);
                 policies.record(id);
                 db.update("INSERT INTO pf_outbox(job_id) VALUES(?)",id);
                 inserted[0]=true;

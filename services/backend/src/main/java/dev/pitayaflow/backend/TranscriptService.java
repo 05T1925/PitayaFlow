@@ -111,7 +111,7 @@ final class TranscriptService {
             var inputs=db.queryForList("SELECT config_version FROM pf_transcribe_input WHERE job_id=?",id);
             if(inputs.size()!=1 || !asr.configVersion().equals(inputs.getFirst().get("config_version")))throw new DeepgramAsr.Failure("ASR_CONFIG_CHANGED");
             source=temps.create();
-            objects.copyTo(claim.objectKey(),source,33L*1024*1024);
+            objects.copyTo(claim.objectKey(),source,MediaService.MAX_CHUNKED_UPLOAD_BYTES);
             if(!hash(source).equals(claim.contentHash()))throw new DeepgramAsr.Failure("MEDIA_HASH_CHANGED");
             var details=probe.inspect(source,Duration.ofSeconds(12),()->!leases.renew(activeClaim));
             long duration=Math.round(((Number)details.get("duration_seconds")).doubleValue()*1000);
@@ -121,7 +121,7 @@ final class TranscriptService {
             long audioOffset=((Number)details.get("audio_start_ms")).longValue();
             if(audioOffset<0 || audioOffset>=duration)throw new DeepgramAsr.Failure("ASR_TIMELINE_INVALID");
             wav=source;
-            if("MP4".equals(details.get("kind"))){wav=temps.create();extract(source,wav,claim);}
+            if(!"WAV".equals(details.get("kind"))){wav=temps.create();extract(source,wav,claim);}
             Duration budget=claim.remaining().minusSeconds(20);
             if(budget.isNegative()||budget.isZero())throw new DeepgramAsr.Failure("ASR_TIMEOUT");
             long ownerId=db.queryForObject("SELECT owner_id FROM pf_job WHERE id=?",Long.class,id);

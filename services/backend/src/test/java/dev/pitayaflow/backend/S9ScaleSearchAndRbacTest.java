@@ -105,7 +105,7 @@ final class S9ScaleSearchAndRbacTest {
 
     @Test
     void globalSearchUsesFulltextBooleanQueryAndIsolatesPrivateInterviews() {
-        assertEquals("redis 缓存击穿", GlobalSearchService.toBooleanFulltextQuery("Redis + 缓存击穿!"));
+        assertEquals("+redis +缓存击穿", GlobalSearchService.toBooleanFulltextQuery("Redis + 缓存击穿!"));
         JdbcTemplate db = mock(JdbcTemplate.class);
         when(db.queryForList(contains("MATCH(v.title) AGAINST"), anyString(), anyString(), eq(10)))
                 .thenReturn(List.of(Map.of("video_id", "v1", "title", "Redis 缓存实战", "score", 2.4)));

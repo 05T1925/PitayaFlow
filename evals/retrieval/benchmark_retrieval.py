@@ -30,24 +30,33 @@ def tokenize_bm25(text: str) -> list[str]:
 
 
 def legacy_like2_score(query: str, doc_text: str) -> float:
-    """Simulates the legacy S2/S3 2-character substring LIKE heuristic."""
+    """Faithfully reproduces VideoSearchService.questionGrams() sliding 2-char bigrams (capped at 64)."""
     q = (query or "").strip().lower()
     d = (doc_text or "").lower()
     if not q:
         return 0.0
-    probes = [p for p in re.split(r"[\s,，。！？?、]+", q) if len(p) >= 2]
-    if not probes:
-        probes = [q[:2]]
-    hits = 0.0
-    for probe in probes:
-        prefix = probe[:2]
-        if prefix in d:
-            hits += 1.0
-    return hits
+    grams: list[str] = []
+    seen: set[str] = set()
+    for part in re.findall(r"[a-z0-9_+#.-]+|[\u4e00-\u9fff]+", q):
+        if len(part) < 2:
+            continue
+        if CJK_RE.match(part):
+            for i in range(len(part) - 1):
+                g = part[i:i + 2]
+                if g not in seen and len(grams) < 64:
+                    seen.add(g)
+                    grams.append(g)
+        else:
+            if part not in seen and len(grams) < 64:
+                seen.add(part)
+                grams.append(part)
+    if not grams and len(q) >= 2:
+        grams = [q[:2]]
+    return float(sum(1 for g in grams if g in d))
 
 
 class Bm25Index:
-    def __init__(self, docs: list[dict[str, str]], k1: float = 1.5, b: float = 0.75) -> None:
+    def __init__(self, docs: list[dict[str, str]], k1: float = 1.2, b: float = 0.75) -> None:
         self.docs = docs
         self.k1 = k1
         self.b = b
