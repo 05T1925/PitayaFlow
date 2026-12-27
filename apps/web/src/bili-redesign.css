@@ -19,9 +19,9 @@
   top: 0;
   z-index: 40;
   display: grid;
-  grid-template-columns: auto minmax(220px, 460px) auto;
+  grid-template-columns: auto minmax(160px, 1fr) auto;
   align-items: center;
-  gap: 20px;
+  gap: 16px;
   min-height: var(--header-h);
   margin: 0 calc(var(--page-gutter) * -1) 20px;
   padding: 0 var(--page-gutter);
@@ -30,6 +30,11 @@
   -webkit-backdrop-filter: saturate(180%) blur(14px);
   border-bottom: 1px solid var(--border-1);
   box-shadow: var(--shadow-sticky);
+}
+
+.topbar.bili-header .bili-search-root {
+  max-width: 440px;
+  justify-self: center;
 }
 
 .bili-header__left {
@@ -74,7 +79,7 @@
 }
 
 .bili-nav .nav-link.active {
-  color: var(--brand-500);
+  color: var(--brand-600);
   background: transparent;
 }
 
@@ -200,7 +205,7 @@
   padding: 0 16px;
   border: 0;
   border-radius: var(--radius-8);
-  background: var(--brand-500);
+  background: var(--brand-btn-bg);
   color: var(--text-on-brand);
   font-size: 13.5px;
   font-weight: 650;
@@ -210,7 +215,7 @@
 }
 
 .bili-upload-cta:hover {
-  background: var(--brand-400);
+  background: var(--brand-btn-hover);
   transform: translateY(-1px);
   box-shadow: var(--shadow-brand-md);
 }
@@ -566,7 +571,7 @@
 
 .bili-card__cover {
   position: relative;
-  aspect-ratio: 16 / 10;
+  aspect-ratio: 16 / 9;
   background: linear-gradient(135deg, var(--cover-sys-a), var(--cover-sys-b));
   overflow: hidden;
 }
@@ -838,26 +843,316 @@
 
 @media (max-width: 640px) {
   .topbar.bili-header {
-    grid-template-columns: auto 1fr;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     gap: 6px;
-    min-height: 56px;
-    padding: 0 12px;
+    min-height: 54px;
+    padding: 0 10px;
+    margin: 0 calc(var(--page-gutter) * -1) 14px;
+    max-width: 100vw;
+    box-sizing: border-box;
+  }
+  .bili-header__left {
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .bili-header__left .brand-name {
+    font-size: 14px;
+  }
+  .topbar.bili-header .bili-search-root {
+    width: auto;
+    max-width: none;
+    flex: 0 0 auto;
+    margin-left: auto;
+    position: relative;
+    z-index: 5;
   }
   .bili-header__right {
-    gap: 6px;
+    gap: 4px;
     flex-wrap: nowrap;
+    flex-shrink: 0;
   }
-  .bili-search-bar {
-    display: none;
+  .bili-header__right .btn-sm,
+  .bili-header__right .bili-login-pill,
+  .bili-header__right .bili-notif-btn,
+  .bili-header__right .bili-theme-btn {
+    padding: 0 6px;
+    min-width: 30px;
+    height: 32px;
+    font-size: 12px;
   }
-  .bili-upload-cta {
-    padding: 0 10px;
-  }
-  .bili-upload-cta span {
-    display: none;
+  .bili-header__right .pf-task-overview,
+  .bili-header__right .pf-task-bar,
+  .bili-header__right .pf-task-capsule,
+  .bili-header__right .settings-trigger,
+  .bili-header__right .bili-upload-cta,
+  .bili-header__right .bili-demo-chip {
+    display: none !important;
   }
   .pf-community-grid,
   .bili-video-grid {
     grid-template-columns: 1fr !important;
   }
+}
+
+/* 卡片底部操作区：点赞/收藏双列 + 开始学习通栏主按钮，避免 3/4 位数折行导致同行卡片高低不齐 */
+.pf-comm-card__actions {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: auto;
+}
+.pf-comm-card__actions .pf-comm-act {
+  justify-content: center;
+  white-space: nowrap;
+}
+.pf-comm-card__actions [data-study-video] {
+  grid-column: 1 / -1;
+  background: var(--brand-soft-bg);
+  border-color: var(--brand-border);
+  color: var(--brand-600);
+  font-weight: 650;
+}
+.pf-comm-card__actions [data-study-video]:hover {
+  background: var(--brand-btn-bg);
+  border-color: var(--brand-btn-bg);
+  color: var(--text-on-brand);
+}
+
+/* ---------- 6. S10 B站深度升级：排序条、本周高能榜、高能进度条、宽屏/三连栏、RBAC ---------- */
+.bili-sort-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-8);
+  background: var(--surface-2);
+}
+.bili-sort-pill {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--dur-120), color var(--dur-120);
+}
+.bili-sort-pill:hover {
+  color: var(--text-strong);
+}
+.bili-sort-pill.is-active {
+  background: var(--surface-1);
+  color: var(--brand-600);
+  box-shadow: var(--shadow-xs);
+}
+
+.bili-trending-card {
+  margin-bottom: 14px;
+}
+.bili-trending-icon {
+  background: var(--brand-50) !important;
+  color: var(--brand-600) !important;
+}
+.bili-trending-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bili-trending-btn {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--radius-8);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-120);
+}
+.bili-trending-btn:hover {
+  background: var(--surface-2);
+}
+.bili-rank-badge {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: var(--surface-3);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.bili-rank-badge.is-rank-1 { background: #f59e0b; color: #ffffff; }
+.bili-rank-badge.is-rank-2 { background: #64748b; color: #ffffff; }
+.bili-rank-badge.is-rank-3 { background: #b45309; color: #ffffff; }
+.bili-trending-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.bili-trending-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-strong);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.35;
+}
+.bili-trending-btn:hover .bili-trending-copy strong {
+  color: var(--accent-sky-fg);
+}
+.bili-trending-copy small {
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+.bili-history-more {
+  width: 100%;
+  margin-top: 8px;
+}
+
+/* 高能进度条 SVG 弹幕密度波峰 */
+.pf-scrubber-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.bili-energy-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 10px;
+  width: 100%;
+  height: 22px;
+  pointer-events: none;
+  opacity: 0.48;
+}
+.bili-energy-bar polygon {
+  fill: var(--brand-500);
+}
+.bili-player-icon-btn.is-active {
+  color: var(--brand-600);
+  background: var(--brand-50);
+}
+.pf-dual-grid.is-widescreen {
+  grid-template-columns: 1fr !important;
+}
+
+/* B站风播放器下方课程信息与一键三连条 */
+.bili-player-infobar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border-1);
+  background: var(--surface-1);
+  flex-wrap: wrap;
+}
+.bili-player-infobar__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-body);
+}
+.bili-player-infobar__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.bili-triple-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  color: var(--text-body);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--dur-120);
+}
+.bili-triple-btn:hover {
+  border-color: var(--accent-sky);
+  color: var(--accent-sky-fg);
+}
+.bili-triple-btn.is-active {
+  background: var(--brand-50);
+  border-color: var(--brand-400);
+  color: var(--brand-600);
+}
+
+/* 顶部/底部固定弹幕 */
+.pf-danmu-pinned {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+  z-index: 4;
+}
+.pf-danmu-pinned.is-top { top: 10px; }
+.pf-danmu-pinned.is-bottom { bottom: 30px; }
+.pf-danmu-pinned-bullet {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--danmu-white);
+  text-shadow: var(--danmaku-shadow);
+  opacity: var(--danmu-opacity, 0.9);
+}
+.pf-danmu-pinned-bullet.is-color-pink { color: var(--danmu-pink); }
+.pf-danmu-pinned-bullet.is-color-amber { color: var(--danmu-amber); }
+.pf-danmu-pinned-bullet.is-color-emerald { color: var(--danmu-emerald); }
+
+/* 创作中心管理行头 & 邀请码工具 */
+.bili-manage-row__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bili-invite-box {
+  margin-bottom: 12px;
+}
+.bili-invite-box__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.bili-invite-input {
+  width: 72px !important;
+  padding: 5px 8px;
+  border-radius: var(--radius-8);
+}
+.bili-invite-code {
+  padding: 5px 10px;
+  border-radius: var(--radius-8);
+  background: var(--accent-sky-soft);
+  color: var(--accent-sky-fg);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
 }

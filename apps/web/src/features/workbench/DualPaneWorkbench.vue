@@ -1,5 +1,5 @@
 <script setup>
-import {computed, onBeforeUnmount, ref, watch} from 'vue';
+import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
 import TimelineTrack from './TimelineTrack.vue';
 import EvidenceDiagnostics from './EvidenceDiagnostics.vue';
@@ -63,8 +63,82 @@ const selectedSourceId = ref('');
 const activeTab = ref('report'); // 'report' | 'danmu' | 'evidence' | 'import'
 const currentMs = ref(12_000);
 const playing = ref(false);
+const muted = ref(false);
+const widescreen = ref(false);
+const shareCopied = ref(false);
+const courseLiked = ref(false);
+const courseFavorited = ref(false);
+const stageCardRef = ref(null);
 const playbackRate = ref(1);
 const openPracticeId = ref(null);
+
+/** Bilibili-style 高能进度条：将当前弹幕列表聚合成 40 个时间桶 SVG 面积曲线（零额外网络请求）。 */
+const danmuSparklinePoints = computed(() => {
+  if (!isCourse.value) return '';
+  const items = danmuStream.items.value || [];
+  const duration = Math.max(1_000, Number(currentSource.value?.duration_ms) || 600_000);
+  const bucketCount = 40;
+  const counts = new Array(bucketCount).fill(0);
+  for (const item of items) {
+    const ms = Number(item?.playback_ms);
+    if (!Number.isFinite(ms) || ms < 0) continue;
+    const idx = Math.min(bucketCount - 1, Math.floor((ms / duration) * bucketCount));
+    counts[idx]++;
+  }
+  const maxVal = Math.max(1, ...counts);
+  const coords = counts.map((cnt, idx) => {
+    const x = (idx / (bucketCount - 1)) * 100;
+    const y = 24 - (cnt / maxVal) * 20;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  return `0,24 ${coords.join(' ')} 100,24`;
+});
+
+function toggleMute() {
+  muted.value = !muted.value;
+  if (mediaEl.value) mediaEl.value.muted = muted.value;
+}
+
+function toggleFullscreen() {
+  const el = stageCardRef.value;
+  if (!el || typeof document === 'undefined') return;
+  if (document.fullscreenElement) {
+    document.exitFullscreen?.().catch?.(() => {});
+  } else {
+    el.requestFullscreen?.().catch?.(() => {});
+  }
+}
+
+async function copyShareLink() {
+  try {
+    await navigator.clipboard?.writeText?.(window.location.href);
+    shareCopied.value = true;
+    setTimeout(() => { shareCopied.value = false; }, 1800);
+  } catch {
+    shareCopied.value = false;
+  }
+}
+
+function onPlayerHotkey(e) {
+  const tag = e.target?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || !currentSource.value) return;
+  if (e.key === 'ArrowRight') {
+    e.preventDefault();
+    seekTo(Math.min(currentSource.value.duration_ms || 0, currentMs.value + 5000));
+  } else if (e.key === 'ArrowLeft') {
+    e.preventDefault();
+    seekTo(Math.max(0, currentMs.value - 5000));
+  } else if (e.key === 'm' || e.key === 'M') {
+    toggleMute();
+  } else if (e.key === 't' || e.key === 'T') {
+    widescreen.value = !widescreen.value;
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onPlayerHotkey);
+});
 const practiceDrafts = ref({});
 const demoCoachInput = ref({});
 const demoCoachTurns = ref({});
@@ -538,6 +612,7 @@ watch([sourceKey, () => props.token, () => props.transcript?.revision, refreshTi
 }, { immediate: true });
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onPlayerHotkey);
   danmuStream.disconnect();
   history.flush();
   stopPlayback();
@@ -582,10 +657,10 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <div v-else class="pf-dual-grid">
-      <!-- 左栏：高质感播放器 + 实时弹幕舞台/发射条 + 自适应时间轴章节轨 -->
+    <div v-else class="pf-dual-grid" :class="{ 'is-widescreen': widescreen }">
+      <!-- 左栏：高质感播放器 + 实时弹幕舞台/发射条 + 高能进度条 + 视频三连条 + 自适应时间轴章节轨 -->
       <div class="pf-dual-pane pf-dual-pane--left" aria-label="媒体播放与章节轨道">
-        <article class="pf-stage-card" data-workbench-player>
+        <article ref="stageCardRef" class="pf-stage-card" data-workbench-player>
           <component
             :is="isCourse ? LiveDanmuStage : 'div'"
             v-bind="isCourse ? {
@@ -662,6 +737,16 @@ onBeforeUnmount(() => {
               <Icon :name="playing ? 'pause' : 'play'" :size="15" />{{ playing ? '暂停' : currentSource.isReal ? '播放' : '模拟播放' }}
             </button>
             <div class="pf-scrubber-wrap">
+              <svg
+                v-if="isCourse && danmuSparklinePoints"
+                class="bili-energy-bar"
+                viewBox="0 0 100 24"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+                data-danmu-energy-bar
+              >
+                <polygon :points="danmuSparklinePoints" />
+              </svg>
               <input
                 type="range"
                 class="pf-scrubber"
@@ -681,6 +766,35 @@ onBeforeUnmount(() => {
             <select v-model.number="playbackRate" class="pf-rate-select pf-tabular" aria-label="播放倍速">
               <option v-for="rate in PLAYBACK_RATES" :key="rate" :value="rate">{{ rate.toFixed(rate % 1 === 0 ? 1 : 2) }}x</option>
             </select>
+            <button type="button" class="btn btn-ghost btn-sm bili-player-icon-btn" :aria-label="muted ? '取消静音' : '静音'" title="静音 (M)" @click="toggleMute">
+              <Icon :name="muted ? 'volume-mute' : 'volume'" :size="15" />
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm bili-player-icon-btn" :class="{ 'is-active': widescreen }" :aria-label="widescreen ? '退出宽屏' : '宽屏模式'" title="宽屏模式 (T)" data-workbench-widescreen @click="widescreen = !widescreen">
+              <Icon name="columns" :size="15" />
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm bili-player-icon-btn" aria-label="全屏播放" title="全屏" @click="toggleFullscreen">
+              <Icon name="maximize" :size="15" />
+            </button>
+          </div>
+
+          <!-- B站式课程视频信息与快捷三连条 -->
+          <div v-if="isCourse" class="bili-player-infobar" data-bili-player-infobar>
+            <div class="bili-player-infobar__meta">
+              <span class="bili-up-tag">UP</span>
+              <strong>{{ currentSource.subtitle }}</strong>
+              <span class="muted pf-tabular">· {{ danmuStream.items.value.length }} 条弹幕</span>
+            </div>
+            <div class="bili-player-infobar__actions">
+              <button type="button" class="bili-triple-btn" :class="{ 'is-active': courseLiked }" @click="courseLiked = !courseLiked">
+                <Icon name="heart" :size="14" /><span>{{ courseLiked ? '已点赞' : '点赞' }}</span>
+              </button>
+              <button type="button" class="bili-triple-btn" :class="{ 'is-active': courseFavorited }" @click="courseFavorited = !courseFavorited">
+                <Icon name="bookmark" :size="14" /><span>{{ courseFavorited ? '已收藏' : '收藏' }}</span>
+              </button>
+              <button type="button" class="bili-triple-btn" @click="copyShareLink">
+                <Icon name="share" :size="14" /><span>{{ shareCopied ? '已复制链接' : '分享' }}</span>
+              </button>
+            </div>
           </div>
         </article>
 
