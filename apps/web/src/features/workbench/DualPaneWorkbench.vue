@@ -5,10 +5,12 @@ import TimelineTrack from './TimelineTrack.vue';
 import EvidenceDiagnostics from './EvidenceDiagnostics.vue';
 import UploadAndImportPanel from './UploadAndImportPanel.vue';
 import LiveDanmuStage from './LiveDanmuStage.vue';
+import KeyframeFilmstrip from './KeyframeFilmstrip.vue';
 import PracticeDiffPanel from './PracticeDiffPanel.vue';
 import GapCourseLinksPanel from './GapCourseLinksPanel.vue';
 import MaterialExcerptDrawer from './MaterialExcerptDrawer.vue';
 import SpeechFlowRadarPanel from './SpeechFlowRadarPanel.vue';
+import {apiJson} from '../shared/apiClient.js';
 import {formatStamp} from '../../lib/format.js';
 import {readWorkbenchSource} from './workbenchSource.js';
 import {useCoursePlayback} from './useCoursePlayback.js';
@@ -68,7 +70,11 @@ const widescreen = ref(false);
 const shareCopied = ref(false);
 const courseLiked = ref(false);
 const courseFavorited = ref(false);
+const reactionBusy = ref(false);
+const showHotkeyModal = ref(false);
+const danmuDrawerOpen = ref(false);
 const stageCardRef = ref(null);
+const danmuStageRef = ref(null);
 const playbackRate = ref(1);
 const openPracticeId = ref(null);
 
@@ -119,11 +125,47 @@ async function copyShareLink() {
   }
 }
 
+async function toggleCourseReaction(kind) {
+  const source = currentSource.value;
+  if (!source || source.kind !== 'VIDEO' || reactionBusy.value) return;
+  const isLike = kind === 'LIKE';
+  const current = isLike ? courseLiked.value : courseFavorited.value;
+  if (!source.isReal || props.demoMode || !props.token) {
+    if (isLike) courseLiked.value = !current;
+    else courseFavorited.value = !current;
+    return;
+  }
+  reactionBusy.value = true;
+  try {
+    const res = await apiJson(`/community/videos/${encodeURIComponent(source.id)}/reactions/${kind}`, {
+      token: props.token,
+      method: current ? 'DELETE' : 'POST',
+    });
+    if (isLike) courseLiked.value = Boolean(res?.active);
+    else courseFavorited.value = Boolean(res?.active);
+  } catch {
+    if (isLike) courseLiked.value = !current;
+    else courseFavorited.value = !current;
+  } finally {
+    reactionBusy.value = false;
+  }
+}
+
 function onPlayerHotkey(e) {
   const tag = e.target?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
   if (e.ctrlKey || e.metaKey || e.altKey || !currentSource.value) return;
-  if (e.key === 'ArrowRight') {
+  if (e.key === 'Escape' && showHotkeyModal.value) {
+    showHotkeyModal.value = false;
+    return;
+  }
+  if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+    e.preventDefault();
+    showHotkeyModal.value = !showHotkeyModal.value;
+  } else if (e.key === ' ') {
+    e.preventDefault();
+    togglePlay();
+  } else if (e.key === 'ArrowRight') {
     e.preventDefault();
     seekTo(Math.min(currentSource.value.duration_ms || 0, currentMs.value + 5000));
   } else if (e.key === 'ArrowLeft') {
@@ -131,6 +173,10 @@ function onPlayerHotkey(e) {
     seekTo(Math.max(0, currentMs.value - 5000));
   } else if (e.key === 'm' || e.key === 'M') {
     toggleMute();
+  } else if (e.key === 'f' || e.key === 'F') {
+    toggleFullscreen();
+  } else if (e.key === 'd' || e.key === 'D') {
+    danmuStageRef.value?.toggleEnabled?.();
   } else if (e.key === 't' || e.key === 'T') {
     widescreen.value = !widescreen.value;
   }
@@ -370,11 +416,18 @@ const progressPct = computed(() => {
 
 const isCourse = computed(() => currentSource.value?.kind === 'VIDEO');
 
+const relatedLocalCourses = computed(() => {
+  if (!isCourse.value) return [];
+  const curId = currentSource.value?.id;
+  return SOURCES.value.filter(s => s.kind === 'VIDEO' && s.id !== curId).slice(0, 4);
+});
+
 const TABS = computed(() => {
   const list = [
     { id: 'report', label: isCourse.value ? '原文与问答' : '结构化报告', icon: 'file' },
   ];
   if (isCourse.value) {
+    list.push({ id: 'keyframes', label: '关键帧', icon: 'film' });
     list.push({ id: 'danmu', label: '弹幕互动', icon: 'message', count: danmuStream.items.value.length });
   }
   list.push(
@@ -548,7 +601,7 @@ watch(playbackRate, rate => {
 });
 
 watch(isCourse, course => {
-  if (!course && activeTab.value === 'danmu') {
+  if (!course && (activeTab.value === 'danmu' || activeTab.value === 'keyframes')) {
     activeTab.value = 'report';
   }
 });
@@ -571,6 +624,8 @@ watch([sourceKey, () => props.token, () => props.transcript?.revision, refreshTi
   openPracticeId.value = null;
   showGaps.value = false;
   const source = currentSource.value;
+  courseLiked.value = Boolean(source?.rawRef?.viewer_liked || source?.rawRef?.liked);
+  courseFavorited.value = Boolean(source?.rawRef?.viewer_favorited || source?.rawRef?.favorited);
   history.bind(source, props.token);
   emit('active-context', {
     title: source?.title || '',
@@ -661,32 +716,30 @@ onBeforeUnmount(() => {
       <!-- 左栏：高质感播放器 + 实时弹幕舞台/发射条 + 高能进度条 + 视频三连条 + 自适应时间轴章节轨 -->
       <div class="pf-dual-pane pf-dual-pane--left" aria-label="媒体播放与章节轨道">
         <article ref="stageCardRef" class="pf-stage-card" data-workbench-player>
-          <component
-            :is="isCourse ? LiveDanmuStage : 'div'"
-            v-bind="isCourse ? {
-              videoId: currentSource.id,
-              sourceVersion: currentSource.source_version,
-              items: danmuStream.items.value,
-              liveQueue: danmuStream.liveQueue.value,
-              currentMs,
-              paused: !playing,
-              connectionStatus: danmuStream.status.value,
-              subscribers: danmuStream.subscribers.value,
-              token,
-              demoMode,
-              isReal: currentSource.isReal,
-            } : {}"
+          <LiveDanmuStage
+            v-if="isCourse"
+            ref="danmuStageRef"
+            :video-id="currentSource.id"
+            :source-version="currentSource.source_version"
+            :items="danmuStream.items.value"
+            :live-queue="danmuStream.liveQueue.value"
+            :current-ms="currentMs"
+            :paused="!playing"
+            :connection-status="danmuStream.status.value"
+            :subscribers="danmuStream.subscribers.value"
+            :token="token"
+            :demo-mode="demoMode"
+            :is-real="currentSource.isReal"
             @sent="onDanmuSent"
           >
             <div class="pf-stage-visual">
               <div class="pf-stage-visual__top">
-                <span class="pf-badge pf-badge--brand">{{ currentSource.kind === 'INTERVIEW' ? '面试原声' : '课程原片' }}</span>
+                <span class="pf-badge pf-badge--brand">课程原片</span>
                 <span class="pf-stage-clock pf-tabular">{{ formatStamp(currentMs) }} / {{ formatStamp(currentSource.duration_ms || 0) }}</span>
               </div>
               <h2 class="pf-stage-visual__title" data-workbench-source-title>{{ currentSource.title }}</h2>
               <p class="pf-stage-visual__hint">{{ currentSource.subtitle || '原始音视频是唯一事实依据；点击下方章节或右侧任一时间戳即时跳转定位。' }}</p>
 
-              <!-- 真实媒体受控播放元素（非 Demo 登录态） -->
               <div v-if="currentSource.playbackUrl && playerReady" class="pf-stage-media" :key="sourceKey">
                 <video
                   v-if="currentSource.mediaKind === 'MP4'"
@@ -718,7 +771,6 @@ onBeforeUnmount(() => {
                 ></audio>
               </div>
 
-              <!-- 声波进度可视化条 -->
               <div v-if="!currentSource.playbackUrl || currentSource.mediaKind !== 'MP4'" class="pf-stage-wave" aria-hidden="true">
                 <span
                   v-for="(h, idx) in PROGRESS_BARS"
@@ -729,55 +781,148 @@ onBeforeUnmount(() => {
                 ></span>
               </div>
             </div>
-          </component>
 
-          <p v-if="playbackError || historyError" class="pf-playback-warning" role="status">{{ playbackError || historyError }}</p>
-          <div class="pf-player-controls">
-            <button type="button" :disabled="currentSource.isReal && !playerReady" class="btn btn-primary btn-sm pf-play-btn" data-workbench-play @click="togglePlay">
-              <Icon :name="playing ? 'pause' : 'play'" :size="15" />{{ playing ? '暂停' : currentSource.isReal ? '播放' : '模拟播放' }}
-            </button>
-            <div class="pf-scrubber-wrap">
-              <svg
-                v-if="isCourse && danmuSparklinePoints"
-                class="bili-energy-bar"
-                viewBox="0 0 100 24"
-                preserveAspectRatio="none"
-                aria-hidden="true"
-                data-danmu-energy-bar
-              >
-                <polygon :points="danmuSparklinePoints" />
-              </svg>
-              <input
-                type="range"
-                class="pf-scrubber"
-                min="0"
-                :max="currentSource.duration_ms || 1000"
-                :value="currentMs"
-                aria-label="播放进度"
-                data-workbench-scrubber
-                @input="onScrub"
-              />
-            </div>
-            <div class="pf-time-pair pf-tabular">
-              <span class="pf-time-readout" data-workbench-time>{{ formatStamp(currentMs) }}</span>
-              <span class="pf-time-sep">/</span>
-              <span class="pf-time-total">{{ formatStamp(currentSource.duration_ms || 0) }}</span>
-            </div>
-            <select v-model.number="playbackRate" class="pf-rate-select pf-tabular" aria-label="播放倍速">
-              <option v-for="rate in PLAYBACK_RATES" :key="rate" :value="rate">{{ rate.toFixed(rate % 1 === 0 ? 1 : 2) }}x</option>
-            </select>
-            <button type="button" class="btn btn-ghost btn-sm bili-player-icon-btn" :aria-label="muted ? '取消静音' : '静音'" title="静音 (M)" @click="toggleMute">
-              <Icon :name="muted ? 'volume-mute' : 'volume'" :size="15" />
-            </button>
-            <button type="button" class="btn btn-ghost btn-sm bili-player-icon-btn" :class="{ 'is-active': widescreen }" :aria-label="widescreen ? '退出宽屏' : '宽屏模式'" title="宽屏模式 (T)" data-workbench-widescreen @click="widescreen = !widescreen">
-              <Icon name="columns" :size="15" />
-            </button>
-            <button type="button" class="btn btn-ghost btn-sm bili-player-icon-btn" aria-label="全屏播放" title="全屏" @click="toggleFullscreen">
-              <Icon name="maximize" :size="15" />
-            </button>
-          </div>
+            <template #controls>
+              <p v-if="playbackError || historyError" class="pf-playback-warning" role="status">{{ playbackError || historyError }}</p>
+              <div class="pf-player-controls">
+                <button type="button" :disabled="currentSource.isReal && !playerReady" class="btn btn-primary btn-sm pf-play-btn" data-workbench-play @click="togglePlay">
+                  <Icon :name="playing ? 'pause' : 'play'" :size="15" />{{ playing ? '暂停' : currentSource.isReal ? '播放' : '模拟播放' }}
+                </button>
+                <div class="pf-scrubber-wrap">
+                  <svg
+                    v-if="danmuSparklinePoints"
+                    class="bili-energy-bar"
+                    viewBox="0 0 100 24"
+                    preserveAspectRatio="none"
+                    aria-hidden="true"
+                    data-danmu-energy-bar
+                  >
+                    <polygon :points="danmuSparklinePoints" />
+                  </svg>
+                  <input
+                    type="range"
+                    class="pf-scrubber"
+                    min="0"
+                    :max="currentSource.duration_ms || 1000"
+                    :value="currentMs"
+                    aria-label="播放进度"
+                    data-workbench-scrubber
+                    @input="onScrub"
+                  />
+                </div>
+                <div class="pf-time-pair pf-tabular">
+                  <span class="pf-time-readout" data-workbench-time>{{ formatStamp(currentMs) }}</span>
+                  <span class="pf-time-sep">/</span>
+                  <span class="pf-time-total">{{ formatStamp(currentSource.duration_ms || 0) }}</span>
+                </div>
+                <select v-model.number="playbackRate" class="pf-rate-select pf-tabular" aria-label="播放倍速">
+                  <option v-for="rate in PLAYBACK_RATES" :key="rate" :value="rate">{{ rate.toFixed(rate % 1 === 0 ? 1 : 2) }}x</option>
+                </select>
+                <button type="button" class="btn btn-ghost btn-sm bili-player-icon-btn" :aria-label="muted ? '取消静音' : '静音'" title="静音 (M)" @click="toggleMute">
+                  <Icon :name="muted ? 'volume-mute' : 'volume'" :size="15" />
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm bili-player-icon-btn" :class="{ 'is-active': widescreen }" :aria-label="widescreen ? '退出宽屏' : '宽屏模式'" title="宽屏模式 (T)" data-workbench-widescreen @click="widescreen = !widescreen">
+                  <Icon name="columns" :size="15" />
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm bili-player-icon-btn" aria-label="快捷键帮助" title="快捷键 (?)" data-hotkey-help-btn @click="showHotkeyModal = true">
+                  <Icon name="keyboard" :size="15" />
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm bili-player-icon-btn" aria-label="全屏播放" title="全屏 (F)" @click="toggleFullscreen">
+                  <Icon name="maximize" :size="15" />
+                </button>
+              </div>
+            </template>
+          </LiveDanmuStage>
 
-          <!-- B站式课程视频信息与快捷三连条 -->
+          <template v-else>
+            <div class="pf-stage-visual">
+              <div class="pf-stage-visual__top">
+                <span class="pf-badge pf-badge--brand">面试原声</span>
+                <span class="pf-stage-clock pf-tabular">{{ formatStamp(currentMs) }} / {{ formatStamp(currentSource.duration_ms || 0) }}</span>
+              </div>
+              <h2 class="pf-stage-visual__title" data-workbench-source-title>{{ currentSource.title }}</h2>
+              <p class="pf-stage-visual__hint">{{ currentSource.subtitle || '原始音视频是唯一事实依据；点击下方章节或右侧任一时间戳即时跳转定位。' }}</p>
+              <div v-if="currentSource.playbackUrl && playerReady" class="pf-stage-media" :key="sourceKey">
+                <video
+                  v-if="currentSource.mediaKind === 'MP4'"
+                  ref="mediaEl"
+                  class="pf-stage-video"
+                  :src="currentSource.playbackUrl"
+                  preload="metadata"
+                  crossorigin="anonymous"
+                  @loadedmetadata="onMetadata"
+                  @timeupdate="onMediaTimeUpdate"
+                  @play="playing = true"
+                  @pause="onPause"
+                  @ended="onPause"
+                  @error="playbackError = '媒体暂时不可用，请检查访问权限或重新打开素材。'"
+                ></video>
+                <audio
+                  v-else
+                  ref="mediaEl"
+                  class="pf-stage-audio"
+                  :src="currentSource.playbackUrl"
+                  preload="metadata"
+                  crossorigin="anonymous"
+                  @loadedmetadata="onMetadata"
+                  @timeupdate="onMediaTimeUpdate"
+                  @play="playing = true"
+                  @pause="onPause"
+                  @ended="onPause"
+                  @error="playbackError = '媒体暂时不可用，请检查访问权限或重新打开素材。'"
+                ></audio>
+              </div>
+              <div v-if="!currentSource.playbackUrl || currentSource.mediaKind !== 'MP4'" class="pf-stage-wave" aria-hidden="true">
+                <span
+                  v-for="(h, idx) in PROGRESS_BARS"
+                  :key="idx"
+                  class="pf-stage-wave__bar"
+                  :class="{ 'is-passed': (idx / PROGRESS_BARS.length) * 100 <= progressPct }"
+                  :style="{ height: `${h}%` }"
+                ></span>
+              </div>
+            </div>
+            <p v-if="playbackError || historyError" class="pf-playback-warning" role="status">{{ playbackError || historyError }}</p>
+            <div class="pf-player-controls">
+              <button type="button" :disabled="currentSource.isReal && !playerReady" class="btn btn-primary btn-sm pf-play-btn" data-workbench-play @click="togglePlay">
+                <Icon :name="playing ? 'pause' : 'play'" :size="15" />{{ playing ? '暂停' : currentSource.isReal ? '播放' : '模拟播放' }}
+              </button>
+              <div class="pf-scrubber-wrap">
+                <input
+                  type="range"
+                  class="pf-scrubber"
+                  min="0"
+                  :max="currentSource.duration_ms || 1000"
+                  :value="currentMs"
+                  aria-label="播放进度"
+                  data-workbench-scrubber
+                  @input="onScrub"
+                />
+              </div>
+              <div class="pf-time-pair pf-tabular">
+                <span class="pf-time-readout" data-workbench-time>{{ formatStamp(currentMs) }}</span>
+                <span class="pf-time-sep">/</span>
+                <span class="pf-time-total">{{ formatStamp(currentSource.duration_ms || 0) }}</span>
+              </div>
+              <select v-model.number="playbackRate" class="pf-rate-select pf-tabular" aria-label="播放倍速">
+                <option v-for="rate in PLAYBACK_RATES" :key="rate" :value="rate">{{ rate.toFixed(rate % 1 === 0 ? 1 : 2) }}x</option>
+              </select>
+              <button type="button" class="btn btn-ghost btn-sm bili-player-icon-btn" :aria-label="muted ? '取消静音' : '静音'" title="静音 (M)" @click="toggleMute">
+                <Icon :name="muted ? 'volume-mute' : 'volume'" :size="15" />
+              </button>
+              <button type="button" class="btn btn-ghost btn-sm bili-player-icon-btn" :class="{ 'is-active': widescreen }" :aria-label="widescreen ? '退出宽屏' : '宽屏模式'" title="宽屏模式 (T)" data-workbench-widescreen @click="widescreen = !widescreen">
+                <Icon name="columns" :size="15" />
+              </button>
+              <button type="button" class="btn btn-ghost btn-sm bili-player-icon-btn" aria-label="快捷键帮助" title="快捷键 (?)" data-hotkey-help-btn @click="showHotkeyModal = true">
+                <Icon name="keyboard" :size="15" />
+              </button>
+              <button type="button" class="btn btn-ghost btn-sm bili-player-icon-btn" aria-label="全屏播放" title="全屏 (F)" @click="toggleFullscreen">
+                <Icon name="maximize" :size="15" />
+              </button>
+            </div>
+          </template>
+
+          <!-- B站式课程视频信息与快捷三连条（真实接口持久化） -->
           <div v-if="isCourse" class="bili-player-infobar" data-bili-player-infobar>
             <div class="bili-player-infobar__meta">
               <span class="bili-up-tag">UP</span>
@@ -785,10 +930,10 @@ onBeforeUnmount(() => {
               <span class="muted pf-tabular">· {{ danmuStream.items.value.length }} 条弹幕</span>
             </div>
             <div class="bili-player-infobar__actions">
-              <button type="button" class="bili-triple-btn" :class="{ 'is-active': courseLiked }" @click="courseLiked = !courseLiked">
+              <button type="button" class="bili-triple-btn" :class="{ 'is-active': courseLiked }" :disabled="reactionBusy" data-bili-triple-like @click="toggleCourseReaction('LIKE')">
                 <Icon name="heart" :size="14" /><span>{{ courseLiked ? '已点赞' : '点赞' }}</span>
               </button>
-              <button type="button" class="bili-triple-btn" :class="{ 'is-active': courseFavorited }" @click="courseFavorited = !courseFavorited">
+              <button type="button" class="bili-triple-btn" :class="{ 'is-active': courseFavorited }" :disabled="reactionBusy" data-bili-triple-fav @click="toggleCourseReaction('FAVORITE')">
                 <Icon name="bookmark" :size="14" /><span>{{ courseFavorited ? '已收藏' : '收藏' }}</span>
               </button>
               <button type="button" class="bili-triple-btn" @click="copyShareLink">
@@ -798,12 +943,56 @@ onBeforeUnmount(() => {
           </div>
         </article>
 
+        <!-- B站风可折叠弹幕列表抽屉（点击任意行跳播） -->
+        <section v-if="isCourse" class="bili-danmu-drawer" data-danmu-drawer>
+          <button
+            type="button"
+            class="bili-danmu-drawer__summary"
+            :aria-expanded="danmuDrawerOpen ? 'true' : 'false'"
+            data-danmu-drawer-toggle
+            @click="danmuDrawerOpen = !danmuDrawerOpen"
+          >
+            <span>弹幕列表（<span class="pf-tabular">{{ danmuStream.items.value.length }}</span> 条）</span>
+            <small class="muted">{{ danmuDrawerOpen ? '收起列表' : '展开按时间浏览' }}</small>
+          </button>
+          <div v-if="danmuDrawerOpen" class="bili-danmu-table" data-danmu-drawer-body>
+            <button
+              v-for="item in danmuStream.items.value.slice(0, 60)"
+              :key="`dr-${item.danmu_id}`"
+              type="button"
+              class="bili-danmu-table__row"
+              @click="seekTo(item.playback_ms)"
+            >
+              <time class="pf-tabular muted">{{ formatStamp(item.playback_ms) }}</time>
+              <span class="bili-danmu-table__text">{{ item.text }}</span>
+              <span v-if="isQuestionDanmu(item.text)" class="pf-badge pf-badge--accent">问</span>
+            </button>
+            <p v-if="!danmuStream.items.value.length" class="pf-empty-inline muted">暂无弹幕，可在播放器下方发射第一条。</p>
+          </div>
+        </section>
+
         <TimelineTrack
           :chapters="currentSource.chapters || []"
           :current-ms="currentMs"
           :duration-ms="currentSource.duration_ms || 0"
           @seek="seekTo"
         />
+
+        <section v-if="isCourse && relatedLocalCourses.length" class="bili-related-panel" data-related-courses>
+          <h4>相关推荐课程</h4>
+          <div class="bili-related-list">
+            <button
+              v-for="item in relatedLocalCourses"
+              :key="item.id"
+              type="button"
+              class="bili-related-item"
+              @click="selectSource(item.id)"
+            >
+              <span>{{ item.title }}</span>
+              <small class="muted pf-tabular">{{ formatStamp(item.duration_ms || 0) }}</small>
+            </button>
+          </div>
+        </section>
       </div>
 
       <!-- 右栏：标签页（结构化报告/原文问答 · 弹幕互动 · 证据核验 · 上传导入） -->
@@ -837,6 +1026,18 @@ onBeforeUnmount(() => {
             @retry="refreshTick++"
             @open-interview="openInterviewFromCard"
             @open-course="openCourse"
+          />
+
+          <KeyframeFilmstrip
+            v-if="isCourse && activeTab === 'keyframes'"
+            :video-id="currentSource.id"
+            :source-version="currentSource.source_version"
+            :token="token"
+            :demo-mode="demoMode"
+            :is-real="currentSource.isReal"
+            :chapters="currentSource.chapters || []"
+            :current-ms="currentMs"
+            @seek="seekTo"
           />
 
           <!-- 课程弹幕互动侧栏 Tab（点击任意弹幕跳播至对应秒数） -->
@@ -1109,6 +1310,26 @@ onBeforeUnmount(() => {
             :demo-mode="demoMode"
             @imported="emit('imported', $event)"
           />
+        </div>
+      </div>
+    </div>
+
+    <!-- 快捷键帮助弹层 (?) -->
+    <div v-if="showHotkeyModal" class="bili-hotkey-backdrop" role="dialog" aria-modal="true" aria-label="播放器快捷键帮助" data-hotkey-modal @click.self="showHotkeyModal = false">
+      <div class="bili-hotkey-card">
+        <div class="bili-comment-toolbar">
+          <h3><Icon name="keyboard" :size="16" />播放器快捷键</h3>
+          <button type="button" class="btn btn-ghost btn-sm" @click="showHotkeyModal = false">关闭</button>
+        </div>
+        <div class="bili-hotkey-grid">
+          <div class="bili-hotkey-row"><span>播放 / 暂停</span><kbd>Space</kbd></div>
+          <div class="bili-hotkey-row"><span>快进 / 后退 5s</span><kbd>← / →</kbd></div>
+          <div class="bili-hotkey-row"><span>宽屏切换</span><kbd>T</kbd></div>
+          <div class="bili-hotkey-row"><span>全屏切换</span><kbd>F</kbd></div>
+          <div class="bili-hotkey-row"><span>开关弹幕</span><kbd>D</kbd></div>
+          <div class="bili-hotkey-row"><span>静音切换</span><kbd>M</kbd></div>
+          <div class="bili-hotkey-row"><span>打开 / 关闭帮助</span><kbd>?</kbd></div>
+          <div class="bili-hotkey-row"><span>关闭弹层</span><kbd>Esc</kbd></div>
         </div>
       </div>
     </div>

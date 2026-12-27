@@ -27,11 +27,12 @@
   --brand-50: #fff0f4;
   --brand-200: #ffc2d4;
   --brand-500: #fb7299;
-  --brand-600: #e85c85;
+  --brand-btn-bg: #d43d6b;
+  --brand-600: #b8325c;
 
   --accent-warm: #00aeec;
   --accent-warm-soft: #e8f7fd;
-  --accent-warm-fg: #0082b3;
+  --accent-warm-fg: #006a94;
 
   --telemetry-dot: #10b981;
   --ok-100: #e8faf0;
@@ -48,24 +49,25 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --surface-0: #0f1115;
-  --surface-1: #17191e;
-  --surface-elevated: #1e2128;
-  --surface-2: #14161b;
-  --surface-3: #242830;
-  --surface-inset: #121419;
+  --surface-1: #181a20;
+  --surface-elevated: #21242d;
+  --surface-2: #21242d;
+  --surface-3: #2a2e39;
+  --surface-inset: #13151b;
 
   --text-strong: #f4f5f7;
   --text-body: #dcdfe4;
-  --text-muted: #9ea4ae;
-  --text-faint: #6d737d;
+  --text-muted: #a6adb8;
+  --text-faint: #848b98;
   --text-on-brand: #ffffff;
 
-  --border-1: #272b34;
-  --border-strong: #3a404d;
+  --border-1: #2a2e39;
+  --border-strong: #3d4352;
 
   --brand-50: #2e1620;
   --brand-200: #632842;
   --brand-500: #fb7299;
+  --brand-btn-bg: #e04d79;
   --brand-600: #ff8aad;
 
   --accent-warm: #00aeec;
@@ -120,13 +122,46 @@ body {
   gap: 8px;
 }
 
-.pf-brand-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 999px;
-  background: var(--brand-500);
-  box-shadow: 0 0 0 4px var(--ring-brand);
+.pf-brand-tv {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, var(--brand-500), var(--accent-warm));
+  color: var(--text-on-brand);
   flex-shrink: 0;
+}
+
+.pf-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-1);
+}
+
+.pf-tab {
+  border: 0;
+  border-radius: 7px;
+  padding: 6px 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pf-tab.is-active {
+  background: var(--surface-1);
+  color: var(--brand-600);
+  box-shadow: var(--shadow-card);
+}
+
+.is-tab-hidden {
+  display: none !important;
 }
 
 .pf-title {
@@ -256,7 +291,7 @@ body {
 }
 
 .pf-btn-brand {
-  background: var(--brand-500);
+  background: var(--brand-btn-bg);
   color: var(--text-on-brand);
 }
 
