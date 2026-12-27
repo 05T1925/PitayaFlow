@@ -1,4 +1,4 @@
-# Local credentials and runtime data
+# Local credentials and private runtime data
 .env
 .env.*
 !.env.example
@@ -7,11 +7,13 @@
 data/private/
 recordings/
 secrets/
+
+# Local drafts and generated artifacts (keep formal handoffs and test sources)
 .local/
 .artifacts/
 .cache/
 
-# Build and tool output
+# Build and tool output (retain lockfiles and public synthetic fixtures)
 node_modules/
 target/
 dist/
@@ -35,3 +37,9 @@ test-results/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Do not ignore .codex/skills, docs/handoffs, tests, evals, fixtures or lockfiles.
+# .gitignore does not remove files that are already tracked.
+
+# 真实面试录音只应存在于本地；仓库根目录的临时投递目录一律忽略（PF-LIVE-01）
+/test materials/

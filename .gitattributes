@@ -1,0 +1,2 @@
+# Keep frozen JSON test fixture out of CRLF conversion on Windows checkouts.
+services/backend/src/test/resources/review-bridge-frames.json -text
