@@ -55,6 +55,32 @@ public final class EvidenceVerificationService {
 
     private static final Pattern CHINESE_QUANTITY_PATTERN = Pattern.compile(
             "([零一二两三四五六七八九十百千万]+)\\s*(毫秒|秒|分钟|小时|百分比|%|次|个|条|台|节点|人|倍|核|天|周|月|年|位)");
+    private static final Pattern CHINESE_LARGE_PATTERN = Pattern.compile(
+            "([零一二两三四五六七八九十百]+[万亿])(?!(?:毫秒|秒|分钟|小时|百分比|%|次|个|条|台|节点|人|倍|核|天|周|月|年|位))");
+    private static final Pattern VERSION_PREFIX_PATTERN = Pattern.compile(
+            "(?:^|[^A-Za-z0-9])(?:[A-Za-z][A-Za-z0-9_+-]*(?:[\\s/]|v))$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TWO_WING_SPLIT_PATTERN = Pattern.compile(
+            "(?:[，,]\\s*而(?!是)|\\b(?:whereas|while)\\b)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TECH_ENTITY_PATTERN = Pattern.compile(
+            "(?:[A-Z]{2,}[A-Za-z0-9_+-]*|[A-Z][a-z]+[A-Z][A-Za-z0-9]*|\\b[A-Z][a-z]{2,}\\b)");
+    private static final Pattern ASCII_WORD_PATTERN = Pattern.compile("[A-Za-z][A-Za-z0-9_+-]{1,31}");
+    private static final Pattern CJK_RUN_PATTERN = Pattern.compile("[\\u4E00-\\u9FFF]+");
+    private static final Set<String> COMMON_UNITS_AND_STARTERS = Set.of(
+            "ms", "kb", "mb", "gb", "tb", "qps", "tps", "rps", "ops", "http", "https", "api", "url",
+            "cpu", "ram", "sql", "select", "insert", "update", "delete", "io", "id", "ip", "ok", "v1", "v2",
+            "the", "this", "that", "these", "those", "when", "after", "before", "during", "while", "since",
+            "only", "each", "every", "both", "most", "some", "many", "more", "less", "all", "any", "for",
+            "with", "from", "into", "over", "under", "using", "based", "given", "note", "audit", "system",
+            "service", "server", "client", "cache", "database", "query", "index", "order", "payment",
+            "user", "team", "pipeline", "gateway", "cluster", "candidate", "interview", "course", "leveled",
+            "regular", "local", "global", "batch", "async", "sync", "read", "write", "data", "log", "logs",
+            "error", "errors", "table", "tables", "node", "nodes", "task", "tasks", "worker", "workers");
+    private static final Set<String> STOP_CONTENT_TOKENS = Set.of(
+            "the", "and", "for", "with", "from", "this", "that", "into", "over", "when", "then", "also",
+            "only", "each", "every", "are", "was", "were", "has", "have", "had", "not", "but", "can", "will",
+            "系统", "通过", "使用", "采用", "进行", "可以", "能够", "已经", "同时", "并且", "而且", "以及",
+            "或者", "其中", "主要", "负责", "完成", "支持", "实现", "处理", "提升", "降低", "需要", "如果",
+            "因为", "所以", "但是", "没有", "不是", "不会", "不能", "我们", "他们", "候选", "选人", "团队");
     private static final Set<String> GENERIC_CLASSIFIERS = Set.of("个", "次", "条", "台", "倍", "位");
     private static final Pattern FOLLOWING_CJK_HEAD = Pattern.compile("^\\s*([\\u4E00-\\u9FFF]{2})");
 
@@ -85,7 +111,9 @@ public final class EvidenceVerificationService {
             List<String> defaultNeutralCompounds = List.of(
                     "未来", "无状态", "非阻塞", "不仅", "不但", "不过", "不断", "不止", "不错",
                     "无论", "无疑", "不同", "不可变", "无穷", "无限", "无锁", "无缝",
-                    "不少", "不难", "不乏", "淹没", "吞没", "埋没", "沉没");
+                    "不少", "不难", "不乏", "淹没", "吞没", "埋没", "沉没",
+                    "未落盘", "未同步", "未送达", "未持久化", "未消费", "未确认", "未命中",
+                    "不可用", "不可达", "不可或缺", "不稳定");
             List<String> defaultContrastPivots = List.of(
                     "但是", "不过", "可是", "然而", "而是", "但", "however", "instead", "but", "yet");
             List<String> defaultConditionalEn = List.of(
@@ -94,7 +122,9 @@ public final class EvidenceVerificationService {
             List<String> defaultConditionalZh = List.of(
                     "如果", "假如", "假设", "要是", "倘若", "若以后", "若未来", "未来可能",
                     "以后可能", "以后上", "打算以后", "计划以后", "准备以后", "还没来得及",
-                    "是否", "能不能", "要不要", "是不是", "吗？", "吗?");
+                    "是否", "能不能", "要不要", "是不是", "吗？", "吗?",
+                    "计划把", "计划将", "计划在", "计划从", "计划引入", "计划采用", "计划提升",
+                    "计划迁移", "打算把", "打算将", "拟于", "未来将", "当未来");
             List<AntonymPair> defaultAntonyms = List.of(
                     new AntonymPair("sync_async", List.of("同步", "synchronous", "sync"), List.of("异步", "asynchronous", "async")),
                     new AntonymPair("serial_parallel", List.of("串行", "顺序执行", "serial", "sequential"), List.of("并行", "并发执行", "parallel", "concurrent")),
@@ -116,9 +146,18 @@ public final class EvidenceVerificationService {
                     new AntonymPair("public_private", List.of("公开", "公共", "public"), List.of("私有", "私密", "private")),
                     new AntonymPair("optimistic_pessimistic", List.of("乐观锁", "optimistic lock"), List.of("悲观锁", "pessimistic lock")),
                     new AntonymPair("fault_tolerance", List.of("熔断", "降级", "circuit breaker", "fallback", "degrade"),
-                            List.of("无限重试", "无限同步重试", "unbounded retry", "infinite retry")));
+                            List.of("无限重试", "无限同步重试", "unbounded retry", "infinite retry")),
+                    new AntonymPair("ownership_attribution",
+                            List.of("另一位同事主导", "其他同事主导", "他人主导", "别人主导", "并非由我主导",
+                                    "led by another colleague", "owned by another teammate"),
+                            List.of("独自完成", "独立完成", "单独完成", "一人完成", "全部由其主导",
+                                    "completed alone", "solely completed")),
+                    new AntonymPair("quantifier_frequency",
+                            List.of("每次", "每条", "每一次", "every time", "on every"),
+                            List.of("仅在首次", "仅在第一次", "仅一次", "只生成一次", "只在首次",
+                                    "only once", "only on the first")));
             return new RuleSet(
-                    "evidence-rules-1-builtin",
+                    "evidence-rules-2-builtin",
                     false,
                     ALLOWED_SOURCE_TYPES,
                     Set.of("DANMU", "COMMENT"),
@@ -188,7 +227,7 @@ public final class EvidenceVerificationService {
             int insufficientCount,
             List<ClaimVerdict> verdicts) {}
 
-    private record MeasuredQuantity(double canonicalValue, String dimension, String rawText) {}
+    private record MeasuredQuantity(double canonicalValue, String dimension, String rawText, int start, int end) {}
 
     private record SentenceMatch(int quoteStart, int quoteEnd, int sentenceStart, int sentenceEnd) {}
 
@@ -300,13 +339,6 @@ public final class EvidenceVerificationService {
         String assertion = claim.assertion().trim();
 
         // Deterministic rules run BEFORE consulting any model verdict.
-        if (isConditionalOrQuestion(evidenceSentence) && !isConditionalOrQuestion(assertion)) {
-            return new Evaluation(
-                    new ClaimVerdict(claimId, STATUS_CONTRADICTED, "CONDITIONAL_TO_FACT", boundary,
-                            segment.startMs(), sourceType),
-                    true, completeBoundary);
-        }
-
         if (hasNumericMismatch(evidenceSentence, assertion)) {
             return new Evaluation(
                     new ClaimVerdict(claimId, STATUS_CONTRADICTED, "NUMERIC_MISMATCH", boundary,
@@ -328,6 +360,13 @@ public final class EvidenceVerificationService {
                     true, true);
         }
 
+        if (isConditionalOrQuestion(evidenceSentence) && !isConditionalOrQuestion(assertion)) {
+            return new Evaluation(
+                    new ClaimVerdict(claimId, STATUS_CONTRADICTED, "CONDITIONAL_TO_FACT", boundary,
+                            segment.startMs(), sourceType),
+                    true, completeBoundary);
+        }
+
         if (hasPolarityReversal(evidenceSentence, assertion)) {
             return new Evaluation(
                     new ClaimVerdict(claimId, STATUS_CONTRADICTED, "POLARITY_REVERSAL", boundary,
@@ -340,6 +379,13 @@ public final class EvidenceVerificationService {
                     new ClaimVerdict(claimId, STATUS_INSUFFICIENT, "PARTIAL_BOUNDARY", BOUNDARY_PARTIAL,
                             segment.startMs(), sourceType),
                     true, false);
+        }
+
+        if (hasUngroundedTechEntity(evidenceSentence, assertion)) {
+            return new Evaluation(
+                    new ClaimVerdict(claimId, STATUS_INSUFFICIENT, "UNGROUNDED_ENTITY", boundary,
+                            segment.startMs(), sourceType),
+                    true, true);
         }
 
         String modelVerdict = claim.modelVerdict() == null
@@ -387,7 +433,7 @@ public final class EvidenceVerificationService {
         }
         try {
             JsonNode root = mapper.readTree(Files.readString(rulesFile, StandardCharsets.UTF_8));
-            String version = root.path("version").asText("evidence-rules-1");
+            String version = root.path("version").asText("evidence-rules-2");
             Set<String> allowed = readUpperSet(root.path("allowed_source_types"));
             Set<String> forbidden = readUpperSet(root.path("forbidden_source_types"));
             List<String> enNegations = readStringList(root.path("en_negations"));
@@ -584,6 +630,94 @@ public final class EvidenceVerificationService {
         return result;
     }
 
+    private static Set<String> extractContentTokens(String text) {
+        Set<String> tokens = new LinkedHashSet<>();
+        if (text == null || text.isBlank()) return tokens;
+        Matcher ascii = ASCII_WORD_PATTERN.matcher(text);
+        while (ascii.find()) {
+            String w = ascii.group(0).toLowerCase(Locale.ROOT);
+            if (!STOP_CONTENT_TOKENS.contains(w) && !isAllDigits(w)) {
+                tokens.add(w);
+            }
+        }
+        Matcher cjk = CJK_RUN_PATTERN.matcher(text);
+        while (cjk.find()) {
+            String run = cjk.group(0);
+            if (run.length() == 2) {
+                if (!STOP_CONTENT_TOKENS.contains(run)) tokens.add(run);
+            } else {
+                for (int i = 0; i + 1 < run.length(); i++) {
+                    String bg = run.substring(i, i + 2);
+                    if (!STOP_CONTENT_TOKENS.contains(bg)) tokens.add(bg);
+                }
+            }
+        }
+        return tokens;
+    }
+
+    private static boolean isAllDigits(String s) {
+        if (s.isEmpty()) return false;
+        for (int i = 0; i < s.length(); i++) {
+            if (!Character.isDigit(s.charAt(i))) return false;
+        }
+        return true;
+    }
+
+    private static Set<String> extractAsciiInitialisms(String text) {
+        List<String> words = new ArrayList<>();
+        if (text != null) {
+            Matcher m = ASCII_WORD_PATTERN.matcher(text);
+            while (m.find()) words.add(m.group(0));
+        }
+        Set<String> acronyms = new LinkedHashSet<>();
+        for (int i = 0; i < words.size(); i++) {
+            StringBuilder acc = new StringBuilder();
+            acc.append(Character.toLowerCase(words.get(i).charAt(0)));
+            for (int j = i + 1; j < Math.min(words.size(), i + 5); j++) {
+                acc.append(Character.toLowerCase(words.get(j).charAt(0)));
+                acronyms.add(acc.toString());
+            }
+        }
+        return acronyms;
+    }
+
+    private static double sentenceContentOverlap(String evidence, String assertion) {
+        Set<String> claimTokens = extractContentTokens(assertion);
+        if (claimTokens.isEmpty()) return 1.0;
+        Set<String> evTokens = extractContentTokens(evidence);
+        Set<String> evAcronyms = extractAsciiInitialisms(evidence);
+        Set<String> clAcronyms = extractAsciiInitialisms(assertion);
+        int matched = 0;
+        for (String tok : claimTokens) {
+            if (evTokens.contains(tok) || evAcronyms.contains(tok)
+                    || (tok.length() >= 2 && clAcronyms.contains(tok) && evTokens.contains(tok))) {
+                matched++;
+            } else if (isAsciiToken(tok) && evTokens.stream().anyMatch(
+                    ev -> isAsciiToken(ev) && ev.length() >= 3 && (tok.contains(ev) || ev.contains(tok)))) {
+                matched++;
+            }
+        }
+        return (double) matched / claimTokens.size();
+    }
+
+    private static boolean sharesAnyToken(Set<String> left, Set<String> right) {
+        for (String tok : left) {
+            if (right.contains(tok)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isQuantityContextAnchored(
+            String evidence, MeasuredQuantity sq, String assertion, MeasuredQuantity cq) {
+        if ("BARE".equals(cq.dimension()) || extractContentTokens(assertion).size() <= 4) return true;
+        String srcWin = evidence.substring(Math.max(0, sq.start() - 14), Math.min(evidence.length(), sq.end() + 14));
+        String clWin = assertion.substring(Math.max(0, cq.start() - 14), Math.min(assertion.length(), cq.end() + 14));
+        if (sharesAnyToken(extractContentTokens(srcWin), extractContentTokens(clWin))) {
+            return true;
+        }
+        return sentenceContentOverlap(evidence, assertion) >= 0.45;
+    }
+
     private static boolean hasNumericMismatch(String evidence, String assertion) {
         List<MeasuredQuantity> src = extractQuantities(evidence);
         List<MeasuredQuantity> claim = extractQuantities(assertion);
@@ -595,7 +729,9 @@ public final class EvidenceVerificationService {
                     .toList();
             if (!sameDim.isEmpty()) {
                 boolean matched = sameDim.stream().anyMatch(sq -> approximatelyEqual(sq.canonicalValue(), cq.canonicalValue()));
-                if (!matched) return true;
+                if (!matched && sameDim.stream().anyMatch(sq -> isQuantityContextAnchored(evidence, sq, assertion, cq))) {
+                    return true;
+                }
             }
         }
         return false;
@@ -603,17 +739,75 @@ public final class EvidenceVerificationService {
 
     private static boolean hasUngroundedNumeric(String evidence, String assertion) {
         List<MeasuredQuantity> source = extractQuantities(evidence);
-        for (MeasuredQuantity claim : extractQuantities(assertion)) {
-            if (!"BARE".equals(claim.dimension())
-                    && source.stream().noneMatch(item -> item.dimension().equals(claim.dimension()))) {
+        for (MeasuredQuantity cq : extractQuantities(assertion)) {
+            if ("BARE".equals(cq.dimension())) continue;
+            List<MeasuredQuantity> sameDim = source.stream()
+                    .filter(sq -> sq.dimension().equals(cq.dimension()))
+                    .toList();
+            if (sameDim.isEmpty()) {
+                return true;
+            }
+            boolean matched = sameDim.stream().anyMatch(sq -> approximatelyEqual(sq.canonicalValue(), cq.canonicalValue()));
+            if (!matched && sameDim.stream().noneMatch(sq -> isQuantityContextAnchored(evidence, sq, assertion, cq))) {
                 return true;
             }
         }
         return false;
     }
 
+    private static String routeTwoWingEvidence(String evidence, String assertion) {
+        if (TWO_WING_SPLIT_PATTERN.matcher(assertion).find()) return evidence;
+        Matcher m = TWO_WING_SPLIT_PATTERN.matcher(evidence);
+        if (!m.find()) return evidence;
+        String left = evidence.substring(0, m.start()).trim();
+        String right = evidence.substring(m.end()).trim();
+        if (left.isEmpty() || right.isEmpty()) return evidence;
+
+        String leftHead = left.substring(0, Math.min(28, left.length()));
+        String rightHead = right.substring(0, Math.min(28, right.length()));
+        Set<String> leftTokens = new LinkedHashSet<>(extractContentTokens(leftHead));
+        leftTokens.addAll(extractAsciiInitialisms(leftHead));
+        Set<String> rightTokens = new LinkedHashSet<>(extractContentTokens(rightHead));
+        rightTokens.addAll(extractAsciiInitialisms(rightHead));
+
+        Set<String> leftOnly = new LinkedHashSet<>(leftTokens);
+        leftOnly.removeAll(rightTokens);
+        Set<String> rightOnly = new LinkedHashSet<>(rightTokens);
+        rightOnly.removeAll(leftTokens);
+
+        Set<String> claimTokens = new LinkedHashSet<>(extractContentTokens(assertion));
+        claimTokens.addAll(extractAsciiInitialisms(assertion));
+
+        boolean leftHit = leftOnly.stream().anyMatch(t -> isAsciiToken(t) && t.length() >= 2 && claimTokens.contains(t));
+        boolean rightHit = rightOnly.stream().anyMatch(t -> isAsciiToken(t) && t.length() >= 2 && claimTokens.contains(t));
+        if (leftHit && !rightHit) return left;
+        if (rightHit && !leftHit) return right;
+        return evidence;
+    }
+
+    private static boolean hasUngroundedTechEntity(String evidence, String assertion) {
+        Set<String> claimTokens = extractContentTokens(assertion);
+        if (claimTokens.size() < 8) return false;
+        if (sentenceContentOverlap(evidence, assertion) >= 0.36) return false;
+        String evLower = evidence.toLowerCase(Locale.ROOT);
+        Set<String> evAcronyms = extractAsciiInitialisms(evidence);
+        Matcher m = TECH_ENTITY_PATTERN.matcher(assertion);
+        while (m.find()) {
+            String ent = m.group(0);
+            String low = ent.toLowerCase(Locale.ROOT);
+            if (COMMON_UNITS_AND_STARTERS.contains(low)) continue;
+            if (evLower.contains(low) || evAcronyms.contains(low)) continue;
+            if (m.start() == 0 && Character.isUpperCase(ent.charAt(0)) && ent.substring(1).equals(low.substring(1))) {
+                continue;
+            }
+            return true;
+        }
+        return false;
+    }
+
     private boolean hasPolarityReversal(String evidence, String assertion) {
-        String[] evidenceParts = contrastParts(evidence);
+        String routed = routeTwoWingEvidence(evidence, assertion);
+        String[] evidenceParts = contrastParts(routed);
         String[] assertionParts = contrastParts(assertion);
         if (evidenceParts != null && assertionParts != null) {
             boolean beforeConflict = hasNegation(evidenceParts[0]) != hasNegation(assertionParts[0]);
@@ -624,7 +818,28 @@ public final class EvidenceVerificationService {
             String selected = selectRelevantContrastPart(evidenceParts, assertion);
             return hasNegation(selected) != hasNegation(assertion);
         }
-        return hasNegation(evidence) != hasNegation(assertion);
+        boolean evNeg = hasNegation(routed);
+        boolean clNeg = hasNegation(assertion);
+        if (evNeg && !clNeg) {
+            String[] rawClauses = routed.split("[，,]");
+            List<String> posClauses = new ArrayList<>();
+            List<String> negClauses = new ArrayList<>();
+            for (String raw : rawClauses) {
+                String c = raw.trim();
+                if (c.isEmpty()) continue;
+                if (hasNegation(c)) negClauses.add(c);
+                else posClauses.add(c);
+            }
+            if (!posClauses.isEmpty() && !negClauses.isEmpty()) {
+                Set<String> claimToks = extractContentTokens(assertion);
+                boolean posOverlap = posClauses.stream().anyMatch(c -> sharesAnyToken(claimToks, extractContentTokens(c)));
+                boolean negOverlap = negClauses.stream().anyMatch(c -> sharesAnyToken(claimToks, extractContentTokens(c)));
+                if (posOverlap && !negOverlap) {
+                    return false;
+                }
+            }
+        }
+        return evNeg != clNeg;
     }
 
     private String[] contrastParts(String text) {
@@ -720,13 +935,22 @@ public final class EvidenceVerificationService {
                     dimension = "BYTES";
                 }
                 case "%", "百分比" -> dimension = "PERCENT";
-                case "" -> dimension = "BARE";
+                case "" -> {
+                    String prefix = text.substring(0, matcher.start());
+                    if (VERSION_PREFIX_PATTERN.matcher(prefix).find()) {
+                        continue;
+                    }
+                    dimension = "BARE";
+                }
                 default -> dimension = classifierDimension(normalizedUnit, text, matcher.end());
             }
-            result.add(new MeasuredQuantity(canonical, dimension, matcher.group(0)));
+            result.add(new MeasuredQuantity(canonical, dimension, matcher.group(0), matcher.start(), matcher.end()));
         }
         Matcher zhMatcher = CHINESE_QUANTITY_PATTERN.matcher(text);
         while (zhMatcher.find()) {
+            if (zhMatcher.start() > 0 && text.charAt(zhMatcher.start() - 1) == '第') {
+                continue;
+            }
             double number = parseChineseNumber(zhMatcher.group(1));
             if (number <= 0) continue;
             String normalizedUnit = zhMatcher.group(2).toLowerCase(Locale.ROOT);
@@ -739,7 +963,17 @@ public final class EvidenceVerificationService {
                 case "%", "百分比" -> "PERCENT";
                 default -> classifierDimension(normalizedUnit, text, zhMatcher.end());
             };
-            result.add(new MeasuredQuantity(canonical, dimension, zhMatcher.group(0)));
+            result.add(new MeasuredQuantity(canonical, dimension, zhMatcher.group(0), zhMatcher.start(), zhMatcher.end()));
+        }
+        Matcher largeMatcher = CHINESE_LARGE_PATTERN.matcher(text);
+        while (largeMatcher.find()) {
+            if (largeMatcher.start() > 0 && text.charAt(largeMatcher.start() - 1) == '第') {
+                continue;
+            }
+            double number = parseChineseNumber(largeMatcher.group(1));
+            if (number <= 0) continue;
+            result.add(new MeasuredQuantity(number, "CHINESE_LARGE", largeMatcher.group(0),
+                    largeMatcher.start(), largeMatcher.end()));
         }
         return result;
     }
@@ -783,12 +1017,13 @@ public final class EvidenceVerificationService {
                 case '百' -> 100;
                 case '千' -> 1_000;
                 case '万' -> 10_000;
+                case '亿' -> 100_000_000;
                 default -> 0;
             };
             if (unit == 0) return -1;
-            if (unit == 10_000) {
+            if (unit == 10_000 || unit == 100_000_000) {
                 section = (section + current) == 0 ? 1 : (section + current);
-                total += section * 10_000L;
+                total += section * unit;
                 section = 0;
                 current = 0;
             } else {
@@ -816,8 +1051,9 @@ public final class EvidenceVerificationService {
     }
 
     private boolean hasAntonymConflict(String evidence, String assertion) {
+        String routed = routeTwoWingEvidence(evidence, assertion);
         for (AntonymPair pair : rules.antonymPairs()) {
-            int srcSide = detectSideMask(evidence, pair);
+            int srcSide = detectSideMask(routed, pair);
             int claimSide = detectSideMask(assertion, pair);
             // Conflict only when evidence commits to one side and assertion commits to the opposite side.
             if ((srcSide == 1 && claimSide == 2) || (srcSide == 2 && claimSide == 1)) {

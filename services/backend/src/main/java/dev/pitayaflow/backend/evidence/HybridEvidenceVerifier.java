@@ -167,7 +167,9 @@ public final class HybridEvidenceVerifier {
         for (int i = 0; i < baseline.verdicts().size(); i++) {
             ClaimVerdict verdict = baseline.verdicts().get(i);
             boolean eligible = BOUNDARY_COMPLETE.equals(verdict.boundary())
-                    && (STATUS_SUPPORTED.equals(verdict.status()) || "UNGROUNDED_NUMERIC".equals(verdict.reasonCode()));
+                    && (STATUS_SUPPORTED.equals(verdict.status())
+                            || "UNGROUNDED_NUMERIC".equals(verdict.reasonCode())
+                            || "UNGROUNDED_ENTITY".equals(verdict.reasonCode()));
             if (!eligible) continue;
             ClaimAssertion claim = claims.get(i);
             Candidate next = new Candidate(i, verdict.claimId(), claim.segmentId().trim(), claim.assertion(), claim.quote());

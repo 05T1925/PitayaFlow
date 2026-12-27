@@ -1,5 +1,5 @@
 {
-  "version": "evidence-rules-1",
+  "version": "evidence-rules-2",
   "allowed_source_types": ["ASR", "OCR", "ASR+OCR", "MATERIAL"],
   "forbidden_source_types": ["DANMU", "COMMENT"],
   "en_negations": [
@@ -15,7 +15,9 @@
   "neutral_compounds": [
     "未来", "无状态", "非阻塞", "不仅", "不但", "不过", "不断", "不止", "不错",
     "无论", "无疑", "不同", "不可变", "无穷", "无限", "无锁", "无缝",
-    "不少", "不难", "不乏", "淹没", "吞没", "埋没", "沉没"
+    "不少", "不难", "不乏", "淹没", "吞没", "埋没", "沉没",
+    "未落盘", "未同步", "未送达", "未持久化", "未消费", "未确认", "未命中",
+    "不可用", "不可达", "不可或缺", "不稳定"
   ],
   "contrast_pivots": [
     "但是", "不过", "可是", "然而", "而是", "但", "however", "instead", "but", "yet"
@@ -27,7 +29,9 @@
   "conditional_zh": [
     "如果", "假如", "假设", "要是", "倘若", "若以后", "若未来", "未来可能",
     "以后可能", "以后上", "打算以后", "计划以后", "准备以后", "还没来得及",
-    "是否", "能不能", "要不要", "是不是", "吗？", "吗?"
+    "是否", "能不能", "要不要", "是不是", "吗？", "吗?",
+    "计划把", "计划将", "计划在", "计划从", "计划引入", "计划采用", "计划提升",
+    "计划迁移", "打算把", "打算将", "拟于", "未来将", "当未来"
   ],
   "antonym_pairs": [
     {
@@ -104,6 +108,16 @@
       "name": "fault_tolerance",
       "left": ["熔断", "降级", "circuit breaker", "fallback", "degrade"],
       "right": ["无限重试", "无限同步重试", "unbounded retry", "infinite retry"]
+    },
+    {
+      "name": "ownership_attribution",
+      "left": ["另一位同事主导", "其他同事主导", "他人主导", "别人主导", "并非由我主导", "led by another colleague", "owned by another teammate"],
+      "right": ["独自完成", "独立完成", "单独完成", "一人完成", "全部由其主导", "completed alone", "solely completed"]
+    },
+    {
+      "name": "quantifier_frequency",
+      "left": ["每次", "每条", "每一次", "every time", "on every"],
+      "right": ["仅在首次", "仅在第一次", "仅一次", "只生成一次", "只在首次", "only once", "only on the first"]
     }
   ]
 }
