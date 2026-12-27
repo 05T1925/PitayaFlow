@@ -4,7 +4,72 @@
  */
 
 export const TOOL_FAILURE_LIMIT_CODE = 'TOOL_FAILURE_LIMIT'
+export const PARAM_CORRECTION_EXHAUSTED_CODE = 'PARAM_CORRECTION_EXHAUSTED'
+export const FAILURE_CLASSES = Object.freeze({
+  PARAM_CORRECTION: 'PARAM_CORRECTION',
+  EXECUTION_FAILURE: 'EXECUTION_FAILURE',
+  POLICY_DENIAL: 'POLICY_DENIAL',
+  CANCELLED: 'CANCELLED',
+})
 export const EVIDENCE_REFERENCE_PROJECTION = 'EVIDENCE_REFERENCE_V1'
+
+/**
+ * @typedef {'PARAM_CORRECTION' | 'EXECUTION_FAILURE' | 'POLICY_DENIAL' | 'CANCELLED'} FailureClass
+ * @typedef {{
+ *   failures?: Record<string, number>,
+ *   event_seq?: number,
+ *   batch_id?: string | number | null,
+ *   attempt_id?: string | null,
+ *   tool_name?: string,
+ *   param_correction_count?: number,
+ * }} InitialCircuitSnapshot
+ * @typedef {{
+ *   event_seq?: number,
+ *   batch_id?: string | number | null,
+ *   attempt_id?: string | null,
+ *   failure_class?: FailureClass,
+ * }} DispatchMetadata
+ * @typedef {{
+ *   max_consecutive_failures: number,
+ *   max_param_corrections: number,
+ *   failures: Readonly<Record<string, number>>,
+ *   tripped_tools: readonly string[],
+ *   batch_id: string | number | null,
+ *   attempt_id: string | null,
+ *   event_seq: number,
+ *   failure_class: string | null,
+ *   param_correction_count: number,
+ * }} CircuitSnapshot
+ * @typedef {{
+ *   tool_name: string,
+ *   consecutive_failures: number,
+ *   param_correction_count: number,
+ *   failure_class: string | null,
+ *   event_seq: number,
+ *   tripped: boolean,
+ *   exhausted?: boolean,
+ * }} CircuitTransition
+ */
+/**
+ * @template [T=unknown]
+ * @typedef {{
+ *   admitted: boolean,
+ *   handler_executed: boolean,
+ *   ok?: boolean,
+ *   tool_name: string,
+ *   code?: string,
+ *   result?: T,
+ *   error?: unknown,
+ *   correction_exhausted?: boolean,
+ *   retryable?: boolean,
+ *   message?: string,
+ *   consecutive_failures: number,
+ *   param_correction_count?: number,
+ *   failure_class?: string | null,
+ *   tripped?: boolean,
+ *   circuit_snapshot: Readonly<CircuitSnapshot>,
+ * }} DispatchOutcome
+ */
 
 /**
  * Create a per-tool consecutive failure circuit breaker usable across serial,
@@ -12,7 +77,10 @@ export const EVIDENCE_REFERENCE_PROJECTION = 'EVIDENCE_REFERENCE_V1'
  *
  * @param {{
  *   maxConsecutiveFailures?: number,
- *   initialFailures?: Record<string, number> | { failures?: Record<string, number> },
+ *   initialFailures?: Record<string, number> | InitialCircuitSnapshot | null,
+ *   maxParamCorrections?: number,
+ *   batchId?: string | number | null,
+ *   attemptId?: string | null,
  * }} [options]
  */
 export function createToolCircuit(options = {}) {
@@ -20,15 +88,39 @@ export function createToolCircuit(options = {}) {
   if (!Number.isInteger(maxConsecutiveFailures) || maxConsecutiveFailures < 1) {
     throw new TypeError('maxConsecutiveFailures must be a positive integer')
   }
+  const maxParamCorrections = options.maxParamCorrections ?? 5
+  if (!Number.isInteger(maxParamCorrections) || maxParamCorrections < 1) {
+    throw new TypeError('maxParamCorrections must be a positive integer')
+  }
 
   /** @type {Map<string, number>} */
   const consecutiveFailures = new Map()
-  const initial = options.initialFailures && typeof options.initialFailures === 'object'
-    ? ('failures' in options.initialFailures ? options.initialFailures.failures : options.initialFailures)
+  /** @type {Map<string, number>} */
+  const paramCorrectionCounts = new Map()
+  /** @type {Map<string, string>} */
+  const failureClasses = new Map()
+  const rawInit = options.initialFailures && typeof options.initialFailures === 'object'
+    ? /** @type {Record<string, unknown>} */ (options.initialFailures)
     : null
+  let eventSeq = rawInit && typeof rawInit.event_seq === 'number' && Number.isSafeInteger(rawInit.event_seq)
+    ? rawInit.event_seq
+    : 0
+  /** @type {string | number | null} */
+  let batchId = options.batchId ?? (rawInit && (typeof rawInit.batch_id === 'string' || typeof rawInit.batch_id === 'number') ? rawInit.batch_id : null)
+  /** @type {string | null} */
+  let attemptId = options.attemptId ?? (rawInit && typeof rawInit.attempt_id === 'string' ? rawInit.attempt_id : null)
+  const initial = rawInit
+    ? ('failures' in rawInit && rawInit.failures && typeof rawInit.failures === 'object'
+        ? /** @type {Record<string, unknown>} */ (rawInit.failures)
+        : rawInit)
+    : null
+  if (rawInit && typeof rawInit.tool_name === 'string' && typeof rawInit.param_correction_count === 'number'
+      && Number.isInteger(rawInit.param_correction_count) && rawInit.param_correction_count >= 0) {
+    paramCorrectionCounts.set(rawInit.tool_name.trim(), rawInit.param_correction_count)
+  }
   if (initial && typeof initial === 'object') {
     for (const [toolName, count] of Object.entries(initial)) {
-      if (typeof toolName === 'string' && toolName.trim() && Number.isInteger(count) && count > 0) {
+      if (typeof toolName === 'string' && toolName.trim() && typeof count === 'number' && Number.isInteger(count) && count > 0) {
         consecutiveFailures.set(toolName.trim(), count)
       }
     }
@@ -50,6 +142,33 @@ export function createToolCircuit(options = {}) {
   /** @param {string} toolName */
   function isTripped(toolName) {
     return failuresOf(toolName) >= maxConsecutiveFailures
+  }
+
+  function nextEventSeq(candidate) {
+    if (candidate !== undefined && (!Number.isSafeInteger(candidate) || candidate <= eventSeq)) return null
+    eventSeq = candidate === undefined ? eventSeq + 1 : candidate
+    return eventSeq
+  }
+
+  function isStaleEvent(metadata) {
+    return metadata.event_seq !== undefined &&
+      (!Number.isSafeInteger(metadata.event_seq) || metadata.event_seq <= eventSeq)
+  }
+
+  function applyMetadata(metadata) {
+    if (isStaleEvent(metadata)) return
+    if (metadata.batch_id !== undefined) batchId = metadata.batch_id
+    if (metadata.attempt_id !== undefined) attemptId = metadata.attempt_id
+  }
+
+  function classifyFailure(value, explicitClass) {
+    if (Object.values(FAILURE_CLASSES).includes(explicitClass)) return explicitClass
+    const code = value !== null && typeof value === 'object' && typeof value.code === 'string'
+      ? value.code.toUpperCase() : ''
+    if (code === 'CANCELLED' || code === 'ABORT_ERR' || code === 'CLIENT_CANCELLED') return FAILURE_CLASSES.CANCELLED
+    if (code.includes('POLICY') || code.includes('SCOPE_DENIED') || code.includes('FORBIDDEN') || code.includes('UNAUTHORIZED')) return FAILURE_CLASSES.POLICY_DENIAL
+    if (code.includes('PARAM') || code.includes('SCHEMA') || code.includes('VALIDATION') || code.includes('MISSING_PARAMETER') || code.includes('INVALID_ARGUMENT') || code.includes('TYPE_ERROR') || code.includes('PAYLOAD_INVALID')) return FAILURE_CLASSES.PARAM_CORRECTION
+    return FAILURE_CLASSES.EXECUTION_FAILURE
   }
 
   /** @param {string} toolName */
@@ -74,24 +193,50 @@ export function createToolCircuit(options = {}) {
   }
 
   /** @param {string} toolName */
-  function recordSuccess(toolName) {
+  function recordSuccess(toolName, metadata = {}) {
     const name = normalizeToolName(toolName)
+    const seq = nextEventSeq(metadata.event_seq)
+    if (seq === null) return Object.freeze({ tool_name: name, consecutive_failures: failuresOf(name), param_correction_count: paramCorrectionCounts.get(name) ?? 0, failure_class: 'STALE_EVENT', tripped: isTripped(name), event_seq: eventSeq })
     consecutiveFailures.set(name, 0)
+    paramCorrectionCounts.set(name, 0)
+    failureClasses.delete(name)
     return Object.freeze({
       tool_name: name,
       consecutive_failures: 0,
+      param_correction_count: 0,
+      failure_class: null,
+      event_seq: seq,
       tripped: false,
     })
   }
 
-  /** @param {string} toolName */
-  function recordFailure(toolName) {
+  /**
+   * @param {string} toolName
+   * @param {string} [failureClass]
+   * @param {DispatchMetadata} [metadata]
+   * @returns {Readonly<CircuitTransition>}
+   */
+  function recordFailure(toolName, failureClass = FAILURE_CLASSES.EXECUTION_FAILURE, metadata = {}) {
     const name = normalizeToolName(toolName)
+    const seq = nextEventSeq(metadata.event_seq)
+    if (seq === null) return Object.freeze({ tool_name: name, consecutive_failures: failuresOf(name), param_correction_count: paramCorrectionCounts.get(name) ?? 0, failure_class: 'STALE_EVENT', tripped: isTripped(name), event_seq: eventSeq })
+    failureClasses.set(name, failureClass)
+    if (failureClass === FAILURE_CLASSES.PARAM_CORRECTION) {
+      const corrections = (paramCorrectionCounts.get(name) ?? 0) + 1
+      paramCorrectionCounts.set(name, corrections)
+      return Object.freeze({ tool_name: name, consecutive_failures: failuresOf(name), param_correction_count: corrections, failure_class: failureClass, tripped: false, exhausted: corrections >= maxParamCorrections, event_seq: seq })
+    }
+    if (failureClass === FAILURE_CLASSES.POLICY_DENIAL || failureClass === FAILURE_CLASSES.CANCELLED) {
+      return Object.freeze({ tool_name: name, consecutive_failures: failuresOf(name), param_correction_count: paramCorrectionCounts.get(name) ?? 0, failure_class: failureClass, tripped: false, event_seq: seq })
+    }
     const next = (consecutiveFailures.get(name) ?? 0) + 1
     consecutiveFailures.set(name, next)
     return Object.freeze({
       tool_name: name,
       consecutive_failures: next,
+      param_correction_count: paramCorrectionCounts.get(name) ?? 0,
+      failure_class: failureClass,
+      event_seq: seq,
       tripped: next >= maxConsecutiveFailures,
     })
   }
@@ -110,15 +255,26 @@ export function createToolCircuit(options = {}) {
    * @template T
    * @param {string} toolName
    * @param {() => Promise<T> | T} handler
-   * @returns {Promise<Readonly<
-   *   | { admitted: false, code: string, handler_executed: false, tool_name: string, consecutive_failures: number, circuit_snapshot: ReturnType<() => object> }
-   *   | { admitted: true, handler_executed: true, ok: boolean, tool_name: string, result?: Awaited<T>, code?: string, error?: unknown, consecutive_failures: number, tripped: boolean, circuit_snapshot: ReturnType<() => object> }
-   * >>}
+   * @param {DispatchMetadata} [metadata]
+   * @returns {Promise<Readonly<DispatchOutcome<Awaited<T>>>>}
    */
-  async function dispatch(toolName, handler) {
+  async function dispatch(toolName, handler, metadata = {}) {
     const name = normalizeToolName(toolName)
     if (typeof handler !== 'function') {
       throw new TypeError('handler must be a function')
+    }
+    if (isStaleEvent(metadata)) {
+      return Object.freeze({
+        admitted: false,
+        code: 'STALE_EVENT',
+        handler_executed: false,
+        tool_name: name,
+        consecutive_failures: failuresOf(name),
+        failure_class: 'STALE_EVENT',
+        param_correction_count: paramCorrectionCounts.get(name) ?? 0,
+        tripped: isTripped(name),
+        circuit_snapshot: snapshot(metadata),
+      })
     }
     const gate = admit(name)
     if (!gate.admitted) {
@@ -128,14 +284,21 @@ export function createToolCircuit(options = {}) {
         handler_executed: false,
         tool_name: name,
         consecutive_failures: gate.consecutive_failures,
-        circuit_snapshot: snapshot(),
+        circuit_snapshot: snapshot(metadata),
       })
     }
 
     try {
       const result = await handler()
       if (isErrorPayload(result)) {
-        const state = recordFailure(name)
+        const resultRecord = /** @type {Record<string, unknown>} */ (result)
+        const explicitClass = typeof resultRecord.failure_class === 'string' ? resultRecord.failure_class : undefined
+        const failureClass = classifyFailure(result, explicitClass)
+        const state = recordFailure(name, failureClass, metadata)
+        if (state.failure_class === 'STALE_EVENT') return Object.freeze({ admitted: true, handler_executed: true, ok: false, tool_name: name, result, code: 'STALE_EVENT', consecutive_failures: state.consecutive_failures, param_correction_count: state.param_correction_count, failure_class: state.failure_class, tripped: state.tripped, circuit_snapshot: snapshot(metadata) })
+        if (failureClass === FAILURE_CLASSES.PARAM_CORRECTION && state.exhausted === true) {
+          return Object.freeze({ admitted: true, handler_executed: true, ok: false, tool_name: name, result, code: PARAM_CORRECTION_EXHAUSTED_CODE, correction_exhausted: true, retryable: false, message: 'parameter correction limit exhausted', consecutive_failures: state.consecutive_failures, param_correction_count: state.param_correction_count, failure_class: failureClass, tripped: false, circuit_snapshot: snapshot(metadata) })
+        }
         return Object.freeze({
           admitted: true,
           handler_executed: true,
@@ -143,11 +306,27 @@ export function createToolCircuit(options = {}) {
           tool_name: name,
           result,
           consecutive_failures: state.consecutive_failures,
+          param_correction_count: state.param_correction_count,
+          failure_class: state.failure_class,
           tripped: state.tripped,
-          circuit_snapshot: snapshot(),
+          circuit_snapshot: snapshot(metadata),
         })
       }
-      recordSuccess(name)
+      const state = recordSuccess(name, metadata)
+      if (state.failure_class === 'STALE_EVENT') {
+        return Object.freeze({
+          admitted: false,
+          handler_executed: true,
+          ok: false,
+          tool_name: name,
+          code: 'STALE_EVENT',
+          consecutive_failures: state.consecutive_failures,
+          param_correction_count: state.param_correction_count,
+          failure_class: state.failure_class,
+          tripped: state.tripped,
+          circuit_snapshot: snapshot(metadata),
+        })
+      }
       return Object.freeze({
         admitted: true,
         handler_executed: true,
@@ -155,30 +334,42 @@ export function createToolCircuit(options = {}) {
         tool_name: name,
         result,
         consecutive_failures: 0,
+        param_correction_count: 0,
+        failure_class: null,
         tripped: false,
-        circuit_snapshot: snapshot(),
+        circuit_snapshot: snapshot(metadata),
       })
     } catch (error) {
-      const state = recordFailure(name)
+      const failureClass = classifyFailure(error, metadata.failure_class)
+      const state = recordFailure(name, failureClass, metadata)
       const code =
         error !== null && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
           ? error.code
           : 'TOOL_ERROR'
+      const exhausted = failureClass === FAILURE_CLASSES.PARAM_CORRECTION && state.exhausted === true
       return Object.freeze({
         admitted: true,
         handler_executed: true,
         ok: false,
         tool_name: name,
-        code,
+        code: exhausted ? PARAM_CORRECTION_EXHAUSTED_CODE : code,
+        ...(exhausted ? { correction_exhausted: true, retryable: false, message: 'parameter correction limit exhausted' } : {}),
         error,
         consecutive_failures: state.consecutive_failures,
+        param_correction_count: state.param_correction_count,
+        failure_class: state.failure_class,
         tripped: state.tripped,
-        circuit_snapshot: snapshot(),
+        circuit_snapshot: snapshot(metadata),
       })
     }
   }
 
-  function snapshot() {
+  /**
+   * @param {DispatchMetadata} [metadata]
+   * @returns {Readonly<CircuitSnapshot>}
+   */
+  function snapshot(metadata = {}) {
+    applyMetadata(metadata)
     /** @type {Record<string, number>} */
     const failures = {}
     /** @type {string[]} */
@@ -190,8 +381,14 @@ export function createToolCircuit(options = {}) {
     trippedTools.sort()
     return Object.freeze({
       max_consecutive_failures: maxConsecutiveFailures,
+      max_param_corrections: maxParamCorrections,
       failures: Object.freeze(failures),
       tripped_tools: Object.freeze(trippedTools),
+      batch_id: batchId,
+      attempt_id: attemptId,
+      event_seq: eventSeq,
+      failure_class: failureClasses.values().next().value ?? null,
+      param_correction_count: Math.max(0, ...paramCorrectionCounts.values()),
     })
   }
 

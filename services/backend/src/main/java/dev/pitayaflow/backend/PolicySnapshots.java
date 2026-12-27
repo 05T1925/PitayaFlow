@@ -13,6 +13,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -44,6 +45,7 @@ final class PolicySnapshots {
     private enum Execution {PLAIN,REVIEW,VIDEO_QA}
     private static final Map<String,Execution> EXECUTIONS=Map.of("PROBE",Execution.PLAIN,"AGENT",Execution.PLAIN,
             "REVIEW",Execution.REVIEW,"VIDEO_ASR",Execution.PLAIN,"VIDEO_QA",Execution.VIDEO_QA);
+    private static final long JS_SAFE_INTEGER_MAX=9_007_199_254_740_991L;
 
     PolicySnapshots(JdbcTemplate db,ObjectMapper mapper,@Value("${pf.agent.contracts-dir:packages/contracts}") String directory) {
         this.db=db;this.mapper=mapper;
@@ -104,6 +106,8 @@ final class PolicySnapshots {
         }
         String hash=hash(body);
         body.put("contentHash",hash);
+        String invalid=rules(mapper.valueToTree(body));
+        if(invalid!=null) throw new IllegalStateException(INVALID+": "+invalid);
         try {
             db.update("INSERT INTO pf_job_policy(job_id,snapshot_json,content_hash) VALUES(?,?,?)",jobId,mapper.writeValueAsString(body),hash);
         } catch(Exception failure) {
@@ -185,10 +189,31 @@ final class PolicySnapshots {
         catch(Exception failure) { throw new IllegalStateException("POLICY_SNAPSHOT_UNREADABLE",failure); }
     }
 
+    String validateSnapshotJson(String snapshotJson) {
+        try {
+            JsonNode snapshot=mapper.readTree(snapshotJson);
+            String contentHash=snapshot.path("contentHash").asText();
+            if(!contentHash.matches("[0-9a-f]{64}")) return "invalid contentHash";
+            if(!contentHash.equals(hash(snapshot))) return "content hash mismatch";
+            return rules(snapshot);
+        } catch(Exception failure) {
+            return "unreadable policy snapshot";
+        }
+    }
+
     /** Re-signs after a deadline change; the previous contentHash must no longer verify. */
     String finalizeSnapshot(String snapshotJson,Instant deadline,String reason) throws Exception {
         if(!windowReasons.contains(reason)) throw new IllegalArgumentException("invalid windowReason: "+reason);
-        JsonNode snapshot=mapper.readTree(snapshotJson);
+        JsonNode snapshot;
+        try { snapshot=mapper.readTree(snapshotJson); }
+        catch(Exception failure) { throw new IllegalArgumentException(INVALID, failure); }
+        if(snapshot==null||!snapshot.isObject()) throw new IllegalArgumentException(INVALID+": snapshot must be an object");
+        String currentHash=snapshot.path("contentHash").asText();
+        if(!currentHash.matches("[0-9a-f]{64}")||!currentHash.equals(hash(snapshot))) {
+            throw new IllegalArgumentException(INVALID+": content hash mismatch");
+        }
+        String structure=rules(snapshot);
+        if(structure!=null) throw new IllegalArgumentException(INVALID+": "+structure);
         Map<String,Object> body=toMap(snapshot);
         body.remove("contentHash");
         Instant accepted=Instant.parse(snapshot.path("acceptedAt").asText());
@@ -210,6 +235,8 @@ final class PolicySnapshots {
     }
 
     private String rules(JsonNode snapshot) {
+        String shape=validateShape(snapshot);
+        if(shape!=null) return shape;
         for(String path:pinnedVersions) {
             JsonNode node=snapshot;
             for(String key:path.split("\\.")) node=node.path(key);
@@ -225,7 +252,9 @@ final class PolicySnapshots {
         if(!initial.isAfter(accepted)) return "initialDeadline must be after acceptedAt";
         if(initial.toEpochMilli()-accepted.toEpochMilli()>initialDeadlineMaxMillis) return "initialDeadline exceeds acceptedAt+1200s";
         if(!effective.isAfter(accepted)) return "effectiveDeadline must be after acceptedAt";
-        long window=snapshot.path("business").path("reportWindowMillis").asLong(-1);
+        JsonNode reportWindow=snapshot.path("business").path("reportWindowMillis");
+        if(!isSafeInteger(reportWindow)) return "invalid business.reportWindowMillis";
+        long window=reportWindow.asLong();
         if(window<reportWindowMinMillis||window>reportWindowMaxMillis) return "reportWindowMillis out of range";
         if("FEEDBACK".equals(reason)) {
             if(effective.toEpochMilli()!=accepted.plusMillis(window).toEpochMilli()) return "FEEDBACK effectiveDeadline mismatch";
@@ -243,6 +272,77 @@ final class PolicySnapshots {
             if(!snapshot.path("model").path("provider").isTextual()||snapshot.path("model").path("provider").asText().isBlank())return "video-qa provider missing";
         }
         return null;
+    }
+
+    private String validateShape(JsonNode snapshot) {
+        if(snapshot==null||!snapshot.isObject()) return "snapshot must be an object";
+        Set<String> required=Set.of("schemaVersion","semanticsVersion","contentHash","acceptedAt","initialDeadline","effectiveDeadline","windowReason","foreground","timeouts","context","business","model");
+        for (String key : required) {
+            if (!snapshot.has(key)) {
+                return "missing field: " + key;
+            }
+        }
+        for(String key:List.of("schemaVersion","semanticsVersion","contentHash","acceptedAt","initialDeadline","effectiveDeadline","windowReason")) {
+            if(!snapshot.path(key).isTextual()) return "invalid field type: "+key;
+        }
+        for(String key:List.of("foreground","timeouts","context","business","model")) {
+            if(!snapshot.path(key).isObject()) return "invalid field type: "+key;
+        }
+        JsonNode foreground=snapshot.path("foreground");
+        String error=boundedInteger(foreground,"maxCalls",maxCallsMin,maxCallsMax);
+        if(error!=null) return "foreground."+error;
+        error=nonNegativeInteger(foreground,"tokenLimit"); if(error!=null) return "foreground."+error;
+        error=boundedInteger(foreground,"tokenReservation",1,1_000_000_000); if(error!=null) return "foreground."+error;
+        error=boundedInteger(foreground,"configuredTurns",1,100); if(error!=null) return "foreground."+error;
+        error=boundedInteger(foreground,"effectiveTurns",1,100); if(error!=null) return "foreground."+error;
+        error=boundedInteger(foreground,"consecutiveFailures",1,10); if(error!=null) return "foreground."+error;
+        JsonNode context=snapshot.path("context");
+        error=boundedInteger(context,"maxInputBytes",1024,4*1024*1024); if(error!=null) return "context."+error;
+        error=nonNegativeInteger(context,"maxHistoryBytes");
+        if(error!=null||context.path("maxHistoryBytes").asLong()>context.path("maxInputBytes").asLong()) return "context.maxHistoryBytes out of range";
+        error=boundedInteger(context,"recentMessages",0,1000); if(error!=null) return "context."+error;
+        error=boundedInteger(context,"recentBytes",0,4*1024*1024); if(error!=null) return "context."+error;
+        JsonNode timeouts=snapshot.path("timeouts");
+        for(String key:List.of("modelMillis","toolMillis","finalizeMillis","videoToolMillis","faqMillis","understandingMillis","emotionMillis","intentMillis")) {
+            error=boundedInteger(timeouts,key,1,2_147_483_647); if(error!=null) return "timeouts."+error;
+        }
+        for (String key : List.of("deterministicRouting", "emotionEnabled")) {
+            if (!timeouts.path(key).isBoolean()) {
+                return "timeouts." + key + " must be boolean";
+            }
+        }
+        JsonNode resources = snapshot.path("business").path("resources");
+        if (!resources.isObject()) {
+            return "invalid business.resources";
+        }
+        var resourceIterator = resources.fields();
+        while (resourceIterator.hasNext()) {
+            var item = resourceIterator.next();
+            if (!item.getValue().isTextual() || item.getValue().asText().isBlank()) {
+                return "invalid business.resources." + item.getKey();
+            }
+        }
+        for (String key : List.of("id", "name", "revision", "adapterVersion", "preparationRevision")) {
+            if (!snapshot.path("model").path(key).isTextual() || snapshot.path("model").path(key).asText().isBlank()) {
+                return "invalid model." + key;
+            }
+        }
+        return null;
+    }
+
+    private static String boundedInteger(JsonNode parent,String key,long min,long max) {
+        JsonNode value=parent.path(key);
+        return !isSafeInteger(value)||value.asLong()<min||value.asLong()>max ? key+" out of range" : null;
+    }
+
+    private static String nonNegativeInteger(JsonNode parent,String key) {
+        JsonNode value=parent.path(key);
+        return !isSafeInteger(value)||value.asLong()<0 ? key+" out of range" : null;
+    }
+
+    private static boolean isSafeInteger(JsonNode value) {
+        return value.isIntegralNumber() && value.canConvertToLong() && value.asLong() >= -JS_SAFE_INTEGER_MAX
+                && value.asLong() <= JS_SAFE_INTEGER_MAX;
     }
 
     private Map<String,Object> body(String operation,Instant accepted,Instant deadline) {

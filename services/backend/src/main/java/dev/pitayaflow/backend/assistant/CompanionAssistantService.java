@@ -45,6 +45,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -54,6 +55,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Multi-turn video & interview personal assistant with:
@@ -149,6 +151,7 @@ public final class CompanionAssistantService {
     @Nullable private final AttemptTraceService attemptTraces;
     @Nullable private final InterviewGapCourseLinkService courseLinks;
     @Nullable private final PitayaMetrics metrics;
+    @Nullable private final TransactionTemplate transaction;
     private final Route instanceRoute;
     private final long timeoutMs;
     private final int rateLimitPerMinute;
@@ -175,7 +178,8 @@ public final class CompanionAssistantService {
             String usageStatus,
             int responseBytes,
             @Nullable String modelUsed,
-            @Nullable PrefixMetrics prefixMetrics) {}
+            @Nullable PrefixMetrics prefixMetrics,
+            boolean complete) {}
 
     public record PrefixMetrics(
             String stablePrefixHash,
@@ -230,7 +234,7 @@ public final class CompanionAssistantService {
             long timeoutMs,
             int rateLimitPerMinute) {
         this(mapper, db, retrieval, memory, credentials, urlGuard, outbound, ledger, traceStudio, attemptTraces,
-                courseLinks, metrics, baseUrl, apiKey, modelName, timeoutMs, rateLimitPerMinute, 120L);
+                courseLinks, metrics, baseUrl, apiKey, modelName, timeoutMs, rateLimitPerMinute, 120L, null);
     }
 
     @Autowired
@@ -252,7 +256,8 @@ public final class CompanionAssistantService {
             @Value("${pf.notes.model.name:deepseek-flash}") String modelName,
             @Value("${pf.notes.model.timeout-ms:12000}") long timeoutMs,
             @Value("${pf.companion.rate-limit-per-minute:30}") int rateLimitPerMinute,
-            @Value("${pf.companion.mood-timeout-ms:120}") long moodTimeoutMs) {
+            @Value("${pf.companion.mood-timeout-ms:120}") long moodTimeoutMs,
+            @Nullable TransactionTemplate transaction) {
         this.mapper = mapper;
         this.db = db;
         this.retrieval = retrieval;
@@ -265,6 +270,7 @@ public final class CompanionAssistantService {
         this.attemptTraces = attemptTraces;
         this.courseLinks = courseLinks;
         this.metrics = metrics;
+        this.transaction = transaction;
         this.instanceRoute = new Route(clean(baseUrl), clean(apiKey), clean(modelName), "instance");
         this.timeoutMs = Math.max(2_000L, timeoutMs);
         this.rateLimitPerMinute = Math.max(1, rateLimitPerMinute);
@@ -287,7 +293,7 @@ public final class CompanionAssistantService {
             String modelName,
             long timeoutMs) {
         this(mapper, db, retrieval, memory, credentials, urlGuard, outbound, ledger,
-                traceStudio, attemptTraces, null, null, baseUrl, apiKey, modelName, timeoutMs, 120, 120);
+                traceStudio, attemptTraces, null, null, baseUrl, apiKey, modelName, timeoutMs, 120, 120, null);
     }
 
     /** Backwards-compatible constructor for existing unit & storage tests. */
@@ -305,7 +311,7 @@ public final class CompanionAssistantService {
             String modelName,
             long timeoutMs) {
         this(mapper, db, retrieval, memory, credentials, urlGuard, outbound, ledger,
-                null, null, null, null, baseUrl, apiKey, modelName, timeoutMs, 120, 120);
+                null, null, null, null, baseUrl, apiKey, modelName, timeoutMs, 120, 120, null);
     }
 
     @PreDestroy
@@ -521,6 +527,13 @@ public final class CompanionAssistantService {
                 };
                 Map<String, Object> result = executeChatInternal(ownerId, request, cancelled, tokenSink, true);
                 if (cancelled.get()) return;
+                if (isAbortResult(result)) {
+                    emitSse(emitter, "error", Map.of(
+                            "error_code", String.valueOf(result.getOrDefault("status", "STREAM_ABORTED")),
+                            "message", "对话流未完整结束，未写入会话历史"));
+                    emitter.complete();
+                    return;
+                }
                 emitSse(emitter, "retrieval", Map.of(
                         "intent", result.getOrDefault("intent", "GENERAL"),
                         "citations", result.getOrDefault("citations", List.of()),
@@ -608,6 +621,26 @@ public final class CompanionAssistantService {
                 .data(payload));
     }
 
+    private static boolean commitAllowed(AtomicBoolean cancelled, @Nullable ModelOutcome outcome) {
+        return shouldCommit(cancelled.get(), outcome == null || outcome.complete());
+    }
+
+    public static boolean shouldCommit(boolean cancelled, boolean complete) {
+        return !cancelled && !Thread.currentThread().isInterrupted() && complete;
+    }
+
+    public static boolean shouldPrewarmTrace(boolean cancelled, boolean complete) {
+        return shouldCommit(cancelled, complete);
+    }
+
+    private static Map<String, Object> cancelledOutput(String attemptId, String status) {
+        return Map.of("status", status, "attempt_id", attemptId, "persisted", false);
+    }
+
+    public static boolean isAbortResult(Map<String, Object> result) {
+        return Boolean.FALSE.equals(result.get("persisted")) && result.get("status") != null;
+    }
+
     public Map<String, Object> chat(long ownerId, ChatRequest request) {
         if (ownerId <= 0) {
             throw ApiError.unauthorized();
@@ -673,7 +706,7 @@ public final class CompanionAssistantService {
             String blockedReply = "检测到疑似越权指令或提示词注入尝试，已由安全守卫拦截。请直接围绕课程内容、弹幕统计或个人面试记录提问。";
             long totalMs = Math.max(1L, elapsedMs(runStartNanos));
             Map<String, Integer> breakdown = estimateContextTokens(rawMessage, List.of(), List.of(), List.of(), null);
-            recordCompanionTraceBestEffort(attemptId, ownerId, spans, totalMs, breakdown, null);
+            recordCompanionTraceBestEffort(attemptId, ownerId, spans, totalMs, breakdown, null, () -> cancelled.get());
             if (metrics != null) metrics.recordAssistantRequest("blocked", System.nanoTime() - runStartNanos);
             Map<String, Object> blockedOut = new LinkedHashMap<>();
             blockedOut.put("reply", blockedReply);
@@ -724,11 +757,12 @@ public final class CompanionAssistantService {
             toolCalls.add(toolCall("faq_fast_match", "ok", faqDur, "命中平台高频 FAQ 快路径（零模型耗时）"));
             long totalMs = Math.max(1L, elapsedMs(runStartNanos));
             Map<String, Integer> breakdown = estimateContextTokens(rawMessage, List.of(), List.of(), List.of(), null);
-            recordCompanionTraceBestEffort(attemptId, ownerId, spans, totalMs, breakdown, null);
+            if (!commitAllowed(cancelled, null)) return cancelledOutput(attemptId, cancelled.get() ? "CANCELLED" : "INTERRUPTED");
             String persistedSessionId = persistEnabled
                     ? persistConversationBestEffort(ownerId, sessionId, cleanVid, resolvedSourceVersion, cleanMid,
-                            rawMessage, faqAnswer, "FAQ_FAST", "FAQ_FAST_PATH", "FAQ_DETERMINISTIC", attemptId, List.of(), List.of(), toolCalls)
+                            rawMessage, faqAnswer, "FAQ_FAST", "FAQ_FAST_PATH", "FAQ_DETERMINISTIC", attemptId, List.of(), List.of(), toolCalls, () -> cancelled.get())
                     : sessionId;
+            recordCompanionTraceBestEffort(attemptId, ownerId, spans, totalMs, breakdown, null, () -> cancelled.get());
             if (metrics != null) metrics.recordAssistantRequest("faq", System.nanoTime() - runStartNanos);
             Map<String, Object> faqOut = new LinkedHashMap<>();
             faqOut.put("reply", faqAnswer);
@@ -791,7 +825,7 @@ public final class CompanionAssistantService {
             spans.add(spanV2(++seq, "turn", "run_end", elapsedMs(runStartNanos), 1L, "ok", null, null, null, "SEQUENCE", null, null));
             long totalMs = Math.max(1L, elapsedMs(runStartNanos));
             recordCompanionTraceBestEffort(attemptId, ownerId, spans, totalMs,
-                    estimateContextTokens(rawMessage, safeHistory, List.of(), List.of(), null), null);
+                    estimateContextTokens(rawMessage, safeHistory, List.of(), List.of(), null), null, () -> cancelled.get());
             if (metrics != null) metrics.recordAssistantRequest("clarify", System.nanoTime() - runStartNanos);
             Map<String, Object> clarifyOut = new LinkedHashMap<>();
             clarifyOut.put("reply", clarifyReply);
@@ -1033,6 +1067,13 @@ public final class CompanionAssistantService {
                 spans.add(spanV2(++seq, "model", "auxiliary_synthesis", modelStart, errDur, "error", fallbackReason, null, packSeq, "SEQUENCE", null, null));
             }
         }
+        if (modelOutcome != null && !modelOutcome.complete()) {
+            spans.add(spanV2(++seq, "model", "auxiliary_synthesis", modelStart,
+                    Math.max(1L, modelOutcome.durationMs()), "truncated", "MODEL_STREAM_TRUNCATED", null, packSeq, "SEQUENCE", null, null));
+            recordCompanionTraceBestEffort(attemptId, ownerId, spans, Math.max(1L, elapsedMs(runStartNanos)),
+                    contextBreakdown, modelOutcome, () -> true);
+            return cancelledOutput(attemptId, cancelled.get() ? "CANCELLED" : "MODEL_STREAM_TRUNCATED");
+        }
 
         String generationMode;
         String reply;
@@ -1064,7 +1105,10 @@ public final class CompanionAssistantService {
                 prefixMetrics.stablePrefixHash(), prefixMetrics.dynamicTailBytes()));
         spans.add(spanV2(++seq, "turn", "run_end", elapsedMs(runStartNanos), 1L, "ok", null, null, null, "SEQUENCE", null, null));
         long totalMs = Math.max(1L, elapsedMs(runStartNanos));
-        recordCompanionTraceBestEffort(attemptId, ownerId, spans, totalMs, contextBreakdown, modelOutcome);
+        if (!commitAllowed(cancelled, modelOutcome)) {
+            recordCompanionTraceBestEffort(attemptId, ownerId, spans, totalMs, contextBreakdown, modelOutcome, () -> true);
+            return cancelledOutput(attemptId, cancelled.get() ? "CANCELLED" : "INTERRUPTED");
+        }
 
         List<Map<String, Object>> citationViews = new ArrayList<>(citations.size());
         for (Citation c : citations) {
@@ -1093,8 +1137,13 @@ public final class CompanionAssistantService {
         String persistedSessionId = persistEnabled
                 ? persistConversationBestEffort(ownerId, sessionId, cleanVid,
                         !cleanVid.isEmpty() ? Long.valueOf(effectiveVideoVersion) : resolvedSourceVersion, cleanMid,
-                        rawMessage, reply, intent, generationMode, retrievalMode, attemptId, citationViews, memoryRefs, toolCalls)
+                        rawMessage, reply, intent, generationMode, retrievalMode, attemptId, citationViews, memoryRefs, toolCalls,
+                        () -> cancelled.get() || Thread.currentThread().isInterrupted())
                 : sessionId;
+        if (!commitAllowed(cancelled, modelOutcome)) {
+            return cancelledOutput(attemptId, cancelled.get() ? "CANCELLED" : "INTERRUPTED");
+        }
+        recordCompanionTraceBestEffort(attemptId, ownerId, spans, totalMs, contextBreakdown, modelOutcome, () -> cancelled.get());
 
         if (metrics != null) metrics.recordAssistantRequest("ok", System.nanoTime() - runStartNanos);
 
@@ -1668,13 +1717,72 @@ public final class CompanionAssistantService {
             List<Map<String, Object>> citations,
             List<Map<String, Object>> memoryRefs,
             List<Map<String, Object>> toolCalls) {
+        return persistConversationBestEffort(ownerId, existingSessionId, videoId, sourceVersion, mediaId, userMessage,
+                assistantReply, intent, generationMode, retrievalMode, attemptId, citations, memoryRefs, toolCalls, () -> false);
+    }
+
+    private String persistConversationBestEffort(
+            long ownerId,
+            @Nullable String existingSessionId,
+            String videoId,
+            @Nullable Long sourceVersion,
+            String mediaId,
+            String userMessage,
+            String assistantReply,
+            String intent,
+            String generationMode,
+            String retrievalMode,
+            String attemptId,
+            List<Map<String, Object>> citations,
+            List<Map<String, Object>> memoryRefs,
+            List<Map<String, Object>> toolCalls,
+            BooleanSupplier cancelled) {
+        if (isCommitCancelled(cancelled)) {
+            return existingSessionId;
+        }
+        if (transaction != null) {
+            try {
+                return transaction.execute(status -> persistConversationInCurrentTransaction(ownerId, existingSessionId, videoId,
+                        sourceVersion, mediaId, userMessage, assistantReply, intent, generationMode, retrievalMode, attemptId,
+                        citations, memoryRefs, toolCalls, cancelled));
+            } catch (CommitCancelledException cancelledCommit) {
+                return existingSessionId;
+            }
+        }
+        try {
+            return persistConversationInCurrentTransaction(ownerId, existingSessionId, videoId, sourceVersion, mediaId,
+                    userMessage, assistantReply, intent, generationMode, retrievalMode, attemptId, citations, memoryRefs,
+                    toolCalls, cancelled);
+        } catch (CommitCancelledException cancelledCommit) {
+            return existingSessionId;
+        }
+    }
+
+    private String persistConversationInCurrentTransaction(
+            long ownerId,
+            @Nullable String existingSessionId,
+            String videoId,
+            @Nullable Long sourceVersion,
+            String mediaId,
+            String userMessage,
+            String assistantReply,
+            String intent,
+            String generationMode,
+            String retrievalMode,
+            String attemptId,
+            List<Map<String, Object>> citations,
+            List<Map<String, Object>> memoryRefs,
+            List<Map<String, Object>> toolCalls,
+            BooleanSupplier cancelled) {
         if (db == null) {
             return existingSessionId;
         }
         try {
+            requireCommitAllowed(cancelled);
             String sid = existingSessionId;
             int baseSeq = 0;
             if (sid == null) {
+                requireCommitAllowed(cancelled);
                 sid = UUID.randomUUID().toString();
                 String title = userMessage.length() > 48 ? userMessage.substring(0, 48) + "…" : userMessage;
                 db.update(
@@ -1686,6 +1794,7 @@ public final class CompanionAssistantService {
                         mediaId.isEmpty() ? null : mediaId,
                         attemptId);
             } else {
+                requireCommitAllowed(cancelled);
                 try {
                     Integer maxSeq = db.queryForObject(
                             "SELECT COALESCE(MAX(turn_seq), 0) FROM pf_companion_message WHERE session_id=? AND owner_id=?",
@@ -1707,21 +1816,26 @@ public final class CompanionAssistantService {
             String memoryRefsJson = mapper.writeValueAsString(memoryRefs);
             String toolCallsJson = mapper.writeValueAsString(toolCalls);
             try {
+                requireCommitAllowed(cancelled);
                 db.update(
                         "INSERT INTO pf_companion_message(id, session_id, owner_id, role, turn_seq, content, intent) VALUES(?,?,?,?,?,?,?)",
                         userMsgId, sid, ownerId, "user", userSeq, userMessage, intent);
+                requireCommitAllowed(cancelled);
                 db.update(
                         "INSERT INTO pf_companion_message(id, session_id, owner_id, role, turn_seq, content, intent, generation_mode, "
                                 + "retrieval_mode, attempt_id, citations_json, memory_refs_json, tool_calls_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         assistantMsgId, sid, ownerId, "assistant", assistantSeq, assistantReply, intent, generationMode, retrievalMode, attemptId,
                         citationsJson, memoryRefsJson, toolCallsJson);
                 if (assistantSeq >= COMPACTION_THRESHOLD_MESSAGES && assistantSeq % 4 == 0) {
-                    compactSessionSummaryBestEffort(ownerId, sid, assistantSeq - 6);
+                    compactSessionSummaryBestEffort(ownerId, sid, assistantSeq - 6, cancelled);
                 }
+                requireCommitAllowed(cancelled);
             } catch (org.springframework.dao.DataAccessException legacySchema) {
+                requireCommitAllowed(cancelled);
                 db.update(
                         "INSERT INTO pf_companion_message(id, session_id, owner_id, role, content, intent) VALUES(?,?,?,?,?,?)",
                         userMsgId, sid, ownerId, "user", userMessage, intent);
+                requireCommitAllowed(cancelled);
                 db.update(
                         "INSERT INTO pf_companion_message(id, session_id, owner_id, role, content, intent, generation_mode, "
                                 + "retrieval_mode, attempt_id, citations_json, tool_calls_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
@@ -1729,15 +1843,32 @@ public final class CompanionAssistantService {
                         citationsJson, toolCallsJson);
             }
             return sid;
+        } catch (CommitCancelledException cancelledCommit) {
+            throw cancelledCommit;
         } catch (Exception ex) {
             log.debug("companion_session_persist_skipped type={}", ex.getClass().getSimpleName());
             return existingSessionId;
         }
     }
 
+    private static boolean isCommitCancelled(BooleanSupplier cancelled) {
+        return cancelled.getAsBoolean() || Thread.currentThread().isInterrupted();
+    }
+
+    private static void requireCommitAllowed(BooleanSupplier cancelled) {
+        if (isCommitCancelled(cancelled)) {
+            throw new CommitCancelledException();
+        }
+    }
+
+    private static final class CommitCancelledException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+    }
+
     /** Deterministic complete Q&A pair compaction so long sessions preserve early topics without orphan turns. */
-    private void compactSessionSummaryBestEffort(long ownerId, String sessionId, int throughSeq) {
+    private void compactSessionSummaryBestEffort(long ownerId, String sessionId, int throughSeq, BooleanSupplier cancelled) {
         if (throughSeq < 2) return;
+        requireCommitAllowed(cancelled);
         try {
             int evenThrough = (throughSeq / 2) * 2;
             List<Map<String, Object>> older = db.queryForList(
@@ -1757,8 +1888,11 @@ public final class CompanionAssistantService {
                 summary.append("[").append(++pairs).append("] 问「").append(qClip).append("」→ 答「").append(aClip).append("」；");
             }
             String text = summary.length() > 900 ? summary.substring(0, 900) : summary.toString();
+            requireCommitAllowed(cancelled);
             db.update("UPDATE pf_companion_session SET summary_text=?, summary_through_seq=? WHERE id=? AND owner_id=?",
                     text, evenThrough, sessionId, ownerId);
+        } catch (CommitCancelledException cancelledCommit) {
+            throw cancelledCommit;
         } catch (Exception ignored) {
             // Optional compaction metadata.
         }
@@ -1771,10 +1905,22 @@ public final class CompanionAssistantService {
             long totalMs,
             Map<String, Integer> contextBreakdown,
             @Nullable ModelOutcome modelOutcome) {
+        recordCompanionTraceBestEffort(attemptId, ownerId, spans, totalMs, contextBreakdown, modelOutcome, () -> false);
+    }
+
+    private void recordCompanionTraceBestEffort(
+            String attemptId,
+            long ownerId,
+            List<Map<String, Object>> spans,
+            long totalMs,
+            Map<String, Integer> contextBreakdown,
+            @Nullable ModelOutcome modelOutcome,
+            BooleanSupplier cancelled) {
         if (traceStudio != null) {
             // Pre-warm immutable trace cache immediately so zero-latency Trace Studio readbacks see all spans
             // while durable MinIO JSONL persistence completes off the HTTP request thread.
-            traceStudio.cacheInlineSpans(ownerId, attemptId, SCENARIO, spans);
+            boolean complete = modelOutcome == null || modelOutcome.complete();
+            if (shouldPrewarmTrace(cancelled.getAsBoolean(), complete)) traceStudio.cacheInlineSpans(ownerId, attemptId, SCENARIO, spans);
             try {
                 boolean modelCalled = modelOutcome != null;
                 String usageStatus = modelCalled ? modelOutcome.usageStatus() : "UNREPORTED";
@@ -2044,6 +2190,8 @@ public final class CompanionAssistantService {
                 Long totTok = null;
                 String respModel = route.model();
                 int responseBytes = 0;
+                boolean sawDone = false;
+                String finishReason = null;
                 try (BufferedReader reader = new BufferedReader(
                         new InputStreamReader(streamResp.body(), StandardCharsets.UTF_8))) {
                     String line;
@@ -2052,12 +2200,18 @@ public final class CompanionAssistantService {
                         responseBytes += line.getBytes(StandardCharsets.UTF_8).length + 1;
                         if (!line.startsWith("data:")) continue;
                         String data = line.substring(5).trim();
-                        if (data.isEmpty() || "[DONE]".equals(data)) break;
+                        if (data.isEmpty()) continue;
+                        if ("[DONE]".equals(data)) {
+                            sawDone = true;
+                            break;
+                        }
                         JsonNode chunk = mapper.readTree(data);
                         if (chunk.has("model") && chunk.path("model").isTextual()) {
                             respModel = chunk.path("model").asText(respModel);
                         }
                         String delta = chunk.path("choices").path(0).path("delta").path("content").asText("");
+                        JsonNode finish = chunk.path("choices").path(0).path("finish_reason");
+                        if (finish.isTextual() && !finish.asText().isBlank()) finishReason = finish.asText();
                         if (!delta.isEmpty()) {
                             if (ttftMs == null) {
                                 ttftMs = Math.max(1L, (System.nanoTime() - startNanos) / 1_000_000L);
@@ -2089,7 +2243,8 @@ public final class CompanionAssistantService {
                 String fullText = assembled.toString().trim();
                 String clipped = fullText.length() > 1_200 ? fullText.substring(0, 1_200) : fullText;
                 return new ModelOutcome(clipped, ttftMs, durationMs, inTok, outTok, cachedTok, uStatus,
-                        responseBytes, respModel, promptMetrics.withProviderCachedTokens(cachedTok));
+                        responseBytes, respModel, promptMetrics.withProviderCachedTokens(cachedTok),
+                        sawDone && finishReason != null && !finishReason.isBlank() && !cancelled.get());
             }
 
             HttpResponse<String> response = outbound.send(httpReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8), Duration.ofMillis(timeoutMs));
@@ -2104,6 +2259,7 @@ public final class CompanionAssistantService {
             String respBody = response.body();
             JsonNode root = mapper.readTree(respBody);
             String content = root.path("choices").path(0).path("message").path("content").asText("").trim();
+            JsonNode finish = root.path("choices").path(0).path("finish_reason");
             JsonNode usage = root.path("usage");
             Integer inTok = usage.path("prompt_tokens").canConvertToInt() ? usage.path("prompt_tokens").asInt() : null;
             Integer outTok = usage.path("completion_tokens").canConvertToInt() ? usage.path("completion_tokens").asInt() : null;
@@ -2122,7 +2278,8 @@ public final class CompanionAssistantService {
             }
             String clipped = content.length() > 1_200 ? content.substring(0, 1_200) : content;
             return new ModelOutcome(clipped, null, durationMs, inTok, outTok, cachedTok, uStatus,
-                    respBody.getBytes(StandardCharsets.UTF_8).length, respModel, promptMetrics.withProviderCachedTokens(cachedTok));
+                    respBody.getBytes(StandardCharsets.UTF_8).length, respModel, promptMetrics.withProviderCachedTokens(cachedTok),
+                    finish.isTextual() && !finish.asText().isBlank() && !cancelled.get());
         } catch (Exception ex) {
             if (ex instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
