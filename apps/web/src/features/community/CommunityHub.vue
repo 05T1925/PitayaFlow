@@ -45,6 +45,8 @@ const poppingKeys = ref(new Set());
 const comments = ref([]);
 const totalActiveComments = ref(0);
 const commentBusy = ref(false);
+const commentSort = ref('hot');
+const shuffleSpinning = ref(false);
 const historyItems = ref([]);
 const likedIds = ref(new Set());
 const favoritedIds = ref(new Set());
@@ -343,7 +345,22 @@ async function loadHistory() {
   }
 }
 
-async function openVideo(video) {
+function shuffleFeed() {
+  if (videos.value.length <= 1) return;
+  shuffleSpinning.value = true;
+  setTimeout(() => { shuffleSpinning.value = false; }, 440);
+  const rotated = [...videos.value.slice(2), ...videos.value.slice(0, 2)];
+  videos.value = rotated;
+  heroIndex.value = 0;
+}
+
+function clearSearchQuery() {
+  if (!searchQuery.value) return;
+  searchQuery.value = '';
+  void loadFeed(false);
+}
+
+async function openVideo(video, explicitSort = null) {
   const request = ++commentsRequest;
   selectedVideo.value = video;
   const idx = videos.value.findIndex(v => v.video_id === video.video_id);
@@ -352,14 +369,19 @@ async function openVideo(video) {
   totalActiveComments.value = 0;
   if (props.demoMode) {
     const found = demoState.videos.find(v => v.video_id === video.video_id);
-    comments.value = found?.comments || [];
+    const base = [...(found?.comments || [])];
+    if ((explicitSort || commentSort.value) === 'hot') {
+      base.sort((a, b) => (Number(b.like_count) || 0) - (Number(a.like_count) || 0));
+    }
+    comments.value = base;
     const total = countCommentTree(comments.value);
     totalActiveComments.value = total;
     video.comment_count = total;
     return;
   }
   try {
-    const res = await apiJson(`/community/videos/${encodeURIComponent(video.video_id)}/comments`, { token: props.token });
+    const sortQuery = explicitSort ? `?sort=${encodeURIComponent(explicitSort)}` : '';
+    const res = await apiJson(`/community/videos/${encodeURIComponent(video.video_id)}/comments${sortQuery}`, { token: props.token });
     if (request !== commentsRequest) return;
     if (res?.source_version !== undefined && res.source_version !== video.source_version) {
       errorText.value = '课程已更新，请刷新课程列表。';
@@ -371,6 +393,38 @@ async function openVideo(video) {
     video.comment_count = total;
   } catch (err) {
     if (request === commentsRequest) errorText.value = String(err?.message || err);
+  }
+}
+
+function onCommentSortChange(nextSort) {
+  if (commentSort.value === nextSort) return;
+  commentSort.value = nextSort;
+  if (selectedVideo.value) {
+    void openVideo(selectedVideo.value, nextSort);
+  }
+}
+
+async function onToggleCommentLike(comment) {
+  if (!comment?.comment_id) return;
+  const liked = Boolean(comment.viewer_liked);
+  if (props.demoMode) {
+    comment.viewer_liked = !liked;
+    comment.like_count = Math.max(0, (Number(comment.like_count) || 0) + (liked ? -1 : 1));
+    return;
+  }
+  if (!props.token) {
+    requireSignedIn('请先登录工作区后再为评论点赞。');
+    return;
+  }
+  try {
+    const res = await apiJson(`/community/comments/${encodeURIComponent(comment.comment_id)}/like`, {
+      token: props.token,
+      method: liked ? 'DELETE' : 'POST',
+    });
+    comment.viewer_liked = Boolean(res?.liked);
+    comment.like_count = Number(res?.like_count ?? comment.like_count ?? 0);
+  } catch (err) {
+    errorText.value = String(err?.message || err);
   }
 }
 
@@ -643,13 +697,20 @@ onBeforeUnmount(() => {
             {{ opt.label }}
           </button>
         </div>
-        <form class="pf-community-search bili-inline-search" @submit.prevent="loadFeed(false)">
-          <label class="search-field">
-            <Icon name="search" :size="15" />
-            <input v-model="searchQuery" type="search" placeholder="筛选当前频道视频" aria-label="搜索社区视频" />
-          </label>
-          <button type="submit" class="btn btn-primary btn-sm">检索</button>
-        </form>
+        <span v-if="searchQuery.trim()" class="bili-active-query-pill" data-active-query-pill>
+          <span>关键词：{{ searchQuery.trim() }}</span>
+          <button type="button" aria-label="清除搜索筛选" @click="clearSearchQuery">×</button>
+        </span>
+        <button
+          type="button"
+          class="bili-shuffle-btn"
+          :class="{ 'is-spinning': shuffleSpinning }"
+          :disabled="videos.length <= 1"
+          data-community-shuffle
+          @click="shuffleFeed"
+        >
+          <Icon name="refresh" :size="14" /><span>换一换</span>
+        </button>
         <div class="pf-view-switch" role="tablist" aria-label="课程浏览视图" data-community-view-switch>
           <button
             type="button"
@@ -795,7 +856,13 @@ onBeforeUnmount(() => {
 
     <div class="pf-community-layout">
       <div class="pf-community-main">
-        <p v-if="loading && !videos.length" role="status" class="muted">正在载入课程…</p>
+        <div v-if="loading && !videos.length" class="bili-skeleton-grid" role="status" aria-label="正在载入课程">
+          <div v-for="n in 4" :key="`sk-${n}`" class="bili-skeleton-card">
+            <div class="bili-skeleton-box bili-skeleton-cover"></div>
+            <div class="bili-skeleton-box bili-skeleton-line"></div>
+            <div class="bili-skeleton-box bili-skeleton-line is-short"></div>
+          </div>
+        </div>
         <div v-else-if="!videos.length && !errorText" class="empty">
           <strong>当前频道暂无已发布课程视频</strong>
           <p>切换频道、清空搜索词，或开启「免登录体验」浏览完整示例课程。</p>
@@ -812,7 +879,7 @@ onBeforeUnmount(() => {
           >
             <div
               class="pf-comm-card__cover"
-              :class="`is-theme-${coverMetaFor(video).theme}`"
+              :class="[`is-theme-${coverMetaFor(video).theme}`, { 'is-previewing': Boolean(hoveredPreview[video.video_id]) }]"
               @click="openVideo(video)"
               @mousemove="onCoverMouseMove(video, $event)"
               @mouseleave="onCoverMouseLeave(video)"
@@ -1157,8 +1224,12 @@ onBeforeUnmount(() => {
             :total-active="totalActiveComments"
             :busy="commentBusy"
             :can-post="Boolean(token || demoMode)"
+            :video-owner-id="selectedVideo.owner_id"
+            :sort="commentSort"
             @submit="onPostComment"
             @delete="onDeleteComment"
+            @sort-change="onCommentSortChange"
+            @toggle-like="onToggleCommentLike"
             @auth-required="requireSignedIn"
           />
         </section>
@@ -1180,7 +1251,17 @@ onBeforeUnmount(() => {
             <li v-for="(item, idx) in trendingVideos.slice(0, 6)" :key="item.video_id" class="bili-trending-item">
               <button type="button" class="bili-trending-btn" @click="openWorkbench(item)">
                 <span class="bili-rank-badge pf-tabular" :class="`is-rank-${idx + 1}`">{{ idx + 1 }}</span>
-                <span class="bili-trending-copy">
+                <span v-if="idx === 0" class="bili-trending-hero">
+                  <span class="bili-trending-thumb">
+                    <img v-if="item.cover_url" :src="item.cover_url" :alt="item.title" loading="lazy" />
+                    <span v-else>TOP 1</span>
+                  </span>
+                  <span class="bili-trending-copy">
+                    <strong>{{ item.title }}</strong>
+                    <small class="pf-tabular">{{ formatCount(item.play_count || 0) }} 播放 · {{ formatCount(item.danmu_count || 0) }} 弹幕</small>
+                  </span>
+                </span>
+                <span v-else class="bili-trending-copy">
                   <strong>{{ item.title }}</strong>
                   <small class="pf-tabular">{{ formatCount(item.play_count || 0) }} 播放 · {{ formatCount(item.danmu_count || 0) }} 弹幕</small>
                 </span>

@@ -8,13 +8,42 @@ const props = defineProps({
   totalActive: { type: Number, default: 0 },
   busy: { type: Boolean, default: false },
   canPost: { type: Boolean, default: true },
+  videoOwnerId: { type: [Number, String], default: null },
+  sort: { type: String, default: 'hot' },
 });
 
-const emit = defineEmits(['submit', 'delete', 'auth-required']);
+const emit = defineEmits(['submit', 'delete', 'auth-required', 'sort-change', 'toggle-like']);
 
 const rootBody = ref('');
 const replyTarget = ref(null); // { parentId, replyToUserId, replyToName }
 const replyBody = ref('');
+const expandedThreads = ref(new Set());
+
+function avatarLetter(name, fallbackId) {
+  const clean = String(name || '').trim();
+  if (clean) return [...clean][0].toUpperCase();
+  return fallbackId ? String(fallbackId)[0] : 'U';
+}
+
+function isUpAuthor(authorId) {
+  return props.videoOwnerId !== null && props.videoOwnerId !== undefined
+    && String(authorId) === String(props.videoOwnerId);
+}
+
+function visibleReplies(node) {
+  const list = Array.isArray(node?.replies) ? node.replies : [];
+  if (list.length <= 2 || expandedThreads.value.has(node.comment_id)) {
+    return list;
+  }
+  return list.slice(0, 2);
+}
+
+function toggleExpandReplies(commentId) {
+  const next = new Set(expandedThreads.value);
+  if (next.has(commentId)) next.delete(commentId);
+  else next.add(commentId);
+  expandedThreads.value = next;
+}
 
 function submitRoot() {
   const text = rootBody.value.trim();
@@ -53,7 +82,28 @@ function submitReply() {
 <template>
   <section class="pf-comments" aria-label="楼中楼评论区" data-comment-thread>
     <header class="pf-comments__head">
-      <h3><Icon name="message" :size="16" />学习讨论 · 楼中楼评论（<span class="pf-tabular" data-comment-total>{{ totalActive }}</span>）</h3>
+      <div class="bili-comment-toolbar">
+        <h3><Icon name="message" :size="16" />学习讨论 · 楼中楼评论（<span class="pf-tabular" data-comment-total>{{ totalActive }}</span>）</h3>
+        <div class="bili-comment-sort" role="group" aria-label="评论排序">
+          <button
+            type="button"
+            :class="{ 'is-active': sort === 'hot' }"
+            data-comment-sort="hot"
+            @click="emit('sort-change', 'hot')"
+          >
+            最热
+          </button>
+          <span class="muted">|</span>
+          <button
+            type="button"
+            :class="{ 'is-active': sort === 'latest' }"
+            data-comment-sort="latest"
+            @click="emit('sort-change', 'latest')"
+          >
+            最新
+          </button>
+        </div>
+      </div>
       <small class="muted">评论仅作学习交流与观点反馈，不进入视频事实证据层。</small>
     </header>
 
@@ -70,6 +120,7 @@ function submitReply() {
         <button type="submit" class="btn btn-primary btn-sm" :disabled="busy || !rootBody.trim()" data-comment-submit>
           发表评论
         </button>
+        <span class="bili-char-counter pf-tabular">{{ rootBody.length }} / 1000</span>
       </div>
     </form>
     <p v-else class="muted pf-comment-login-hint" data-comment-login-hint>
@@ -82,42 +133,74 @@ function submitReply() {
 
     <ul v-else class="pf-comment-list">
       <li v-for="node in comments" :key="node.comment_id" class="pf-comment-node" :data-comment-id="node.comment_id">
-        <div class="pf-comment-card">
-          <div class="pf-comment-card__meta">
-            <strong>{{ node.author_name || `用户 #${node.author_id}` }}</strong>
-            <span class="muted pf-tabular">{{ node.created_at ? formatDateTime(node.created_at) : '' }}</span>
-            <button type="button" class="pf-link-btn" @click="openReply(node, node.comment_id)">回复</button>
-            <button
-              v-if="node.can_delete"
-              type="button"
-              class="pf-link-btn pf-link-btn--danger"
-              :data-delete-comment="node.comment_id"
-              @click="emit('delete', node.comment_id)"
-            >
-              删除
-            </button>
-          </div>
-          <p class="pf-comment-card__body">{{ node.body }}</p>
-        </div>
-
-        <ul v-if="node.replies?.length" class="pf-reply-list">
-          <li v-for="reply in node.replies" :key="reply.comment_id" class="pf-reply-card" :data-comment-id="reply.comment_id">
+        <div class="pf-comment-card bili-comment-row">
+          <span class="bili-comment-avatar" aria-hidden="true">{{ avatarLetter(node.author_name, node.author_id) }}</span>
+          <div class="bili-comment-main">
             <div class="pf-comment-card__meta">
-              <strong>{{ reply.author_name || `用户 #${reply.author_id}` }}</strong>
-              <span v-if="reply.reply_to_username" class="pf-reply-at">回复 @{{ reply.reply_to_username }}</span>
-              <span class="muted pf-tabular">{{ reply.created_at ? formatDateTime(reply.created_at) : '' }}</span>
-              <button type="button" class="pf-link-btn" @click="openReply(reply, node.comment_id)">回复</button>
+              <span v-if="node.is_pinned" class="bili-pin-badge">置顶</span>
+              <strong>{{ node.author_name || `用户 #${node.author_id}` }}</strong>
+              <span v-if="isUpAuthor(node.author_id)" class="bili-up-tag">UP</span>
+              <span class="muted pf-tabular">{{ node.created_at ? formatDateTime(node.created_at) : '' }}</span>
               <button
-                v-if="reply.can_delete"
+                type="button"
+                class="bili-comment-like-btn pf-tabular"
+                :class="{ 'is-liked': node.viewer_liked }"
+                :data-comment-like="node.comment_id"
+                @click="emit('toggle-like', node)"
+              >
+                <Icon name="heart" :size="12" /><span>{{ node.like_count || 0 }}</span>
+              </button>
+              <button type="button" class="pf-link-btn" @click="openReply(node, node.comment_id)">回复</button>
+              <button
+                v-if="node.can_delete"
                 type="button"
                 class="pf-link-btn pf-link-btn--danger"
-                :data-delete-comment="reply.comment_id"
-                @click="emit('delete', reply.comment_id)"
+                :data-delete-comment="node.comment_id"
+                @click="emit('delete', node.comment_id)"
               >
                 删除
               </button>
             </div>
-            <p class="pf-comment-card__body">{{ reply.body }}</p>
+            <p class="pf-comment-card__body">{{ node.body }}</p>
+          </div>
+        </div>
+
+        <ul v-if="node.replies?.length" class="pf-reply-list">
+          <li v-for="reply in visibleReplies(node)" :key="reply.comment_id" class="pf-reply-card bili-comment-row" :data-comment-id="reply.comment_id">
+            <span class="bili-comment-avatar is-sm" aria-hidden="true">{{ avatarLetter(reply.author_name, reply.author_id) }}</span>
+            <div class="bili-comment-main">
+              <div class="pf-comment-card__meta">
+                <strong>{{ reply.author_name || `用户 #${reply.author_id}` }}</strong>
+                <span v-if="isUpAuthor(reply.author_id)" class="bili-up-tag">UP</span>
+                <span v-if="reply.reply_to_username" class="pf-reply-at">回复 @{{ reply.reply_to_username }}</span>
+                <span class="muted pf-tabular">{{ reply.created_at ? formatDateTime(reply.created_at) : '' }}</span>
+                <button
+                  type="button"
+                  class="bili-comment-like-btn pf-tabular"
+                  :class="{ 'is-liked': reply.viewer_liked }"
+                  :data-comment-like="reply.comment_id"
+                  @click="emit('toggle-like', reply)"
+                >
+                  <Icon name="heart" :size="11" /><span>{{ reply.like_count || 0 }}</span>
+                </button>
+                <button type="button" class="pf-link-btn" @click="openReply(reply, node.comment_id)">回复</button>
+                <button
+                  v-if="reply.can_delete"
+                  type="button"
+                  class="pf-link-btn pf-link-btn--danger"
+                  :data-delete-comment="reply.comment_id"
+                  @click="emit('delete', reply.comment_id)"
+                >
+                  删除
+                </button>
+              </div>
+              <p class="pf-comment-card__body">{{ reply.body }}</p>
+            </div>
+          </li>
+          <li v-if="node.replies.length > 2" class="pf-reply-expand-row">
+            <button type="button" class="pf-link-btn" @click="toggleExpandReplies(node.comment_id)">
+              {{ expandedThreads.has(node.comment_id) ? '收起回复' : `展开全部 ${node.replies.length} 条回复` }}
+            </button>
           </li>
         </ul>
 
