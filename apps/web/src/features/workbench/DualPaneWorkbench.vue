@@ -1,5 +1,5 @@
 <script setup>
-import {computed, onBeforeUnmount, onMounted, ref, shallowRef, watch} from 'vue';
+import {computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch} from 'vue';
 import Icon from '../../Icon.vue';
 import TimelineTrack from './TimelineTrack.vue';
 import EvidenceDiagnostics from './EvidenceDiagnostics.vue';
@@ -12,6 +12,7 @@ import MaterialExcerptDrawer from './MaterialExcerptDrawer.vue';
 import SpeechFlowRadarPanel from './SpeechFlowRadarPanel.vue';
 import CourseStudy from './CourseStudy.vue';
 import CommentThread from '../community/CommentThread.vue';
+import AudienceFeedbackPanel from './AudienceFeedbackPanel.vue';
 import {apiJson} from '../shared/apiClient.js';
 import {formatCount, formatDuration, formatStamp} from '../../lib/format.js';
 import {readWorkbenchSource} from './workbenchSource.js';
@@ -20,7 +21,7 @@ import {isQuestionDanmu, useDanmuStream} from '../community/useDanmuStream.js';
 import {questionStatusLabel} from '../../lib/answer-status.js';
 import {readPracticeDrafts, writePracticeDrafts} from '../../lib/practice-drafts.js';
 import {read as readPrefs, update as updatePrefs} from '../../lib/prefs.js';
-import {getLoadedDemoModule, loadDemoModule} from '../demo/demoLoader.js';
+import {getLoadedDemoModule, loadDemoModule, loadSyntheticMediaEngine} from '../demo/demoLoader.js';
 
 const props = defineProps({
   token: { type: String, default: '' },
@@ -98,6 +99,7 @@ const playbackRate = ref(Number(initialPrefs.playbackRate) || 1);
 const lightsOut = ref(Boolean(initialPrefs.lightsOut));
 const openPracticeId = ref(null);
 const demoModuleRef = shallowRef(getLoadedDemoModule());
+const syntheticSourceKey = ref('');
 
 // S14: Progress scrubber hover preview + multi-P auto-next + canvas frame snapshot + watch-page comments
 const scrubPreview = ref(null); // { pct, ms, chapterTitle }
@@ -105,6 +107,10 @@ const autoNextPart = ref(null);
 const autoNextSeconds = ref(0);
 let autoNextTimer = null;
 const capturedFrame = ref(null); // { dataUrl, stamp, ms }
+const syntheticStream = shallowRef(null);
+const syntheticEngine = shallowRef(null);
+const syntheticCanvasHost = ref(null);
+const danmuViewMode = ref('live');
 const watchComments = ref([]);
 const watchCommentsTotal = ref(0);
 const watchCommentSort = ref('hot');
@@ -115,6 +121,66 @@ async function ensureDemoModule() {
     demoModuleRef.value = getLoadedDemoModule() || await loadDemoModule();
   }
   return demoModuleRef.value;
+}
+
+function shouldUseSyntheticMedia(source) {
+  return Boolean(source && (props.demoMode || !source.playbackUrl || source.mediaKind !== 'MP4'));
+}
+
+function destroySyntheticMedia() {
+  syntheticEngine.value?.destroy?.();
+  syntheticEngine.value = null;
+  syntheticStream.value = null;
+  syntheticSourceKey.value = '';
+}
+
+async function ensureSyntheticMedia(source = currentSource.value) {
+  if (!shouldUseSyntheticMedia(source)) {
+    destroySyntheticMedia();
+    return null;
+  }
+  const key = sourceKey.value;
+  if (syntheticEngine.value && syntheticSourceKey.value === key) return syntheticEngine.value;
+  destroySyntheticMedia();
+  const mod = await loadSyntheticMediaEngine();
+  const create = mod?.createSyntheticMediaEngine || mod?.default;
+  if (typeof create !== 'function') return null;
+  const title = String(source.title || 'PitayaFlow 学习演示');
+  const lower = title.toLowerCase();
+  const theme = lower.includes('音频') || lower.includes('波形') ? 'audio'
+    : lower.includes('数据') || lower.includes('流') ? 'data'
+      : lower.includes('架构') || lower.includes('系统') ? 'architecture' : 'code';
+  const engine = create({
+    durationMs: source.duration_ms,
+    title,
+    theme,
+    chapters: source.chapters || [],
+    segments: source.segments || [],
+    interviewMode: source.kind === 'INTERVIEW',
+    onTime: ms => {
+      if (sourceKey.value !== key) return;
+      currentMs.value = ms;
+      emit('time-change', ms);
+    },
+  });
+  if (sourceKey.value !== key) {
+    engine?.destroy?.();
+    return null;
+  }
+  syntheticEngine.value = engine;
+  syntheticSourceKey.value = key;
+  syntheticStream.value = engine?.stream || null;
+  if (!syntheticStream.value && engine?.canvas) {
+    void nextTick(() => {
+      const host = syntheticCanvasHost.value;
+      if (host && !host.contains(engine.canvas)) host.replaceChildren(engine.canvas);
+    });
+  }
+  engine?.setTime?.(currentMs.value);
+  engine?.setRate?.(playbackRate.value);
+  engine?.setVolume?.(volume.value);
+  engine?.setMuted?.(muted.value);
+  return engine;
 }
 
 const drawerDanmuItems = computed(() => {
@@ -183,8 +249,11 @@ function maybeStartAutoNext() {
 function captureVideoFrame() {
   const stamp = formatStamp(currentMs.value);
   let dataUrl = '';
+  if (syntheticEngine.value) {
+    dataUrl = syntheticEngine.value.capturePngDataUrl?.() || '';
+  }
   const el = mediaEl.value;
-  if (el && el.tagName === 'VIDEO' && el.videoWidth > 0 && el.videoHeight > 0) {
+  if (!dataUrl && el && el.tagName === 'VIDEO' && el.videoWidth > 0 && el.videoHeight > 0) {
     try {
       const canvas = document.createElement('canvas');
       canvas.width = Math.min(640, el.videoWidth);
@@ -342,6 +411,7 @@ const danmuSparklinePoints = computed(() => {
 function toggleMute() {
   muted.value = !muted.value;
   if (mediaEl.value) mediaEl.value.muted = muted.value;
+  syntheticEngine.value?.setMuted?.(muted.value);
   updatePrefs({ muted: muted.value });
 }
 
@@ -353,6 +423,8 @@ function setVolumeLevel(next) {
     mediaEl.value.volume = volume.value;
     mediaEl.value.muted = muted.value;
   }
+  syntheticEngine.value?.setVolume?.(volume.value);
+  syntheticEngine.value?.setMuted?.(muted.value);
   updatePrefs({ volume: volume.value, muted: muted.value });
 }
 
@@ -489,9 +561,15 @@ function onPlayerHotkey(e) {
   const tag = e.target?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
   if (e.ctrlKey || e.metaKey || e.altKey || !currentSource.value) return;
-  if (e.key === 'Escape' && showHotkeyModal.value) {
-    showHotkeyModal.value = false;
-    return;
+  if (e.key === 'Escape') {
+    if (showHotkeyModal.value) {
+      showHotkeyModal.value = false;
+      return;
+    }
+    if (lightsOut.value) {
+      toggleLightsOut();
+      return;
+    }
   }
   if (e.key === '?' || (e.shiftKey && e.key === '/')) {
     e.preventDefault();
@@ -907,6 +985,11 @@ async function sendDockedPrompt(explicitText = null) {
   }
 }
 
+function triggerDockedPrompt(text) {
+  emit('open-assistant', '__DOCKED__:' + text);
+  void sendDockedPrompt(text);
+}
+
 const authorInitial = computed(() => {
   const name = String(currentSource.value?.author_name || 'UP').trim();
   return name ? [...name][0].toUpperCase() : 'U';
@@ -931,6 +1014,10 @@ const filteredDanmuList = computed(() => {
   const list = danmuStream.items.value;
   return danmuQuestionsOnly.value ? list.filter(item => isQuestionDanmu(item.text)) : list;
 });
+const audienceFeedbackItems = computed(() => [
+  ...(danmuStream.items.value || []),
+  ...(watchComments.value || []).flatMap(item => [item, ...(item.replies || [])]),
+]);
 
 const sourceKey = computed(() => {
   const source = currentSource.value;
@@ -982,6 +1069,7 @@ function openInterviewFromCard(card) {
 
 function stopPlayback() {
   playing.value = false;
+  syntheticEngine.value?.setPlaying?.(false);
   if (tickTimer !== null) {
     clearInterval(tickTimer);
     tickTimer = null;
@@ -994,7 +1082,7 @@ function stopPlayback() {
 function togglePlay() {
   if (!currentSource.value) return;
   if (currentSource.value.isReal && !mediaEl.value) return;
-  if (currentSource.value.playbackUrl && mediaEl.value) {
+  if (currentSource.value.playbackUrl && mediaEl.value && !syntheticEngine.value) {
     if (playing.value) {
       mediaEl.value.pause?.();
       playing.value = false;
@@ -1017,6 +1105,16 @@ function togglePlay() {
     stopPlayback();
     return;
   }
+  if (syntheticEngine.value) {
+    syntheticEngine.value.setTime?.(currentMs.value);
+    syntheticEngine.value.setRate?.(playbackRate.value);
+    syntheticEngine.value.setPlaying?.(true);
+  }
+  if (syntheticStream.value && mediaEl.value) {
+    mediaEl.value.playbackRate = playbackRate.value;
+    const promise = mediaEl.value.play?.();
+    if (promise && typeof promise.catch === 'function') promise.catch(() => {});
+  }
   playing.value = true;
   tickTimer = setInterval(() => {
     const duration = Number(currentSource.value?.duration_ms) || 600_000;
@@ -1024,8 +1122,10 @@ function togglePlay() {
     if (next >= duration) {
       currentMs.value = duration;
       stopPlayback();
+      maybeStartAutoNext();
     } else {
       currentMs.value = next;
+      syntheticEngine.value?.setTime?.(currentMs.value);
     }
     emit('time-change', currentMs.value);
   }, 500);
@@ -1035,6 +1135,7 @@ function seekTo(ms) {
   const duration = Number(currentSource.value?.duration_ms) || 600_000;
   const clamped = Math.max(0, Math.min(duration, Math.round(Number(ms) || 0)));
   currentMs.value = clamped;
+  syntheticEngine.value?.setTime?.(clamped);
   if (currentSource.value?.playbackUrl && mediaEl.value) {
     try {
       mediaEl.value.currentTime = clamped / 1000;
@@ -1063,6 +1164,7 @@ function onMediaTimeUpdate(event) {
   if (event.target !== mediaEl.value) return;
   const ms = Math.round((event.target.currentTime || 0) * 1000);
   currentMs.value = ms;
+  syntheticEngine.value?.setTime?.(ms);
   if (playing.value) history.record(ms);
   emit('time-change', ms);
 }
@@ -1094,6 +1196,7 @@ watch(playbackRate, rate => {
   if (mediaEl.value) {
     mediaEl.value.playbackRate = rate;
   }
+  syntheticEngine.value?.setRate?.(rate);
   updatePrefs({ playbackRate: rate });
 });
 
@@ -1143,6 +1246,12 @@ watch([sourceKey, () => props.token, () => props.transcript?.revision, refreshTi
   currentMs.value = pending !== null
     ? Math.max(0, Math.min(Number(source?.duration_ms) || 600_000, Math.round(pending)))
     : resume > 0 && resume < source.duration_ms ? resume : source?.chapters?.[0]?.start_ms || 0;
+  void ensureSyntheticMedia(source).then(engine => {
+    engine?.setTime?.(currentMs.value);
+    engine?.setRate?.(playbackRate.value);
+    engine?.setVolume?.(volume.value);
+    engine?.setMuted?.(muted.value);
+  });
   emit('time-change', currentMs.value);
 
   if (source?.kind === 'VIDEO') {
@@ -1191,6 +1300,7 @@ watch([sourceKey, () => props.token, () => props.transcript?.revision, refreshTi
 
 onBeforeUnmount(() => {
   clearAutoNext();
+  destroySyntheticMedia();
   window.removeEventListener('keydown', onPlayerHotkey);
   danmuStream.disconnect();
   history.flush();
@@ -1270,12 +1380,13 @@ defineExpose({ seekTo });
             @sent="onDanmuSent"
           >
             <div class="pf-stage-visual pf-ui-cinema-stage">
-              <div v-if="currentSource.playbackUrl && playerReady" class="pf-stage-media" :key="sourceKey">
+              <div v-if="(currentSource.playbackUrl || syntheticStream) && playerReady" class="pf-stage-media" :key="sourceKey">
                 <video
-                  v-if="currentSource.mediaKind === 'MP4'"
+                  v-if="currentSource.mediaKind === 'MP4' || syntheticStream"
                   ref="mediaEl"
                   class="pf-stage-video"
-                  :src="currentSource.playbackUrl"
+                  :src="currentSource.playbackUrl || undefined"
+                  :srcObject="syntheticStream"
                   preload="metadata"
                   crossorigin="anonymous"
                   @click="togglePlay"
@@ -1383,7 +1494,7 @@ defineExpose({ seekTo });
                     @input="setVolumeLevel($event.target.value)"
                   />
                 </div>
-                <button v-if="currentSource.playbackUrl && currentSource.mediaKind === 'MP4'" type="button" class="btn btn-ghost btn-sm pf-ui-player-icon-btn" aria-label="画中画" title="画中画" @click="togglePictureInPicture">
+                <button v-if="(currentSource.playbackUrl && currentSource.mediaKind === 'MP4') || syntheticStream" type="button" class="btn btn-ghost btn-sm pf-ui-player-icon-btn" aria-label="画中画" title="画中画" @click="togglePictureInPicture">
                   <Icon name="layers" :size="14" />
                 </button>
                 <button type="button" class="btn btn-ghost btn-sm pf-ui-player-icon-btn" :class="{ 'is-active': lightsOut }" :aria-label="lightsOut ? '开灯退出影院遮罩' : '关灯影院模式'" title="关灯模式" data-workbench-lights-out @click="toggleLightsOut">
@@ -1440,7 +1551,6 @@ defineExpose({ seekTo });
             <span class="pf-ui-channel-pill">{{ currentSource.channel_name || '精选课程' }}</span>
           </div>
         </article>
-
         <TimelineTrack
           :chapters="currentSource.chapters || []"
           :current-ms="currentMs"
@@ -1499,11 +1609,26 @@ defineExpose({ seekTo });
                   <h3>实时弹幕互动 <small class="pf-tabular">共 {{ danmuStream.items.value.length }} 条</small></h3>
                   <p class="muted">点击任意弹幕即可跳播至对应秒数。弹幕为观众观点，不写入原片事实。</p>
                 </div>
-                <div class="pf-review-filters" aria-label="筛选弹幕">
+                <div class="pf-review-filters" aria-label="弹幕视图">
+                  <button type="button" :aria-pressed="danmuViewMode === 'live'" @click="danmuViewMode = 'live'">实时弹幕流</button>
+                  <button type="button" :aria-pressed="danmuViewMode === 'insight'" @click="danmuViewMode = 'insight'">观众反馈洞察</button>
+                </div>
+                <div v-if="danmuViewMode === 'live'" class="pf-review-filters" aria-label="筛选弹幕">
                   <button type="button" :aria-pressed="!danmuQuestionsOnly" @click="danmuQuestionsOnly = false">全部</button>
                   <button type="button" :aria-pressed="danmuQuestionsOnly" @click="danmuQuestionsOnly = true">仅看提问</button>
                 </div>
               </header>
+              <AudienceFeedbackPanel
+                v-if="danmuViewMode === 'insight'"
+                :video-id="currentSource.id"
+                :token="token"
+                :demo-mode="demoMode"
+                :is-real="currentSource.isReal"
+                :items="audienceFeedbackItems"
+                :current-ms="currentMs"
+                @seek="seekTo"
+              />
+              <template v-else>
               <div class="pf-opinion-disclaimer" role="note">
                 <Icon name="info" :size="15" />
                 <span>弹幕仅反映观众即时讨论与提问，不写入视频事实索引或个人面试复盘数据。</span>
@@ -1519,6 +1644,7 @@ defineExpose({ seekTo });
                 </li>
               </ul>
               <p v-else class="pf-empty-inline muted">暂无弹幕，可在播放器下方发射第一条。</p>
+              </template>
             </section>
 
             <EvidenceDiagnostics
@@ -1526,6 +1652,7 @@ defineExpose({ seekTo });
               :key="'evidence-' + sourceKey"
               :token="token"
               :demo-mode="demoMode"
+              :video-id="currentSource.id"
               :segments="currentSource.segments || []"
               :initial-report="currentSource.evidence_report"
               @seek="seekTo"
@@ -1599,10 +1726,10 @@ defineExpose({ seekTo });
           </div>
           <p class="muted pf-ui-docked-assistant__sub">已自动锁定当前课程与播放时间锚点，点击一键提问或直接在下方对话：</p>
           <div class="pf-ui-docked-assistant__prompts">
-            <button type="button" class="pf-ui-docked-prompt" @click="dockedChatOpen = true; emit('open-assistant', '这个视频弹幕有多少条，哪一段讨论最多？'); sendDockedPrompt('这个视频弹幕有多少条，哪一段讨论最多？')">
+            <button type="button" class="pf-ui-docked-prompt" @click="dockedChatOpen = true; triggerDockedPrompt('这个视频弹幕有多少条，哪一段讨论最多？')">
               查本视频弹幕高能区
             </button>
-            <button type="button" class="pf-ui-docked-prompt" @click="dockedChatOpen = true; emit('open-assistant', '把当前片段整理成 60 秒面试口播复习卡'); sendDockedPrompt('把当前片段整理成 60 秒面试口播复习卡')">
+            <button type="button" class="pf-ui-docked-prompt" @click="dockedChatOpen = true; triggerDockedPrompt('把当前片段整理成 60 秒面试口播复习卡')">
               生成 60 秒面试口播卡
             </button>
           </div>
@@ -1743,12 +1870,13 @@ defineExpose({ seekTo });
             </div>
             <h2 class="pf-stage-visual__title" data-workbench-source-title>{{ currentSource.title }}</h2>
             <p class="pf-stage-visual__hint">{{ currentSource.subtitle || '原始音视频是唯一事实依据；点击下方章节或右侧任一时间戳即时跳转定位。' }}</p>
-            <div v-if="currentSource.playbackUrl && playerReady" class="pf-stage-media" :key="sourceKey">
+            <div v-if="(currentSource.playbackUrl || syntheticStream) && playerReady" class="pf-stage-media" :key="sourceKey">
               <video
-                v-if="currentSource.mediaKind === 'MP4'"
+                v-if="currentSource.mediaKind === 'MP4' || syntheticStream"
                 ref="mediaEl"
                 class="pf-stage-video"
-                :src="currentSource.playbackUrl"
+                :src="currentSource.playbackUrl || undefined"
+                :srcObject="syntheticStream"
                 preload="metadata"
                 crossorigin="anonymous"
                 @loadedmetadata="onMetadata"
@@ -1773,7 +1901,8 @@ defineExpose({ seekTo });
                 @error="playbackError = '媒体暂时不可用，请检查访问权限或重新打开素材。'"
               ></audio>
             </div>
-            <div v-if="!currentSource.playbackUrl || currentSource.mediaKind !== 'MP4'" class="pf-stage-wave" role="group" aria-label="音频动态波形（点击定位）">
+            <div v-if="!syntheticStream && syntheticEngine && syntheticEngine.canvas" ref="syntheticCanvasHost" class="pf-stage-media pf-synthetic-canvas-stage" role="img" aria-label="合成板书舞台"></div>
+            <div v-if="!syntheticStream && !syntheticEngine && (!currentSource.playbackUrl || currentSource.mediaKind !== 'MP4')" class="pf-stage-wave" role="group" aria-label="音频动态波形（点击定位）">
               <button
                 v-for="(bar, idx) in dynamicWaveformBars"
                 :key="idx"
@@ -1815,6 +1944,12 @@ defineExpose({ seekTo });
             <button type="button" class="btn btn-ghost btn-sm pf-ui-player-icon-btn" :aria-label="muted ? '取消静音' : '静音'" title="静音 (M)" @click="toggleMute">
               <Icon :name="muted ? 'volume-mute' : 'volume'" :size="15" />
             </button>
+            <button v-if="syntheticStream || (currentSource.playbackUrl && currentSource.mediaKind === 'MP4')" type="button" class="btn btn-ghost btn-sm pf-ui-player-icon-btn" aria-label="画中画" title="画中画" @click="togglePictureInPicture">
+              <Icon name="layers" :size="14" />
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm pf-ui-player-icon-btn" aria-label="截帧记笔记" title="截帧并锚定当前时间码" data-workbench-snapshot @click="captureVideoFrame">
+              <Icon name="camera" :size="15" />
+            </button>
             <button type="button" class="btn btn-ghost btn-sm pf-ui-player-icon-btn" :class="{ 'is-active': widescreen }" :aria-label="widescreen ? '退出宽屏' : '宽屏模式'" title="宽屏模式 (T)" data-workbench-widescreen @click="widescreen = !widescreen">
               <Icon name="columns" :size="15" />
             </button>
@@ -1826,6 +1961,18 @@ defineExpose({ seekTo });
             </button>
           </div>
         </article>
+
+        <div v-if="capturedFrame" class="pf-snapshot-bar" data-captured-frame>
+          <img v-if="capturedFrame.dataUrl" :src="capturedFrame.dataUrl" :alt="`音视频截帧 ${capturedFrame.stamp}`" class="pf-snapshot-thumb" />
+          <div class="pf-snapshot-meta">
+            <strong>已截取画面 · <span class="pf-tabular">{{ capturedFrame.stamp }}</span></strong>
+            <small class="muted">可下载截帧图片或在下方复盘区引用该时间码。</small>
+          </div>
+          <div class="pf-inline-actions">
+            <a v-if="capturedFrame.dataUrl" :href="capturedFrame.dataUrl" :download="`pitayaflow-frame-${capturedFrame.stamp.replace(/:/g, '-')}.png`" class="btn btn-primary btn-sm">下载 PNG</a>
+            <button type="button" class="btn btn-ghost btn-sm" @click="capturedFrame = null">关闭</button>
+          </div>
+        </div>
 
         <TimelineTrack
           :chapters="currentSource.chapters || []"
@@ -2076,6 +2223,7 @@ defineExpose({ seekTo });
             :key="'evidence-' + sourceKey"
             :token="token"
             :demo-mode="demoMode"
+            :video-id="currentSource.id"
             :segments="currentSource.segments || []"
             :initial-report="currentSource.evidence_report"
             @seek="seekTo"

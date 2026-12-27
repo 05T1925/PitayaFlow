@@ -1233,7 +1233,7 @@ onBeforeUnmount(()=>{
         @open-library="workbenchVideo=null;workbenchMode='library'"
         @open-community="goHome"
         @open-space="openSpace"
-        @open-assistant="prompt=>prompt==='__FULL__'?goAssistant():companionRef?.openDrawer?.(prompt)"
+        @open-assistant="prompt=>prompt==='__FULL__'?goAssistant():String(prompt||'').startsWith('__DOCKED__:')?null:companionRef?.openDrawer?.(prompt)"
         @imported="onImported"
       />
 

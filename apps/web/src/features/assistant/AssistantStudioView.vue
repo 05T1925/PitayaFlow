@@ -38,6 +38,9 @@ const expandedTools = ref(new Set());
 const savedSuggestionKeys = ref(new Set());
 const mobileRailOpen = ref(false);
 const copiedMsgId = ref('');
+const slashActiveIndex = ref(0);
+const renameInputRef = ref(null);
+const composerInputRef = ref(null);
 let activeStreamController = null;
 
 async function loadDemoPack() {
@@ -70,6 +73,50 @@ const visibleSlashCommands = computed(() => {
 
 function applySlashCommand(item) {
   promptText.value = item.prompt;
+  slashActiveIndex.value = 0;
+  void nextTick(() => composerInputRef.value?.focus?.());
+}
+
+function slashCommandFor(raw) {
+  const clean = String(raw || '').trim().toLowerCase();
+  return SLASH_COMMANDS.find(item => item.cmd === clean) || null;
+}
+
+function handleComposerKeydown(event) {
+  const commands = visibleSlashCommands.value;
+  if (!commands.length) {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      void sendPrompt();
+    }
+    return;
+  }
+  if (event.key === 'ArrowDown') {
+    event.preventDefault();
+    slashActiveIndex.value = (slashActiveIndex.value + 1) % commands.length;
+    return;
+  }
+  if (event.key === 'ArrowUp') {
+    event.preventDefault();
+    slashActiveIndex.value = (slashActiveIndex.value - 1 + commands.length) % commands.length;
+    return;
+  }
+  if (event.key === 'Tab') {
+    event.preventDefault();
+    applySlashCommand(commands[slashActiveIndex.value] || commands[0]);
+    return;
+  }
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    promptText.value = '';
+    slashActiveIndex.value = 0;
+    return;
+  }
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    const selected = commands[slashActiveIndex.value] || commands[0];
+    void sendPrompt(selected.prompt);
+  }
 }
 
 async function copyMessageText(msg) {
@@ -139,11 +186,83 @@ function scrollToBottom() {
   });
 }
 
-function splitParagraphs(text) {
-  return String(text || '')
-    .split(/\n+/)
-    .map(line => line.trim())
-    .filter(Boolean);
+function parseTimestampMs(value) {
+  const raw = String(value || '').replace(/\[|\]/g, '');
+  const parts = raw.split(':').map(Number);
+  if (parts.length === 2) return (parts[0] * 60 + parts[1]) * 1000;
+  if (parts.length === 3) return (parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000;
+  return null;
+}
+
+function parseInlineMarkdown(line) {
+  const source = String(line || '');
+  const tokenPattern = /(\[?\d{1,2}:\d{2}(?::\d{2})?\]?|\*\*[^*]+\*\*|\x60[^\x60]+\x60)/g;
+  const tokens = [];
+  let cursor = 0;
+  let match;
+  while ((match = tokenPattern.exec(source))) {
+    if (match.index > cursor) tokens.push({kind: 'text', text: source.slice(cursor, match.index)});
+    const raw = match[0];
+    if (/^\[?\d{1,2}:\d{2}(?::\d{2})?\]?$/.test(raw)) {
+      tokens.push({kind: 'time', text: raw.replace(/\[|\]/g, ''), ms: parseTimestampMs(raw)});
+    } else if (raw.startsWith('**')) {
+      tokens.push({kind: 'bold', text: raw.slice(2, -2)});
+    } else {
+      tokens.push({kind: 'code', text: raw.slice(1, -1)});
+    }
+    cursor = match.index + raw.length;
+  }
+  if (cursor < source.length) tokens.push({kind: 'text', text: source.slice(cursor)});
+  return tokens.length ? tokens : [{kind: 'text', text: source}];
+}
+
+function markdownBlocks(text) {
+  const lines = String(text || '').replace(/\r/g, '').split('\n');
+  const blocks = [];
+  let codeLines = null;
+  let list = null;
+  const flushList = () => {
+    if (list?.items?.length) blocks.push(list);
+    list = null;
+  };
+  for (const rawLine of lines) {
+    const line = rawLine.trimEnd();
+    if (line.trim().startsWith(String.fromCharCode(96).repeat(3))) {
+      if (codeLines) {
+        blocks.push({kind: 'code-block', text: codeLines.join('\n')});
+        codeLines = null;
+      } else {
+        flushList();
+        codeLines = [];
+      }
+      continue;
+    }
+    if (codeLines) {
+      codeLines.push(line);
+      continue;
+    }
+    const unordered = line.match(/^\s*[-*]\s+(.+)$/);
+    const ordered = line.match(/^\s*\d+[.)]\s+(.+)$/);
+    if (unordered || ordered) {
+      const kind = unordered ? 'ul' : 'ol';
+      if (!list || list.kind !== kind) {
+        flushList();
+        list = {kind, items: []};
+      }
+      list.items.push(parseInlineMarkdown((unordered || ordered)[1]));
+      continue;
+    }
+    flushList();
+    if (line.trim()) blocks.push({kind: 'paragraph', tokens: parseInlineMarkdown(line.trim())});
+  }
+  if (codeLines) blocks.push({kind: 'code-block', text: codeLines.join('\n')});
+  flushList();
+  return blocks;
+}
+
+function openInlineTimestamp(token) {
+  if (token?.kind !== 'time' || !Number.isFinite(token.ms)) return;
+  emit('open-video', {videoId: boundVideoId.value, startMs: token.ms});
 }
 
 function toggleToolsFor(msgId) {
@@ -250,6 +369,11 @@ function startNewSession() {
 function beginRename(sess) {
   renamingSessionId.value = sess.session_id;
   renameDraft.value = sess.title || '';
+  void nextTick(() => {
+    const input = renameInputRef.value;
+    input?.focus?.();
+    input?.select?.();
+  });
 }
 
 async function commitRename(sess) {
@@ -384,7 +508,8 @@ async function sendRealStream(payload, draftMsg) {
 }
 
 async function sendPrompt(raw = promptText.value) {
-  const clean = String(raw || '').trim();
+  const slash = slashCommandFor(raw);
+  const clean = String(slash?.prompt || raw || '').trim();
   if (!clean || sending.value) return;
   showMemoryPanel.value = false;
   errorText.value = '';
@@ -623,7 +748,7 @@ onBeforeUnmount(() => { abortActiveStream(); });
       <ul v-else class="pf-session-list" data-assistant-sessions>
         <li v-for="sess in filteredSessions" :key="sess.session_id" class="pf-session-item">
           <form v-if="renamingSessionId === sess.session_id" class="pf-session-rename-form" @submit.prevent="commitRename(sess)">
-            <input v-model="renameDraft" type="text" maxlength="80" aria-label="重命名会话" autofocus @blur="commitRename(sess)" />
+            <input ref="renameInputRef" v-model="renameDraft" type="text" maxlength="80" aria-label="重命名会话" @blur="commitRename(sess)" />
           </form>
           <template v-else>
             <button
@@ -709,7 +834,27 @@ onBeforeUnmount(() => { abortActiveStream(); });
               <span v-if="msg.role === 'assistant'" class="pf-badge pf-badge--neutral">AI 建议</span>
             </div>
             <div class="pf-assistant-msg__body">
-              <p v-for="(para, pIdx) in splitParagraphs(msg.content)" :key="pIdx">{{ para }}</p>
+              <template v-for="(block, bIdx) in markdownBlocks(msg.content)" :key="bIdx">
+                <pre v-if="block.kind === 'code-block'" class="pf-assistant-code-block">{{ block.text }}</pre>
+                <component v-else-if="block.kind === 'ul' || block.kind === 'ol'" :is="block.kind === 'ul' ? 'ul' : 'ol'" class="pf-assistant-markdown-list">
+                  <li v-for="(tokens, itemIdx) in block.items" :key="itemIdx">
+                    <template v-for="(token, tokenIdx) in tokens" :key="tokenIdx">
+                      <strong v-if="token.kind === 'bold'">{{ token.text }}</strong>
+                      <code v-else-if="token.kind === 'code'">{{ token.text }}</code>
+                      <button v-else-if="token.kind === 'time'" type="button" class="pf-inline-timestamp" @click="openInlineTimestamp(token)">{{ token.text }}</button>
+                      <span v-else>{{ token.text }}</span>
+                    </template>
+                  </li>
+                </component>
+                <p v-else>
+                  <template v-for="(token, tokenIdx) in block.tokens" :key="tokenIdx">
+                    <strong v-if="token.kind === 'bold'">{{ token.text }}</strong>
+                    <code v-else-if="token.kind === 'code'">{{ token.text }}</code>
+                    <button v-else-if="token.kind === 'time'" type="button" class="pf-inline-timestamp" @click="openInlineTimestamp(token)">{{ token.text }}</button>
+                    <span v-else>{{ token.text }}</span>
+                  </template>
+                </p>
+              </template>
             </div>
 
             <ul v-if="msg.citations?.length" class="pf-assistant-cites">
@@ -803,6 +948,7 @@ onBeforeUnmount(() => { abortActiveStream(); });
               :key="item.cmd"
               type="button"
               class="pf-slash-item"
+              :class="{ 'is-active': visibleSlashCommands.indexOf(item) === slashActiveIndex }"
               @click="applySlashCommand(item)"
             >
               <code>{{ item.cmd }}</code>
@@ -810,12 +956,13 @@ onBeforeUnmount(() => { abortActiveStream(); });
             </button>
           </div>
           <textarea
+            ref="composerInputRef"
             v-model="promptText"
             rows="2"
             placeholder="输入 / 唤起快捷工具指令，或直接输入「这个视频弹幕有多少条」「查看今日到期学习卡」…"
             aria-label="向个人助手提问"
             data-assistant-composer-input
-            @keydown.enter.exact.prevent="sendPrompt()"
+            @keydown="handleComposerKeydown"
           ></textarea>
           <div class="pf-assistant-composer__foot">
             <div class="pf-assistant-ctx-meta">

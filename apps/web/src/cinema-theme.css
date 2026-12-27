@@ -504,7 +504,7 @@
 
 .pf-ui-space__name-row .pf-ui-up-tag {
   border-color: var(--brand-400);
-  color: var(--brand-100);
+  color: var(--space-banner-ink);
   background: var(--ring-brand-strong);
 }
 
@@ -1293,6 +1293,10 @@
 }
 .pf-cinema-controls-slot .pf-ui-player-icon-btn:hover {
   background: var(--immersive-glass) !important;
+}
+.pf-cinema-controls-slot .pf-ui-player-icon-btn.is-active {
+  background: var(--brand-btn-bg) !important;
+  color: var(--text-on-brand) !important;
 }
 .pf-cinema-controls-slot .pf-rate-select {
   background: var(--immersive-glass) !important;
@@ -2355,6 +2359,22 @@
   background: var(--cinema-bg);
   overflow: hidden;
 }
+.pf-ui-cinema-stage .pf-stage-media {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.pf-ui-cinema-stage .pf-stage-video {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+}
 .pf-ui-cinema-poster {
   position: relative;
   width: 100%;
@@ -3296,7 +3316,10 @@
     grid-template-columns: 1fr;
   }
   .pf-ui-cinema-stage {
-    min-height: 210px;
+    min-height: 200px;
+  }
+  .pf-danmu-disclaimer-pill {
+    display: none !important;
   }
   .pf-ui-danmu-slim-bar .pf-danmu-status {
     display: none;
@@ -3834,13 +3857,19 @@
 .pf-overview-kpis {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  align-items: stretch;
   gap: 12px;
   margin-bottom: 16px;
 }
 .pf-kpi-card {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 6px;
+  margin: 0 !important;
+  min-height: 82px;
+  height: 100%;
+  box-sizing: border-box;
 }
 .pf-kpi-card span {
   font-size: 12px;
@@ -4053,6 +4082,16 @@
   border-left: 3px solid var(--warn-500);
   background: var(--warn-100);
 }
+:root[data-theme="dark"] .pf-trace-bottleneck-bar {
+  color: var(--text-strong);
+  border-color: var(--warn-500);
+  background: var(--surface-3);
+}
+:root[data-theme="dark"] .pf-gantt-row.is-bottleneck {
+  color: var(--text-strong);
+  border-left-color: var(--warn-500);
+  background: var(--surface-3);
+}
 .pf-trace-compare-panel {
   display: grid;
   gap: 12px;
@@ -4140,4 +4179,33 @@
   .pf-assistant-studio:not(.is-rail-open) .pf-assistant-rail {
     display: none;
   }
+}
+.pf-feedback-distribution {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  align-items: end;
+  gap: 6px;
+  height: 92px;
+  padding: 12px 10px 10px;
+  border-radius: var(--radius-8);
+  background: var(--surface-2);
+  margin-bottom: 14px;
+}
+.pf-feedback-distribution__bar {
+  position: relative;
+  min-height: 18px;
+  border: 0;
+  border-radius: 4px 4px 2px 2px;
+  background: var(--brand-btn-bg);
+  color: var(--cover-ink);
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 2px;
+  cursor: pointer;
+}
+.pf-trace-studio {
+  padding-bottom: 72px;
 }

@@ -42,6 +42,7 @@ const myVideos = ref([]);
 const manageLoading = ref(false);
 const manageError = ref('');
 const manageNotice = ref('');
+const trendMetric = ref('plays');
 const savingChannelId = ref('');
 const visualBusyId = ref('');
 const mySeries = ref([]);
@@ -49,14 +50,20 @@ const newSeriesTitle = ref('');
 const newSeriesDesc = ref('');
 const selectedSeriesVideoIds = ref([]);
 const seriesBusy = ref(false);
+const outboxDead = ref([]);
+const outboxLoading = ref(false);
+const outboxError = ref('');
+const outboxNotice = ref('');
+const replayBusyId = ref('');
 
 const trendBars = computed(() => {
   const rows = Array.isArray(overview.value?.daily_trend) ? overview.value.daily_trend : [];
-  const maxPlay = Math.max(1, ...rows.map(r => Number(r.plays || 0)));
+  const maxValue = Math.max(1, ...rows.map(r => Number(r[trendMetric.value] || 0)));
   return rows.map(r => ({
     ...r,
     shortDate: String(r.date || '').slice(5),
-    heightPct: Math.max(6, Math.round((Number(r.plays || 0) / maxPlay) * 100)),
+    metricValue: Number(r[trendMetric.value] || 0),
+    heightPct: Math.max(6, Math.round((Number(r[trendMetric.value] || 0) / maxValue) * 100)),
   }));
 });
 
@@ -78,6 +85,7 @@ function selectTab(id) {
   if (id === 'overview') void loadOverview();
   if (id === 'manage') void loadManageData();
   if (id === 'admin') void loadAdminUsers();
+  if (id === 'admin') void loadOutboxDead();
 }
 
 async function loadOverview() {
@@ -280,6 +288,38 @@ async function extractVisualKeyframes(video) {
 }
 
 async function exportFeedbackHtml(video) {
+  if (!video?.video_id) return;
+  if (props.demoMode || !props.token) {
+    const {getSharedDemoState} = await loadDemoModule();
+    const report = getSharedDemoState().feedbackReports?.[video.video_id] || {};
+    const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+    const clusters = Array.isArray(report.question_clusters) ? report.question_clusters : [];
+    const html = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; style-src &#39;unsafe-inline&#39;"><title>观众反馈报告</title></head><body><h1>观众反馈报告</h1><p>观众观点仅作反馈参考，不代表原片事实。</p><p>课程：' + escape(video.title) + '</p>' + clusters.map(cluster => '<article><h2>' + escape(cluster.timestamp_label || '观众反馈主题') + '</h2>' + (cluster.quotes || []).map(quote => '<blockquote>「' + escape(quote.text) + '」</blockquote>').join('') + '</article>').join('') + '</body></html>';
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'feedback-' + video.video_id + '-demo.html';
+    anchor.click();
+    URL.revokeObjectURL(url);
+    manageNotice.value = '已导出「' + video.title + '」观众反馈 HTML 报告。';
+    return;
+  }
+  if (!props.demoMode && props.token) {
+    const exportUrl = '/api/v1/watch/feedback-report/export.html?videoId=' + encodeURIComponent(video.video_id) + '&sourceVersion=' + (video.source_version || 1);
+    const response = await fetch(exportUrl, { headers: { Authorization: 'Bearer ' + props.token } });
+    if (response.ok) {
+      const blob = typeof response.blob === 'function' ? await response.blob() : new Blob([await response.text()], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = 'feedback-' + video.video_id + '-v' + (video.source_version || 1) + '.html';
+      anchor.click();
+      URL.revokeObjectURL(url);
+      manageNotice.value = '已导出「' + video.title + '」观众反馈 HTML 报告。';
+      return;
+    }
+  }
   if (!video?.video_id || props.demoMode) {
     manageNotice.value = '体验模式不支持导出真实 HTML 报告，请登录后对已发布课程导出。';
     return;
@@ -301,6 +341,47 @@ async function exportFeedbackHtml(video) {
     manageNotice.value = `已导出「${video.title}」观众疑问反馈 HTML 报告。`;
   } catch (err) {
     manageError.value = `导出失败：${err?.message || err}`;
+  }
+}
+
+async function loadOutboxDead() {
+  outboxLoading.value = true;
+  outboxError.value = '';
+  try {
+    if (props.demoMode || !props.token) {
+      outboxDead.value = [
+        { id: 'demo-dead-1', event_type: 'COMMENT_NOTIFY', aggregate_id: 'video-demo', failure_count: 3, last_error: '下游暂时不可用', created_at: new Date(Date.now() - 86_400_000).toISOString() },
+        { id: 'demo-dead-2', event_type: 'FEEDBACK_INDEX', aggregate_id: 'video-demo', failure_count: 2, last_error: '重试窗口耗尽', created_at: new Date(Date.now() - 172_800_000).toISOString() },
+      ];
+      return;
+    }
+    const result = await apiJson('/admin/outbox/dead', { token: props.token });
+    outboxDead.value = Array.isArray(result?.items) ? result.items : Array.isArray(result) ? result : [];
+  } catch (error) {
+    outboxError.value = String(error?.message || error);
+  } finally {
+    outboxLoading.value = false;
+  }
+}
+
+async function replayOutboxDead(item) {
+  if (!item?.id || replayBusyId.value) return;
+  replayBusyId.value = item.id;
+  outboxError.value = '';
+  outboxNotice.value = '';
+  try {
+    if (props.demoMode || !props.token) {
+      outboxDead.value = outboxDead.value.filter(row => row.id !== item.id);
+      outboxNotice.value = '已原子重放体验态死信事件。';
+      return;
+    }
+    await apiJson('/admin/outbox/dead/' + encodeURIComponent(item.id) + '/replay', { token: props.token, method: 'POST' });
+    outboxDead.value = outboxDead.value.filter(row => row.id !== item.id);
+    outboxNotice.value = '已原子重放死信事件。';
+  } catch (error) {
+    outboxError.value = String(error?.message || error);
+  } finally {
+    replayBusyId.value = '';
   }
 }
 
@@ -400,7 +481,10 @@ watch(() => props.initialTab, next => {
 onMounted(() => {
   if (activeTab.value === 'overview') void loadOverview();
   if (activeTab.value === 'manage') void loadManageData();
-  if (activeTab.value === 'admin' && isAdmin.value) void loadAdminUsers();
+  if (activeTab.value === 'admin' && isAdmin.value) {
+    void loadAdminUsers();
+    void loadOutboxDead();
+  }
 });
 </script>
 
@@ -457,11 +541,13 @@ onMounted(() => {
         <section v-if="trendBars.length" class="panel panel-compact pf-trend-card" data-creator-daily-trend>
           <div class="pf-subcard__head">
             <h3>近 7 天播放与互动趋势</h3>
-            <span class="muted">按日聚合播放 / 弹幕 / 评论</span>
+            <div class="pf-view-switch" role="group" aria-label="趋势指标">
+              <button v-for="item in [{ id: 'plays', label: '播放' }, { id: 'danmu', label: '弹幕' }, { id: 'comments', label: '评论' }]" :key="item.id" type="button" class="pf-view-switch__btn" :class="{ 'is-active': trendMetric === item.id }" @click="trendMetric = item.id">{{ item.label }}</button>
+            </div>
           </div>
           <div class="pf-trend-bars pf-tabular" role="list" aria-label="近7天播放趋势">
             <div v-for="bar in trendBars" :key="bar.date" class="pf-trend-col" role="listitem">
-              <span class="pf-trend-val">{{ bar.plays }}</span>
+              <span class="pf-trend-val">{{ bar.metricValue }}</span>
               <div class="pf-trend-track">
                 <span class="pf-trend-fill" :style="{ height: `${bar.heightPct}%` }" :title="`${bar.date}: 播放 ${bar.plays} · 弹幕 ${bar.danmu} · 评论 ${bar.comments}`"></span>
               </div>
@@ -666,6 +752,22 @@ onMounted(() => {
             </div>
           </article>
         </div>
+        <section class="panel panel-compact pf-outbox-dead" data-outbox-dead-panel>
+          <div class="pf-subcard__head">
+            <div><h3>Outbox 死信队列</h3><p class="muted">管理员可查看失败事件并执行一次原子重放。</p></div>
+            <button type="button" class="btn btn-ghost btn-sm" :disabled="outboxLoading" @click="loadOutboxDead"><Icon name="refresh" :size="14" />刷新</button>
+          </div>
+          <p v-if="outboxError" class="message alert-error" role="alert">{{ outboxError }}</p>
+          <p v-if="outboxNotice" class="message alert-success" role="status">{{ outboxNotice }}</p>
+          <p v-if="outboxLoading" class="muted">正在拉取死信队列…</p>
+          <p v-else-if="!outboxDead.length" class="muted">当前没有待处理死信。</p>
+          <div v-else class="pf-ui-manage-list">
+            <article v-for="item in outboxDead" :key="item.id" class="pf-ui-manage-row" data-outbox-dead-item>
+              <div class="pf-ui-manage-row__info"><strong>{{ item.event_type || item.type || 'OUTBOX_EVENT' }}</strong><span class="muted pf-tabular">{{ item.aggregate_id || item.id }} · 失败 {{ item.failure_count ?? item.attempts ?? 0 }} 次</span><small class="muted">{{ item.last_error || '未记录错误' }}</small></div>
+              <button type="button" class="btn btn-primary btn-sm" :disabled="replayBusyId === item.id" @click="replayOutboxDead(item)">{{ replayBusyId === item.id ? '重放中…' : '原子重放' }}</button>
+            </article>
+          </div>
+        </section>
       </section>
 
       <TraceStudioView

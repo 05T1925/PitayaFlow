@@ -11,6 +11,7 @@ const props = defineProps({
   selectedNodeId: { type: String, default: '' },
   scenarioLabel: { type: String, default: '本次运行' },
   totalMs: { type: Number, default: 0 },
+  spanTypeFilter: { type: String, default: 'ALL' },
 });
 
 const emit = defineEmits(['select']);
@@ -161,6 +162,7 @@ const renderedEdges = computed(() => {
         d: `M ${x1} ${y1} L ${x2} ${y2}`,
         isTool: b.type === 'tool',
         isSkipped: b.status === 'skipped',
+        isDimmed: isNodeDimmed(a) || isNodeDimmed(b),
       });
     }
     return lines;
@@ -182,6 +184,7 @@ const renderedEdges = computed(() => {
         d: `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`,
         isTool: true,
         isSkipped: b.status === 'skipped',
+        isDimmed: isNodeDimmed(a) || isNodeDimmed(b),
       });
     } else {
       const x1 = a.x + NODE_W;
@@ -194,11 +197,17 @@ const renderedEdges = computed(() => {
         d: `M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`,
         isTool: false,
         isSkipped: b.status === 'skipped',
+        isDimmed: isNodeDimmed(a) || isNodeDimmed(b),
       });
     }
   }
   return lines;
 });
+
+function isNodeDimmed(node) {
+  const filter = String(props.spanTypeFilter || 'ALL').toLowerCase();
+  return filter !== 'all' && String(node?.type || '').toLowerCase() !== filter;
+}
 
 const svgWidth = computed(() => {
   if (!positionedNodes.value.length) return 680;
@@ -307,7 +316,7 @@ function onWheel(e) {
           :d="edge.d"
           fill="none"
           :stroke="edge.isTool ? 'var(--accent-sky)' : 'var(--border-strong)'"
-          :stroke-opacity="edge.isSkipped ? 0.42 : 0.9"
+          :stroke-opacity="edge.isDimmed ? 0.12 : (edge.isSkipped ? 0.42 : 0.9)"
           :stroke-dasharray="edge.isTool || edge.isSkipped ? '5 3' : 'none'"
           stroke-width="1.6"
           :marker-end="edge.isTool ? `url(#${arrowToolId})` : `url(#${arrowId})`"
@@ -323,6 +332,7 @@ function onWheel(e) {
             'is-skipped': node.status === 'skipped',
             'is-blocked': node.status === 'blocked',
             'is-cached': node.cache_state === 'hit',
+            'is-dimmed': isNodeDimmed(node),
             [`is-type-${node.type}`]: true,
           }"
           :transform="`translate(${node.x}, ${node.y})`"
@@ -330,6 +340,7 @@ function onWheel(e) {
           tabindex="0"
           :aria-label="`节点 ${node.label}，状态 ${node.status}，耗时 ${formatMs(node.duration_ms)}`"
           :data-dag-node="node.node_id"
+          :style="{ opacity: isNodeDimmed(node) ? 0.28 : 1 }"
           :data-dag-status="node.status"
           @click="emit('select', node.node_id)"
           @keydown.enter.prevent="emit('select', node.node_id)"

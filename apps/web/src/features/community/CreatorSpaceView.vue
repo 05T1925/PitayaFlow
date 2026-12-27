@@ -29,6 +29,7 @@ const selfFavorites = ref([]);
 const selfFolders = ref([]);
 const activeFolderId = ref('');
 const folderVideos = ref([]);
+const folderItemsById = ref({});
 const newFolderName = ref('');
 const creatingFolder = ref(false);
 const selfLikes = ref([]);
@@ -111,6 +112,7 @@ async function loadSpace() {
       selfFolders.value = [
         { folder_id: 'demo-folder-all', name: '秋招冲刺清单', description: '高频系统设计与分布式课程', item_count: selfFavorites.value.length },
       ];
+      folderItemsById.value = { 'demo-folder-all': selfFavorites.value.map(v => v.video_id) };
       activeFolderId.value = '';
       folderVideos.value = [];
       selfLikes.value = demo.videos.filter(v => v.liked);
@@ -145,6 +147,7 @@ async function loadSpace() {
       selfFolders.value = Array.isArray(foldersRes?.items) ? foldersRes.items : [];
       activeFolderId.value = '';
       folderVideos.value = [];
+      folderItemsById.value = {};
     }
   } catch (err) {
     space.value = null;
@@ -161,12 +164,56 @@ async function selectFavoriteFolder(folderId) {
     return;
   }
   if (props.demoMode || !props.token) {
-    folderVideos.value = selfFavorites.value;
+    const ids = folderItemsById.value[folderId] || [];
+    folderVideos.value = selfFavorites.value.filter(video => ids.includes(video.video_id));
     return;
   }
   try {
     const res = await apiJson(`/community/me/folders/${encodeURIComponent(folderId)}/videos`, { token: props.token });
     folderVideos.value = Array.isArray(res?.items) ? res.items : [];
+    folderItemsById.value = {
+      ...folderItemsById.value,
+      [folderId]: folderVideos.value.map(video => video.video_id),
+    };
+  } catch (err) {
+    errorText.value = String(err?.message || err);
+  }
+}
+
+function isVideoInFolder(video, folderId) {
+  if (!video || !folderId) return false;
+  return (folderItemsById.value[folderId] || []).includes(video.video_id);
+}
+
+async function toggleFolderMembership(video, folderId) {
+  if (!video || !folderId) return;
+  const currentIds = folderItemsById.value[folderId] || [];
+  const exists = currentIds.includes(video.video_id);
+  try {
+    if (props.demoMode || !props.token) {
+      const nextIds = exists ? currentIds.filter(id => id !== video.video_id) : [...currentIds, video.video_id];
+      folderItemsById.value = {...folderItemsById.value, [folderId]: nextIds};
+      selfFolders.value = selfFolders.value.map(folder => folder.folder_id === folderId
+        ? {...folder, item_count: nextIds.length}
+        : folder);
+      if (activeFolderId.value === folderId) {
+        folderVideos.value = selfFavorites.value.filter(item => nextIds.includes(item.video_id));
+      }
+      profileNotice.value = exists ? '已移出收藏夹（体验态）' : '已加入收藏夹（体验态）';
+      return;
+    }
+    const endpoint = '/community/me/folders/' + encodeURIComponent(folderId) + '/videos';
+    await apiJson(endpoint, {
+      token: props.token,
+      method: exists ? 'DELETE' : 'POST',
+      body: {video_id: video.video_id},
+    });
+    const nextIds = exists ? currentIds.filter(id => id !== video.video_id) : [...currentIds, video.video_id];
+    folderItemsById.value = {...folderItemsById.value, [folderId]: nextIds};
+    selfFolders.value = selfFolders.value.map(folder => folder.folder_id === folderId
+      ? {...folder, item_count: nextIds.length}
+      : folder);
+    if (activeFolderId.value === folderId) folderVideos.value = folderVideos.value.filter(item => item.video_id !== video.video_id);
   } catch (err) {
     errorText.value = String(err?.message || err);
   }
@@ -179,7 +226,9 @@ async function createFavoriteFolder() {
   errorText.value = '';
   try {
     if (props.demoMode || !props.token) {
-      selfFolders.value = [...selfFolders.value, { folder_id: `demo-f-${Date.now()}`, name: clean, item_count: 0 }];
+      const folderId = 'demo-f-' + Date.now();
+      selfFolders.value = [...selfFolders.value, { folder_id: folderId, name: clean, item_count: 0 }];
+      folderItemsById.value = {...folderItemsById.value, [folderId]: []};
       newFolderName.value = '';
       profileNotice.value = `已新建收藏夹「${clean}」（体验态）`;
       return;
@@ -379,7 +428,7 @@ onMounted(() => { void loadSpace(); });
           </div>
           <p class="muted">{{ s.description }}</p>
           <div v-if="s.items?.length" class="pf-ui-series-list">
-            <button v-for="(v, idx) in s.items" :key="v.video_id" type="button" class="pf-ui-series-row" @click="emit('open-workbench', v)">
+            <button v-for="(v, idx) in s.items" :key="v.video_id" type="button" class="pf-ui-series-row" @click="emit('open-workbench', {...v, resume_ms: v.start_ms || 0, start_ms: v.start_ms || 0})">
               <span class="pf-badge pf-badge--neutral pf-tabular">P{{ idx + 1 }}</span>
               <span class="pf-ui-series-row__name">{{ v.title }}</span>
               <time class="muted pf-tabular">{{ formatDuration(v.duration_ms || 0) }}</time>
@@ -434,6 +483,18 @@ onMounted(() => { void loadSpace(); });
           <div class="pf-ui-card__info">
             <h3 class="pf-ui-card__title">{{ video.title }}</h3>
             <div class="pf-ui-card__meta"><span>{{ video.author_name || '学习社区' }}</span></div>
+            <select
+              v-if="activeTab === 'favorites' && selfFolders.length"
+              class="pf-folder-select"
+              aria-label="将视频加入或移出收藏夹"
+              @click.stop
+              @change.stop="toggleFolderMembership(video, $event.target.value)"
+            >
+              <option value="">选择收藏夹</option>
+              <option v-for="folder in selfFolders" :key="folder.folder_id" :value="folder.folder_id">
+                {{ isVideoInFolder(video, folder.folder_id) ? '移出' : '加入' }} · {{ folder.name }}
+              </option>
+            </select>
           </div>
         </article>
       </div>
