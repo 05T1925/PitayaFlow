@@ -10,9 +10,9 @@ PitayaFlow 采用 **模块化单体业务后端（Java 21 + Spring Boot 3.5.9，
 flowchart TB
     Web["Vue 3 发现广场 / 影院工作台 / 个人助手 / 创作中心 / Trace Studio"] --> API["Java 业务 API (PF_ROLE=api)"]
     Ext["Chrome MV3 三标签全站视频侧边栏"] --> API
-    API --> DB[("MySQL 8.4.13 (Flyway V1-V49 / 弹幕微批入队 / 零 filesort 覆盖索引 / ngram / 三账预算)")]
-    API --> Redis[("Redis 7.4 (单 RTT Lua 会话 / 分层缓存三防 / 搜索代际失效 / 热搜 Top500 / PubSub 弹幕)")]
-    API --> MinIO[("MinIO (私有媒体 / 滑窗 dHash 关键帧 / 160 MiB 分片 / 8 字段 Span)")]
+    API --> DB[("MySQL 8.4.13 (Flyway V1-V50 / 工具故障四分类CAS / Keyset恢复游标 / 弹幕微批入队 / 零 filesort 覆盖索引)")]
+    API --> Redis[("Redis 7.4 (单 RTT Lua 会话与热搜 / 分层缓存三防 / 搜索代际失效 / PubSub 弹幕)")]
+    API --> MinIO[("MinIO (私有媒体 / 256 KiB 流拷贝 / 滑窗 dHash 关键帧 / 160 MiB 分片 / 8 字段 Span)")]
     API -->|无锁转写与跨节点实时弹幕 SSE| Web
     DB --> Outbox["Outbox 投递 / 管理员死信重放 / 轻量轮询 / 可选 RocketMQ 5.3.4"]
     Outbox --> Worker["Java Worker (PF_ROLE=worker)"]
