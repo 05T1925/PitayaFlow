@@ -31,7 +31,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Real-stack integration test (MySQL 8.4 + Redis 7.4) verifying S10 Flyway V44 indexes,
  * fixed speechFlow & private interview companion queries on {@code pf_transcript_segment},
  * honest ngram search without zero-hit LIKE DoS fallback, Redis read-through cache hit/evict,
- * and Bilibili-style discovery APIs (trending, myVideos, danmuDensity).
+ * and Cinema-style discovery APIs (trending, myVideos, danmuDensity).
  */
 final class S10RealStackStorageTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();

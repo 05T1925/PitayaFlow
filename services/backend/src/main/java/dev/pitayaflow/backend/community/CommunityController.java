@@ -179,6 +179,30 @@ public final class CommunityController {
         return body;
     }
 
+    @DeleteMapping("/history/{videoId}")
+    public Map<String, Object> deleteHistoryItem(@PathVariable String videoId, HttpServletRequest req) {
+        return community.deleteWatchHistoryItem(requireUser(req), videoId);
+    }
+
+    @DeleteMapping("/history")
+    public Map<String, Object> clearHistory(HttpServletRequest req) {
+        return community.clearWatchHistory(requireUser(req));
+    }
+
+    @GetMapping("/feed/following")
+    public Map<String, Object> followingFeed(
+            @RequestParam(defaultValue = "20") int limit,
+            HttpServletRequest req) {
+        return community.followingFeed(requireUser(req), limit);
+    }
+
+    @GetMapping("/me/following")
+    public Map<String, Object> myFollowing(
+            @RequestParam(defaultValue = "50") int limit,
+            HttpServletRequest req) {
+        return community.myFollowing(requireUser(req), limit);
+    }
+
     @GetMapping("/me/reactions")
     public Map<String, Object> myReactions(
             @RequestParam(defaultValue = "FAVORITE") String kind,

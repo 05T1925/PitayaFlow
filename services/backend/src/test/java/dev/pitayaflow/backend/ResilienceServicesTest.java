@@ -205,7 +205,7 @@ class ResilienceServicesTest {
 
         Map<String, Object> queuedImport = new LinkedHashMap<>();
         queuedImport.put("id", "imp-q");
-        queuedImport.put("source_url", "https://www.bilibili.com/video/BV1xx");
+        queuedImport.put("source_url", "https://video.example.org/watch/demo01");
         queuedImport.put("title", "Lecture 1");
         queuedImport.put("status", "QUEUED");
         queuedImport.put("media_id", null);

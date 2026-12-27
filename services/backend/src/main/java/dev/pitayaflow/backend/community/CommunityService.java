@@ -430,7 +430,7 @@ public final class CommunityService {
         return db.queryForList(sql.toString(), args.toArray());
     }
 
-    /** Bilibili-style Hot Learning Leaderboard ranked by play + 3*danmaku engagement score (Redis cached). */
+    /** Cinema-style Hot Learning Leaderboard ranked by play + 3*danmaku engagement score (Redis cached). */
     public Map<String, Object> trending(int rawLimit) {
         int limit = Math.clamp(rawLimit <= 0 ? 10 : rawLimit, 1, 20);
         if (readCache != null && (limit == 6 || limit == 10 || limit == 20)) {
@@ -534,7 +534,7 @@ public final class CommunityService {
     }
 
     /**
-     * Bilibili-style high-energy progress bar density histogram: aggregates danmaku density across
+     * Cinema-style high-energy progress bar density histogram: aggregates danmaku density across
      * {@code buckets} equal timeline bins in a single SQL query (Redis cached for 15s).
      */
     public Map<String, Object> danmuDensity(String videoId, @Nullable Long requestedVersion, int rawBuckets) {
@@ -1085,13 +1085,18 @@ public final class CommunityService {
         return result;
     }
 
-    /** Return the caller's 30 most recent watch-history entries. */
+    /** Return the caller's 30 most recent watch-history entries (enriched with creator & channel metadata). */
     public List<Map<String, Object>> listWatchHistory(long ownerId) {
         List<Map<String, Object>> rows = db.queryForList(
                 "SELECT h.video_id, h.source_version, h.position_ms, h.duration_ms, h.completed, h.updated_at, "
-                        + "v.title, v.status AS video_status, v.cover_key, v.cover_version "
+                        + "v.title, v.owner_id AS video_owner_id, u.username AS author_name, "
+                        + "v.status AS video_status, v.cover_key, v.cover_version, "
+                        + "vc.channel_slug, c.name AS channel_name "
                         + "FROM pf_watch_history h "
                         + "LEFT JOIN pf_public_video v ON v.id = h.video_id AND v.source_version=h.source_version "
+                        + "LEFT JOIN pf_user u ON u.id = v.owner_id "
+                        + "LEFT JOIN pf_video_channel vc ON vc.video_id = v.id "
+                        + "LEFT JOIN pf_channel c ON c.slug = vc.channel_slug "
                         + "WHERE h.owner_id=? AND h.source_version IS NOT NULL "
                         + "ORDER BY h.updated_at DESC, h.video_id DESC LIMIT ?",
                 ownerId, HISTORY_LIMIT);
@@ -1105,6 +1110,10 @@ public final class CommunityService {
             item.put("available", published);
             item.put("source_version", row.get("source_version"));
             item.put("title", published ? row.get("title") : null);
+            item.put("owner_id", published ? row.get("video_owner_id") : null);
+            item.put("author_name", published ? row.get("author_name") : null);
+            item.put("channel_slug", published ? row.get("channel_slug") : null);
+            item.put("channel_name", published ? row.get("channel_name") : null);
             item.put("cover_url", published ? coverUrl(vid, row.get("cover_key"), row.get("cover_version")) : null);
             item.put("position_ms", longOrZero(row.get("position_ms")));
             item.put("duration_ms", longOrZero(row.get("duration_ms")));
@@ -1113,6 +1122,83 @@ public final class CommunityService {
             items.add(item);
         }
         return items;
+    }
+
+    /** Delete a single watch-history entry owned by the caller (idempotent). */
+    public Map<String, Object> deleteWatchHistoryItem(long ownerId, String videoId) {
+        String cleanVideoId = requireId(videoId);
+        int removed = db.update("DELETE FROM pf_watch_history WHERE owner_id=? AND video_id=?", ownerId, cleanVideoId);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("video_id", cleanVideoId);
+        out.put("deleted", removed > 0);
+        return out;
+    }
+
+    /** Clear all watch-history entries owned by the caller. */
+    public Map<String, Object> clearWatchHistory(long ownerId) {
+        int removed = db.update("DELETE FROM pf_watch_history WHERE owner_id=?", ownerId);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("cleared_count", removed);
+        return out;
+    }
+
+    /** Published courses from creators followed by the authenticated viewer, newest first. */
+    public Map<String, Object> followingFeed(long viewerId, int rawLimit) {
+        int limit = Math.clamp(rawLimit <= 0 ? 20 : rawLimit, 1, 50);
+        List<Map<String, Object>> rows = db.queryForList(
+                "SELECT v.id, v.owner_id, u.username AS author_name, v.title, v.duration_ms, v.source_version, "
+                        + "v.cover_key, v.cover_version, v.created_at, "
+                        + "vc.channel_slug, c.name AS channel_name, "
+                        + "COALESCE(s.play_total, 0) AS play_count, COALESCE(s.danmu_count, 0) AS danmu_count, "
+                        + "COALESCE(s.like_count, 0) AS like_count, COALESCE(s.favorite_count, 0) AS favorite_count, "
+                        + "COALESCE(s.comment_count, 0) AS comment_count "
+                        + "FROM pf_user_follow f "
+                        + "JOIN pf_public_video v ON v.owner_id = f.followee_id AND v.status = 'PUBLISHED' "
+                        + "LEFT JOIN pf_user u ON u.id = v.owner_id "
+                        + "LEFT JOIN pf_video_channel vc ON vc.video_id = v.id "
+                        + "LEFT JOIN pf_channel c ON c.slug = vc.channel_slug "
+                        + "LEFT JOIN pf_video_stats s ON s.video_id = v.id "
+                        + "WHERE f.follower_id = ? "
+                        + "ORDER BY v.created_at DESC, v.id DESC LIMIT ?",
+                viewerId, limit);
+        List<Map<String, Object>> items = new ArrayList<>(rows.size());
+        for (Map<String, Object> row : rows) {
+            Map<String, Object> card = toFeedCard(row);
+            card.put("viewer_following", true);
+            items.add(card);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("count", items.size());
+        out.put("items", items);
+        return out;
+    }
+
+    /** Authenticated viewer's followed creators list with video/follower counts. */
+    public Map<String, Object> myFollowing(long viewerId, int rawLimit) {
+        int limit = Math.clamp(rawLimit <= 0 ? 50 : rawLimit, 1, 100);
+        List<Map<String, Object>> rows = db.queryForList(
+                "SELECT u.id AS user_id, u.username, f.created_at AS followed_at, "
+                        + "(SELECT COUNT(*) FROM pf_public_video pv WHERE pv.owner_id = u.id AND pv.status = 'PUBLISHED') AS public_video_count, "
+                        + "(SELECT COUNT(*) FROM pf_user_follow uf WHERE uf.followee_id = u.id) AS follower_count "
+                        + "FROM pf_user_follow f "
+                        + "JOIN pf_user u ON u.id = f.followee_id "
+                        + "WHERE f.follower_id = ? "
+                        + "ORDER BY f.created_at DESC LIMIT ?",
+                viewerId, limit);
+        List<Map<String, Object>> items = new ArrayList<>(rows.size());
+        for (Map<String, Object> row : rows) {
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("user_id", longOrZero(row.get("user_id")));
+            entry.put("username", row.get("username"));
+            entry.put("public_video_count", longOrZero(row.get("public_video_count")));
+            entry.put("follower_count", longOrZero(row.get("follower_count")));
+            entry.put("followed_at", formatTimestamp(row.get("followed_at")));
+            items.add(entry);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("count", items.size());
+        out.put("items", items);
+        return out;
     }
 
     /** Load the two-level nested comment tree (top-level comments + ordered replies) for a published video. */

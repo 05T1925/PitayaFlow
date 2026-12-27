@@ -407,7 +407,7 @@ class UploadAndImportTest {
     void linkImportRejectsSsrfTargetsAndNonWhitelistedHosts() {
         LinkImportService service = new LinkImportService(mock(JdbcTemplate.class), null, LinkImportService.DEFAULT_ALLOWED_HOSTS);
         List<String> rejectedUrls = List.of(
-                "http://www.bilibili.com/video/BV1ab411c7mD",
+                "http://video.example.org/watch/demo123",
                 "file:///etc/passwd",
                 "ftp://archive.org/item.mp4",
                 "https://localhost/video",
@@ -421,17 +421,17 @@ class UploadAndImportTest {
                 "https://[::1]/video",
                 "https://2130706433/video",
                 "https://0x7f000001/video",
-                "https://bilibili.com@127.0.0.1/video",
-                "https://www.bilibili.com:8080/video/BV1ab411c7mD",
+                "https://video.example.org@127.0.0.1/video",
+                "https://video.example.org:8080/watch/demo123",
                 "https://evil.example.com/video",
-                "https://www.bilibili.com/video/1",
-                "https://b23.tv/demo123",
+                "https://video.example.org/watch/1",
+                "https://short.example.net/demo123",
                 "https://www.youtube.com/watch?v=1",
                 "https://youtu.be/demo",
                 "https://archive.org/details/sample",
                 "https://sub.ocw.mit.edu/lecture",
-                "https://evilbilibili.com/video",
-                "https://bilibili.com.attacker.com/video");
+                "https://evilvideo.example.net/video",
+                "https://video.example.org.attacker.com/video");
 
         for (String url : rejectedUrls) {
             ApiError error = assertThrows(ApiError.class, () -> service.validateAndNormalizeUrl(url), "must reject " + url);

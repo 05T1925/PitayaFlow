@@ -331,6 +331,10 @@ public final class TraceStudioService {
         latency.put("generation_ms", generationMs);
         latency.put("total_ms", totalMs);
         latency.put("ttft_ratio", ttftRatio);
+        Double decodeTps = (outputTokens != null && outputTokens > 0 && generationMs != null && generationMs > 0)
+                ? round2((outputTokens * 1000.0) / generationMs)
+                : null;
+        latency.put("decode_tokens_per_sec", decodeTps);
 
         Map<String, Object> tokens = new LinkedHashMap<>();
         tokens.put("input_tokens", inputTokens);
@@ -688,6 +692,7 @@ public final class TraceStudioService {
                         Map<String, Object> seg = new LinkedHashMap<>();
                         seg.put("name", entry.getKey());
                         seg.put("tokens", entry.getValue());
+                        seg.put("estimated_bytes", entry.getValue() * 4L);
                         seg.put("percent", pct);
                         segments.add(seg);
                     }
@@ -698,6 +703,7 @@ public final class TraceStudioService {
         }
         Map<String, Object> breakdown = new LinkedHashMap<>();
         breakdown.put("total_context_tokens", totalTokens);
+        breakdown.put("estimated_total_bytes", totalTokens * 4L);
         breakdown.put("segments", segments);
         return breakdown;
     }
