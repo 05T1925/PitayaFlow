@@ -58,6 +58,25 @@ public final class PersonalMemoryService {
             long version,
             String sourceKind) {}
 
+    public record RecallManifest(
+            int candidateCount,
+            int filteredCount,
+            int invalidVersionCount,
+            int returnedCount,
+            double coverageRate) {
+        public Map<String, Object> asMap() {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("candidate_count", candidateCount);
+            out.put("filtered_count", filteredCount);
+            out.put("invalid_version_count", invalidVersionCount);
+            out.put("returned_count", returnedCount);
+            out.put("coverage_rate", coverageRate);
+            return out;
+        }
+    }
+
+    public record RecallWithManifest(List<RecalledMemory> items, RecallManifest manifest) {}
+
     private final JdbcTemplate db;
     private final TransactionTemplate transaction;
 
@@ -99,6 +118,64 @@ public final class PersonalMemoryService {
             }
         }
         return rows.stream().map(PersonalMemoryService::toItemView).toList();
+    }
+
+    /** Strict owner-scoped keyset page ordered by the immutable memory id. */
+    public Map<String, Object> listPaged(
+            long ownerId,
+            @Nullable String status,
+            @Nullable String category,
+            @Nullable String cursorId,
+            int limit) {
+        if (ownerId <= 0) throw ApiError.unauthorized();
+        int pageSize = Math.max(1, Math.min(200, limit));
+        String normalizedStatus = status == null || status.isBlank() ? null : status.trim().toUpperCase(Locale.ROOT);
+        if (normalizedStatus != null && !Set.of(STATUS_ACTIVE, STATUS_PAUSED, STATUS_REVOKED).contains(normalizedStatus)) {
+            throw ApiError.bad("unsupported memory status");
+        }
+        String normalizedCategory = category == null || category.isBlank() ? null : normalizeCategory(category);
+        StringBuilder sql = new StringBuilder(
+                "SELECT id, category, fact_key, content, source_kind, source_ref, version, status, "
+                        + "COALESCE(priority, 'ON_DEMAND') AS priority, COALESCE(recall_count, 0) AS recall_count, "
+                        + "last_recalled_at, expires_at, created_at, updated_at FROM pf_memory_item WHERE owner_id=?");
+        List<Object> args = new ArrayList<>();
+        args.add(ownerId);
+        if (normalizedStatus != null) {
+            sql.append(" AND status=?");
+            args.add(normalizedStatus);
+        } else {
+            sql.append(" AND status IN ('ACTIVE','PAUSED')");
+        }
+        if (normalizedCategory != null) {
+            sql.append(" AND category=?");
+            args.add(normalizedCategory);
+        }
+        if (cursorId != null && !cursorId.isBlank()) {
+            String cursor = cursorId.trim();
+            if (cursor.length() > 36) throw ApiError.bad("cursor_id is invalid");
+            sql.append(" AND id < ?");
+            args.add(cursor);
+        }
+        sql.append(" ORDER BY id DESC LIMIT ?");
+        args.add(pageSize + 1);
+        List<Map<String, Object>> rows;
+        try {
+            rows = db.queryForList(sql.toString(), args.toArray());
+        } catch (org.springframework.dao.DataAccessException legacySchema) {
+            String legacySql = sql.toString()
+                    .replace(", COALESCE(priority, 'ON_DEMAND') AS priority, COALESCE(recall_count, 0) AS recall_count, "
+                            + "last_recalled_at, expires_at", "");
+            rows = db.queryForList(legacySql, args.toArray());
+        }
+        boolean hasMore = rows.size() > pageSize;
+        List<Map<String, Object>> page = rows.stream().limit(pageSize).map(PersonalMemoryService::toItemView).toList();
+        String nextCursor = hasMore && !page.isEmpty() ? String.valueOf(page.getLast().get("id")) : null;
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("items", page);
+        out.put("next_cursor", nextCursor);
+        out.put("has_more", hasMore);
+        out.put("total_scanned", rows.size());
+        return out;
     }
 
     /** S14: User-level global switch controlling whether active memories may be recalled by assistant/coach flows. */
@@ -291,9 +368,24 @@ public final class PersonalMemoryService {
     }
 
     public List<RecalledMemory> recallActiveByQuery(long ownerId, @Nullable String query, int maxBytes, boolean includeAllWhenExplicit) {
-        if (ownerId <= 0 || maxBytes <= 0) return List.of();
+        return recallWithManifest(ownerId, query, maxBytes, includeAllWhenExplicit).items();
+    }
+
+    public List<RecalledMemory> recallForQuery(long ownerId, @Nullable String query, int maxBytes) {
+        return recallActiveByQuery(ownerId, query, maxBytes);
+    }
+
+    public RecallWithManifest recallWithManifest(long ownerId, @Nullable String query, int maxBytes) {
+        return recallWithManifest(ownerId, query, maxBytes, false);
+    }
+
+    public RecallWithManifest recallWithManifest(
+            long ownerId, @Nullable String query, int maxBytes, boolean includeAllWhenExplicit) {
+        if (ownerId <= 0 || maxBytes <= 0) {
+            return new RecallWithManifest(List.of(), new RecallManifest(0, 0, 0, 0, 0.0));
+        }
         if (!isMemoryEnabled(ownerId)) {
-            return List.of();
+            return new RecallWithManifest(List.of(), new RecallManifest(0, 0, 0, 0, 0.0));
         }
         List<Map<String, Object>> rows;
         try {
@@ -309,14 +401,19 @@ public final class PersonalMemoryService {
                             + "WHERE owner_id=? AND status='ACTIVE' ORDER BY updated_at DESC, id DESC LIMIT 96",
                     ownerId);
         }
-        if (rows.isEmpty()) return List.of();
+        if (rows.isEmpty()) return new RecallWithManifest(List.of(), new RecallManifest(0, 0, 0, 0, 0.0));
         Set<String> queryGrams = lexicalGrams(query);
         boolean hasSubstantiveQuery = !includeAllWhenExplicit && queryGrams.size() >= 2;
         record CandidateRow(Map<String, Object> row, boolean pinned, int hits, int order) {}
         List<CandidateRow> scored = new ArrayList<>(rows.size());
+        int invalidVersionCount = 0;
+        int filteredCount = 0;
         for (int i = 0; i < rows.size(); i++) {
             Map<String, Object> row = rows.get(i);
-            if (row.get("id") == null || !(row.get("version") instanceof Number)) continue;
+            if (row.get("id") == null || !(row.get("version") instanceof Number)) {
+                invalidVersionCount++;
+                continue;
+            }
             boolean pinned = "PINNED".equalsIgnoreCase(String.valueOf(row.getOrDefault("priority", "ON_DEMAND")));
             String combined = (row.get("fact_key") == null ? "" : String.valueOf(row.get("fact_key"))) + " "
                     + (row.get("content") == null ? "" : String.valueOf(row.get("content")));
@@ -329,6 +426,7 @@ public final class PersonalMemoryService {
             }
             // Filter zero-hit ON_DEMAND noise when a concrete query is present unless nothing else matches.
             if (hasSubstantiveQuery && !pinned && hits == 0) {
+                filteredCount++;
                 continue;
             }
             scored.add(new CandidateRow(row, pinned, hits, i));
@@ -361,7 +459,9 @@ public final class PersonalMemoryService {
             usedBytes += entryBytes;
         }
         recordRecallStatsBestEffort(ownerId, hitIds);
-        return List.copyOf(recalled);
+        double coverage = rows.isEmpty() ? 0.0 : (double) recalled.size() / rows.size();
+        return new RecallWithManifest(List.copyOf(recalled),
+                new RecallManifest(rows.size(), filteredCount, invalidVersionCount, recalled.size(), coverage));
     }
 
     private void recordRecallStatsBestEffort(long ownerId, List<String> hitIds) {

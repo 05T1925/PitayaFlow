@@ -12,7 +12,7 @@ export const EVIDENCE_REFERENCE_PROJECTION = 'EVIDENCE_REFERENCE_V1'
  *
  * @param {{
  *   maxConsecutiveFailures?: number,
- *   initialFailures?: Record<string, number>,
+ *   initialFailures?: Record<string, number> | { failures?: Record<string, number> },
  * }} [options]
  */
 export function createToolCircuit(options = {}) {
@@ -23,8 +23,11 @@ export function createToolCircuit(options = {}) {
 
   /** @type {Map<string, number>} */
   const consecutiveFailures = new Map()
-  if (options.initialFailures && typeof options.initialFailures === 'object') {
-    for (const [toolName, count] of Object.entries(options.initialFailures)) {
+  const initial = options.initialFailures && typeof options.initialFailures === 'object'
+    ? ('failures' in options.initialFailures ? options.initialFailures.failures : options.initialFailures)
+    : null
+  if (initial && typeof initial === 'object') {
+    for (const [toolName, count] of Object.entries(initial)) {
       if (typeof toolName === 'string' && toolName.trim() && Number.isInteger(count) && count > 0) {
         consecutiveFailures.set(toolName.trim(), count)
       }
@@ -60,6 +63,7 @@ export function createToolCircuit(options = {}) {
         handler_executed: false,
         tool_name: name,
         consecutive_failures: count,
+        circuit_snapshot: snapshot(),
       })
     }
     return Object.freeze({
@@ -107,8 +111,8 @@ export function createToolCircuit(options = {}) {
    * @param {string} toolName
    * @param {() => Promise<T> | T} handler
    * @returns {Promise<Readonly<
-   *   | { admitted: false, code: string, handler_executed: false, tool_name: string, consecutive_failures: number }
-   *   | { admitted: true, handler_executed: true, ok: boolean, tool_name: string, result?: Awaited<T>, code?: string, error?: unknown, consecutive_failures: number, tripped: boolean }
+   *   | { admitted: false, code: string, handler_executed: false, tool_name: string, consecutive_failures: number, circuit_snapshot: ReturnType<() => object> }
+   *   | { admitted: true, handler_executed: true, ok: boolean, tool_name: string, result?: Awaited<T>, code?: string, error?: unknown, consecutive_failures: number, tripped: boolean, circuit_snapshot: ReturnType<() => object> }
    * >>}
    */
   async function dispatch(toolName, handler) {
@@ -124,6 +128,7 @@ export function createToolCircuit(options = {}) {
         handler_executed: false,
         tool_name: name,
         consecutive_failures: gate.consecutive_failures,
+        circuit_snapshot: snapshot(),
       })
     }
 
@@ -139,6 +144,7 @@ export function createToolCircuit(options = {}) {
           result,
           consecutive_failures: state.consecutive_failures,
           tripped: state.tripped,
+          circuit_snapshot: snapshot(),
         })
       }
       recordSuccess(name)
@@ -150,6 +156,7 @@ export function createToolCircuit(options = {}) {
         result,
         consecutive_failures: 0,
         tripped: false,
+        circuit_snapshot: snapshot(),
       })
     } catch (error) {
       const state = recordFailure(name)
@@ -166,6 +173,7 @@ export function createToolCircuit(options = {}) {
         error,
         consecutive_failures: state.consecutive_failures,
         tripped: state.tripped,
+        circuit_snapshot: snapshot(),
       })
     }
   }

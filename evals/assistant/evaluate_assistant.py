@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic 60-case companion assistant orchestration, security, reference & honesty evaluator.
+"""Deterministic companion assistant orchestration, security, reference & honesty evaluator.
 
 Mirrors the exact pre-routing, prompt-injection guard, FAQ fast-match, 3+ turn reference anchor
 resolution, relative time-window shift detection, follow-up reuse, mood detection, and host-safe
@@ -231,7 +231,7 @@ def run_benchmark(cases_path: Path) -> dict[str, Any]:
             "accuracy": round(c_pass / len(items), 4) if items else 0.0,
         }
     return {
-        "schema_version": "s13-assistant-eval-60-v1",
+        "schema_version": f"s15-assistant-eval-{total}-v1",
         "evaluator": "deterministic_rules_offline",
         "live_paid_llm_called": False,
         "total": total,
@@ -244,7 +244,7 @@ def run_benchmark(cases_path: Path) -> dict[str, Any]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Evaluate 60 deterministic companion assistant cases.")
+    parser = argparse.ArgumentParser(description="Evaluate a deterministic companion assistant case set.")
     parser.add_argument("--input", default=str(Path(__file__).with_name("cases-60.json")))
     parser.add_argument("--min-accuracy", type=float, default=0.95)
     parser.add_argument("--write-report", default=None)
@@ -252,7 +252,7 @@ def main() -> int:
 
     summary = run_benchmark(Path(args.input))
     print(
-        f"[assistant-60] total={summary['total']} passed={summary['passed']} "
+        f"[assistant-{summary['total']}] total={summary['total']} passed={summary['passed']} "
         f"failed={summary['failed']} accuracy={summary['accuracy']*100:.2f}%"
     )
     for cat, stats in summary["by_category"].items():

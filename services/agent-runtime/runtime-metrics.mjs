@@ -35,6 +35,7 @@ export function createAttemptRuntimeSession(options) {
    * @param {{
    *   events: Array<Record<string, unknown>>, startedAt: number, endedAt: number,
    *   taskPromptBytes?: number, taskText?: string, audit?: Record<string, unknown>,
+ *   prefixTracker?: { observe: (input?: Record<string, unknown>) => Record<string, unknown> } | null,
    * }} input
    */
   function collectRuntimeMetrics(input) {
@@ -51,6 +52,8 @@ export function createAttemptRuntimeSession(options) {
     let toolBytes = 0
     let reasoningEffort = null
     let outputCap = null
+    /** @type {Record<string, unknown> | null} */
+    let prefixObservation = null
     /** @type {number[]} */
     const observedCaps = []
     for (const event of events) {
@@ -64,6 +67,14 @@ export function createAttemptRuntimeSession(options) {
         outputCap = typeof limit === 'number' && Number.isSafeInteger(limit) && limit > 0 ? limit : null
         if (outputCap !== null) observedCaps.push(outputCap)
         toolBytes = Array.isArray(header.tools) ? Buffer.byteLength(JSON.stringify(header.tools)) : 0
+        if (input.prefixTracker && typeof input.prefixTracker.observe === 'function') {
+          prefixObservation = input.prefixTracker.observe({
+            lane: typeof header.lane === 'string' ? header.lane : 'default',
+            system: header.system ?? header.system_prompt ?? '',
+            tools: header.tools ?? [],
+            messages: Array.isArray(header.messages) ? header.messages : [],
+          })
+        }
       }
       if (event.type === 'tool/result') evidenceBytes += textBytes(record(data.message).content)
       if (event.type !== 'assistant/message' && event.type !== 'assistant/attempt') continue
@@ -152,6 +163,14 @@ export function createAttemptRuntimeSession(options) {
       tool_circuit_trips: toolCircuitTrips,
       projected_tool_results: projectedToolResults,
       context_breakdown: contextEstimate,
+      stable_prefix_hash: typeof prefixObservation?.stable_prefix_hash === 'string'
+        ? prefixObservation.stable_prefix_hash : null,
+      stable_prefix_bytes: Number.isSafeInteger(prefixObservation?.stable_prefix_bytes)
+        ? prefixObservation.stable_prefix_bytes : null,
+      dynamic_tail_bytes: Number.isSafeInteger(prefixObservation?.dynamic_tail_bytes)
+        ? prefixObservation.dynamic_tail_bytes : null,
+      prefix_change_reason: typeof prefixObservation?.prefix_change_reason === 'string'
+        ? prefixObservation.prefix_change_reason : null,
     })
   }
   return Object.freeze({ slot, collectRuntimeMetrics })
