@@ -1156,18 +1156,58 @@ final class QuestionReviewService implements ReviewIncrementalReuseService.Plann
     List<Map<String,Object>> reports(long owner,String mediaId) {
         var latest=current(owner,mediaId,false);String source=(String)latest.get("source_id");
         long revision=((Number)latest.get("current_revision")).longValue(),outline=((Number)latest.get("outline_revision")).longValue();
-        // Collect raw rows first so the outer ResultSet/connection closes before nested input/stale lookups
-        // (prevents HikariCP dual-connection starvation deadlock under concurrent report listing).
-        record RawReport(String taskId,String status,String failureCode,long sourceRevision,long outlineRevision,Object resultCreatedAt) {}
-        List<RawReport> raw=db.query("SELECT j.id,j.status,j.failure_code,i.source_revision,i.outline_revision,r.created_at AS result_created_at FROM pf_job j JOIN pf_review_input i ON i.job_id=j.id LEFT JOIN pf_review_result r ON r.job_id=j.id WHERE j.owner_id=? AND j.media_id=? AND i.source_id=? ORDER BY j.created_at DESC LIMIT 100",
-                (rs,n)->new RawReport(rs.getString(1),rs.getString(2),rs.getString(3),rs.getLong(4),rs.getLong(5),rs.getObject("result_created_at")),
+        // Pull all review input snapshot columns in ONE query and cache current materials/practice lookups
+        // so listing up to 100 reports runs in O(1) DB queries instead of 400-800 N+1 queries.
+        record RawReport(String taskId,String status,String failureCode,long sourceRevision,String sourceSha,
+                long speakerRevision,long outlineRevision,String outlineSha,long selectionRevision,String materialsJson,
+                String practiceJson,String ruleVersion,String modelVersion,String toolVersion,long mediaVersion,
+                Object resultCreatedAt) {}
+        List<RawReport> raw=db.query(
+                "SELECT j.id,j.status,j.failure_code,i.source_revision,i.source_sha256,i.speaker_revision,"
+                        + "i.outline_revision,i.outline_sha256,i.selection_revision,i.materials_json,i.practice_json,"
+                        + "i.rule_version,i.model_version,i.tool_version,j.media_version,r.created_at AS result_created_at "
+                        + "FROM pf_job j JOIN pf_review_input i ON i.job_id=j.id "
+                        + "LEFT JOIN pf_review_result r ON r.job_id=j.id "
+                        + "WHERE j.owner_id=? AND j.media_id=? AND i.source_id=? ORDER BY j.created_at DESC LIMIT 100",
+                (rs,n)->new RawReport(rs.getString(1),rs.getString(2),rs.getString(3),rs.getLong(4),rs.getString(5),
+                        rs.getLong(6),rs.getLong(7),rs.getString(8),rs.getLong(9),rs.getString(10),
+                        rs.getString(11),rs.getString(12),rs.getString(13),rs.getString(14),rs.getLong(15),
+                        rs.getObject("result_created_at")),
                 owner,mediaId,source);
+        if(raw.isEmpty())return List.of();
+        MaterialService.Selection currentSelection=materials.selection(owner,mediaId,false);
+        Map<String,Boolean> materialMatchCache=new java.util.HashMap<>();
+        Map<String,List<PracticeService.Answer>> practiceCache=new java.util.HashMap<>();
         List<Map<String,Object>> out=new ArrayList<>(raw.size());
         for(var item:raw) {
             Map<String,Object> result=new LinkedHashMap<>();result.put("task_id",item.taskId());result.put("status",item.status());
             result.put("failure_code",item.failureCode());result.put("source_revision",item.sourceRevision());result.put("outline_revision",item.outlineRevision());
-            Input snapshot=input(item.taskId());
-            result.put("stale",stale(item.sourceRevision(),item.outlineRevision(),revision,outline,inputsStale(snapshot)));
+            Input snapshot;
+            try{
+                snapshot=new Input(item.taskId(),source,item.sourceRevision(),item.sourceSha(),item.speakerRevision(),
+                        item.outlineRevision(),item.outlineSha(),mediaId,item.mediaVersion(),owner,
+                        new MaterialService.Selection(item.selectionRevision(),parseMaterials(item.materialsJson())),
+                        mapper.readValue(item.practiceJson(),new TypeReference<List<PracticeService.Answer>>(){}),
+                        item.ruleVersion(),item.modelVersion(),item.toolVersion());
+            }catch(Exception error){throw new IllegalStateException("stored review snapshot invalid",error);}
+            boolean revisionsMatch=item.sourceRevision()==revision&&item.outlineRevision()==outline;
+            boolean inputsStale=false;
+            if(revisionsMatch){
+                String matKey=item.selectionRevision()+"|"+item.materialsJson();
+                boolean matMatches=materialMatchCache.computeIfAbsent(matKey,k->
+                        currentSelection.revision()==snapshot.selection().revision()
+                                &&currentSelection.materials().equals(snapshot.selection().materials())
+                                &&materials.matches(owner,mediaId,snapshot.selection()));
+                if(!matMatches){
+                    inputsStale=true;
+                }else{
+                    String pracKey=item.sourceRevision()+"|"+item.outlineRevision();
+                    List<PracticeService.Answer> currentAnswers=practiceCache.computeIfAbsent(pracKey,
+                            k->practice.snapshot(owner,mediaId,item.sourceRevision(),item.outlineRevision(),false));
+                    inputsStale=!currentAnswers.equals(snapshot.answers());
+                }
+            }
+            result.put("stale",stale(item.sourceRevision(),item.outlineRevision(),revision,outline,inputsStale));
             // PF-PROVENANCE-01 C: a protocol change is a label, never a red mark.
             result.put("generated_by",generatedBy(snapshot));result.put("created_at",resultCreatedAt(item.resultCreatedAt()));
             out.add(result);
@@ -1250,16 +1290,6 @@ final class QuestionReviewService implements ReviewIncrementalReuseService.Plann
      */
     static boolean protocolChanged(Input input){
         return !RULE.equals(input.ruleVersion())||!MODEL.equals(input.modelVersion())||!TOOL.equals(input.toolVersion());
-    }
-
-    /**
-     * PF-PROVENANCE-01 C: staleness is about the inputs a report was built from. Materials and
-     * practice answers can move after the fact; the protocol cannot make a published conclusion
-     * false, so it is not part of this answer and gets its own neutral label ({@link #generatedBy}).
-     */
-    private boolean inputsStale(Input input){
-        return !materials.matches(input.owner(),input.mediaId(),input.selection())||
-                !practice.matches(input.owner(),input.mediaId(),input.revision(),input.outlineRevision(),input.answers(),false);
     }
 
     /** The pure part of staleness: two revisions and whether the inputs moved. Versions cannot enter. */

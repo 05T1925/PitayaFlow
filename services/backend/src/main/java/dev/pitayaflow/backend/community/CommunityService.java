@@ -149,10 +149,7 @@ public final class CommunityService {
                 "SELECT v.id, v.owner_id, u.username AS author_name, v.title, v.duration_ms, v.source_version, "
                         + "v.cover_key, v.cover_version, v.created_at, "
                         + "vc.channel_slug, c.name AS channel_name, "
-                        + "COALESCE(s.play_total, 0) AS play_count, COALESCE(s.danmu_count, 0) AS danmu_count, "
-                        + "(SELECT COUNT(*) FROM pf_video_reaction r WHERE r.video_id = v.id AND r.kind = 'LIKE') AS like_count, "
-                        + "(SELECT COUNT(*) FROM pf_video_reaction r WHERE r.video_id = v.id AND r.kind = 'FAVORITE') AS favorite_count, "
-                        + "(SELECT COUNT(*) FROM pf_video_comment cm WHERE cm.video_id = v.id AND cm.source_version = v.source_version AND cm.status = 'ACTIVE') AS comment_count "
+                        + "COALESCE(s.play_total, 0) AS play_count, COALESCE(s.danmu_count, 0) AS danmu_count "
                         + "FROM pf_public_video v "
                         + "LEFT JOIN pf_user u ON u.id = v.owner_id "
                         + "LEFT JOIN pf_video_channel vc ON vc.video_id = v.id "
@@ -183,6 +180,13 @@ public final class CommunityService {
         boolean hasMore = rows.size() > limit;
         List<Map<String, Object>> kept = hasMore ? rows.subList(0, limit) : rows;
 
+        Map<String, Long> likeCounts = new LinkedHashMap<>();
+        Map<String, Long> favoriteCounts = new LinkedHashMap<>();
+        Map<String, Long> commentCounts = new LinkedHashMap<>();
+        if (!kept.isEmpty()) {
+            loadFeedEngagementCounts(kept, likeCounts, favoriteCounts, commentCounts);
+        }
+
         Set<String> likedVideoIds = new HashSet<>();
         Set<String> favoritedVideoIds = new HashSet<>();
         Set<Long> followingOwnerIds = new HashSet<>();
@@ -194,6 +198,15 @@ public final class CommunityService {
         for (Map<String, Object> row : kept) {
             Map<String, Object> card = toFeedCard(row);
             String videoId = String.valueOf(row.get("id"));
+            if (likeCounts.containsKey(videoId)) {
+                card.put("like_count", likeCounts.get(videoId));
+            }
+            if (favoriteCounts.containsKey(videoId)) {
+                card.put("favorite_count", favoriteCounts.get(videoId));
+            }
+            if (commentCounts.containsKey(videoId)) {
+                card.put("comment_count", commentCounts.get(videoId));
+            }
             long ownerId = longOrZero(row.get("owner_id"));
             card.put("viewer_liked", likedVideoIds.contains(videoId));
             card.put("viewer_favorited", favoritedVideoIds.contains(videoId));
@@ -214,6 +227,60 @@ public final class CommunityService {
         }
         page.put("items", items);
         return page;
+    }
+
+    /** Batch-aggregates like/favorite/comment counts for the feed page instead of 3N correlated subqueries. */
+    private void loadFeedEngagementCounts(
+            List<Map<String, Object>> kept,
+            Map<String, Long> likeCounts,
+            Map<String, Long> favoriteCounts,
+            Map<String, Long> commentCounts) {
+        LinkedHashMap<String, Long> versionByVideo = new LinkedHashMap<>();
+        for (Map<String, Object> row : kept) {
+            if (row.get("id") != null) {
+                versionByVideo.put(String.valueOf(row.get("id")), longOrZero(row.get("source_version")));
+            }
+        }
+        if (versionByVideo.isEmpty()) {
+            return;
+        }
+        String placeholders = String.join(",", Collections.nCopies(versionByVideo.size(), "?"));
+        Object[] idArgs = versionByVideo.keySet().toArray(new Object[0]);
+        List<Map<String, Object>> reactions = db.queryForList(
+                "SELECT video_id, kind, COUNT(*) AS cnt FROM pf_video_reaction "
+                        + "WHERE video_id IN (" + placeholders + ") GROUP BY video_id, kind",
+                idArgs);
+        if (reactions != null) {
+            for (Map<String, Object> r : reactions) {
+                String vid = r.get("video_id") == null ? null : String.valueOf(r.get("video_id"));
+                String kind = r.get("kind") == null ? null : String.valueOf(r.get("kind"));
+                if (vid == null || kind == null) {
+                    continue;
+                }
+                long cnt = longOrZero(r.get("cnt"));
+                if ("LIKE".equals(kind)) {
+                    likeCounts.put(vid, cnt);
+                } else if ("FAVORITE".equals(kind)) {
+                    favoriteCounts.put(vid, cnt);
+                }
+            }
+        }
+        List<Map<String, Object>> comments = db.queryForList(
+                "SELECT video_id, source_version, COUNT(*) AS cnt FROM pf_video_comment "
+                        + "WHERE status = 'ACTIVE' AND video_id IN (" + placeholders + ") GROUP BY video_id, source_version",
+                idArgs);
+        if (comments != null) {
+            for (Map<String, Object> c : comments) {
+                String vid = c.get("video_id") == null ? null : String.valueOf(c.get("video_id"));
+                if (vid == null) {
+                    continue;
+                }
+                long expectedVer = versionByVideo.getOrDefault(vid, -1L);
+                if (longOrZero(c.get("source_version")) == expectedVer) {
+                    commentCounts.put(vid, longOrZero(c.get("cnt")));
+                }
+            }
+        }
     }
 
     private void loadViewerFeedState(

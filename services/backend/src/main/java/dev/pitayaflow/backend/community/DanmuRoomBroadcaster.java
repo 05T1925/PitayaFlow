@@ -147,51 +147,62 @@ public final class DanmuRoomBroadcaster {
             releaseGlobalSlot();
             throw ApiError.tooManyRequests("anonymous danmu stream limit reached");
         }
-        Room room = rooms.computeIfAbsent(cleanVideoId, ignored -> new Room());
-        if (anonymous && !room.tryReserveAnonymousSlot(maxAnonymousPerRoom)) {
-            releaseAnonymousIp(ipKey);
-            releaseGlobalSlot();
-            pruneIfEmpty(cleanVideoId, room);
-            throw ApiError.tooManyRequests("anonymous danmu stream limit reached");
-        }
-        if (!room.tryReserveSlot(maxSubscribersPerRoom)) {
-            if (anonymous) {
-                room.releaseAnonymousSlot();
-                releaseAnonymousIp(ipKey);
-            }
-            releaseGlobalSlot();
-            pruneIfEmpty(cleanVideoId, room);
-            throw ApiError.tooManyRequests("danmu room subscriber limit reached");
-        }
-
         SseEmitter emitter;
         try {
             emitter = emitterFactory.apply(emitterTimeoutMs);
         } catch (RuntimeException failure) {
-            room.subscriberCount.updateAndGet(current -> Math.max(0, current - 1));
-            releaseGlobalSlot();
             if (anonymous) {
-                room.releaseAnonymousSlot();
                 releaseAnonymousIp(ipKey);
             }
-            pruneIfEmpty(cleanVideoId, room);
+            releaseGlobalSlot();
             throw failure;
         }
-        room.subscribers.put(emitter, new Subscription(anonymous, ipKey));
-        emitter.onCompletion(() -> unsubscribe(cleanVideoId, emitter));
+
+        final String[] rejection = new String[1];
+        final Room[] joinedRoom = new Room[1];
+        final int[] countSnapshot = new int[1];
+        rooms.compute(cleanVideoId, (ignored, existing) -> {
+            Room target = existing == null ? new Room() : existing;
+            if (anonymous && !target.tryReserveAnonymousSlot(maxAnonymousPerRoom)) {
+                rejection[0] = "anonymous danmu stream limit reached";
+                return existing;
+            }
+            if (!target.tryReserveSlot(maxSubscribersPerRoom)) {
+                if (anonymous) {
+                    target.releaseAnonymousSlot();
+                }
+                rejection[0] = "danmu room subscriber limit reached";
+                return existing;
+            }
+            target.subscribers.put(emitter, new Subscription(anonymous, ipKey));
+            joinedRoom[0] = target;
+            countSnapshot[0] = target.subscriberCount.get();
+            return target;
+        });
+
+        if (rejection[0] != null || joinedRoom[0] == null) {
+            if (anonymous) {
+                releaseAnonymousIp(ipKey);
+            }
+            releaseGlobalSlot();
+            throw ApiError.tooManyRequests(rejection[0] == null ? "danmu room subscriber limit reached" : rejection[0]);
+        }
+
+        Room room = joinedRoom[0];
+        emitter.onCompletion(() -> unsubscribe(cleanVideoId, room, emitter));
         emitter.onTimeout(() -> {
-            unsubscribe(cleanVideoId, emitter);
+            unsubscribe(cleanVideoId, room, emitter);
             safeComplete(emitter);
         });
-        emitter.onError(ex -> unsubscribe(cleanVideoId, emitter));
+        emitter.onError(ex -> unsubscribe(cleanVideoId, room, emitter));
 
         Map<String, Object> hello = new LinkedHashMap<>();
         hello.put("video_id", cleanVideoId);
-        hello.put("subscribers", room.subscriberCount.get());
+        hello.put("subscribers", countSnapshot[0]);
         try {
             emitter.send(SseEmitter.event().name("connected").data(hello));
         } catch (IOException | IllegalStateException failure) {
-            unsubscribe(cleanVideoId, emitter);
+            unsubscribe(cleanVideoId, room, emitter);
             safeComplete(emitter);
             log.debug("danmu_sse_initial_send_failed video_id={} type={}",
                     cleanVideoId, failure.getClass().getSimpleName());
@@ -220,12 +231,73 @@ public final class DanmuRoomBroadcaster {
         return true;
     }
 
-    /** Periodic micro-batch flush managed by Spring's scheduled task executor. */
+    /** Periodic micro-batch flush managed by Spring's scheduled task executor (single flat fanout wave across rooms). */
     @Scheduled(fixedDelayString = "${pf.community.danmu-flush-ms:120}")
     public int flushAll() {
+        List<String> roomIds = List.copyOf(rooms.keySet());
+        if (roomIds.isEmpty()) {
+            return 0;
+        }
+        record PendingDelivery(String videoId, Room room, Map<String, Object> envelope, List<SseEmitter> targets, int count) {}
+        List<PendingDelivery> deliveries = new ArrayList<>();
         int totalFlushed = 0;
-        for (String videoId : rooms.keySet()) {
-            totalFlushed += flushRoom(videoId);
+        for (String videoId : roomIds) {
+            Room room = rooms.get(videoId);
+            if (room == null || !room.flushing.compareAndSet(false, true)) {
+                continue;
+            }
+            try {
+                List<Map<String, Object>> batch = room.drain(maxBatchSize);
+                if (batch.isEmpty() || room.subscribers.isEmpty()) {
+                    pruneIfEmpty(videoId, room);
+                    room.flushing.set(false);
+                    continue;
+                }
+                Map<String, Object> envelope = new LinkedHashMap<>();
+                envelope.put("video_id", videoId);
+                envelope.put("count", batch.size());
+                envelope.put("items", batch);
+                deliveries.add(new PendingDelivery(videoId, room, envelope, List.copyOf(room.subscribers.keySet()), batch.size()));
+                totalFlushed += batch.size();
+            } catch (RuntimeException ex) {
+                room.flushing.set(false);
+                throw ex;
+            }
+        }
+        if (deliveries.isEmpty()) {
+            return 0;
+        }
+        try {
+            if (fanoutExecutor != null) {
+                List<CompletableFuture<Void>> futures = new ArrayList<>();
+                for (PendingDelivery d : deliveries) {
+                    for (SseEmitter emitter : d.targets()) {
+                        futures.add(CompletableFuture.runAsync(
+                                () -> sendBatchToEmitter(d.videoId(), d.room(), emitter, d.envelope()), fanoutExecutor));
+                    }
+                }
+                if (!futures.isEmpty()) {
+                    try {
+                        CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]))
+                                .get(FANOUT_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                    } catch (Exception ignored) {
+                        log.debug("danmu_sse_flush_all_timeout deliveries={}", futures.size());
+                    }
+                }
+            } else {
+                for (PendingDelivery d : deliveries) {
+                    for (SseEmitter emitter : d.targets()) {
+                        sendBatchToEmitter(d.videoId(), d.room(), emitter, d.envelope());
+                    }
+                }
+            }
+        } finally {
+            for (PendingDelivery d : deliveries) {
+                pruneIfEmpty(d.videoId(), d.room());
+                d.room().flushing.set(false);
+            }
         }
         return totalFlushed;
     }
@@ -312,10 +384,18 @@ public final class DanmuRoomBroadcaster {
     }
 
     private void sendBatchToEmitter(String cleanVideoId, SseEmitter emitter, Map<String, Object> envelope) {
+        sendBatchToEmitter(cleanVideoId, rooms.get(cleanVideoId), emitter, envelope);
+    }
+
+    private void sendBatchToEmitter(String cleanVideoId, @Nullable Room room, SseEmitter emitter, Map<String, Object> envelope) {
         try {
             emitter.send(SseEmitter.event().name("danmu_batch").data(envelope));
         } catch (IOException | IllegalStateException broken) {
-            unsubscribe(cleanVideoId, emitter);
+            if (room != null) {
+                unsubscribe(cleanVideoId, room, emitter);
+            } else {
+                unsubscribe(cleanVideoId, emitter);
+            }
             safeComplete(emitter);
             log.debug("danmu_sse_subscriber_pruned video_id={} type={}",
                     cleanVideoId, broken.getClass().getSimpleName());
@@ -377,9 +457,12 @@ public final class DanmuRoomBroadcaster {
 
     private void unsubscribe(String videoId, SseEmitter emitter) {
         Room room = rooms.get(videoId);
-        if (room == null) {
-            return;
+        if (room != null) {
+            unsubscribe(videoId, room, emitter);
         }
+    }
+
+    private void unsubscribe(String videoId, Room room, SseEmitter emitter) {
         Subscription removed = room.subscribers.remove(emitter);
         if (removed != null) {
             room.subscriberCount.updateAndGet(current -> Math.max(0, current - 1));
@@ -427,9 +510,10 @@ public final class DanmuRoomBroadcaster {
     }
 
     private void pruneIfEmpty(String videoId, Room room) {
-        if (room.subscriberCount.get() == 0 && room.subscribers.isEmpty() && room.pending.isEmpty()) {
-            rooms.remove(videoId, room);
-        }
+        rooms.computeIfPresent(videoId, (ignored, current) ->
+                (current == room && current.subscriberCount.get() == 0
+                        && current.subscribers.isEmpty() && current.pending.isEmpty())
+                        ? null : current);
     }
 
     private static void safeComplete(SseEmitter emitter) {

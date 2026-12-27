@@ -61,6 +61,7 @@ pf:
   auth:
     registration-mode: ${PF_AUTH_REGISTRATION_MODE:OPEN}
     trust-forwarded-headers: ${PF_AUTH_TRUST_FORWARDED_HEADERS:false}
+    trusted-proxies: ${PF_AUTH_TRUSTED_PROXIES:127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
   shutdown-file: ${PF_SHUTDOWN_FILE:}
   bootstrap-token: ${PF_BOOTSTRAP_TOKEN:}
   minio:

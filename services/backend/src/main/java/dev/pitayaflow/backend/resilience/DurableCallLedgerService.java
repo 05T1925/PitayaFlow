@@ -138,10 +138,15 @@ public final class DurableCallLedgerService {
             }
             changed += db.update("UPDATE pf_agent_call_ledger SET state='UNKNOWN',failure_code='LEASE_EXPIRED' "
                     + "WHERE state='DISPATCHING' AND lease_until<UTC_TIMESTAMP(3)");
-            // Synchronous/non-job scopes (job_id IS NULL) do not run recoverBeforeRetry(jobId); settle stale UNKNOWN rows so reserved_units never leak permanently.
+            // Settle stale UNKNOWN rows for synchronous/non-job scopes (>5 min) AND orphaned job rows
+            // (>15 min, e.g. failed REVIEW/AGENT jobs that will never re-enter recoverBeforeRetry) so
+            // reserved_units can never leak permanently in pf_budget_ledger.
             var staleUnknown = db.queryForList("""
                     SELECT call_id,owner_id,scope,reserved_units FROM pf_agent_call_ledger
-                    WHERE state='UNKNOWN' AND job_id IS NULL AND created_at < DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 5 MINUTE)
+                    WHERE state='UNKNOWN' AND (
+                        (job_id IS NULL AND created_at < DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 5 MINUTE))
+                        OR (job_id IS NOT NULL AND updated_at < DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 15 MINUTE))
+                    )
                     ORDER BY created_at LIMIT 100 FOR UPDATE SKIP LOCKED
                     """);
             for (var row : staleUnknown) {

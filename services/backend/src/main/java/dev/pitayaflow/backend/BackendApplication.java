@@ -7,5 +7,10 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @SpringBootApplication
 @EnableScheduling
 public class BackendApplication {
-    public static void main(String[] args) { SpringApplication.run(BackendApplication.class, args); }
+    public static void main(String[] args) {
+        if (System.getProperty("sun.net.http.allowRestrictedHeaders") == null) {
+            System.setProperty("sun.net.http.allowRestrictedHeaders", "true");
+        }
+        SpringApplication.run(BackendApplication.class, args);
+    }
 }

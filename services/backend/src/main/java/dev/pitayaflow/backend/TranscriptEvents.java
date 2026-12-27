@@ -62,10 +62,13 @@ final class TranscriptEvents {
             try{while(!closed.get()&&System.nanoTime()<until){
                 var state=state(owner,mediaId,taskId);
                 if(yes(state.get("cancel_requested"))||"CANCELLED".equals(state.get("status")))break;
-                var events=after(owner,mediaId,taskId,cursor);
+                var events=afterForLiveState(taskId,cursor);
+                if(!events.isEmpty()&&!isLiveOwnership(owner,mediaId,taskId))break;
                 for(var event:events){
-                    if(closed.get()||!sendIfLive(owner,mediaId,taskId,event,emitter))break;
-                    cursor=((Number)event.get("seq")).longValue();
+                    if(closed.get())break;
+                    long seq=((Number)event.get("seq")).longValue();
+                    emitter.send(SseEmitter.event().id(Long.toString(seq)).name((String)event.get("kind")).data(event));
+                    cursor=seq;
                 }
                 if(closed.get())break;
                 if(List.of("SUCCEEDED","FAILED","CANCELLED").contains(state.get("status"))){
@@ -76,15 +79,19 @@ final class TranscriptEvents {
             catch(Exception error){if(!closed.get())emitter.completeWithError(error);}
         });return emitter;
     }
-    /** Check live ownership in a short read query BEFORE writing SSE bytes; never hold DB locks across network I/O. */
-    private boolean sendIfLive(long owner,String mediaId,String taskId,Map<String,Object> event,SseEmitter emitter){
-        var media=db.queryForList("SELECT status FROM pf_media WHERE id=? AND owner_id=?",mediaId,owner);
-        if(media.size()!=1||!"ACTIVE".equals(media.getFirst().get("status")))return false;
-        var jobs=db.queryForList("SELECT status,cancel_requested FROM pf_job WHERE id=? AND owner_id=? AND media_id=? AND operation='TRANSCRIBE'",taskId,owner,mediaId);
-        if(jobs.size()!=1||yes(jobs.getFirst().get("cancel_requested"))||"CANCELLED".equals(jobs.getFirst().get("status")))return false;
-        try{long seq=((Number)event.get("seq")).longValue();
-            emitter.send(SseEmitter.event().id(Long.toString(seq)).name((String)event.get("kind")).data(event));return true;}
-        catch(Exception error){throw new IllegalStateException(error);}
+    private List<Map<String,Object>> afterForLiveState(String taskId,long after){
+        return db.query("SELECT seq,kind,start_ms,end_ms,payload_json FROM pf_transcript_event WHERE job_id=? AND seq>? ORDER BY seq LIMIT 100",
+                (rs,n)->{Map<String,Object> event=new LinkedHashMap<>();event.put("seq",rs.getLong(1));event.put("kind",rs.getString(2));
+                    event.put("start_ms",rs.getObject(3));event.put("end_ms",rs.getObject(4));
+                    try{event.put("payload",mapper.readTree(rs.getString(5)));}catch(Exception error){throw new IllegalStateException(error);}
+                    return event;},taskId,after);
+    }
+    /** Check live ownership in a single short JOIN query per batch; never hold DB locks across network I/O. */
+    private boolean isLiveOwnership(long owner,String mediaId,String taskId){
+        var rows=db.queryForList("SELECT j.status,j.cancel_requested,m.status AS media_status FROM pf_job j JOIN pf_media m ON m.id=j.media_id WHERE j.id=? AND j.owner_id=? AND j.media_id=? AND j.operation='TRANSCRIBE'",taskId,owner,mediaId);
+        if(rows.size()!=1)return false;
+        var row=rows.getFirst();
+        return "ACTIVE".equals(row.get("media_status"))&&!yes(row.get("cancel_requested"))&&!"CANCELLED".equals(row.get("status"));
     }
     private static boolean yes(Object value){return Boolean.TRUE.equals(value)||value instanceof Number number&&number.intValue()==1;}
 }

@@ -31,6 +31,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.lang.Nullable;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -446,6 +447,7 @@ public final class ChunkUploadService {
     }
 
     /** Reclaims expired OPEN sessions and stale crashed MERGING sessions along with staged temp files. */
+    @Scheduled(fixedDelay = 300_000, initialDelay = 120_000)
     public int cleanupExpiredSessions() {
         List<Map<String, Object>> stale = db.queryForList(
                 "SELECT upload_id, status FROM pf_upload_session "
@@ -468,7 +470,33 @@ public final class ChunkUploadService {
                 cleaned++;
             }
         }
+        reapOrphanLocalStagingDirs();
         return cleaned;
+    }
+
+    /** Removes local staging directories whose session row is already terminal or expired on another node. */
+    private void reapOrphanLocalStagingDirs() {
+        if (!Files.isDirectory(stagingRoot)) {
+            return;
+        }
+        try (Stream<Path> dirs = Files.list(stagingRoot)) {
+            for (Path dir : dirs.limit(100).toList()) {
+                String uploadId = dir.getFileName().toString();
+                if (!SAFE_UPLOAD_ID.matcher(uploadId).matches()) continue;
+                List<Map<String, Object>> rows = db.queryForList(
+                        "SELECT status FROM pf_upload_session WHERE upload_id=?", uploadId);
+                if (rows.isEmpty()) {
+                    deleteSessionDirectory(uploadId);
+                } else {
+                    String status = String.valueOf(rows.getFirst().get("status"));
+                    if (!"OPEN".equals(status) && !"MERGING".equals(status)) {
+                        deleteSessionDirectory(uploadId);
+                    }
+                }
+            }
+        } catch (IOException | RuntimeException ex) {
+            log.debug("chunk_upload_orphan_reap_skipped type={}", ex.getClass().getSimpleName());
+        }
     }
 
     public Path sessionDirectory(String uploadId) {
