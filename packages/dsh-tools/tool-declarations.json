@@ -1,0 +1,13 @@
+{
+  "note": "Tool declarations consumed by the build-time catalog generator. Names must match pf-tools.mjs registrations; exposure SKILL means the tool is only admitted when one of the declaring skills is active.",
+  "skills": {
+    "synthetic": {"tools": ["read_synthetic_transcript"]},
+    "review": {"tools": ["read_review_transcript"]},
+    "video-qa": {"tools": ["read_video_units"]}
+  },
+  "tools": {
+    "read_synthetic_transcript": {"exposure": "GENERAL"},
+    "read_review_transcript": {"exposure": "SKILL"},
+    "read_video_units": {"exposure": "SKILL"}
+  }
+}

@@ -1,0 +1,38 @@
+# PF-HARNESS-01 B: live bundle. Keep the real DeepSeek adapter mounted and add only the
+# controlled tools. There is deliberately no scripted adapter here: a missing credential must
+# fail as PROVIDER_CREDENTIAL_MISSING instead of falling back to canned replies.
+- id: tool-fs
+  disabled: true
+- id: tool-working-directory
+  disabled: true
+- id: persistent-bash
+  disabled: true
+- id: persistent-pwsh
+  disabled: true
+- id: terminal-bash
+  disabled: true
+- id: terminal-pwsh
+  disabled: true
+- id: llm-deepseek
+  # A patch replaces the whole row config, so restate the sdk-minimal values verbatim.
+  # PF-MODEL-01 B: the thinking pair is written out because the product already runs in thinking
+  # mode — the adapter defaults to `enabled` / `high` when nobody sets them, and the provider was
+  # measured returning a thinking block for this exact request (P1). Writing it down keeps the
+  # behaviour identical while making it explicit instead of inherited.
+  config:
+    apiKeyEnv: PF_MODEL_API_KEY
+    defaultContextWindow: !!js Number(process.env.DSH_CONTEXT_WINDOW ?? 1000000)
+    streamIdleTimeoutMs: 172800000
+    thinking: enabled
+    reasoningEffort: high
+- insert:
+    - id: pf-request-guard
+      name: './pf-request-guard.mjs'
+    - id: pf-task
+      name: './pf-task.mjs'
+    - id: pf-tools
+      name: './pf-tools.mjs'
+    # PF-DETERMINISM-01 A: pin decoding for real providers only. The scripted bundle stays
+    # untouched so its replies remain deterministic by construction, not by sampling.
+    - id: pf-sampling
+      name: './pf-sampling.mjs'

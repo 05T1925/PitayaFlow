@@ -1,0 +1,13 @@
+{
+  "version": "video-qa-1",
+  "rule_version": "video-qa-1",
+  "model_version": "pf-scripted-video-qa-1",
+  "tool_version": "read-video-units-1",
+  "accepted_at": "2026-11-21T07:34:33.791Z",
+  "surface": {
+    "packages/contracts/video-qa-draft.json": "b0bf167558889a6b4fc83b799a9c6f82225052c94c8b9eccff1783ebf91d5b89",
+    "packages/contracts/video-qa-draft.mjs": "dbae14405b36240faaaba739398ff02fd3ef7cb172eda9ed76a125209d3c4d3e",
+    "packages/contracts/prompts/video-qa-v1.txt": "e6da3d7a0e1772d02292149f2b7dc52dc35885a132fa6694bc467f29cbfc676f",
+    "services/backend/src/main/java/dev/pitayaflow/backend/VideoQaDraft.java": "bc5ba590b00e0846d88adfb692149c0a08649d5db9a465c136c9bbed20483355"
+  }
+}

@@ -1,0 +1,312 @@
+package dev.pitayaflow.backend;
+
+import dev.pitayaflow.backend.community.DanmuRoomBroadcaster;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.lang.Nullable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** Version-bound synthetic evidence and timeline comments; neither reads interview transcripts. */
+@Service
+final class VideoLearningService {
+    private final JdbcTemplate db;
+    private final PublicVideoService videos;
+    private final TransactionTemplate transaction;
+    /** PF-S3-02: the window reads its revision and its rows in one read-only snapshot. */
+    private final TransactionTemplate snapshot;
+    /**
+     * PF-S3-03 (R1): danmu sends run at REPEATABLE READ, pinned rather than inherited. At that level the
+     * conditional insert share-locks the video row and reads its latest committed version; at READ
+     * COMMITTED it would read a snapshot and could store a danmu on a version that was just replaced.
+     */
+    private final TransactionTemplate sendTransaction;
+    @Nullable
+    private final DanmuRoomBroadcaster broadcaster;
+    /** Danmu window page size: default and hard upper bound (a larger limit is a 400, not truncated). */
+    static final int WINDOW_DEFAULT=200,WINDOW_MAX=500;
+    @Autowired
+    VideoLearningService(JdbcTemplate db,PublicVideoService videos,TransactionTemplate transaction,
+            @Nullable DanmuRoomBroadcaster broadcaster) {
+        this.db=db;this.videos=videos;this.transaction=transaction;this.broadcaster=broadcaster;
+        var manager=java.util.Objects.requireNonNull(transaction.getTransactionManager());
+        this.snapshot=new TransactionTemplate(manager);
+        this.snapshot.setReadOnly(true);
+        this.sendTransaction=new TransactionTemplate(manager);
+        this.sendTransaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+    }
+    /** Test seam kept source-compatible for existing storage tests without live SSE rooms. */
+    VideoLearningService(JdbcTemplate db,PublicVideoService videos,TransactionTemplate transaction) {
+        this(db,videos,transaction,null);
+    }
+    /**
+     * PF-LV-10: {@code origin} and {@code timePrecision} come from V18. Handwritten rows (stored origin
+     * SYNTHETIC) keep the wire value SYNTHETIC_SCRIPT they always had; transcribed rows read ASR. The view only
+     * appends {@code time_precision} (AUTHORED or UTTERANCE); no existing field changes for existing rows.
+     */
+    record Segment(long id,long startMs,long endMs,String sourceType,String text,String origin,String timePrecision) {
+        Map<String,Object> view(String videoId,long version) {return Map.of("segment_id",id,"video_id",videoId,
+                "source_version",version,"start_ms",startMs,"end_ms",endMs,"source_type",sourceType,
+                "origin","ASR".equals(origin)?"ASR":"SYNTHETIC_SCRIPT","time_precision",timePrecision,"text",text);}
+    }
+    private Segment segment(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new Segment(rs.getLong("id"),rs.getLong("start_ms"),rs.getLong("end_ms"),rs.getString("source_type"),rs.getString("text_content"),
+                rs.getString("origin"),rs.getString("time_precision"));
+    }
+    Map<String,Object> addSegment(String id,long owner,long version,long start,long end,String sourceType,String text,boolean synthetic) {
+        if(!synthetic)throw ApiError.bad("only explicitly synthetic source text is accepted");
+        if(!List.of("NARRATION","VISUAL","INTERACTION").contains(sourceType))throw ApiError.bad("invalid source type");
+        if(text==null||text.isBlank()||text.strip().length()>600)throw ApiError.bad("invalid source text");
+        return transaction.execute(tx->{
+            var rows=db.queryForList("SELECT owner_id,source_version,status,duration_ms FROM pf_public_video WHERE id=? FOR UPDATE",id);
+            if(rows.size()!=1||((Number)rows.getFirst().get("owner_id")).longValue()!=owner)throw ApiError.missing();
+            var row=rows.getFirst();
+            if(((Number)row.get("source_version")).longValue()!=version)throw ApiError.conflict("video source version changed");
+            if(!"DRAFT".equals(row.get("status")))throw ApiError.conflict("video is not draft");
+            if(start<0||end<=start||end>((Number)row.get("duration_ms")).longValue())throw ApiError.bad("invalid source range");
+            db.update("INSERT INTO pf_video_segment(video_id,source_version,start_ms,end_ms,source_type,text_content) VALUES(?,?,?,?,?,?)",
+                    id,version,start,end,sourceType,text.strip());
+            Long key=db.queryForObject("SELECT LAST_INSERT_ID()",Long.class);
+            return new Segment(key,start,end,sourceType,text.strip(),"SYNTHETIC","AUTHORED").view(id,version);
+        });
+    }
+    List<Map<String,Object>> segments(String id,long version) {
+        var video=videos.visible(id);
+        if(video.version()!=version)throw ApiError.missing();
+        return db.query("SELECT * FROM pf_video_segment WHERE video_id=? AND source_version=? ORDER BY start_ms,id",
+                (rs,n)->segment(rs).view(id,version),id,version);
+    }
+    List<Map<String,Object>> ownSegments(String id,long owner,long version) {
+        var video=videos.owned(id,owner);
+        if(video.version()!=version||"WITHDRAWN".equals(video.status()))throw ApiError.missing();
+        return db.query("SELECT * FROM pf_video_segment WHERE video_id=? AND source_version=? ORDER BY start_ms,id",
+                (rs,n)->segment(rs).view(id,version),id,version);
+    }
+    /** PF-S3-03: the client's id for one send, a UUID in its canonical text form. */
+    private static final Pattern EVENT_ID=Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+    /** One validated send; the text is already stripped and the event id lower-cased. */
+    private record DanmuSend(String videoId,long sender,long version,long playbackMs,String text,String eventId) {
+        Map<String,Object> view(long danmuId) {
+            return Map.of("danmu_id",danmuId,"video_id",videoId,"source_version",version,
+                    "playback_ms",playbackMs,"text",text,"sender_id",sender);
+        }
+    }
+    /** The rate row refused the send; raised inside the transaction so the rollback runs before the replay check. */
+    private static final class RateLimited extends RuntimeException {
+        private static final long serialVersionUID=1L;
+        RateLimited() {super("danmu rate limit",null,false,false);}
+    }
+    /**
+     * PF-S3-03: one idempotent danmu send that does not lock the video row.
+     *
+     * <p>A send whose (video, sender, clientEventId) already has a row is answered with that row when the
+     * content (source version, playback position, stripped text) matches, and is a 409 otherwise; this
+     * check runs before the rate limit (R4), and again after a 429 or a unique-key hit, because the
+     * concurrent twin of this request may have committed in between. A new send runs in one REPEATABLE
+     * READ transaction (R1): see {@link #insert}.
+     */
+    Map<String,Object> sendDanmu(String id,long sender,long version,long playbackMs,String text,String clientEventId) {
+        if(text==null||text.isBlank()||text.strip().length()>160)throw ApiError.bad("invalid danmu text");
+        if(clientEventId==null||!EVENT_ID.matcher(clientEventId).matches())throw ApiError.bad("clientEventId must be a UUID");
+        if(id==null||id.length()>36)throw ApiError.missing();
+        var send=new DanmuSend(id,sender,version,playbackMs,text.strip(),clientEventId.toLowerCase(Locale.ROOT));
+        var replayed=replay(send);
+        if(replayed!=null)return replayed;
+        try {
+            Map<String,Object> created=sendTransaction.execute(tx->insert(send));
+            if(broadcaster!=null&&created!=null)broadcaster.publish(send.videoId(),created);
+            return created;
+        } catch(RateLimited|DuplicateKeyException lost) {
+            var twin=replay(send);
+            if(twin!=null)return twin;
+            if(lost instanceof RateLimited)throw new ApiError(HttpStatus.TOO_MANY_REQUESTS,"danmu rate limit");
+            throw lost;
+        }
+    }
+    /** The row this sender already wrote under the same event id: the original answer, or 409 for other content. */
+    private Map<String,Object> replay(DanmuSend send) {
+        var rows=db.queryForList("SELECT id,source_version,playback_ms,text_content FROM pf_video_danmu WHERE video_id=? AND sender_id=? AND client_event_id=?",
+                send.videoId(),send.sender(),send.eventId());
+        if(rows.isEmpty())return null;
+        var row=rows.getFirst();
+        if(((Number)row.get("source_version")).longValue()!=send.version()||((Number)row.get("playback_ms")).longValue()!=send.playbackMs()
+                ||!send.text().equals(row.get("text_content"))) {
+            throw ApiError.conflict("clientEventId already used for a different danmu");
+        }
+        return send.view(((Number)row.get("id")).longValue());
+    }
+    /**
+     * The send transaction. Lock order (R3): rate row, then stats row, then the video row with a shared
+     * lock taken by the conditional insert. Nothing reads before the stats row is locked, and the recount
+     * is a locking read, so sends to one video stay serialized on the narrow stats row and the count heals
+     * from the rows themselves (R2). Publication-side writes (publish, withdraw, replace, cover) only lock
+     * the video row; they wait for at most the one send holding the shared lock, not for the queue.
+     * Counted plays (PublicVideoService.recordPlay) also take the stats row before the video row (its
+     * foreign-key check); a path that locks the video row first and the stats row second deadlocks with
+     * them, as the V16 send did.
+     */
+    private Map<String,Object> insert(DanmuSend send) {
+        // R3 lock order: rate row -> stats row -> video row (shared). Do not add a reverse path.
+        db.update("INSERT INTO pf_video_danmu_rate(video_id,sender_id,last_sent_at) VALUES(?,?,DATE_SUB(NOW(3),INTERVAL 1 DAY)) "
+                + "ON DUPLICATE KEY UPDATE video_id=video_id",send.videoId(),send.sender());
+        if(db.update("UPDATE pf_video_danmu_rate SET last_sent_at=NOW(3) WHERE video_id=? AND sender_id=? "
+                + "AND last_sent_at<DATE_SUB(NOW(3),INTERVAL 2 SECOND)",send.videoId(),send.sender())==0) {
+            throw new RateLimited();
+        }
+        if(db.queryForList("SELECT danmu_revision FROM pf_video_stats WHERE video_id=? FOR UPDATE",send.videoId()).isEmpty()) {
+            if(db.queryForObject("SELECT COUNT(*) FROM pf_public_video WHERE id=? AND status='PUBLISHED'",Integer.class,send.videoId())==0) {
+                throw ApiError.missing();
+            }
+            throw new IllegalStateException("video stats row missing");
+        }
+        // Atomic version check: under REPEATABLE READ the SELECT part share-locks the video row and reads
+        // its latest committed state, so a replacement in flight is waited for, never written past.
+        int inserted=db.update("INSERT INTO pf_video_danmu(video_id,source_version,sender_id,playback_ms,text_content,client_event_id) "
+                + "SELECT ?,?,?,?,?,? FROM pf_public_video WHERE id=? AND source_version=? AND status='PUBLISHED' AND ? BETWEEN 0 AND duration_ms",
+                send.videoId(),send.version(),send.sender(),send.playbackMs(),send.text(),send.eventId(),
+                send.videoId(),send.version(),send.playbackMs());
+        if(inserted!=1)throw refusal(send);
+        Long key=db.queryForObject("SELECT LAST_INSERT_ID()",Long.class);
+        // PF-S3-02: same transaction, exactly one row; the revision only moves forward. A missing row rolls the send back.
+        if(db.update("UPDATE pf_video_stats SET danmu_count=(SELECT COUNT(*) FROM pf_video_danmu WHERE video_id=?),"
+                + "danmu_revision=danmu_revision+1 WHERE video_id=?",send.videoId(),send.videoId())!=1) {
+            throw new IllegalStateException("video stats row missing");
+        }
+        return send.view(key);
+    }
+    /** The conditional insert wrote nothing; the video row is share-locked by now, so one plain read says why. */
+    private ApiError refusal(DanmuSend send) {
+        var rows=db.queryForList("SELECT source_version,status,duration_ms FROM pf_public_video WHERE id=?",send.videoId());
+        if(rows.size()!=1||!"PUBLISHED".equals(rows.getFirst().get("status")))return ApiError.missing();
+        var row=rows.getFirst();
+        if(((Number)row.get("source_version")).longValue()!=send.version())return ApiError.conflict("video source version changed");
+        if(send.playbackMs()<0||send.playbackMs()>((Number)row.get("duration_ms")).longValue())return ApiError.bad("invalid playback time");
+        return ApiError.conflict("video changed during the send");
+    }
+    private static Map<String,Object> danmuItem(java.sql.ResultSet rs,String id,long version) throws java.sql.SQLException {
+        return Map.<String,Object>of("danmu_id",rs.getLong("id"),"video_id",id,"source_version",version,
+                "playback_ms",rs.getLong("playback_ms"),"text",rs.getString("text_content"),
+                "sender_id",rs.getLong("sender_id"),"sent_at",rs.getTimestamp("created_at").toInstant().toString());
+    }
+    /**
+     * Legacy first screen: the first 500 rows of the timeline, no cursor.
+     *
+     * @deprecated PF-S3-02: rows after the 500th are unreachable here; use {@link #window}. Kept so an
+     *     older client keeps rendering; the controller marks the response with a Deprecation header.
+     */
+    @Deprecated
+    List<Map<String,Object>> danmu(String id,long version) {
+        var video=videos.visible(id);
+        if(video.version()!=version)throw ApiError.missing();
+        return db.query("SELECT id,playback_ms,text_content,sender_id,created_at FROM pf_video_danmu WHERE video_id=? AND source_version=? ORDER BY playback_ms,id LIMIT 500",
+                (rs,n)->danmuItem(rs,id,version),id,version);
+    }
+    /**
+     * PF-S3-02: one page of the timeline after the (afterMs, afterId) cursor, in (playback_ms, id) order.
+     *
+     * <p>The composite cursor keeps rows that share one playback_ms from being repeated or dropped
+     * across pages; one probe row beyond {@code limit} decides {@code has_more}. An out-of-range cursor
+     * or limit is a 400 (never silently clamped); a version other than the current published one is a
+     * 409. The revision and the rows come from one read-only snapshot.
+     */
+    Map<String,Object> window(String id,long version,long afterMs,long afterId,int limit) {
+        if(limit<1||limit>WINDOW_MAX)throw ApiError.bad("limit must be between 1 and "+WINDOW_MAX);
+        if(afterMs<0||afterId<0)throw ApiError.bad("invalid danmu cursor");
+        return snapshot.execute(tx->{
+            var video=videos.visible(id);
+            if(video.version()!=version)throw ApiError.conflict("video source version changed");
+            if(afterMs>video.durationMs())throw ApiError.bad("afterMs beyond video duration");
+            long revision=db.queryForList("SELECT danmu_revision FROM pf_video_stats WHERE video_id=?",Long.class,id)
+                    .stream().findFirst().orElse(0L);
+            List<Map<String,Object>> rows=db.query("SELECT id,playback_ms,text_content,sender_id,created_at FROM pf_video_danmu "
+                    + "WHERE video_id=? AND source_version=? AND playback_ms>=? AND (playback_ms>? OR (playback_ms=? AND id>?)) "
+                    + "ORDER BY playback_ms,id LIMIT ?",(rs,n)->danmuItem(rs,id,version),id,version,afterMs,afterMs,afterMs,afterId,limit+1);
+            boolean more=rows.size()>limit;
+            List<Map<String,Object>> items=more?List.copyOf(rows.subList(0,limit)):rows;
+            var last=items.isEmpty()?null:items.getLast();
+            var page=new LinkedHashMap<String,Object>();
+            page.put("items",items);
+            page.put("has_more",more);
+            page.put("next_after_ms",last==null?afterMs:((Number)last.get("playback_ms")).longValue());
+            page.put("next_after_id",last==null?afterId:((Number)last.get("danmu_id")).longValue());
+            page.put("revision",revision);
+            return page;
+        });
+    }
+    Map<String,Object> ask(String id,long version,String question) {
+        if(question==null||question.isBlank()||question.strip().length()>200)throw ApiError.bad("invalid question");
+        var video=videos.visible(id);
+        if(video.version()!=version)throw ApiError.missing();
+        var candidates=db.query("SELECT * FROM pf_video_segment WHERE video_id=? AND source_version=? ORDER BY start_ms,id",
+                (rs,n)->segment(rs),id,version);
+        String query=topic(question);
+        boolean why=question.matches("(?s).*(为什么|为何|原因|缘由|为什么会|何故).*");
+        boolean how=question.matches("(?s).*(怎么|如何|怎样|方法|步骤|流程).*");
+        Segment best=null;
+        for(var segment:candidates){
+            if("INTERACTION".equals(segment.sourceType()))continue; // audience opinions are never video facts
+            String evidence=normalize(segment.text());
+            boolean topicMatch=query.length()>=3&&evidence.contains(query);
+            boolean answersWhy=!why||segment.text().matches("(?s).*(因为|由于|原因是|缘由是|为了|所以|因此|导致|造成|使得|目的在于|目的是).*");
+            boolean answersHow=!how||segment.text().matches("(?s).*(步骤是|方法是|流程是|首先.{1,50}(然后|接着|其次)|先.{1,50}(再|然后|接着)|通过.{1,50}(实现|完成|解决)|使用.{1,30}(进行|完成|操作)|点击.{1,30}).*");
+            if(topicMatch&&answersWhy&&answersHow){best=segment;break;}
+        }
+        // Recheck publication after retrieval; an older request cannot publish a stale citation.
+        var current=videos.visible(id);
+        if(current.version()!=version)throw ApiError.missing();
+        if(best==null)return Map.of("status","UNANSWERABLE","message","无法回答／待核查","video_id",id,"source_version",version);
+        return Map.of("status","SUPPORTED","answer",best.text(),"evidence",best.view(id,version),
+                "video_id",id,"source_version",version,"method","DETERMINISTIC_SYNTHETIC_TEXT");
+    }
+    private record Quote(long playbackMs,String sentAt,String text) {
+        Map<String,Object> view(){return Map.of("playback_ms",playbackMs,"sent_at",sentAt,"text",text);}
+    }
+    private static final class QuestionBucket {
+        final long startMs;int count;final Set<Long> participants=new java.util.HashSet<>();final List<Quote> samples=new java.util.ArrayList<>();final Set<String> seenQuotes=new LinkedHashSet<>();
+        QuestionBucket(long startMs){this.startMs=startMs;}
+    }
+    Map<String,Object> authorFeedback(String id,long owner,long version) {
+        var video=videos.owned(id,owner);
+        if(!"PUBLISHED".equals(video.status())||video.version()!=version)throw ApiError.missing();
+        var rows=db.query("SELECT playback_ms,sender_id,text_content,created_at FROM pf_video_danmu WHERE video_id=? AND source_version=? AND playback_ms>=0 AND playback_ms<=? ORDER BY created_at DESC,id DESC LIMIT 500",
+                (rs,n)->Map.of("playback_ms",rs.getLong("playback_ms"),"sender_id",rs.getLong("sender_id"),"text",rs.getString("text_content"),"sent_at",rs.getTimestamp("created_at").toInstant().toString()),id,version,video.durationMs());
+        var buckets=new TreeMap<Long,QuestionBucket>();
+        for(var row:rows){
+            String text=(String)row.get("text");if(!isQuestion(text))continue;
+            long playback=((Number)row.get("playback_ms")).longValue();long start=(playback/10_000)*10_000;
+            var bucket=buckets.computeIfAbsent(start,QuestionBucket::new);bucket.count++;
+            bucket.participants.add(((Number)row.get("sender_id")).longValue());
+            if(bucket.seenQuotes.add(text)&&bucket.samples.size()<3)bucket.samples.add(new Quote(playback,(String)row.get("sent_at"),text));
+        }
+        List<Map<String,Object>> groups=buckets.values().stream().map(bucket->Map.<String,Object>of(
+                "start_ms",bucket.startMs,"end_ms",Math.min(bucket.startMs+10_000,video.durationMs()),"source_version",version,
+                "question_count",bucket.count,"participant_count",bucket.participants.size(),
+                "samples",bucket.samples.stream().sorted(java.util.Comparator.comparingLong(Quote::playbackMs).thenComparing(Quote::sentAt)).map(Quote::view).toList())).toList();
+        return Map.of("video_id",id,"source_version",version,"sampling","当前已发布视频版本中按发送时间倒序取最近 500 条弹幕，再按 10 秒播放区间聚合",
+                "rule","问号或明确疑问词：什么／为什么／为何／怎么／如何／吗／能否／是否／哪里／哪个",
+                "disclaimer","这是观众疑问提示，原话仅供作者核对，不代表视频事实；不构成完整性或热度结论。",
+                "groups",groups);
+    }
+    private static boolean isQuestion(String text) {
+        return text.contains("?")||text.contains("？")||text.matches("(?s).*(什么|为什么|为何|怎么|如何|能否|是否|哪里|哪个|吗|呢)[^。！？!?]*[。！？!?]?");
+    }
+    private static String normalize(String text) {return text.toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]","");}
+    private static String topic(String question) {
+        String result=normalize(question);
+        for(String stop:List.of("请问","这段视频","视频中","这段","视频","为什么","为何","怎么","如何","怎样","原因","缘由","是什么","吗","呢","请解释")) {
+            result=result.replace(stop,"");
+        }
+        return result;
+    }
+}
