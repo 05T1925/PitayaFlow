@@ -28,6 +28,17 @@ curl -fsS http://127.0.0.1:18080/api/v1/auth/config
 PF_MQ_ENABLED=true PF_SPRING_AUTOCONFIGURE_EXCLUDE= docker compose --profile mq up -d --build
 ```
 
+### 一键灌入开源真实有声演示数据（可选，仅手动执行）
+
+服务启动并注册账号后，可手动执行零第三方依赖的幂等种子脚本，将 `apps/web/public/demo-media/` 中附带完整开源版权清单（`ATTRIBUTION.json`）的 12 部有声课程视频、144 条 UUID5 弹幕、楼中楼评论与 73 秒中文三人面试问答音频灌入本地实例（重复执行自动幂等跳过，绝不在应用启动时自动触发）：
+
+```bash
+python3 scripts/seed_multimodal_demo.py \
+  --api-base http://127.0.0.1:18080 \
+  --username <your_username> \
+  --password <your_password>
+```
+
 ### 停止与清理
 
 ```bash

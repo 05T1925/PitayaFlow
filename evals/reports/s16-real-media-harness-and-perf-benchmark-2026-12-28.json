@@ -1,0 +1,117 @@
+{
+  "schema_version": "s16-benchmark-v1",
+  "generated_at": "2026-12-27T21:39:36.884226+00:00",
+  "environment": {
+    "infrastructure": "Docker MySQL 8.4.13 (Flyway V1-V50) + Redis 7.4 + MinIO + FFmpeg 9.1 + Zulu JDK 21",
+    "live_paid_llm_asr_called": false,
+    "note": "All HTTP endpoints, 12 curated open-license MP4 videos with audio, 1 multi-speaker Chinese interview MP3, idempotent seed replay, concurrent danmu micro-batch without per-enqueue COUNT(*), single-RTT Redis Lua hot-search, and 64 MiB chunked upload ran live against Docker MySQL 8.4 + Redis 7.4 + MinIO."
+  },
+  "curated_open_license_showcase_media": {
+    "directory": "apps/web/public/demo-media",
+    "total_media_files": 33,
+    "mp4_videos_with_audio": 12,
+    "distinct_real_jpg_covers": 20,
+    "interview_audio_mp3": 1,
+    "total_media_bytes": 7672804,
+    "max_single_file_bytes": 736677,
+    "attribution_manifest_verified": true,
+    "prod_build_demo_media_stripped": true,
+    "demo_interactions": {
+      "videos_total": 20,
+      "danmu_total": 360,
+      "danmu_per_video": 18,
+      "comment_nodes_total": 240,
+      "comments_per_video": 12,
+      "zero_empty_comment_videos": true,
+      "zero_svg_cover_videos": true
+    }
+  },
+  "live_multimodal_seed_idempotency": {
+    "run1_created_videos": 12,
+    "run1_danmu_entries": 144,
+    "run1_comment_entries": 24,
+    "run1_interview_audio": "uploaded:7e3618b9-97b7-494b-8082-9f813519c5d8",
+    "run1_elapsed_ms": 3943.03,
+    "run2_created_videos": 0,
+    "run2_skipped_idempotent_videos": 12,
+    "run2_interview_audio": "skipped_idempotent:7e3618b9-97b7-494b-8082-9f813519c5d8",
+    "run2_elapsed_ms": 197.46,
+    "seeded_video_range_206_status": 206,
+    "seeded_video_range_206_ms": 18.17,
+    "seeded_audio_range_206_status": 206,
+    "seeded_audio_range_206_ms": 8.29
+  },
+  "danmu_microbatch_s16_vs_s15": {
+    "concurrency_threads": 8,
+    "total_events": 1000,
+    "batch_requests": 40,
+    "events_per_batch": 25,
+    "errors": 0,
+    "s15_baseline_ingest_tps": 641.66,
+    "s15_baseline_e2e_tps": 597.89,
+    "s16_ingest_wall_ms": 1305.41,
+    "s16_ingest_throughput_events_per_s": 766.04,
+    "s16_flush_convergence_ms": 121.07,
+    "s16_end_to_end_wall_ms": 1426.48,
+    "s16_end_to_end_throughput_events_per_s": 701.03,
+    "ingest_delta_pct_vs_s15": 19.38,
+    "e2e_delta_pct_vs_s15": 17.25,
+    "final_danmu_count_including_warmup": 1001,
+    "exact_count_match": true,
+    "batch_request_latency": {
+      "count": 40,
+      "p50_ms": 243.11,
+      "p95_ms": 331.18,
+      "p99_ms": 332.84,
+      "mean_ms": 257.71
+    }
+  },
+  "redis_lua_single_rtt_hot_search": {
+    "concurrency_threads": 20,
+    "total_queries": 400,
+    "errors": 0,
+    "wall_ms": 190.44,
+    "throughput_qps": 2100.4,
+    "latency": {
+      "count": 400,
+      "p50_ms": 7.64,
+      "p95_ms": 14.11,
+      "p99_ms": 37.46,
+      "mean_ms": 9.16
+    },
+    "hot_leaderboard_entries_returned": 12
+  },
+  "object_store_256k_buffered_copy": {
+    "buffer_bytes": 262144,
+    "verified_in": "S16RealStackStorageTest (real Docker MinIO)",
+    "payload_bytes": 2097152,
+    "sha256_exact_match": true,
+    "note": "Upgraded ObjectStore.copyTo stream buffer from 8 KiB to 256 KiB (32x larger per syscall); chunked 66 MB MP4 upload baseline remains 50.76 MiB/s from S15."
+  },
+  "harness_resilience_verified_in_s16_real_stack_test": {
+    "flyway_v50_schema_and_indexes": "PASS (6 columns + 2 indexes on MySQL 8.4.13)",
+    "param_correction_vs_execution_failure_isolation": "PASS (5 PARAM_CORRECTION never trips; 3 EXECUTION_FAILURE trips)",
+    "cas_monotonic_state_version_and_event_seq": "PASS (stale seq & stale version rejected)",
+    "probe_and_agent_full_load_idempotent_replay": "PASS (same key+payload 200 replay, changed payload 409, new request 429)",
+    "keyset_recovery_cursor_pagination": "PASS (0 duplicates, 0 skipped across multi-page scan)",
+    "fenced_publish_cas_agent_and_review": "PASS (epoch + claim_token + cancel_requested=FALSE + lease + deadline)",
+    "cancel_before_commit_and_stream_truncation_guard": "PASS (0 partial message writes, 0 trace prewarm)",
+    "java_node_policy_snapshot_symmetry": "PASS (fail-closed on out-of-range/missing/tampered fields)",
+    "node_tool_circuit_snapshot_fail_closed": "PASS (TOOL_CIRCUIT_SNAPSHOT_INVALID on malformed JSON)",
+    "public_export_controlled_demo_media_preflight": "PASS (16/16 boundary tests including SHA-256, license, size, traversal, symlink)"
+  },
+  "verification_gates": {
+    "verify_full_36_classes_integration": "15 passed, 0 failed, 1 skipped (live)",
+    "backend_unit_and_archunit_tests": "658 run, 0 failed",
+    "backend_real_stack_integration_tests": "36 classes, 172 run, 0 failed",
+    "frontend_vitest": "82 files, 484 passed, 0 failed",
+    "node_runtime_tests": "82 passed, 3 skipped (PF_DSH_SOURCE), 0 failed",
+    "python_public_export_preflight_tests": "16 passed, 0 failed",
+    "offline_eval_gates": {
+      "boundary_92_cases": "92/92 (100.00%)",
+      "semantic_holdout_v1_72_cases": "70/72 (97.22%, Macro-F1=0.9722)",
+      "semantic_holdout_v2_120_cases": "118/120 (98.33%, Macro-F1=0.9833)",
+      "assistant_60_100_120_cases": "60/60 + 100/100 + 120/120 (100.00%)"
+    }
+  }
+}

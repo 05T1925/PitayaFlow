@@ -19,7 +19,7 @@
 
 ## 界面与架构预览
 
-> 无需登录或部署即可直接在浏览器体验重构后的发现广场、**零二进制 `1280×720` 实时合成演示视频流**影院播放页、音画融合与四模式洞察、独立流式个人助手、Trace Studio 2.0 与双轨面试复盘台：[打开 GitHub Pages 零登录墙演示站](https://05t1925.github.io/PitayaFlow/)（支持亮/暗四层中性灰阶切换、20 门演示课 `4 轮播 + 6 精选 + 10(5×2) 网格` 0 重复、URL 筛选同步与复合游标翻页、热搜/历史/联想搜索框、`/watch/:videoId` 影院播放页含实时合成视频流/章节刻度气泡/关灯模式/5 秒连播/高清 PNG 截帧下载/音画融合时序卡/四模式结构化洞察/观众反馈聚类与安全 CSP HTML 导出/楼中楼可编辑评论、Trace Studio 2.0 30 天趋势+DAG 筛选联动+A/B 对比、助手安全 Markdown 与 `/` 键盘导航，严格零写请求）。
+> 无需登录或部署即可直接在浏览器体验重构后的发现广场、**12 部开源真实有声 `640×360` 视频 + 20 张纯净实拍封面 + 73 秒中文三人角色技术面试问答音频 + 360 条高密度弹幕与 240 个楼中楼评论节点**、音画融合与四模式洞察、独立流式个人助手、Trace Studio 2.0 与双轨面试复盘台：[打开 GitHub Pages 零登录墙有声演示站](https://05t1925.github.io/PitayaFlow/)（支持亮/暗四层中性灰阶切换、20 门演示课 `4 轮播 + 6 精选 + 10(5×2) 网格` 0 重复、首屏轮播与网格卡 260ms 单实例静音 `<video>` 悬停动态预览、URL 筛选同步与复合游标翻页、热搜/历史/联想搜索框、`/watch/:videoId` 影院播放页含原生有声 MP4 播放/音量滑块/开源许可微标/章节刻度气泡/关灯模式/5 秒连播/高清实拍画面 PNG 截帧下载/音画融合时序卡/四模式结构化洞察/观众反馈聚类与安全 CSP HTML 导出/楼中楼置顶与可编辑评论、面试工作台原生 MP3 播放与 64 柱可点击声波精准跳播、Trace Studio 2.0 30 天趋势+DAG 筛选联动+A/B 对比、助手安全 Markdown 与 `/` 键盘导航，严格零写请求；普通生产/Docker 构建自动剥离 `demo-media/` 保持零演示包体污染）。
 
 <p align="center">
   <img src="docs/assets/workbench-dual-track.svg" alt="PitayaFlow 双轨面试复盘与课程学习工作台" width="100%" />
@@ -46,7 +46,7 @@
 
 - **高密度清透发现页（`/` & `/community`）**：全景原创亮/暗顶图横幅、三区导航（动态/推荐双圆形按钮 + 频道分类 + 快捷直达）、下方全站热搜条（Redis ZSET Top 500 截断 `GET /api/v1/search/trending`）、20 门演示课零重复编排（左 `4` 轮播可点赞/收藏/评论 + 右 `3×2` 精选拼图 + 下方 `5×2` 10 课网格）、封面悬停实时时间预览与稍后再看、「换一换」真洗牌、**V48 `beforeMetric` 零 `filesort` 复合游标翻页**、URL Query 筛选双向同步与一键重置，以及右侧 Top 10「本周高能学习榜」。
 - **顶栏一站式个人闭环**：集成全局实时分组搜索下拉（空聚焦展示本地搜索历史与热搜榜，输入并行调用 `/search/suggest` + `/search` 并支持 `↑/↓/Enter` 键盘高亮导航，MySQL 8.4 `FULLTEXT ngram` 私有面试检索与热搜零隐私泄露隔离）、站内通知铃铛、以及「图标在上 + 文字在下」的 **动态 / 收藏（含 V48 自定义收藏夹）/ 观看历史 / 运行追踪** 入口与独立 **个人助手** 主 CTA。
-- **影院播放页解剖结构（`/watch/:videoId`、`/workbench` & `/workbench/:mediaId`）**：支持 `/watch/:videoId?t=` 同视频平滑跳播深链；`minmax(0, 1fr) 380px` 主副双栏；左侧 16:9 播放器支持单击播放/双击全屏、`buffered` 缓冲轨、**零二进制 `1280×720` Canvas+WebAudio 实时演示流**、**进度条章节刻度点与 hover 预览气泡**、**关灯影院模式**、**多 P 5 秒自动连播取消条**、**高清 PNG 截帧记笔记与下载**、倍速持久化、音量滑块、PiP 画中画、完整快捷键（`Space/←→/↑↓/[]/0-9/M/T/F/D/?`）、黑底高能进度条曲线与动态可点击面试音频波形；下方紧贴独立 48px 单行弹幕发射条、**向上悬浮高级弹幕设置弹层**（9 项偏好持久化）、关键帧胶片条、持久化一键三连与**播放页直挂楼中楼可编辑评论区（`PATCH` 编辑 + `edited_at` + 时间码跳播）**；右侧以无膨胀二级分段胶囊无缝融合 **音画融合时序卡（`TemporalVideoContext`）**、**四模式结构化洞察报告（`GENERAL/STUDY/AUDIT/CREATOR`，换版自动 `STALE`）**、**观众反馈聚类与安全 CSP HTML 导出（冻结 `pf_feedback_snapshot`、排除作者弹幕、编辑/删弹幕触发 `feedback_revision` fail-closed 失效）**、UP 主名片、多 P 合集选集卡、原地可展开助手（`↗` 直达全页 `/assistant`）、带实时搜索框的弹幕列表抽屉与 `/related` 推荐流；写路径新增 **按视频分片微批合写弹幕（`POST /api/v1/videos/{id}/danmu/batch-ingest`，25ms `SKIP LOCKED` 升序批落盘 + 增量计数消灭 `COUNT(*)`）**，并支持 **Redis Pub/Sub** 跨 API 节点实时弹幕 SSE（单登录用户单房 2 / 全局 8 并发 429 保护）与实时在线人数 `event: presence`。
+- **影院播放页解剖结构（`/watch/:videoId`、`/workbench` & `/workbench/:mediaId`）**：支持 `/watch/:videoId?t=` 同视频平滑跳播深链；`minmax(0, 1fr) 380px` 主副双栏；左侧 16:9 播放器支持原生有声 MP4 / MP3 播放（无 URL 或出错时优雅降级至 `6.20 kB` 懒加载 `Canvas+WebAudio` 演示流）、单击播放/双击全屏、`buffered` 缓冲轨、**进度条章节刻度点与 hover 预览气泡**、**关灯影院模式**、**多 P 5 秒自动连播取消条**、**高清实拍画面 PNG 截帧记笔记与下载**、倍速持久化、音量滑块、PiP 画中画、完整快捷键（`Space/←→/↑↓/[]/0-9/M/T/F/D/?`）、黑底高能进度条曲线与 64 柱可点击面试音频波形；下方紧贴独立 48px 单行弹幕发射条、**向上悬浮高级弹幕设置弹层**（9 项偏好持久化）、关键帧胶片条、持久化一键三连与**播放页直挂楼中楼可编辑评论区（`PATCH` 编辑 + `edited_at` + 时间码跳播）**；右侧以无膨胀二级分段胶囊无缝融合 **音画融合时序卡（`TemporalVideoContext`）**、**四模式结构化洞察报告（`GENERAL/STUDY/AUDIT/CREATOR`，换版自动 `STALE`）**、**观众反馈聚类与安全 CSP HTML 导出（冻结 `pf_feedback_snapshot`、排除作者弹幕、编辑/删弹幕触发 `feedback_revision` fail-closed 失效）**、UP 主名片、多 P 合集选集卡、原地可展开助手（`↗` 直达全页 `/assistant`）、带实时搜索框的弹幕列表抽屉与 `/related` 推荐流；写路径采用 **按视频分片微批合写弹幕（`POST /api/v1/videos/{id}/danmu/batch-ingest`，25ms `SKIP LOCKED` 升序批落盘 + 有界原子估数免逐次 `COUNT(*)`）**，并支持 **Redis Pub/Sub** 跨 API 节点实时弹幕 SSE（单登录用户单房 2 / 全局 8 并发 429 保护）与实时在线人数 `event: presence`。
 - **四合一创作者中心（`/creator`）与多栏目 UP 主空间（`/space/:userId`）**：创作者中心新增「数据概览」KPI 看板与 **V48 7 日播放/弹幕/评论可切换柱状趋势图（`daily_trend`）**、多 P 合集新建/删除、评论值守（领域事件解耦）、Trace Studio 2.0 与 RBAC/邀请码/**Outbox 死信一键原子重放运维台**；UP 主空间支持在线编辑个人简介、**自定义收藏夹增删与筛选**，完整呈现 7 大栏目。
 
 ### 2. 双轨逐题面试复盘与证据核验流水线（`question-review-18`）
@@ -70,7 +70,7 @@ flowchart LR
 
 ## 个人助手与宿主守卫记忆
 
-PitayaFlow 在 **Flyway V46–V49** 构建持久化多会话、**10 阶段真上游 SSE 流式个人助手**（`POST /api/v1/companion/chat/stream`，依次推送 `stage / retrieval / delta / done` 实时事件），引入 **Java 21 虚拟线程三路并行前置识别（`PreparationCoordinator`，Mood 分支独立 120ms 超时降级 `UNKNOWN` 不阻塞主链）**、**`StablePrefix` vs `DynamicTail` 稳定前缀工程（10 轮动态尾部哈希 0 漂移）**、视频换版/撤回 `FOLLOWUP_REUSE` 安全守卫、V48 `turn_seq` 45 轮长会话自动摘要压缩、安全 Markdown AST 与 `/` 键盘导航，并配套纳入 CI 硬门禁的 **120 题双语言确定性评测基准（Python 120/120 + 真实 Java 100/100）**：
+PitayaFlow 在 **Flyway V46–V50** 构建持久化多会话、**10 阶段真上游 SSE 流式个人助手**（`POST /api/v1/companion/chat/stream`，依次推送 `stage / retrieval / delta / done` 实时事件），引入 **Java 21 虚拟线程三路并行前置识别（`PreparationCoordinator`，Mood 分支独立 120ms 超时降级 `UNKNOWN` 不阻塞主链）**、**`StablePrefix` vs `DynamicTail` 稳定前缀工程（10 轮动态尾部哈希 0 漂移）**、**Cancel-Before-Commit 事务级取消竞争守卫与 SSE `[DONE] + finish_reason` 完整结束校验（0 截断脏消息 / 0 脏缓存预热）**、视频换版/撤回 `FOLLOWUP_REUSE` 安全守卫、V48 `turn_seq` 45 轮长会话自动摘要压缩、安全 Markdown AST 与 `/` 键盘导航，并配套纳入 CI 硬门禁的 **120 题双语言确定性评测基准（Python 120/120 + 真实 Java 100/100）**：
 
 ```mermaid
 flowchart LR
@@ -130,9 +130,9 @@ flowchart LR
 flowchart TB
     Web["Vue 3 发现广场 / 影院工作台 / 个人助手 / 创作中心 / Trace Studio"] --> API["Java 业务 API (PF_ROLE=api)"]
     Ext["Chrome MV3 三标签全站视频侧边栏"] --> API
-    API --> Cache["Redis 7.4 (单 RTT Lua 会话 / 分层缓存三防 / 搜索代际失效 / 热搜 Top500 / PubSub 弹幕)"]
-    API --> DB[("MySQL 8.4.13 (Flyway V1-V49 / 弹幕微批入队 / 零 filesort 覆盖索引 / ngram / 三账预算)")]
-    API --> MinIO[("MinIO (私有媒体 / 滑窗 dHash 关键帧 / 160 MiB 分片 / 8 字段 Span)")]
+    API --> Cache["Redis 7.4 (单 RTT Lua 会话与热搜 / 分层缓存三防 / 搜索代际失效 / PubSub 弹幕)"]
+    API --> DB[("MySQL 8.4.13 (Flyway V1-V50 / 弹幕微批入队 / 工具故障四分类CAS / Keyset恢复游标 / 零 filesort 覆盖索引)")]
+    API --> MinIO[("MinIO (私有媒体 / 256 KiB 流拷贝 / 滑窗 dHash 关键帧 / 160 MiB 分片 / 8 字段 Span)")]
     DB --> Outbox["Outbox 投递 / 管理员死信重放 / 轻量轮询 / 可选 RocketMQ 5.3.4"]
     Outbox --> Worker["Java Worker (PF_ROLE=worker)"]
     Worker --> Media["FFmpeg 9.1 / ffprobe (信号量并发守卫 + 最小环境白名单)"]
@@ -166,9 +166,13 @@ curl -fsS http://127.0.0.1:18080/api/v1/auth/config
 docker compose down -v
 ```
 
-### 免登录合成交互体验（无需 Docker 或密钥）
+### 免登录真实有声交互体验（无需 Docker 或密钥）
 
-- **直接在线体验**：访问 [https://05t1925.github.io/PitayaFlow/](https://05t1925.github.io/PitayaFlow/)
+- **直接在线体验**：访问 [https://05t1925.github.io/PitayaFlow/](https://05t1925.github.io/PitayaFlow/)（内置 12 部 NASA / Blender / MDN 开源有声视频、20 张纯净实拍封面、73 秒中文三人面试问答音频、360 条弹幕与 240 个楼中楼评论节点；完整开源溯源与 SHA-256 见 `apps/web/public/demo-media/ATTRIBUTION.json`）
+- **自部署一键灌入真实演示数据**（启动 Docker 栈后手动执行，支持重复执行 100% 幂等跳过）：
+  ```bash
+  python3 scripts/seed_multimodal_demo.py --api-base http://127.0.0.1:18080 --username <your_user> --password <your_pass>
+  ```
 - **或本地启动前端**：
   ```bash
   npm ci
@@ -184,12 +188,13 @@ docker compose down -v
 
 | 验证维度 | 证据层级与环境 | 实测结果 | 可复现入口 / 报告 |
 | :--- | :--- | :--- | :--- |
-| **真库全栈集成（V49）** | 真实 Docker MySQL 8.4.13（Flyway **V1–V49**）+ Redis 7.4（分层缓存三防、搜索代际失效、Lua 鉴权、热搜 Top 500 与真 Pub/Sub）+ MinIO + FFmpeg 9.1 | **35/35 集成测试类、171/171 PASS**；Java 21 全部测试 **648/648 PASS**（含 9 条 ArchUnit 规则 + Checkstyle 0 违规 + 真实 Java 100 题助手评测）；`verify:full` **15 passed / 0 failed / 1 skipped (`live`)** | `PF_VERIFY_REQUIRE=integration npm run verify:full` |
+| **真库全栈集成（V50）** | 真实 Docker MySQL 8.4.13（Flyway **V1–V50**）+ Redis 7.4（单 RTT Lua 会话/热搜、分层缓存三防、搜索代际失效与真 Pub/Sub）+ MinIO + FFmpeg 9.1 | **36/36 集成测试类、172/172 PASS**；Java 21 全部测试 **658/658 PASS**（含 9 条 ArchUnit 规则 + Checkstyle 0 违规 + 真实 Java 100 题助手评测）；`verify:full` **15 passed / 0 failed / 1 skipped (`live`)** | `PF_VERIFY_REQUIRE=integration npm run verify:full` |
+| **S16 真实有声一体化、Harness 韧性与热点二次提速** | 真实 Docker MySQL 8.4.13 (V50) + Redis 7.4 + MinIO + FFmpeg 9.1（12 部开源有声 MP4 + 中文面试 MP3 + 双轮幂等灌库 + 1,000 条并发弹幕 + 400 次高并发 Lua 热搜，`live_paid_llm_asr_called: false`） | **弹幕微批二次提速**：有界原子估数消除逐次全量 `COUNT(*)`，8 并发 1,000 条入队 **`766.04 events/s`（`+19.38%` vs S15，累计 `4.44×` vs 同步单写）**、单批 P95 **`331.18 ms`（`-17.65%`）**、端到端 **`701.03 events/s`（`+17.25%`）**、0 错误；**单 RTT Lua 热搜**：20 并发 **`2,100.40 QPS`（P50 `7.64 ms` / P95 `14.11 ms`）**；**一键种子双轮实证**：Run 1 `3.94 s` 全灌 12 部有声 MP4 + 144 UUID5 弹幕 + 24 双人评论 + 中文面试 MP3（`Range 206` 视频 `18.17 ms` / 音频 `8.29 ms`），Run 2 `197.46 ms` 全幂等跳过；V50 工具四分类 CAS、`PROBE`/`AGENT` 满载幂等、Keyset 恢复游标、Cancel-Before-Commit、策略对称与 Node Fail-Closed 全部通过 | [s16-real-media-harness-and-perf-benchmark-2026-12-28.json](evals/reports/s16-real-media-harness-and-perf-benchmark-2026-12-28.json) |
 | **S15 全网多格式真视音频、弹幕微批高并发与多模态 AI 压测** | 真实 Docker MySQL 8.4.13 (V49) + Redis 7.4 + MinIO + FFmpeg 9.1（7 份公网 CC0 多格式音视频 + 66 MB 分片 + 1,000 条并发弹幕，`live_paid_llm_asr_called: false`） | **弹幕分片微批合写**：8 并发 1,000 条入队 **`641.66–729.75 events/s`（`3.72×–4.66×` vs 同步单写）**、25ms 调度全量落盘收敛仅 **`114.08 ms`**、端到端 **`3.46×–4.30×`**、**0 死锁 / 0 丢失 / `danmu_count==1000` 精确一致**；**多格式真媒体**：3 部 MP4（960p/720p/10MB）`Range 206` **`11.74–22.94 ms`** & FFmpeg 9.1 关键帧去重 `36.4%`、WebM/MP3/WAV/FLAC 100% 206 且跨用户 `404`、52s 720p 抽 WAV **`89.95 ms`**、**66.32 MB 16 分片上传 `1,176.46 ms`（`53.76 MiB/s`）** & `Range 206` **`6.5 ms`**；音画融合 **`9.20 ms`**、4 模式报告 **`6.34–12.66 ms`**、反馈快照 **`12.93 ms`**（CSP 转义 + 编辑 fail-closed `404`）、撤回视频搜索脏命中 **`1 → 0`**、10 轮稳定前缀 **0 漂移**、Keyset 记忆分页 0 重复 | [s15-multimodal-microbatch-and-ai-benchmark-2026-12-28.json](evals/reports/s15-multimodal-microbatch-and-ai-benchmark-2026-12-28.json) |
 | **S14 59 MB 真媒体、V48 零 `filesort` 调优与 4 大故障演练** | 真实 Docker MySQL 8.4.13 (V48) + Redis 7.4 + MinIO + FFmpeg 9.1（`live_paid_llm_asr_called: false`） | **59 MB（15 分片）**大课上传 **`3,356.27ms`（`17.54 MiB/s`）**、`Range 206` **`90.6ms`**；`hot/plays/danmu` 三大排序 `EXPLAIN` **`using_filesort_count = 0`**、`beforeMetric` 3 页 30 条 0 重复、40 次热榜 **P50 `11.5ms`**；45 轮长会话保留最新 80 条与第 45 轮、摘要推进 `turn_seq=82`（**P50 `29.87ms`**）；Trace A/B 对比 **`15.9ms`**；**4 大故障演练全胜**：Outbox 死信管理员重放 **RTO `22.44ms`**（非管理员 `404`）、跨用户 4 端点 **100% 404**、弹幕 SSE 单人第 3 连接 **429** 与 **`158.78ms`** 零泄漏释放、`docker pause redis` 连续读 **0 5xx** 与 **RTO `75.6ms`** 恢复 | [s14-performance-resilience-and-eval-benchmark-2026-12-27.json](evals/reports/s14-performance-resilience-and-eval-benchmark-2026-12-27.json) |
 | **120 题个人助手双语言评测基准** | 离线确定性评测（`cases-120.json`，Python CI 硬门禁 `--min-accuracy 0.98` + 真实 Java `S14Assistant100EvalTest` 双重检验） | Python 60 题 **60/60 (100%)**、100 题 **100/100 (100%)**、**120 题 `120/120 (100.00%)`**、**真实 Java `CompanionAssistantService` 100/100 (100.00%)** | [cases-120.json](evals/assistant/cases-120.json) · [s15-multimodal-microbatch-and-ai-benchmark-2026-12-28.json](evals/reports/s15-multimodal-microbatch-and-ai-benchmark-2026-12-28.json) |
 | **分层证据规则门（`evidence-rules-3`）** | 离线确定性评测（Java / Python 100% 同源规则，纳入 `verify:quick` 与 `EvidenceBoundarySuiteTest` 回归门） | 边界对抗 **`92/92 (100.00%)`**；72 题 v1 语义集 **`70/72 (97.22%, Macro-F1=0.9722)`**；**120 题多场景 v2 集 `118/120 (98.33%, Macro-F1=0.9833)`** | [s14-performance-resilience-and-eval-benchmark-2026-12-27.json](evals/reports/s14-performance-resilience-and-eval-benchmark-2026-12-27.json) |
-| **零二进制合成流前端、扩展与实机 Chromium 审计** | Vitest 5 + Vite 7 路由/组件懒加载 + 实机 Chromium（Desktop `1440×900` 浅/暗与 Mobile `390×844`） | **81 文件 / 480 用例 PASS**；生产真态 **0 字节静态导入 `demoData.js` (`82.36 kB`) 与 `syntheticMediaEngine.js` (`6.20 kB`)**，首屏 `index.js` **`151.88 kB`（gzip `49.33 kB`）** 0 告警；Chrome MV3 扩展 **13/13 PASS**；多端实机审计 **0 控制台错误** | `npm run web:test && npm run web:build` |
+| **真实有声前端、零污染构建与实机 Chromium 审计** | Vitest 5 + Vite 7 路由懒加载与 `stripDemoMediaForProdPlugin` + 实机 Chromium（Desktop `1440×900` 浅/暗与 Mobile `390×844`） | **82 文件 / 484 用例 PASS**（含 `:player-ready="false"` 回归）；首屏 `index.js` **`151.84 kB`（gzip `49.29 kB`）** 0 告警，生产/Docker 构建自动剥离 `demo-media/` 零残留；33 个开源媒体仅 **`7.32 MiB`**（单文件 ≤ `737 KiB`）；Chrome MV3 扩展 **13/13 PASS**；多端实机复验原生 `<video>`/`<audio>` 206 播放、高密度弹幕、真实画面 PNG 截帧与 64 柱声波跳播 **0 控制台错误** | `npm run web:test && npm run web:build` |
 | **S13 纵深性能与公网 1080P 真媒体基线** | 真实 Docker MySQL 8.4.13 (V47) + Redis 7.4 + MinIO + FFmpeg 9.1 | `trending?limit=8` 20 线程 **`3,103.6 QPS`** (P50 `4.98ms`)；500 评论登录态分层缓存 **P50 `9.41ms`** (**-72.9%**）；12-Span `Trace Studio` 热写首访 **`5.13ms`** / **P50 `4.56ms`**；SSE **TTFE `7.01ms`** / 追问复用 **P50 `11.44ms`** (**-57.2%**）；1080P 滑窗 dHash 去重 **`50%`** 且 **`keyframe_pollution_detected: false`** | [s13-performance-and-capability-benchmark-2026-12-27.json](evals/reports/s13-performance-and-capability-benchmark-2026-12-27.json) |
 | **S11–S12 缓存三防、搜索与 20 并发基线** | 真实 Docker MySQL 8.4.13 + Redis 7.4 + MinIO（50 课程 / 12,000 片段 / 2,500 评论 / 3,000 弹幕，20 并发 × 200 请求，0 失败） | SingleFlight 20 并发冷击穿合并 **`19/20`**；`search_suggest` **`3,804 QPS`**、`watch_history_list` **`3,242 QPS`**、`companion_sessions_list` **`3,071 QPS`**、`global_search` **`2,559 QPS`**、单 RTT Lua 鉴权 **`2,311 QPS`**、404 空值穿透 **`988 QPS`** | [s12-performance-and-capability-benchmark-2026-12-27.json](evals/reports/s12-performance-and-capability-benchmark-2026-12-27.json) · [s11-performance-and-eval-benchmark-2026-12-27.json](evals/reports/s11-performance-and-eval-benchmark-2026-12-27.json) |
 | **受控运行时与 50Q 三路检索基准** | Node 24（固定 DSH + **9 模型槽位** + 主循环接入预算/压缩策略）+ 50 查询双语技术语料 | 运行时与契约 + TypeScript `typecheck` 全绿；50Q 检索 `LIKE2` (`0.9067/0.9276`) → **`BM25` (`MRR@10 0.9367 / nDCG@10 0.9444`)** → **`LocalHybrid RRF` (`0.9367 / 0.9422`)** | [retrieval-three-way-2026-12-27.json](evals/reports/retrieval-three-way-2026-12-27.json) |
@@ -200,8 +205,8 @@ docker compose down -v
 ## 技术栈与架构参考
 
 - **前端与浏览器扩展**：Vue 3.5、Vite 7（路由级懒加载与零循环分包）、Vitest 5、原生 ESM Chrome MV3 扩展
-- **业务后端**：Java 21（虚拟线程并行编排）、Spring Boot 3.5.9、Spring JDBC、Flyway（V1–V49）、Micrometer Prometheus（18+ 项业务指标家族）、ArchUnit（9 条边界守门）
-- **基础设施**：MySQL 8.4.13（弹幕微批入队、四模式报告、不可变反馈快照、跨 Attempt 熔断、零 `filesort` 降序覆盖索引、`FULLTEXT ngram` 与 `turn_seq` 摘要压缩）、Redis 7.4（单 RTT Lua 会话 / 分层缓存三防 / 搜索代际失效 / 热搜 Top 500 ZSET / Pub/Sub 跨节点弹幕 / 断连无感降级）、MinIO（私有对象存储 / 滑窗 dHash 关键帧缩略图 / 160 MiB 无状态分片暂存 / 8 字段零原文 Span）、RocketMQ 5.3.4（可选 profile + Outbox 管理员死信重放）、FFmpeg 9.1 / ffprobe、Nginx 反代模板
+- **业务后端**：Java 21（虚拟线程并行编排）、Spring Boot 3.5.9、Spring JDBC、Flyway（V1–V50）、Micrometer Prometheus（18+ 项业务指标家族）、ArchUnit（9 条边界守门）
+- **基础设施**：MySQL 8.4.13（V50 工具故障四分类 CAS、Keyset 恢复游标、弹幕微批入队、四模式报告、不可变反馈快照、零 `filesort` 降序覆盖索引、`FULLTEXT ngram` 与 `turn_seq` 摘要压缩）、Redis 7.4（单 RTT Lua 会话与热搜 / 分层缓存三防 / 搜索代际失效 / Pub/Sub 跨节点弹幕 / 断连无感降级）、MinIO（私有对象存储 / 256 KiB 复用流拷贝 / 滑窗 dHash 关键帧缩略图 / 160 MiB 无状态分片暂存 / 8 字段零原文 Span）、RocketMQ 5.3.4（可选 profile + Outbox 管理员死信重放）、FFmpeg 9.1 / ffprobe、Nginx 反代模板
 - **Agent 运行时与设计参考**：
   - **DeepSeek Harness（DSH）**：作为当前受控 Agent 外部运行依赖（固定提交 `ce7073d5`），以独占子进程、临时隔离 Home 与单场景单只读工具白名单接入；同时预建了默认关闭的进程内 `DirectFeedExecutionGateway` 与 24 用例对称 McNemar E2 配对评测框架，供操作者凭真实模型数据客观裁决是否切换至进程内网关。
   - **pi**：借鉴其「原始证据 / 工作上下文 / 模型消息」三层分离原则与持久意图 / 未知状态（`UNKNOWN`）容错思想，并结合 MySQL 原生事务落地三账成本与调用账本。

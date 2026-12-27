@@ -1,6 +1,6 @@
 # 产品功能说明
 
-> 架构与边界见 [architecture.md](architecture.md)，快速启动与验证见 [runtime-readiness.md](runtime-readiness.md)，S15 全网多格式真视音频、1,000 条弹幕微批高并发与多模态 AI 基准见 `evals/reports/s15-multimodal-microbatch-and-ai-benchmark-2026-12-28.json`（S11–S14 历史基准与故障演练报告同目录留存）。
+> 架构与边界见 [architecture.md](architecture.md)，快速启动与验证见 [runtime-readiness.md](runtime-readiness.md)，S16 真实有声多媒体、Agent Harness 工业韧性与热点提速基准见 `evals/reports/s16-real-media-harness-and-perf-benchmark-2026-12-28.json`（S11–S15 历史基准与故障演练报告同目录留存）。
 
 ## 1. 双轨面试复盘闭环
 
