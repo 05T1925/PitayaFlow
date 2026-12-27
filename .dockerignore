@@ -1,0 +1,17 @@
+.git
+.github
+.codex
+.local
+.artifacts
+docs
+evals
+public
+node_modules
+dist
+services/backend/target
+services/agent-runtime/node_modules
+.env
+.env.*
+!.env.example
+*.log
+*.png

@@ -1,0 +1,251 @@
+{
+    "root_group": {
+        "path": "",
+        "id": "d41d8cd98f00b204e9800998ecf8427e",
+        "groups": {
+            "health and multi-user auth": {
+                "name": "health and multi-user auth",
+                "path": "::health and multi-user auth",
+                "id": "5dfe0cb9c9f74d1a1469b752e2bff382",
+                "groups": {},
+                "checks": {
+                        "health status": {
+                            "path": "::health and multi-user auth::health status",
+                            "id": "693c48fc49e59a51d04fe4605c988980",
+                            "passes": 732,
+                            "fails": 0,
+                            "name": "health status"
+                        },
+                        "auth config status": {
+                            "fails": 0,
+                            "name": "auth config status",
+                            "path": "::health and multi-user auth::auth config status",
+                            "id": "fe0ad198334c28358a7ccc35667ec0c7",
+                            "passes": 732
+                        },
+                        "register status": {
+                            "fails": 0,
+                            "name": "register status",
+                            "path": "::health and multi-user auth::register status",
+                            "id": "c9ccf8cda086788bd5cdedfe1850821a",
+                            "passes": 732
+                        },
+                        "login status": {
+                            "path": "::health and multi-user auth::login status",
+                            "id": "e22efbf0bda2d9c0bc8c13c6c2377068",
+                            "passes": 732,
+                            "fails": 0,
+                            "name": "login status"
+                        },
+                        "auth me status": {
+                            "fails": 0,
+                            "name": "auth me status",
+                            "path": "::health and multi-user auth::auth me status",
+                            "id": "cdaae809fa0854bb6f43a6bd2532df5f",
+                            "passes": 732
+                        },
+                        "invalid token rejected status": {
+                            "passes": 732,
+                            "fails": 0,
+                            "name": "invalid token rejected status",
+                            "path": "::health and multi-user auth::invalid token rejected status",
+                            "id": "3bfa0f6bb362ee7a5133cb079244abf2"
+                        }
+                    }
+            },
+            "public community read path": {
+                "id": "b503f18be3cc018f0a3ba031ebb865a1",
+                "groups": {},
+                "checks": {
+                        "community channels status": {
+                            "name": "community channels status",
+                            "path": "::public community read path::community channels status",
+                            "id": "a2e8a29cfa3d833fa13750200fa46ef6",
+                            "passes": 732,
+                            "fails": 0
+                        },
+                        "community feed status": {
+                            "name": "community feed status",
+                            "path": "::public community read path::community feed status",
+                            "id": "ba8ae27ba42a1e8b68a8ed64d1c4bf44",
+                            "passes": 732,
+                            "fails": 0
+                        }
+                    },
+                "name": "public community read path",
+                "path": "::public community read path"
+            },
+            "private isolation and logout revocation": {
+                "name": "private isolation and logout revocation",
+                "path": "::private isolation and logout revocation",
+                "id": "b34dfb08b2a72212c2796cfd3e69ff1e",
+                "groups": {},
+                "checks": {
+                        "private resource isolated": {
+                            "name": "private resource isolated",
+                            "path": "::private isolation and logout revocation::private resource isolated",
+                            "id": "778ae8971f0a6708a4ee9eeb1dcd85c0",
+                            "passes": 732,
+                            "fails": 0
+                        },
+                        "logout status": {
+                            "id": "54b4406003863143c9ccb270daa6e778",
+                            "passes": 732,
+                            "fails": 0,
+                            "name": "logout status",
+                            "path": "::private isolation and logout revocation::logout status"
+                        },
+                        "revoked token rejected status": {
+                            "path": "::private isolation and logout revocation::revoked token rejected status",
+                            "id": "2af102dbc52eea6d63934a138371e2b0",
+                            "passes": 732,
+                            "fails": 0,
+                            "name": "revoked token rejected status"
+                        }
+                    }
+            }
+        },
+        "checks": {},
+        "name": ""
+    },
+    "metrics": {
+        "http_req_waiting": {
+            "avg": 7.0093429865871615,
+            "min": 0.047041,
+            "med": 0.735576,
+            "max": 591.19534,
+            "p(90)": 28.316290400000003,
+            "p(95)": 31.326350099999996
+        },
+        "iteration_duration": {
+            "min": 306.728002,
+            "med": 318.313512,
+            "max": 1020.706106,
+            "p(90)": 335.7605912,
+            "p(95)": 352.3126236,
+            "avg": 329.3653342021855
+        },
+        "http_req_duration": {
+            "avg": 7.083579689766491,
+            "min": 0.055333,
+            "med": 0.7999495000000001,
+            "max": 591.60796,
+            "p(90)": 28.427555599999998,
+            "p(95)": 31.418546299999996,
+            "thresholds": {
+                "p(95)<1500": false
+            }
+        },
+        "http_req_receiving": {
+            "p(95)": 0.1776940499999999,
+            "avg": 0.0662334836065575,
+            "min": 0.004042,
+            "med": 0.030708,
+            "max": 4.552659,
+            "p(90)": 0.1224948
+        },
+        "checks": {
+            "passes": 8052,
+            "fails": 0,
+            "value": 1
+        },
+        "vus_max": {
+            "value": 8,
+            "min": 8,
+            "max": 8
+        },
+        "http_req_blocked": {
+            "p(90)": 0.003042,
+            "p(95)": 0.003917,
+            "avg": 0.004624021361152474,
+            "min": 0.0005,
+            "med": 0.001375,
+            "max": 1.821772
+        },
+        "pf_api_latency": {
+            "min": 0,
+            "med": 1,
+            "max": 592,
+            "p(90)": 29,
+            "p(95)": 32,
+            "avg": 7.586338797814208
+        },
+        "http_req_connecting": {
+            "avg": 0.001520776204669647,
+            "min": 0,
+            "med": 0,
+            "max": 1.172029,
+            "p(90)": 0,
+            "p(95)": 0
+        },
+        "http_reqs": {
+            "count": 8052,
+            "rate": 266.3633830604254
+        },
+        "http_req_sending": {
+            "p(95)": 0.014042,
+            "avg": 0.008003219572776926,
+            "min": 0.001417,
+            "med": 0.004166,
+            "max": 5.207694,
+            "p(90)": 0.010542
+        },
+        "data_received": {
+            "count": 3015227,
+            "rate": 99744.91609725998
+        },
+        "pf_errors": {
+            "fails": 8052,
+            "passes": 0,
+            "thresholds": {
+                "rate<0.02": false
+            },
+            "value": 0
+        },
+        "vus": {
+            "min": 8,
+            "max": 8,
+            "value": 8
+        },
+        "data_sent": {
+            "count": 1349822,
+            "rate": 44652.65206773343
+        },
+        "http_req_failed": {
+            "passes": 0,
+            "fails": 8052,
+            "thresholds": {
+                "rate<0.02": false
+            },
+            "value": 0
+        },
+        "http_req_duration{expected_response:true}": {
+            "p(90)": 28.427555599999998,
+            "p(95)": 31.418546299999996,
+            "avg": 7.083579689766491,
+            "min": 0.055333,
+            "med": 0.7999495000000001,
+            "max": 591.60796
+        },
+        "http_req_tls_handshaking": {
+            "min": 0,
+            "med": 0,
+            "max": 0,
+            "p(90)": 0,
+            "p(95)": 0,
+            "avg": 0
+        },
+        "iterations": {
+            "count": 732,
+            "rate": 24.214853005493218
+        },
+        "group_duration": {
+            "med": 2.2158315,
+            "max": 760.980335,
+            "p(90)": 68.1018535,
+            "p(95)": 74.16054875,
+            "avg": 26.223513514116576,
+            "min": 0.465828
+        }
+    }
+}
