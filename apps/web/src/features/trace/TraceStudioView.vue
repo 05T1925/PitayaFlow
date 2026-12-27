@@ -6,6 +6,7 @@ import LatencyDonut from './LatencyDonut.vue';
 import TraceDagGraph from './TraceDagGraph.vue';
 import {formatDateTime, formatStamp} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
+import {loadDemoModule} from '../demo/demoLoader.js';
 
 const props = defineProps({
   token: { type: String, default: '' },
@@ -29,6 +30,7 @@ const SCENARIO_LABELS = {
 const STATUS_LABELS = {
   SUCCEEDED: '成功',
   FAILED: '失败',
+  BLOCKED: '安全拦截',
   RUNNING: '运行中',
   QUEUED: '排队中',
 };
@@ -62,17 +64,18 @@ const REASONING_EFFORT_LABELS = {
 
 let demoPromise = null;
 async function loadDemoTraces() {
-  demoPromise ||= import('../demo/demoData.js').then(mod => mod.createDemoState().traces);
+  demoPromise ||= loadDemoModule().then(mod => mod.createDemoState().traces);
   return demoPromise;
 }
 
 const runs = ref([]);
-const scenarioFilter = ref('ALL'); // 'ALL' | 'COMPANION_CHAT' | 'INTERVIEW_REVIEW' | 'VIDEO_QA' | 'FAILED'
+const scenarioFilter = ref('ALL'); // 'ALL' | 'COMPANION_CHAT' | 'INTERVIEW_REVIEW' | 'VIDEO_QA' | 'FAILED' | 'BLOCKED'
+const spanTypeFilter = ref('ALL'); // 'ALL' | 'model' | 'tool' | 'gate'
 const selectedAttemptId = ref('');
 const detail = ref(null);
 const health = ref(null);
 const selectedNodeId = ref('');
-const viewMode = ref('tree'); // 'tree' (执行图+节点树) | 'timeline' (时间轴)
+const viewMode = ref('tree'); // 'tree' (执行图+节点树) | 'timeline' (时间轴) | 'compare' (A/B 对比)
 const graphSubMode = ref('dag'); // 'dag' | 'raw'
 const traceLookupInput = ref('');
 const importFileRef = ref(null);
@@ -81,11 +84,18 @@ const loadingList = ref(false);
 const loadingHealth = ref(false);
 const loadingDetail = ref(false);
 const errorText = ref('');
+const compareIdA = ref('');
+const compareIdB = ref('');
+const compareResult = ref(null);
+const compareLoading = ref(false);
+const showRawJson = ref(false);
+const mdCopied = ref(false);
 
 const filteredRuns = computed(() => {
   const f = scenarioFilter.value;
   if (f === 'ALL') return runs.value;
   if (f === 'FAILED') return runs.value.filter(r => r.status === 'FAILED' || (Number(r.error_count) || 0) > 0);
+  if (f === 'BLOCKED') return runs.value.filter(r => r.status === 'BLOCKED');
   return runs.value.filter(r => r.scenario === f);
 });
 
@@ -94,6 +104,98 @@ const nodes = computed(() => {
   if (Array.isArray(dagNodes)) return dagNodes;
   return Array.isArray(detail.value?.timeline) ? detail.value.timeline : [];
 });
+
+const filteredNodes = computed(() => {
+  if (spanTypeFilter.value === 'ALL') return nodes.value;
+  return nodes.value.filter(n => String(n.type || '').toLowerCase() === spanTypeFilter.value);
+});
+
+const bottleneckInfo = computed(() => {
+  const dag = detail.value?.dag;
+  if (!dag) return null;
+  if (dag.bottleneck_node_id) {
+    const node = nodes.value.find(n => n.node_id === dag.bottleneck_node_id);
+    return {
+      nodeId: dag.bottleneck_node_id,
+      name: node?.name || dag.bottleneck_node_id,
+      sharePct: dag.bottleneck_share_pct ?? null,
+    };
+  }
+  const executed = nodes.value.filter(n => n.status !== 'skipped' && Number(n.duration_ms) > 0);
+  if (!executed.length) return null;
+  const maxNode = executed.reduce((a, b) => ((Number(b.duration_ms) || 0) > (Number(a.duration_ms) || 0) ? b : a));
+  const total = Math.max(1, Number(detail.value?.latency?.total_ms) || executed.reduce((s, n) => s + (Number(n.duration_ms) || 0), 0));
+  return {
+    nodeId: maxNode.node_id,
+    name: maxNode.name,
+    sharePct: Math.min(100, Math.round(((Number(maxNode.duration_ms) || 0) / total) * 1000) / 10),
+  };
+});
+
+async function runCompare() {
+  if (!compareIdA.value || !compareIdB.value) return;
+  compareLoading.value = true;
+  errorText.value = '';
+  try {
+    if (props.demoMode || !props.token) {
+      const demoTraces = await loadDemoTraces();
+      const a = (demoTraces.find(t => t.attempt_id === compareIdA.value) || runs.value.find(t => t.attempt_id === compareIdA.value))?.detail;
+      const b = (demoTraces.find(t => t.attempt_id === compareIdB.value) || runs.value.find(t => t.attempt_id === compareIdB.value))?.detail;
+      if (!a || !b) throw new Error('请选择两条有效的运行记录进行对比');
+      const totalDelta = (Number(b.latency?.total_ms) || 0) - (Number(a.latency?.total_ms) || 0);
+      const ttftDelta = a.latency?.ttft_ms !== null && a.latency?.ttft_ms !== undefined
+        && b.latency?.ttft_ms !== null && b.latency?.ttft_ms !== undefined
+        ? Number(b.latency.ttft_ms) - Number(a.latency.ttft_ms)
+        : null;
+      const tokDelta = (Number(b.tokens?.total_tokens) || 0) - (Number(a.tokens?.total_tokens) || 0);
+      compareResult.value = {
+        baseline: { attempt_id: a.attempt_id, scenario: a.scenario, status: a.status, total_ms: a.latency?.total_ms || 0, ttft_ms: a.latency?.ttft_ms ?? null, total_tokens: a.tokens?.total_tokens ?? null },
+        candidate: { attempt_id: b.attempt_id, scenario: b.scenario, status: b.status, total_ms: b.latency?.total_ms || 0, ttft_ms: b.latency?.ttft_ms ?? null, total_tokens: b.tokens?.total_tokens ?? null },
+        diff: {
+          total_ms_delta: totalDelta,
+          ttft_ms_delta: ttftDelta,
+          total_tokens_delta: tokDelta,
+          verdict: totalDelta <= -30 ? 'FASTER' : (totalDelta >= 30 ? 'SLOWER' : 'SIMILAR'),
+        },
+      };
+      return;
+    }
+    compareResult.value = await apiJson(
+      `/traces/compare?a=${encodeURIComponent(compareIdA.value)}&b=${encodeURIComponent(compareIdB.value)}`,
+      { token: props.token },
+    );
+  } catch (err) {
+    errorText.value = String(err?.message || err);
+  } finally {
+    compareLoading.value = false;
+  }
+}
+
+function enterCompareMode() {
+  viewMode.value = 'compare';
+  if (!compareIdA.value && runs.value.length >= 1) compareIdA.value = runs.value[0].attempt_id;
+  if (!compareIdB.value && runs.value.length >= 2) compareIdB.value = runs.value[1].attempt_id;
+  if (compareIdA.value && compareIdB.value) void runCompare();
+}
+
+async function copyMarkdownSummary() {
+  if (!detail.value) return;
+  const d = detail.value;
+  const lines = [
+    `### Trace 诊断摘要 · ${d.attempt_id}`,
+    `- 场景：${SCENARIO_LABELS[d.scenario] || d.scenario} · 状态：${STATUS_LABELS[d.status] || d.status}`,
+    `- 总耗时：${latencySplit.value.total} ms · TTFT：${latencySplit.value.hasTtft ? `${latencySplit.value.ttft} ms` : '未上报'} · 吞吐：${latencySplit.value.decodeTps ? `${latencySplit.value.decodeTps} tok/s` : '未上报'}`,
+    `- Token：${hasUsage.value ? `${tokenBar.value.total} (命中 ${tokenBar.value.cached}, 输出 ${tokenBar.value.output})` : '未上报'} · 前缀缓存命中：${prefixHitPct.value || '未上报'}`,
+    bottleneckInfo.value ? `- 临界路径瓶颈：${bottleneckInfo.value.name} (${bottleneckInfo.value.sharePct ?? '—'}%)` : '',
+  ].filter(Boolean);
+  try {
+    await navigator.clipboard?.writeText?.(lines.join('\n'));
+    mdCopied.value = true;
+    setTimeout(() => { mdCopied.value = false; }, 1600);
+  } catch {
+    mdCopied.value = false;
+  }
+}
 
 const dagEdges = computed(() =>
   Array.isArray(detail.value?.dag?.edges) ? detail.value.dag.edges : [],
@@ -455,6 +557,9 @@ onMounted(() => {
         <button type="button" class="btn btn-ghost btn-sm" :disabled="!detail" data-trace-export-btn @click="exportTraceJson">
           <Icon name="download" :size="14" />导出 JSON
         </button>
+        <button type="button" class="btn btn-ghost btn-sm" :disabled="!detail" data-trace-copy-md @click="copyMarkdownSummary">
+          <Icon name="copy" :size="14" />{{ mdCopied ? '✓ 已复制摘要' : '复制诊断摘要' }}
+        </button>
       </div>
       <div class="pf-inline-actions pf-trace-topbar__summary pf-tabular">
         <span v-if="detail" class="pf-trace-kpi"><Icon name="clock" :size="13" />{{ (latencySplit.total / 1000).toFixed(2) }} s</span>
@@ -492,6 +597,7 @@ onMounted(() => {
           <button type="button" class="pf-chip-btn pf-chip-btn--compact" :class="{ 'is-active': scenarioFilter === 'COMPANION_CHAT' }" @click="scenarioFilter = 'COMPANION_CHAT'">个人助手</button>
           <button type="button" class="pf-chip-btn pf-chip-btn--compact" :class="{ 'is-active': scenarioFilter === 'INTERVIEW_REVIEW' }" @click="scenarioFilter = 'INTERVIEW_REVIEW'">面试复盘</button>
           <button type="button" class="pf-chip-btn pf-chip-btn--compact" :class="{ 'is-active': scenarioFilter === 'FAILED' }" @click="scenarioFilter = 'FAILED'">异常</button>
+          <button type="button" class="pf-chip-btn pf-chip-btn--compact" :class="{ 'is-active': scenarioFilter === 'BLOCKED' }" data-trace-filter-blocked @click="scenarioFilter = 'BLOCKED'">安全拦截</button>
         </div>
         <p v-if="!filteredRuns.length && !loadingList" class="muted">当前筛选下暂无追踪记录。</p>
         <ul v-else class="pf-run-list">
@@ -505,7 +611,7 @@ onMounted(() => {
             >
               <div class="pf-run-card__top">
                 <span class="pf-badge pf-badge--brand">{{ SCENARIO_LABELS[run.scenario] || run.scenario }}</span>
-                <span class="pf-badge" :class="run.status === 'FAILED' ? 'pf-badge--conflict' : 'pf-badge--ok'">
+                <span class="pf-badge" :class="run.status === 'FAILED' ? 'pf-badge--conflict' : (run.status === 'BLOCKED' ? 'pf-badge--warn' : 'pf-badge--ok')">
                   {{ STATUS_LABELS[run.status] || run.status }}
                 </span>
               </div>
@@ -569,8 +675,77 @@ onMounted(() => {
             >
               时间轴
             </button>
+            <button
+              type="button"
+              role="tab"
+              class="pf-chip-btn"
+              :class="{ 'is-active': viewMode === 'compare' }"
+              :aria-selected="viewMode === 'compare' ? 'true' : 'false'"
+              data-trace-view="compare"
+              @click="enterCompareMode"
+            >
+              A/B 对比
+            </button>
           </div>
         </div>
+
+        <!-- S14 Trace 2.0 临界路径瓶颈高亮条 -->
+        <div v-if="bottleneckInfo && viewMode !== 'compare'" class="pf-trace-bottleneck-bar" data-trace-bottleneck>
+          <span class="pf-badge pf-badge--warn">临界路径瓶颈</span>
+          <strong>{{ bottleneckInfo.name }}</strong>
+          <span v-if="bottleneckInfo.sharePct !== null" class="muted pf-tabular">占总耗时 {{ bottleneckInfo.sharePct }}%</span>
+          <div class="pf-inline-actions" style="margin-left:auto">
+            <button v-for="tp in [{id:'ALL',label:'全部'},{id:'model',label:'模型'},{id:'tool',label:'工具'},{id:'gate',label:'门控'}]"
+              :key="tp.id" type="button" class="pf-chip-btn pf-chip-btn--compact"
+              :class="{ 'is-active': spanTypeFilter === tp.id }"
+              @click="spanTypeFilter = tp.id">{{ tp.label }}</button>
+          </div>
+        </div>
+
+        <!-- S14 Trace 2.0 A/B 对比面板 -->
+        <section v-if="viewMode === 'compare'" class="pf-trace-compare-panel" data-trace-compare-panel>
+          <div class="pf-trace-compare-controls">
+            <label>
+              <span>基准运行 A</span>
+              <select v-model="compareIdA" aria-label="选择基准运行 A">
+                <option v-for="r in runs" :key="`cmp-a-${r.attempt_id}`" :value="r.attempt_id">
+                  {{ SCENARIO_LABELS[r.scenario] || r.scenario }} · {{ r.attempt_id.slice(0, 14) }} ({{ r.total_ms }}ms)
+                </option>
+              </select>
+            </label>
+            <label>
+              <span>候选运行 B</span>
+              <select v-model="compareIdB" aria-label="选择候选运行 B">
+                <option v-for="r in runs" :key="`cmp-b-${r.attempt_id}`" :value="r.attempt_id">
+                  {{ SCENARIO_LABELS[r.scenario] || r.scenario }} · {{ r.attempt_id.slice(0, 14) }} ({{ r.total_ms }}ms)
+                </option>
+              </select>
+            </label>
+            <button type="button" class="btn btn-primary btn-sm" :disabled="compareLoading || !compareIdA || !compareIdB" @click="runCompare">
+              {{ compareLoading ? '对比中…' : '执行对比' }}
+            </button>
+          </div>
+          <div v-if="compareResult" class="pf-trace-compare-grid pf-tabular" data-trace-compare-result>
+            <div class="panel panel-compact">
+              <span class="muted">综合判定</span>
+              <strong class="pf-badge" :class="compareResult.diff?.verdict === 'FASTER' ? 'pf-badge--ok' : (compareResult.diff?.verdict === 'SLOWER' ? 'pf-badge--conflict' : 'pf-badge--neutral')">
+                {{ compareResult.diff?.verdict === 'FASTER' ? '候选更快 (FASTER)' : (compareResult.diff?.verdict === 'SLOWER' ? '候选变慢 (SLOWER)' : '性能相近 (SIMILAR)') }}
+              </strong>
+            </div>
+            <div class="panel panel-compact">
+              <span class="muted">总耗时变化 (B - A)</span>
+              <strong>{{ compareResult.diff?.total_ms_delta > 0 ? '+' : '' }}{{ compareResult.diff?.total_ms_delta ?? 0 }} ms</strong>
+            </div>
+            <div class="panel panel-compact">
+              <span class="muted">首字 TTFT 变化</span>
+              <strong>{{ compareResult.diff?.ttft_ms_delta != null ? `${compareResult.diff.ttft_ms_delta > 0 ? '+' : ''}${compareResult.diff.ttft_ms_delta} ms` : '未上报' }}</strong>
+            </div>
+            <div class="panel panel-compact">
+              <span class="muted">Token 消耗变化</span>
+              <strong>{{ compareResult.diff?.total_tokens_delta != null ? `${compareResult.diff.total_tokens_delta > 0 ? '+' : ''}${compareResult.diff.total_tokens_delta}` : '未上报' }}</strong>
+            </div>
+          </div>
+        </section>
 
         <!-- 模型槽位 / 推理等级 / 自适应输出上限运行指标条 -->
         <div v-if="runtimeSlotMeta" class="pf-slot-strip" data-runtime-slot-badges>
@@ -647,11 +822,11 @@ onMounted(() => {
           </div>
           <div class="pf-gantt-list">
             <button
-              v-for="node in nodes"
+              v-for="node in filteredNodes"
               :key="node.node_id"
               type="button"
               class="pf-gantt-row"
-              :class="{ 'is-selected': selectedNode?.node_id === node.node_id, 'is-error': node.status === 'error', 'is-skipped': node.status === 'skipped' }"
+              :class="{ 'is-selected': selectedNode?.node_id === node.node_id, 'is-error': node.status === 'error', 'is-skipped': node.status === 'skipped', 'is-bottleneck': bottleneckInfo?.nodeId === node.node_id }"
               :data-trace-node="node.node_id"
               @click="selectedNodeId = node.node_id"
             >
@@ -716,6 +891,10 @@ onMounted(() => {
           <p class="muted pf-span-privacy">
             仅保留脱敏结构元数据（零原文落盘 · {{ detail?.created_at ? formatDateTime(detail.created_at) : '—' }}）。
           </p>
+          <button type="button" class="pf-link-btn" @click="showRawJson = !showRawJson">
+            {{ showRawJson ? '收起脱敏 Span JSON' : '查看脱敏 Span JSON' }}
+          </button>
+          <pre v-if="showRawJson" class="pf-span-raw-json">{{ JSON.stringify(selectedNode, null, 2) }}</pre>
         </article>
 
         <div v-if="detail" class="pf-dual-donuts">

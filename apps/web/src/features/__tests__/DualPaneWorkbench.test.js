@@ -1,5 +1,6 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {createApp, nextTick} from 'vue';
+import '../demo/demoData.js';
 import DualPaneWorkbench from '../workbench/DualPaneWorkbench.vue';
 import {CHUNK_SESSION_KEY, URL_IMPORTS_SESSION_KEY} from '../workbench/UploadAndImportPanel.vue';
 import {createHash, webcrypto} from 'node:crypto';

@@ -6,7 +6,8 @@
  */
 import {computed, onBeforeUnmount, ref} from 'vue';
 import {apiJson, readSessionJson, removeSessionKey, writeSessionJson} from '../shared/apiClient.js';
-import {AUDIENCE_OPINION_DISCLAIMER, createDemoState} from '../demo/demoData.js';
+import {AUDIENCE_OPINION_DISCLAIMER} from '../shared/disclaimers.js';
+import {loadDemoModule} from '../demo/demoLoader.js';
 import {WATCH_UNDO_STORAGE_KEY} from '../../lib/storage-keys.js';
 
 export {WATCH_UNDO_STORAGE_KEY};
@@ -26,7 +27,14 @@ export function readValidPendingUndo(nowMs = Date.now(), storageKey = WATCH_UNDO
 
 export function useCommentWatch({ getToken, isDemo }) {
   const storageKey = isDemo() && !getToken() ? DEMO_WATCH_UNDO_STORAGE_KEY : WATCH_UNDO_STORAGE_KEY;
-  const demo = createDemoState();
+  let demo = null;
+  async function ensureDemo() {
+    if (!demo) {
+      const mod = await loadDemoModule();
+      demo = mod.createDemoState();
+    }
+    return demo;
+  }
   let disposed = false;
   let itemsRequest = 0;
   let reportRequest = 0;
@@ -176,7 +184,8 @@ export function useCommentWatch({ getToken, isDemo }) {
     errorText.value = '';
     try {
       if (isDemo() && !getToken()) {
-        portal.value = demo.watchPortal;
+        const d = await ensureDemo();
+        portal.value = d.watchPortal;
       } else {
         portal.value = await apiJson('/creator/watch/portal', { token: getToken() });
       }
@@ -202,7 +211,8 @@ export function useCommentWatch({ getToken, isDemo }) {
     errorText.value = '';
     try {
       if (isDemo() && !getToken()) {
-        items.value = demo.watchItems[videoId] || [];
+        const d = await ensureDemo();
+        items.value = d.watchItems[videoId] || [];
         syncDrafts(items.value);
         syncPortalCountsForVideo(videoId, items.value);
         return;
@@ -245,7 +255,8 @@ export function useCommentWatch({ getToken, isDemo }) {
     const request = ++reportRequest;
     feedbackReport.value = null;
     if (isDemo() && !getToken()) {
-      feedbackReport.value = demo.feedbackReports[videoId] || null;
+      const d = await ensureDemo();
+      feedbackReport.value = d.feedbackReports[videoId] || null;
       return;
     }
     try {
@@ -271,8 +282,9 @@ export function useCommentWatch({ getToken, isDemo }) {
     errorText.value = '';
     try {
       if (isDemo() && !getToken()) {
+        const d = await ensureDemo();
         feedbackReport.value = {
-          ...(demo.feedbackReports[selectedVideoId.value] || {
+          ...(d.feedbackReports[selectedVideoId.value] || {
             report_id: `fr-demo-${Date.now()}`,
             video_id: selectedVideoId.value,
             source_version: 1,
@@ -425,8 +437,9 @@ export function useCommentWatch({ getToken, isDemo }) {
     try {
       let result;
       if (isDemo() && !getToken()) {
+        const d = await ensureDemo();
         let restored = 0;
-        for (const [vid, list] of Object.entries(demo.watchItems)) {
+        for (const [vid, list] of Object.entries(d.watchItems)) {
           let touched = false;
           for (const item of list) {
             if (item.batch_key === current.batch_key) {

@@ -1,11 +1,11 @@
 <script setup>
-import {computed, nextTick, onMounted, ref, watch} from 'vue';
+import {computed, nextTick, onBeforeUnmount, onMounted, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
 import MemoryManagerPanel from './MemoryManagerPanel.vue';
 import {formatDateTime, formatStamp} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
 import {parseSseChunk} from '../community/useDanmuStream.js';
-import {getSharedDemoState} from '../demo/demoData.js';
+import {loadDemoModule} from '../demo/demoLoader.js';
 
 const props = defineProps({
   token: { type: String, default: '' },
@@ -36,6 +36,56 @@ const availableVideos = ref([]);
 const threadElRef = ref(null);
 const expandedTools = ref(new Set());
 const savedSuggestionKeys = ref(new Set());
+const mobileRailOpen = ref(false);
+const copiedMsgId = ref('');
+let activeStreamController = null;
+
+async function loadDemoPack() {
+  const mod = await loadDemoModule();
+  return mod.getSharedDemoState();
+}
+
+function abortActiveStream() {
+  if (activeStreamController) {
+    activeStreamController.abort();
+    activeStreamController = null;
+  }
+}
+
+const SLASH_COMMANDS = [
+  { cmd: '/danmu', label: '查弹幕高能区', prompt: '这个视频弹幕有多少条，哪一段讨论最多？' },
+  { cmd: '/compare', label: '对比热门课程热度', prompt: '帮我对比热门公开课程的播放和弹幕热度' },
+  { cmd: '/cards', label: '查今日到期学习卡', prompt: '查看我今天到期的学习卡复习计划' },
+  { cmd: '/weakness', label: '按面试薄弱点推荐补课', prompt: '针对我的面试薄弱点推荐补强课程片段' },
+  { cmd: '/creator', label: '查我的创作者课程数据', prompt: '查看我的课程数据和待审评论情况' },
+  { cmd: '/memory', label: '查我的生效个人记忆', prompt: '你记得我的哪些学习目标和个人偏好？' },
+];
+
+const visibleSlashCommands = computed(() => {
+  const raw = String(promptText.value || '');
+  if (!raw.startsWith('/')) return [];
+  const q = raw.trim().toLowerCase();
+  return SLASH_COMMANDS.filter(item => item.cmd.startsWith(q) || item.label.toLowerCase().includes(q.slice(1)));
+});
+
+function applySlashCommand(item) {
+  promptText.value = item.prompt;
+}
+
+async function copyMessageText(msg) {
+  try {
+    await navigator.clipboard?.writeText?.(String(msg?.content || ''));
+    copiedMsgId.value = msg.id;
+    setTimeout(() => { if (copiedMsgId.value === msg.id) copiedMsgId.value = ''; }, 1500);
+  } catch {
+    copiedMsgId.value = '';
+  }
+}
+
+function applyClarificationOption(opt) {
+  if (opt?.video_id) boundVideoId.value = opt.video_id;
+  void sendPrompt(opt?.prompt || opt?.label || '继续回答刚才的问题');
+}
 
 const INTENT_LABELS = {
   DANMU_METRICS: '弹幕统计',
@@ -45,6 +95,12 @@ const INTENT_LABELS = {
   INTERVIEW_COACH: '面试复盘教练',
   SECURITY_BLOCKED: '安全拦截',
   FAQ_FAST_PATH: '秒回 FAQ',
+  FAQ_FAST: '秒回 FAQ',
+  COMPARE_VIDEOS: '视频横向对比',
+  LEARNING_CARDS: '学习卡计划',
+  CREATOR_INSIGHTS: '创作者数据',
+  WEAKNESS_TO_COURSE: '薄弱点补课',
+  CLARIFICATION_REQUIRED: '待补充上下文',
   GENERAL: '综合问答',
 };
 
@@ -99,7 +155,8 @@ function toggleToolsFor(msgId) {
 
 async function loadVideoChoices() {
   if (props.demoMode || !props.token) {
-    availableVideos.value = getSharedDemoState().videos || [];
+    const pack = await loadDemoPack();
+    availableVideos.value = pack.videos || [];
     if (!boundVideoId.value && availableVideos.value.length) {
       boundVideoId.value = availableVideos.value[0].video_id;
     }
@@ -118,7 +175,7 @@ async function initSessions() {
   errorText.value = '';
   try {
     if (props.demoMode || !props.token) {
-      const pack = getSharedDemoState();
+      const pack = await loadDemoPack();
       availableVideos.value = pack.videos || [];
       if (!boundVideoId.value && availableVideos.value.length) {
         boundVideoId.value = availableVideos.value[0].video_id;
@@ -154,6 +211,8 @@ async function initSessions() {
 }
 
 async function selectSession(sid) {
+  abortActiveStream();
+  mobileRailOpen.value = false;
   showMemoryPanel.value = false;
   confirmDeleteId.value = '';
   renamingSessionId.value = '';
@@ -178,6 +237,8 @@ async function selectSession(sid) {
 }
 
 function startNewSession() {
+  abortActiveStream();
+  mobileRailOpen.value = false;
   showMemoryPanel.value = false;
   confirmDeleteId.value = '';
   renamingSessionId.value = '';
@@ -231,7 +292,7 @@ async function confirmMemorySuggestion(suggestion) {
   const key = `${suggestion.fact_key || suggestion.content}`;
   if (savedSuggestionKeys.value.has(key)) return;
   if (props.demoMode || !props.token) {
-    const shared = getSharedDemoState();
+    const shared = await loadDemoPack();
     shared.memories = [
       {
         id: `mem-sug-${Date.now()}`,
@@ -270,46 +331,56 @@ async function confirmMemorySuggestion(suggestion) {
 }
 
 async function sendRealStream(payload, draftMsg) {
-  const response = await fetch('/api/v1/companion/chat/stream', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${props.token}`,
-      'Content-Type': 'application/json',
-      Accept: 'text/event-stream',
-    },
-    body: JSON.stringify(payload),
-    cache: 'no-store',
-  });
-  if (!response.ok || !response.body || typeof response.body.getReader !== 'function') {
-    return null;
-  }
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let carry = '';
-  let finalResult = null;
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    const text = typeof value === 'string' ? value : decoder.decode(value, { stream: true });
-    const parsed = parseSseChunk(text, carry);
-    carry = parsed.remainder;
-    for (const evt of parsed.events) {
-      if (evt.event === 'stage' && evt.data) {
-        const st = String(evt.data.stage || '');
-        streamingStage.value = STAGE_LABELS[st] || evt.data.label || st;
-      } else if (evt.event === 'retrieval' && evt.data) {
-        if (Array.isArray(evt.data.citations)) draftMsg.citations = evt.data.citations;
-      } else if (evt.event === 'delta' && evt.data) {
-        draftMsg.content += String(evt.data.text || '');
-        scrollToBottom();
-      } else if (evt.event === 'done' && evt.data) {
-        finalResult = evt.data;
-      } else if (evt.event === 'error' && evt.data) {
-        throw new Error(evt.data.message || '流式对话中断');
+  abortActiveStream();
+  const controller = new AbortController();
+  activeStreamController = controller;
+  try {
+    const response = await fetch('/api/v1/companion/chat/stream', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${props.token}`,
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+      },
+      body: JSON.stringify(payload),
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!response.ok || !response.body || typeof response.body.getReader !== 'function') {
+      return null;
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let carry = '';
+    let finalResult = null;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const text = typeof value === 'string' ? value : decoder.decode(value, { stream: true });
+      const parsed = parseSseChunk(text, carry);
+      carry = parsed.remainder;
+      for (const evt of parsed.events) {
+        if (evt.event === 'stage' && evt.data) {
+          const st = String(evt.data.stage || '');
+          streamingStage.value = STAGE_LABELS[st] || evt.data.label || st;
+        } else if (evt.event === 'retrieval' && evt.data) {
+          if (Array.isArray(evt.data.citations)) draftMsg.citations = evt.data.citations;
+        } else if (evt.event === 'delta' && evt.data) {
+          draftMsg.content += String(evt.data.text || '');
+          scrollToBottom();
+        } else if (evt.event === 'done' && evt.data) {
+          finalResult = evt.data;
+        } else if (evt.event === 'error' && evt.data) {
+          throw new Error(evt.data.message || '流式对话中断');
+        }
       }
     }
+    return finalResult;
+  } finally {
+    if (activeStreamController === controller) {
+      activeStreamController = null;
+    }
   }
-  return finalResult;
 }
 
 async function sendPrompt(raw = promptText.value) {
@@ -358,10 +429,23 @@ async function sendPrompt(raw = promptText.value) {
       messages.value = [...messages.value, draftMsg];
       const reactiveDraft = messages.value[messages.value.length - 1];
       let res = null;
+      let abortedByUser = false;
       try {
         res = await sendRealStream(payload, reactiveDraft);
-      } catch {
-        res = null;
+      } catch (streamErr) {
+        if (streamErr?.name === 'AbortError') {
+          abortedByUser = true;
+        } else {
+          res = null;
+        }
+      }
+      if (abortedByUser) {
+        reactiveDraft.content = reactiveDraft.content
+          ? `${reactiveDraft.content}\n\n（已停止生成）`
+          : '已手动停止本轮生成。';
+        reactiveDraft.generation_mode = 'CANCELLED_BY_USER';
+        scrollToBottom();
+        return;
       }
       if (!res) {
         res = await apiJson('/companion/chat', { token: props.token, method: 'POST', body: payload });
@@ -379,12 +463,13 @@ async function sendPrompt(raw = promptText.value) {
       reactiveDraft.citations = Array.isArray(res?.citations) ? res.citations : reactiveDraft.citations;
       reactiveDraft.tool_calls = Array.isArray(res?.tool_calls) ? res.tool_calls : [];
       reactiveDraft.memory_suggestions = Array.isArray(res?.memory_suggestions) ? res.memory_suggestions : [];
+      reactiveDraft.clarification_options = Array.isArray(res?.clarification_options) ? res.clarification_options : [];
       scrollToBottom();
       return;
     }
 
     // Demo deterministic rich replay
-    const pack = getSharedDemoState();
+    const pack = await loadDemoPack();
     const vid = activeVideoMeta.value || pack.videos?.[0];
     const isDanmu = /弹幕|高能|讨论最多|几条/i.test(clean);
     const isMem = /记得|记忆|偏好|目标/i.test(clean);
@@ -488,10 +573,19 @@ async function sendPrompt(raw = promptText.value) {
 
 watch(() => props.initialVideoId, v => { if (v) boundVideoId.value = v; });
 onMounted(() => { void initSessions(); });
+onBeforeUnmount(() => { abortActiveStream(); });
 </script>
 
 <template>
-  <section class="pf-assistant-studio" aria-label="个人助手工作台" data-assistant-studio>
+  <section class="pf-assistant-studio" :class="{ 'is-rail-open': mobileRailOpen }" aria-label="个人助手工作台" data-assistant-studio>
+    <div class="pf-assistant-mobile-bar">
+      <button type="button" class="btn btn-ghost btn-sm" data-assistant-rail-toggle @click="mobileRailOpen = !mobileRailOpen">
+        <Icon name="menu" :size="14" />{{ mobileRailOpen ? '收起历史会话' : `历史会话 (${sessions.length})` }}
+      </button>
+      <button type="button" class="btn btn-primary btn-sm" @click="startNewSession">
+        <Icon name="plus" :size="13" />新对话
+      </button>
+    </div>
     <aside class="pf-assistant-rail" aria-label="对话会话列表">
       <div class="pf-assistant-rail__top">
         <button type="button" class="btn btn-primary btn-sm pf-assistant-new-btn" data-new-session @click="startNewSession">
@@ -650,7 +744,23 @@ onMounted(() => { void initSessions(); });
               </div>
             </div>
 
-            <div v-if="msg.role === 'assistant' && (msg.tool_calls?.length || msg.attempt_id)" class="pf-assistant-trace-bar">
+            <!-- S14 结构化澄清可点击快捷按钮 -->
+            <div v-if="msg.clarification_options?.length" class="pf-assistant-clarifications" data-clarification-options>
+              <button
+                v-for="(opt, oIdx) in msg.clarification_options"
+                :key="oIdx"
+                type="button"
+                class="pf-starter-chip"
+                @click="applyClarificationOption(opt)"
+              >
+                <Icon name="compass" :size="13" /><span>{{ opt.label }}</span>
+              </button>
+            </div>
+
+            <div v-if="msg.role === 'assistant'" class="pf-assistant-trace-bar">
+              <button type="button" class="pf-tool-pill" :data-copy-msg="msg.id" @click="copyMessageText(msg)">
+                {{ copiedMsgId === msg.id ? '✓ 已复制' : '复制正文' }}
+              </button>
               <button
                 v-if="msg.tool_calls?.length"
                 type="button"
@@ -687,10 +797,22 @@ onMounted(() => { void initSessions(); });
         <p v-if="errorText" class="message alert-error" role="alert">{{ errorText }}</p>
 
         <form class="pf-assistant-composer" @submit.prevent="sendPrompt()">
+          <div v-if="visibleSlashCommands.length" class="pf-slash-palette" role="listbox" aria-label="斜杠快捷指令" data-slash-commands>
+            <button
+              v-for="item in visibleSlashCommands"
+              :key="item.cmd"
+              type="button"
+              class="pf-slash-item"
+              @click="applySlashCommand(item)"
+            >
+              <code>{{ item.cmd }}</code>
+              <span>{{ item.label }}</span>
+            </button>
+          </div>
           <textarea
             v-model="promptText"
             rows="2"
-            placeholder="选择示例，或输入「这个视频弹幕有多少条」「那昨天呢」「面试缺口怎么改」…"
+            placeholder="输入 / 唤起快捷工具指令，或直接输入「这个视频弹幕有多少条」「查看今日到期学习卡」…"
             aria-label="向个人助手提问"
             data-assistant-composer-input
             @keydown.enter.exact.prevent="sendPrompt()"
@@ -703,11 +825,22 @@ onMounted(() => { void initSessions(); });
                   课程：{{ String(v.title || v.video_id).slice(0, 22) }}
                 </option>
               </select>
-              <span class="muted">按 Enter 发送 · 证据锚定零编造</span>
+              <span class="muted">输入 / 选工具 · 按 Enter 发送</span>
             </div>
-            <button type="submit" class="btn btn-primary btn-sm" :disabled="sending || !promptText.trim()" data-assistant-composer-send>
-              <Icon name="send" :size="14" />{{ sending ? '生成中…' : '发送' }}
-            </button>
+            <div class="pf-inline-actions">
+              <button
+                v-if="sending"
+                type="button"
+                class="btn btn-danger-ghost btn-sm"
+                data-assistant-stop-btn
+                @click="abortActiveStream"
+              >
+                停止生成
+              </button>
+              <button type="submit" class="btn btn-primary btn-sm" :disabled="sending || !promptText.trim()" data-assistant-composer-send>
+                <Icon name="send" :size="14" />{{ sending ? '生成中…' : '发送' }}
+              </button>
+            </div>
           </div>
         </form>
       </template>

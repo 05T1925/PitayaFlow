@@ -30,6 +30,8 @@ export const DEFAULTS = Object.freeze({
   danmakuBlockKeywords: '',
   volume: 0.8,
   muted: false,
+  playbackRate: 1,
+  lightsOut: false,
   forceReducedMotion: false,
 });
 
@@ -48,6 +50,8 @@ const VALIDATORS = {
   danmakuBlockKeywords: value => typeof value === 'string' && value.length <= 240,
   volume: value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1,
   muted: value => typeof value === 'boolean',
+  playbackRate: value => typeof value === 'number' && Number.isFinite(value) && value >= 0.5 && value <= 2.5,
+  lightsOut: value => typeof value === 'boolean',
   forceReducedMotion: value => typeof value === 'boolean',
 };
 

@@ -27,7 +27,7 @@ import {
   extractTimedCitations,
   formatCourseNoteSummary,
 } from '../lib/study-client.js';
-import { collectVideosDeep, deleteNote, listNotes, normalizePageUrl, pickPrimaryVideoDescriptor, saveNote, NOTES_KEY } from '../lib/video-companion.js';
+import { collectVideosDeep, deleteNote, enqueueOfflineCard, flushOfflineCards, listNotes, normalizePageUrl, pickPrimaryVideoDescriptor, saveNote, NOTES_KEY } from '../lib/video-companion.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const extRoot = path.resolve(__dirname, '..');
@@ -386,4 +386,25 @@ test('connectSseStream resumes with Last-Event-ID after 503 Retry-After, dedupli
   });
   assert.equal(unauthOutcome, 'unauthorized');
   assert.equal(unauthorizedCalled, true);
+});
+
+test('S14 extension: declares commands shortcut, strips tracking query params & flushes offline card queue', async () => {
+  const manifest = JSON.parse(readFileSync(path.join(extRoot, 'manifest.json'), 'utf8'));
+  assert.ok(manifest.commands?.['capture-timestamp-note']?.suggested_key?.default, 'commands shortcut must be declared');
+  assert.equal(
+    normalizePageUrl('https://example.test/watch?v=42&utm_source=x&spm_id_from=333&vd_source=abc#sec'),
+    'https://example.test/watch?v=42',
+  );
+  const store = {};
+  globalThis.chrome = {storage: {local: {get: async key => ({[key]: store[key]}), set: async value => Object.assign(store, value)}}};
+  assert.equal(await enqueueOfflineCard({ videoId: 'v1', note: 'offline note 1' }), 1);
+  assert.equal(await enqueueOfflineCard({ videoId: 'v2', note: 'offline note 2' }), 2);
+  let calls = 0;
+  const res = await flushOfflineCards(async payload => {
+    calls += 1;
+    if (payload.videoId === 'v2') throw new Error('still offline');
+  });
+  assert.equal(calls, 2);
+  assert.deepEqual(res, { flushed: 1, remaining: 1 });
+  delete globalThis.chrome;
 });

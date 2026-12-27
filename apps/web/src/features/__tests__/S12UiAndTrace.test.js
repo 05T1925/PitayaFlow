@@ -38,9 +38,11 @@ describe('S12 Cinema UI synthesis, visual Trace DAG & dedicated Assistant worksp
     await settle();
 
     const root = document.getElementById('s12-root');
-    expect(root.querySelector('[data-pano-banner]')).not.toBeNull();
-    expect(root.querySelector('[data-community-hero]')).not.toBeNull();
-    expect(root.querySelectorAll('[data-community-video]')).toHaveLength(16);
+    await vi.waitFor(() => {
+      expect(root.querySelector('[data-pano-banner]')).not.toBeNull();
+      expect(root.querySelector('[data-community-hero]')).not.toBeNull();
+      expect(root.querySelectorAll('[data-community-video]')).toHaveLength(16);
+    });
 
     // Switch to following feed scope
     root.querySelector('[data-feed-scope="following"]').click();

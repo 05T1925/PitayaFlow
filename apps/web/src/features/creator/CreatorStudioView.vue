@@ -3,7 +3,7 @@ import {computed, defineAsyncComponent, onMounted, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
 import {apiJson} from '../shared/apiClient.js';
 import {formatCount, formatDuration} from '../../lib/format.js';
-import {getSharedDemoState} from '../demo/demoData.js';
+import {loadDemoModule} from '../demo/demoLoader.js';
 
 const CommentWatchWorkbench = defineAsyncComponent(() => import('../watch/CommentWatchWorkbench.vue'));
 const TraceStudioView = defineAsyncComponent(() => import('../trace/TraceStudioView.vue'));
@@ -44,6 +44,21 @@ const manageError = ref('');
 const manageNotice = ref('');
 const savingChannelId = ref('');
 const visualBusyId = ref('');
+const mySeries = ref([]);
+const newSeriesTitle = ref('');
+const newSeriesDesc = ref('');
+const selectedSeriesVideoIds = ref([]);
+const seriesBusy = ref(false);
+
+const trendBars = computed(() => {
+  const rows = Array.isArray(overview.value?.daily_trend) ? overview.value.daily_trend : [];
+  const maxPlay = Math.max(1, ...rows.map(r => Number(r.plays || 0)));
+  return rows.map(r => ({
+    ...r,
+    shortDate: String(r.date || '').slice(5),
+    heightPct: Math.max(6, Math.round((Number(r.plays || 0) / maxPlay) * 100)),
+  }));
+});
 
 // Multi-admin RBAC state
 const adminUsers = ref([]);
@@ -69,8 +84,15 @@ async function loadOverview() {
   overviewLoading.value = true;
   try {
     if (props.demoMode) {
+      const {getSharedDemoState} = await loadDemoModule();
       const demo = getSharedDemoState();
       const vids = demo.videos.slice(0, 6);
+      const today = new Date();
+      const demoTrend = Array.from({ length: 7 }, (_, i) => {
+        const d = new Date(today.getTime() - (6 - i) * 86_400_000);
+        const base = 180 + i * 45 + (i % 2 === 0 ? 32 : 0);
+        return { date: d.toISOString().slice(0, 10), plays: base, danmu: Math.round(base / 9), comments: Math.round(base / 28) };
+      });
       overview.value = {
         published_videos: vids.length,
         total_plays: vids.reduce((s, v) => s + (v.play_count || 0), 0),
@@ -79,7 +101,8 @@ async function loadOverview() {
         total_favorites: vids.reduce((s, v) => s + (v.favorite_count || 0), 0),
         total_comments: vids.reduce((s, v) => s + (v.comment_count || 0), 0),
         follower_count: 18_640,
-        pending_watch_items: demo.watchPortal?.total_pending || 4,
+        pending_watch_comments: demo.watchPortal?.total_pending || 4,
+        daily_trend: demoTrend,
         top_videos: [...vids].sort((a, b) => (b.play_count || 0) - (a.play_count || 0)).slice(0, 5),
       };
       return;
@@ -108,21 +131,100 @@ async function loadManageData() {
   manageError.value = '';
   try {
     if (props.demoMode) {
+      const {DEMO_SERIES, getSharedDemoState} = await loadDemoModule();
       const demo = getSharedDemoState();
       channels.value = demo.channels;
       myVideos.value = demo.videos.map(v => ({ ...v, status: 'PUBLISHED' }));
+      mySeries.value = DEMO_SERIES.map(s => ({
+        ...s,
+        video_count: s.video_ids.length,
+        items: s.video_ids.map(id => demo.videos.find(v => v.video_id === id)).filter(Boolean),
+      }));
       return;
     }
-    const [chRes, mineRes] = await Promise.all([
+    const ownerQuery = props.currentUser?.user_id ? `?ownerId=${encodeURIComponent(props.currentUser.user_id)}` : '';
+    const [chRes, mineRes, seriesRes] = await Promise.all([
       apiJson('/community/channels', { token: props.token }),
       apiJson('/community/my-videos?limit=50', { token: props.token }),
+      ownerQuery ? apiJson(`/community/series${ownerQuery}`, { token: props.token }).catch(() => null) : Promise.resolve(null),
     ]);
     channels.value = Array.isArray(chRes?.items) ? chRes.items : [];
     myVideos.value = Array.isArray(mineRes?.items) ? mineRes.items : [];
+    mySeries.value = Array.isArray(seriesRes?.items) ? seriesRes.items : [];
   } catch (err) {
     manageError.value = String(err?.message || err);
   } finally {
     manageLoading.value = false;
+  }
+}
+
+function toggleSeriesVideo(videoId) {
+  if (selectedSeriesVideoIds.value.includes(videoId)) {
+    selectedSeriesVideoIds.value = selectedSeriesVideoIds.value.filter(id => id !== videoId);
+  } else {
+    selectedSeriesVideoIds.value = [...selectedSeriesVideoIds.value, videoId];
+  }
+}
+
+async function createCreatorSeries() {
+  const title = newSeriesTitle.value.trim();
+  if (!title || seriesBusy.value) return;
+  seriesBusy.value = true;
+  manageError.value = '';
+  manageNotice.value = '';
+  try {
+    if (props.demoMode || !props.token) {
+      const items = myVideos.value.filter(v => selectedSeriesVideoIds.value.includes(v.video_id));
+      mySeries.value = [{
+        series_id: `demo-series-${Date.now()}`,
+        title,
+        description: newSeriesDesc.value.trim(),
+        video_count: items.length,
+        items,
+      }, ...mySeries.value];
+      newSeriesTitle.value = '';
+      newSeriesDesc.value = '';
+      selectedSeriesVideoIds.value = [];
+      manageNotice.value = `已创建课程多 P 合集「${title}」（体验态）`;
+      return;
+    }
+    await apiJson('/community/series', {
+      token: props.token,
+      method: 'POST',
+      body: { title, description: newSeriesDesc.value.trim(), video_ids: selectedSeriesVideoIds.value },
+    });
+    newSeriesTitle.value = '';
+    newSeriesDesc.value = '';
+    selectedSeriesVideoIds.value = [];
+    manageNotice.value = `已创建多 P 合集「${title}」`;
+    await loadManageData();
+  } catch (err) {
+    manageError.value = String(err?.message || err);
+  } finally {
+    seriesBusy.value = false;
+  }
+}
+
+async function deleteCreatorSeries(series) {
+  if (!series?.series_id || seriesBusy.value) return;
+  seriesBusy.value = true;
+  manageError.value = '';
+  try {
+    if (props.demoMode || !props.token) {
+      mySeries.value = mySeries.value.filter(s => s.series_id !== series.series_id);
+      manageNotice.value = `已删除合集「${series.title}」（体验态）`;
+      return;
+    }
+    await apiJson(`/community/series/${encodeURIComponent(series.series_id)}`, {
+      token: props.token,
+      method: 'DELETE',
+    });
+    mySeries.value = mySeries.value.filter(s => s.series_id !== series.series_id);
+    manageNotice.value = `已删除合集「${series.title}」`;
+  } catch (err) {
+    manageError.value = String(err?.message || err);
+  } finally {
+    seriesBusy.value = false;
   }
 }
 
@@ -346,8 +448,27 @@ onMounted(() => {
           <div class="panel panel-compact pf-kpi-card"><span>累计收藏</span><strong>{{ formatCount(overview.total_favorites || 0) }}</strong></div>
           <div class="panel panel-compact pf-kpi-card"><span>累计弹幕</span><strong>{{ formatCount(overview.total_danmu || 0) }}</strong></div>
           <div class="panel panel-compact pf-kpi-card"><span>粉丝总数</span><strong>{{ formatCount(overview.follower_count || 0) }}</strong></div>
-          <div class="panel panel-compact pf-kpi-card"><span>待值守评论</span><strong>{{ overview.pending_watch_items || 0 }}</strong></div>
+          <button type="button" class="panel panel-compact pf-kpi-card pf-kpi-card--action" data-kpi-jump-watch @click="selectTab('watch')">
+            <span>待值守评论 ↗</span>
+            <strong>{{ overview.pending_watch_comments ?? overview.pending_watch_items ?? 0 }}</strong>
+          </button>
         </div>
+
+        <section v-if="trendBars.length" class="panel panel-compact pf-trend-card" data-creator-daily-trend>
+          <div class="pf-subcard__head">
+            <h3>近 7 天播放与互动趋势</h3>
+            <span class="muted">按日聚合播放 / 弹幕 / 评论</span>
+          </div>
+          <div class="pf-trend-bars pf-tabular" role="list" aria-label="近7天播放趋势">
+            <div v-for="bar in trendBars" :key="bar.date" class="pf-trend-col" role="listitem">
+              <span class="pf-trend-val">{{ bar.plays }}</span>
+              <div class="pf-trend-track">
+                <span class="pf-trend-fill" :style="{ height: `${bar.heightPct}%` }" :title="`${bar.date}: 播放 ${bar.plays} · 弹幕 ${bar.danmu} · 评论 ${bar.comments}`"></span>
+              </div>
+              <span class="pf-trend-date muted">{{ bar.shortDate }}</span>
+            </div>
+          </div>
+        </section>
         <section v-if="overview?.top_videos?.length" class="panel panel-compact">
           <h3>热门投稿排行</h3>
           <div class="pf-ui-manage-list">
@@ -433,6 +554,38 @@ onMounted(() => {
             </div>
           </article>
         </div>
+        <!-- S14: 课程多 P 合集 CRUD 管理 -->
+        <section class="panel panel-compact pf-series-manager" data-creator-series-manager>
+          <div class="pf-subcard__head">
+            <h3>多 P 课程合集管理（{{ mySeries.length }}）</h3>
+            <span class="muted">将多节公开课编排为分 P 连续播放合集</span>
+          </div>
+          <form class="pf-series-create-form" @submit.prevent="createCreatorSeries">
+            <div class="pf-series-create-form__inputs">
+              <input v-model="newSeriesTitle" type="text" maxlength="120" placeholder="输入新合集名称（如：高并发存储专题）" aria-label="新合集名称" data-series-title-input />
+              <input v-model="newSeriesDesc" type="text" maxlength="240" placeholder="合集简介（选填）" aria-label="合集简介" />
+              <button type="submit" class="btn btn-primary btn-sm" :disabled="seriesBusy || !newSeriesTitle.trim()" data-series-create-btn>
+                <Icon name="plus" :size="14" />新建合集
+              </button>
+            </div>
+            <div v-if="myVideos.length" class="pf-series-video-picks">
+              <span class="muted">勾选纳入本合集的课程：</span>
+              <label v-for="v in myVideos.slice(0, 12)" :key="`pick-${v.video_id}`" class="pf-series-pick-chip">
+                <input type="checkbox" :checked="selectedSeriesVideoIds.includes(v.video_id)" @change="toggleSeriesVideo(v.video_id)" />
+                <span>{{ String(v.title || '').slice(0, 18) }}</span>
+              </label>
+            </div>
+          </form>
+          <div v-if="mySeries.length" class="pf-ui-manage-list">
+            <article v-for="s in mySeries" :key="s.series_id" class="pf-ui-manage-row">
+              <div class="pf-ui-manage-row__info">
+                <strong>{{ s.title }}</strong>
+                <span class="muted pf-tabular">{{ s.video_count || s.items?.length || 0 }} 集 · {{ s.description || '无简介' }}</span>
+              </div>
+              <button type="button" class="btn btn-danger-ghost btn-sm" :disabled="seriesBusy" @click="deleteCreatorSeries(s)">删除合集</button>
+            </article>
+          </div>
+        </section>
       </section>
 
       <section v-else-if="activeTab === 'admin' && isAdmin" class="pf-ui-studio__admin" data-creator-admin>

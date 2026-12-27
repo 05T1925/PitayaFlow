@@ -1,5 +1,6 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {createApp, nextTick} from 'vue';
+import '../demo/demoData.js';
 import CommunityHub from '../community/CommunityHub.vue';
 import DualPaneWorkbench from '../workbench/DualPaneWorkbench.vue';
 import {createDanmuStreamController, parseSseChunk} from '../community/useDanmuStream.js';

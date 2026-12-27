@@ -14,7 +14,7 @@ import {
 } from './lib/url-parser.js';
 import { connectSseStream, isOnline } from './lib/sse-client.js';
 import { buildLearningCardPayload, extractTimedCitations, formatCourseNoteSummary } from './lib/study-client.js';
-import { deleteNote, listNotes, normalizePageUrl, readVideoContext, saveNote, seekVideoInTab } from './lib/video-companion.js';
+import { deleteNote, enqueueOfflineCard, flushOfflineCards, listNotes, normalizePageUrl, readVideoContext, saveNote, seekVideoInTab } from './lib/video-companion.js';
 
 const STORAGE_KEY = 'pf_extension_state_v1';
 const DEFAULT_SERVER_ORIGIN = 'http://127.0.0.1:18080';
@@ -139,9 +139,12 @@ function showBanner(message, tone = 'ok') {
 }
 
 function applyTheme(theme) {
-  state.theme = theme === 'dark' ? 'dark' : 'light';
-  document.documentElement.setAttribute('data-theme', state.theme);
-  els.themeToggle.textContent = state.theme === 'dark' ? '浅色' : '深色';
+  const resolved = theme === 'system'
+    ? (window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ? 'dark' : 'light')
+    : (theme === 'dark' ? 'dark' : 'light');
+  state.theme = theme === 'system' ? 'system' : resolved;
+  document.documentElement.setAttribute('data-theme', resolved);
+  els.themeToggle.textContent = resolved === 'dark' ? '浅色' : '深色';
 }
 
 function updateNetworkBadge() {
@@ -830,16 +833,29 @@ async function loadCourseNotes(generate = false) {
 
 async function saveCourseCard(citation) {
   const videoId = els.studyVideoId.value.trim();
+  const payload = buildLearningCardPayload({
+    videoId,
+    sourceVersion: state.courseNotes?.source_version || 1,
+    citation,
+  });
   try {
-    const payload = buildLearningCardPayload({
-      videoId,
-      sourceVersion: state.courseNotes?.source_version || 1,
-      citation,
-    });
     await apiRequest('/api/v1/learning-cards', {method: 'POST', body: payload});
     showBanner('已沉淀为私有学习卡', 'ok');
   } catch (err) {
+    if (!isOnline() || !err?.status) {
+      const queued = await enqueueOfflineCard(payload).catch(() => 0);
+      showBanner(`当前离线，已加入待同步队列（${queued} 条），恢复联网后自动重试`, 'warn');
+      return;
+    }
     showBanner(String(err?.message || err), 'danger');
+  }
+}
+
+async function syncPendingOfflineCards() {
+  if (!state.token || !isOnline()) return;
+  const res = await flushOfflineCards(payload => apiRequest('/api/v1/learning-cards', { method: 'POST', body: payload })).catch(() => null);
+  if (res && res.flushed > 0) {
+    showBanner(`已自动补同步 ${res.flushed} 张离线学习卡`, 'ok');
   }
 }
 
@@ -903,7 +919,7 @@ async function init() {
   state.serverOrigin = saved.serverOrigin || DEFAULT_SERVER_ORIGIN;
   state.token = saved.token || '';
   state.username = saved.username || '';
-  applyTheme(saved.theme || 'light');
+  applyTheme(saved.theme || 'system');
 
   els.serverOrigin.value = state.serverOrigin;
   if (state.token) {
@@ -977,6 +993,12 @@ async function init() {
   els.courseSelect?.addEventListener('change', event => { if (event.target.value) els.studyVideoId.value = event.target.value; });
   els.companionRefreshBtn?.addEventListener('click', () => { void refreshVideoCompanion().catch(err => showBanner(String(err?.message || err), 'warn')); });
   els.companionSaveBtn?.addEventListener('click', () => { void addVideoCompanionNote().catch(err => showBanner(String(err?.message || err), 'warn')); });
+  els.companionNoteText?.addEventListener('keydown', event => {
+    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+      event.preventDefault();
+      void addVideoCompanionNote().catch(err => showBanner(String(err?.message || err), 'warn'));
+    }
+  });
   document.getElementById('companion-export-btn')?.addEventListener('click', () => {
     if (!state.companionNotes.length) {
       showBanner('当前页面暂无可导出的伴随笔记', 'warn');
@@ -996,7 +1018,10 @@ async function init() {
 
   window.addEventListener('online', () => {
     updateNetworkBadge();
-    if (state.token) void refreshActiveTasks({ silent: true });
+    if (state.token) {
+      void refreshActiveTasks({ silent: true });
+      void syncPendingOfflineCards();
+    }
   });
   window.addEventListener('offline', () => {
     updateNetworkBadge();
@@ -1010,6 +1035,14 @@ async function init() {
     chrome.runtime.onMessage.addListener(message => {
       if (message?.type === 'PF_TAB_CHANGED') {
         void refreshVideoCompanion().catch(() => {});
+      } else if (message?.type === 'PF_SHORTCUT_CAPTURE') {
+        selectExtTab('companion');
+        void refreshVideoCompanion()
+          .then(() => {
+            els.companionNoteText?.focus();
+            showBanner('已通过快捷键抓取当前时间戳，按 Ctrl/Cmd+Enter 快速保存', 'ok');
+          })
+          .catch(err => showBanner(String(err?.message || err), 'warn'));
       }
     });
   }
@@ -1017,6 +1050,7 @@ async function init() {
   if (state.token) {
     void refreshActiveTasks({ silent: true });
     void loadCourseChoices();
+    void syncPendingOfflineCards();
   }
 }
 

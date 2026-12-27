@@ -1,6 +1,7 @@
 <script setup>
 import {ref} from 'vue';
 import Icon from '../../Icon.vue';
+import TimestampText from '../../components/TimestampText.vue';
 import {formatDateTime} from '../../lib/format.js';
 
 const props = defineProps({
@@ -8,15 +9,19 @@ const props = defineProps({
   totalActive: { type: Number, default: 0 },
   busy: { type: Boolean, default: false },
   canPost: { type: Boolean, default: true },
+  canPin: { type: Boolean, default: false },
   videoOwnerId: { type: [Number, String], default: null },
+  maxMs: { type: Number, default: undefined },
   sort: { type: String, default: 'hot' },
 });
 
-const emit = defineEmits(['submit', 'delete', 'auth-required', 'sort-change', 'toggle-like']);
+const emit = defineEmits(['submit', 'delete', 'edit', 'toggle-pin', 'auth-required', 'sort-change', 'toggle-like', 'seek']);
 
 const rootBody = ref('');
 const replyTarget = ref(null); // { parentId, replyToUserId, replyToName }
 const replyBody = ref('');
+const editingId = ref('');
+const editBody = ref('');
 const expandedThreads = ref(new Set());
 
 function avatarLetter(name, fallbackId) {
@@ -77,6 +82,23 @@ function submitReply() {
   replyBody.value = '';
   replyTarget.value = null;
 }
+
+function startEdit(comment) {
+  editingId.value = comment.comment_id;
+  editBody.value = String(comment.body || '');
+}
+
+function cancelEdit() {
+  editingId.value = '';
+  editBody.value = '';
+}
+
+function submitEdit(commentId) {
+  const text = editBody.value.trim();
+  if (!text) return;
+  emit('edit', { commentId, body: text });
+  cancelEdit();
+}
 </script>
 
 <template>
@@ -104,7 +126,7 @@ function submitReply() {
           </button>
         </div>
       </div>
-      <small class="muted">评论仅作学习交流与观点反馈，不进入视频事实证据层。</small>
+      <small class="muted">评论仅作学习交流与观点反馈，不进入视频事实证据层；支持输入 <code>01:30</code> 时间戳点击跳播。</small>
     </header>
 
     <form v-if="canPost" class="pf-comment-composer" @submit.prevent="submitRoot">
@@ -112,7 +134,7 @@ function submitReply() {
         v-model="rootBody"
         rows="2"
         maxlength="1000"
-        placeholder="发表你的技术提问、笔记补充或观点反馈…"
+        placeholder="发表你的技术提问、时间码笔记（如 02:15 处推导很清晰）或观点反馈…"
         aria-label="发表评论"
         data-comment-input
       ></textarea>
@@ -141,6 +163,7 @@ function submitReply() {
               <strong>{{ node.author_name || `用户 #${node.author_id}` }}</strong>
               <span v-if="isUpAuthor(node.author_id)" class="pf-ui-up-tag">UP</span>
               <span class="muted pf-tabular">{{ node.created_at ? formatDateTime(node.created_at) : '' }}</span>
+              <span v-if="node.edited_at" class="pf-badge pf-badge--neutral" data-comment-edited>已编辑</span>
               <button
                 type="button"
                 class="pf-ui-comment-like-btn pf-tabular"
@@ -152,6 +175,24 @@ function submitReply() {
               </button>
               <button type="button" class="pf-link-btn" @click="openReply(node, node.comment_id)">回复</button>
               <button
+                v-if="canPin"
+                type="button"
+                class="pf-link-btn"
+                :data-pin-comment="node.comment_id"
+                @click="emit('toggle-pin', node)"
+              >
+                {{ node.is_pinned ? '取消置顶' : '置顶' }}
+              </button>
+              <button
+                v-if="node.can_edit && editingId !== node.comment_id"
+                type="button"
+                class="pf-link-btn"
+                :data-edit-comment="node.comment_id"
+                @click="startEdit(node)"
+              >
+                编辑
+              </button>
+              <button
                 v-if="node.can_delete"
                 type="button"
                 class="pf-link-btn pf-link-btn--danger"
@@ -161,7 +202,16 @@ function submitReply() {
                 删除
               </button>
             </div>
-            <p class="pf-comment-card__body">{{ node.body }}</p>
+            <form v-if="editingId === node.comment_id" class="pf-comment-edit-form" @submit.prevent="submitEdit(node.comment_id)">
+              <textarea v-model="editBody" rows="2" maxlength="1000" aria-label="编辑评论内容" data-comment-edit-input></textarea>
+              <div class="pf-inline-actions">
+                <button type="submit" class="btn btn-primary btn-sm" :disabled="busy || !editBody.trim()">保存修改</button>
+                <button type="button" class="btn btn-ghost btn-sm" @click="cancelEdit">取消</button>
+              </div>
+            </form>
+            <p v-else class="pf-comment-card__body">
+              <TimestampText :text="node.body" :max-ms="maxMs" @seek="emit('seek', $event)" />
+            </p>
           </div>
         </div>
 
@@ -174,6 +224,7 @@ function submitReply() {
                 <span v-if="isUpAuthor(reply.author_id)" class="pf-ui-up-tag">UP</span>
                 <span v-if="reply.reply_to_username" class="pf-reply-at">回复 @{{ reply.reply_to_username }}</span>
                 <span class="muted pf-tabular">{{ reply.created_at ? formatDateTime(reply.created_at) : '' }}</span>
+                <span v-if="reply.edited_at" class="pf-badge pf-badge--neutral">已编辑</span>
                 <button
                   type="button"
                   class="pf-ui-comment-like-btn pf-tabular"
@@ -185,6 +236,15 @@ function submitReply() {
                 </button>
                 <button type="button" class="pf-link-btn" @click="openReply(reply, node.comment_id)">回复</button>
                 <button
+                  v-if="reply.can_edit && editingId !== reply.comment_id"
+                  type="button"
+                  class="pf-link-btn"
+                  :data-edit-comment="reply.comment_id"
+                  @click="startEdit(reply)"
+                >
+                  编辑
+                </button>
+                <button
                   v-if="reply.can_delete"
                   type="button"
                   class="pf-link-btn pf-link-btn--danger"
@@ -194,7 +254,16 @@ function submitReply() {
                   删除
                 </button>
               </div>
-              <p class="pf-comment-card__body">{{ reply.body }}</p>
+              <form v-if="editingId === reply.comment_id" class="pf-comment-edit-form" @submit.prevent="submitEdit(reply.comment_id)">
+                <textarea v-model="editBody" rows="2" maxlength="1000" aria-label="编辑回复内容"></textarea>
+                <div class="pf-inline-actions">
+                  <button type="submit" class="btn btn-primary btn-sm" :disabled="busy || !editBody.trim()">保存修改</button>
+                  <button type="button" class="btn btn-ghost btn-sm" @click="cancelEdit">取消</button>
+                </div>
+              </form>
+              <p v-else class="pf-comment-card__body">
+                <TimestampText :text="reply.body" :max-ms="maxMs" @seek="emit('seek', $event)" />
+              </p>
             </div>
           </li>
           <li v-if="node.replies.length > 2" class="pf-reply-expand-row">
@@ -204,19 +273,21 @@ function submitReply() {
           </li>
         </ul>
 
-        <form
-          v-if="replyTarget && replyTarget.parentId === node.comment_id"
-          class="pf-reply-composer"
-          @submit.prevent="submitReply"
-        >
-          <input
+        <form v-if="replyTarget && replyTarget.parentId === node.comment_id" class="pf-reply-composer" @submit.prevent="submitReply">
+          <textarea
             v-model="replyBody"
+            rows="2"
+            maxlength="1000"
             :placeholder="`回复 @${replyTarget.replyToName}…`"
-            aria-label="回复评论内容"
+            aria-label="回复评论"
             data-reply-input
-          />
-          <button type="submit" class="btn btn-primary btn-sm" :disabled="busy || !replyBody.trim()">发送回复</button>
-          <button type="button" class="btn btn-ghost btn-sm" @click="replyTarget = null">取消</button>
+          ></textarea>
+          <div class="pf-inline-actions">
+            <button type="submit" class="btn btn-primary btn-sm" :disabled="busy || !replyBody.trim()" data-reply-submit>
+              发送回复
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" @click="replyTarget = null">取消</button>
+          </div>
         </form>
       </li>
     </ul>

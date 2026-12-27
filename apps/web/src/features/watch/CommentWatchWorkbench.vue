@@ -3,7 +3,7 @@ import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
 import {formatDateTime} from '../../lib/format.js';
 import {useCommentWatch} from './useCommentWatch.js';
-import {AUDIENCE_OPINION_DISCLAIMER} from '../demo/demoData.js';
+import {AUDIENCE_OPINION_DISCLAIMER} from '../shared/disclaimers.js';
 
 const props = defineProps({
   token: { type: String, default: '' },

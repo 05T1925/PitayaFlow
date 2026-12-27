@@ -1,5 +1,6 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {createApp, nextTick} from 'vue';
+import '../demo/demoData.js';
 import DualPaneWorkbench from '../workbench/DualPaneWorkbench.vue';
 import CommentWatchWorkbench from '../watch/CommentWatchWorkbench.vue';
 
