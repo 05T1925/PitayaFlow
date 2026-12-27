@@ -1,6 +1,7 @@
 <script setup>
 import {onMounted, ref, watch} from 'vue';
 import {httpError} from '../lib/http-error.js';
+import {notifyUnauthorized} from '../lib/apiClient.js';
 
 const props = defineProps({
   token: {type: String, default: ''},
@@ -46,6 +47,7 @@ async function fetchJson(path, options = {}) {
   const headers = new Headers(options.headers || {});
   if (props.token) headers.set('Authorization', `Bearer ${props.token}`);
   const response = await fetch(`/api/v1${path}`, {...options, headers, cache: 'no-store'});
+  if (response.status === 401) notifyUnauthorized();
   if (!response.ok) throw await httpError(response);
   return response.status === 204 ? null : response.json();
 }

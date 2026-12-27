@@ -27,7 +27,7 @@ import {
   extractTimedCitations,
   formatCourseNoteSummary,
 } from '../lib/study-client.js';
-import { normalizePageUrl, saveNote, listNotes, NOTES_KEY } from '../lib/video-companion.js';
+import { deleteNote, listNotes, normalizePageUrl, pickPrimaryVideoDescriptor, saveNote, NOTES_KEY } from '../lib/video-companion.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const extRoot = path.resolve(__dirname, '..');
@@ -60,11 +60,23 @@ test('video companion normalizes page URLs and persists timestamp notes without 
   globalThis.chrome = {storage: {local: {get: async key => ({[key]: store[key]}), set: async value => Object.assign(store, value)}}};
   const note = await saveNote('https://example.test/watch#t=10', 12.8, '回听这里', 'course-1');
   assert.equal(note.seconds, 12);
+  assert.equal(note.pageUrl, 'https://example.test/watch');
   assert.deepEqual(await listNotes('https://example.test/watch'), [note]);
+  assert.deepEqual(await deleteNote('https://example.test/watch', note.createdAt), []);
+  assert.equal(
+    pickPrimaryVideoDescriptor([
+      { index: 0, playing: false, area: 100 },
+      { index: 1, playing: true, area: 400 },
+      { index: 2, playing: false, area: 900 },
+    ]).index,
+    1,
+    'playing visible video must win over paused larger video',
+  );
   assert.ok(store[NOTES_KEY]);
   delete globalThis.chrome;
 
   const sidepanelSource = readFileSync(path.join(extRoot, 'sidepanel.js'), 'utf8');
+  assert.ok(sidepanelSource.includes('normalizePageUrl(active.url) === normalizePageUrl(targetPageUrl)'), 'companion seek must verify active tab URL matches note pageUrl');
   assert.ok(sidepanelSource.includes("apiRequest('/api/v1/community/feed')"), 'course selector must call /api/v1/community/feed');
   assert.ok(sidepanelSource.includes('Array.isArray(feed?.items)'), 'course selector must read backend feed.items payload');
   assert.ok(

@@ -13,6 +13,7 @@ import {readWorkbenchSource} from './workbenchSource.js';
 import {useCoursePlayback} from './useCoursePlayback.js';
 import {isQuestionDanmu, useDanmuStream} from '../community/useDanmuStream.js';
 import {questionStatusLabel} from '../../lib/answer-status.js';
+import {PRACTICE_DRAFTS_KEY} from '../../lib/storage-keys.js';
 import CourseStudy from './CourseStudy.vue';
 import {DEMO_INTERVIEW_SESSION, DEMO_VIDEOS} from '../demo/demoData.js';
 
@@ -46,6 +47,18 @@ const ROLE_LABELS = {
   ME: '我',
   UNKNOWN: '待确认',
 };
+const RELEVANCE_LABELS = { ON_TOPIC: '切题', PARTIALLY_OFF_TOPIC: '部分偏题', OFF_TOPIC: '明显答偏', UNCERTAIN: '待确认' };
+const TIER_LABELS = { SOLID: '扎实', NEEDS_DEPTH: '待深入', HIGH_RISK: '高风险', INSUFFICIENT_EVIDENCE: '证据不足' };
+
+function loadStoredDrafts() {
+  try {
+    const raw = sessionStorage.getItem(PRACTICE_DRAFTS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
 
 const snapshot = ref({});
 const refreshTick = ref(0);
@@ -61,9 +74,34 @@ const currentMs = ref(12_000);
 const playing = ref(false);
 const playbackRate = ref(1);
 const openPracticeId = ref(null);
-const practiceDrafts = ref({});
+const practiceDrafts = ref(loadStoredDrafts());
+const demoCoachInput = ref({});
+const demoCoachTurns = ref({});
 const mediaEl = ref(null);
 let tickTimer = null;
+
+watch(practiceDrafts, value => {
+  try {
+    sessionStorage.setItem(PRACTICE_DRAFTS_KEY, JSON.stringify(value));
+  } catch { /* ignore quota errors */ }
+}, { deep: true });
+
+function submitDemoFollowUp(question) {
+  const answer = String(demoCoachInput.value[question.id] || '').trim();
+  if (!answer) return;
+  const existing = Array.isArray(demoCoachTurns.value[question.id]) ? demoCoachTurns.value[question.id] : [];
+  if (existing.length >= 4) return;
+  const turn = existing.length + 1;
+  const gap = question.gaps?.[Math.min(turn - 1, Math.max(0, (question.gaps?.length || 1) - 1))] || '补充量化指标与故障边界';
+  const nextFollowUp = turn === 1
+    ? `结合你刚说的思路，如果流量突增 3 倍且依赖出现超时，如何围绕「${gap}」做兜底与验证？`
+    : `第 ${turn} 轮深化：请说明该方案在一致性、吞吐与运维成本上的具体取舍，并指明你亲自验证过的指标。`;
+  demoCoachTurns.value = {
+    ...demoCoachTurns.value,
+    [question.id]: [...existing, { turn, answer, follow_up: nextFollowUp }],
+  };
+  demoCoachInput.value = { ...demoCoachInput.value, [question.id]: '' };
+}
 
 const isRealLoggedIn = computed(() => Boolean(props.token && !props.demoMode));
 const hasRealInputs = computed(() =>
@@ -691,6 +729,7 @@ onBeforeUnmount(() => {
             @seek="seekTo"
             @retry="refreshTick++"
             @open-interview="openInterviewFromCard"
+            @open-course="openCourse"
           />
 
           <!-- 课程弹幕互动侧栏 Tab（点击任意弹幕跳播至对应秒数） -->
@@ -824,6 +863,19 @@ onBeforeUnmount(() => {
                   </div>
                 </div>
 
+                <section v-if="q.quality_diagnosis?.ai_label === 'AI_SUGGESTION'" class="quality-diagnosis" data-workbench-quality-diagnosis>
+                  <div class="pf-report-card__head">
+                    <strong><Icon name="sparkle" :size="13" />轨 B AI 质量诊断</strong>
+                    <span class="pf-badge pf-badge--accent">AI_SUGGESTION</span>
+                    <span class="pf-badge">{{ RELEVANCE_LABELS[q.quality_diagnosis.relevance_flag] || q.quality_diagnosis.relevance_flag }}</span>
+                    <span class="pf-badge">{{ TIER_LABELS[q.quality_diagnosis.diagnostic_tier] || q.quality_diagnosis.diagnostic_tier }}</span>
+                  </div>
+                  <p>考察意图：{{ q.quality_diagnosis.question_intent }}</p>
+                  <p v-if="q.quality_diagnosis.technical_risks?.length">技术风险：{{ q.quality_diagnosis.technical_risks.join('；') }}</p>
+                  <p v-if="q.quality_diagnosis.star_gaps?.length">STAR 缺口：{{ q.quality_diagnosis.star_gaps.join('；') }}</p>
+                  <small class="muted">{{ q.quality_diagnosis.disclaimer || 'AI 诊断建议仅供参考，不代表客观事实或录音评分' }}</small>
+                </section>
+
                 <GapCourseLinksPanel
                   v-if="currentSource.kind === 'INTERVIEW' && q.gaps?.length"
                   :media-id="currentSource.id"
@@ -894,6 +946,29 @@ onBeforeUnmount(() => {
                       :demo-mode="demoMode"
                       :is-real="false"
                     />
+                    <section class="follow-up-coach" data-workbench-demo-coach>
+                      <h5><Icon name="message" :size="13" />轨 B 多轮追问演练（{{ (demoCoachTurns[q.id] || []).length }}/4 轮 · AI_SUGGESTION 体验）</h5>
+                      <ol v-if="(demoCoachTurns[q.id] || []).length" class="follow-up-history">
+                        <li v-for="item in demoCoachTurns[q.id]" :key="item.turn">
+                          <span>第 {{ item.turn }} 轮我：{{ item.answer }}</span>
+                          <em>追问：{{ item.follow_up }}</em>
+                        </li>
+                      </ol>
+                      <div v-if="(demoCoachTurns[q.id] || []).length < 4" class="pf-inline-actions">
+                        <input
+                          v-model="demoCoachInput[q.id]"
+                          type="text"
+                          class="pf-input"
+                          placeholder="输入你的追问应答，体验最多 4 轮追问教练…"
+                          :aria-label="`${q.id} 模拟追问应答`"
+                          @keyup.enter="submitDemoFollowUp(q)"
+                        />
+                        <button type="button" class="btn btn-sm" :disabled="!String(demoCoachInput[q.id] || '').trim()" @click="submitDemoFollowUp(q)">
+                          发送追问演练
+                        </button>
+                      </div>
+                      <small class="muted">体验模式本地模拟 4 轮追问；登录并开启服务端模型模式后接入真实追问教练网关。</small>
+                    </section>
                   </div>
                 </div>
               </article>

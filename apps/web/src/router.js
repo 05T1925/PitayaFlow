@@ -16,6 +16,15 @@ import {ref} from 'vue';
 
 const SESSION_PATTERN = /^\/sessions\/([A-Za-z0-9_-]{1,64})$/;
 const RUN_PATTERN = /^\/runs\/([A-Za-z0-9_-]{1,64})$/;
+const BASE_PREFIX = String(import.meta?.env?.BASE_URL || '/').replace(/\/+$/, '');
+
+function stripBasePrefix(pathname) {
+  const clean = String(pathname || '/').split('?')[0].split('#')[0];
+  if (BASE_PREFIX && (clean === BASE_PREFIX || clean.startsWith(`${BASE_PREFIX}/`))) {
+    return clean.slice(BASE_PREFIX.length) || '/';
+  }
+  return clean;
+}
 
 /** 判断 URL 查询串是否开启免登录交互体验（?demo / ?demo=1 / ?demo=true）。 */
 export function isDemoSearch(search) {
@@ -41,8 +50,7 @@ export function buildPathWithDemo(path, demoEnabled, currentSearch = '') {
 }
 
 export function parseRoute(pathname) {
-  const raw = String(pathname || '/');
-  const clean = raw.split('?')[0].split('#')[0];
+  const clean = stripBasePrefix(pathname);
   const path = clean.replace(/\/+$/, '') || '/';
   if (path === '/login') return { name: 'login', params: {} };
   if (path === '/library') return { name: 'library', params: {} };
@@ -111,7 +119,7 @@ export function createRouter(initial) {
     const nextQuery = { ...(options.query ?? target.query ?? inheritedQuery) };
     const nextDemo = typeof options.demo === 'boolean' ? options.demo : demo.value;
     demo.value = nextDemo;
-    const basePath = routePath(next);
+    const basePath = `${BASE_PREFIX}${routePath(next)}`;
     if (nextDemo) nextQuery.demo = '1'; else delete nextQuery.demo;
     const fullUrl = basePath + serializeQuery(nextQuery);
     const currentUrl = `${globalThis.location?.pathname || ''}${globalThis.location?.search || ''}`;

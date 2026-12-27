@@ -2,6 +2,7 @@
 import {ref, watch} from 'vue';
 import {formatDateTime, formatStamp} from './lib/format.js';
 import {httpError} from './lib/http-error.js';
+import {notifyUnauthorized} from './lib/apiClient.js';
 
 // Cards are private to the viewer. Playback always rechecks the referenced video version.
 const props=defineProps({
@@ -11,7 +12,7 @@ const props=defineProps({
   playbackMs:{type:Number,default:0},
   initialDueOnly:{type:Boolean,default:false}
 });
-const emit=defineEmits(['seek', 'open-interview']);
+const emit=defineEmits(['seek', 'open-interview', 'open-course']);
 
 const cards=ref([]),error=ref(''),notice=ref(''),busy=ref(false),loaded=ref(false);
 const selectedSegment=ref(''),question=ref(''),note=ref('');
@@ -20,6 +21,7 @@ const json={'Content-Type':'application/json'};
 async function api(path,options={}){
   const headers=new Headers(options.headers||{});headers.set('Authorization',`Bearer ${props.token}`);
   const response=await fetch(`/api/v1/learning-cards${path}`,{...options,headers,cache:'no-store'});
+  if(response.status===401)notifyUnauthorized();
   // PF-LV-M1 B6: Chinese text from the error table; the body is not pasted into the page.
   if(!response.ok)throw await httpError(response);
   if(response.status===204)return null;return response.json();
@@ -83,7 +85,8 @@ async function backToSource(card){
     const src=await api(`/${encodeURIComponent(card.card_id)}/source`);
     if(src.source_status!=='AVAILABLE'){card.source_status='SOURCE_STALE';notice.value='来源已失效：版本已替换或撤回，旧片段不再可播放';return;}
     if (card.video_id !== props.video?.video_id || src.source_version !== props.video.source_version) {
-      notice.value = '请先打开这张卡片对应的课程版本，再回到来源。';
+      emit('open-course', {video_id: card.video_id, source_version: src.source_version, start_ms: src.start_ms});
+      notice.value = '正在切换至卡片对应的课程版本并定位片段起点…';
       return;
     }
     emit('seek',src.start_ms);

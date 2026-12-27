@@ -227,10 +227,10 @@ test('the five derived statuses get Chinese labels and never claim the answer wa
   expect(document.querySelectorAll('.review-question')).toHaveLength(5);
   const text=document.body.textContent;
   for(const label of ['未作答','待确认','明确表示未接触','回答过短','有作答']) expect(text).toContain(label);
-  expect(document.querySelector('.status-note').textContent).toBe('状态仅描述录音中的作答情况，不评价答案质量。缺口与准备建议供回听核对和文字准备，不证明答案正确性。本报告不检测答偏、逻辑漏洞和事实错误。');
+  expect(document.querySelector('.status-note').textContent).toBe('轨 A 作答状态仅描述录音中的事实作答情况，由服务端按转写与题界确定性派生；轨 B 的 AI 质量诊断、追问教练与准备建议均标为 AI_SUGGESTION，供回听核对与练习参考，不代表客观事实或评分。');
   expect(text).not.toContain('是否答到点上请看');
   expect(text).not.toContain('是否答到点上，看每题');
-  expect(text).toContain('不检测答偏、逻辑漏洞和事实错误');
+  expect(text).toContain('不代表客观事实或评分');
   expect(text).not.toContain('通过');
   // the answered question exists in the full list (it is just not on the first screen)
   expect(document.querySelectorAll('.status-badge.answered')).toHaveLength(1);
@@ -434,7 +434,7 @@ test('all verification questions have a count, original-number entries and acces
 
 test('the actual page note explicitly does not judge answer quality',async()=>{
   await mountR3(['answered']);
-  expect(document.querySelector('.status-note').textContent).toBe('状态仅描述录音中的作答情况，不评价答案质量。缺口与准备建议供回听核对和文字准备，不证明答案正确性。本报告不检测答偏、逻辑漏洞和事实错误。');
+  expect(document.querySelector('.status-note').textContent).toBe('轨 A 作答状态仅描述录音中的事实作答情况，由服务端按转写与题界确定性派生；轨 B 的 AI 质量诊断、追问教练与准备建议均标为 AI_SUGGESTION，供回听核对与练习参考，不代表客观事实或评分。');
   expect(document.body.textContent).not.toMatch(/是否答到点上[，请]/);
 });
 

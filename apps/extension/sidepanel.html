@@ -81,14 +81,23 @@
         </details>
       </section>
 
-      <section class="pf-card" aria-labelledby="capture-heading">
-        <div class="pf-card-head">
-          <h2 id="capture-heading" class="pf-card-title">当前标签页导入</h2>
+      <section class="pf-card" aria-labelledby="companion-heading">
+        <div class="pf-card-head"><h2 id="companion-heading" class="pf-card-title">全站 video 伴随笔记</h2><span id="companion-state" class="pf-pill pf-pill-muted">未读取</span></div>
+        <p class="pf-hint">在任意含 HTML5 video 的网页读取当前播放时间，私有记录并回跳时间戳笔记。</p>
+        <div class="pf-row"><button id="companion-refresh-btn" type="button" class="pf-btn pf-btn-subtle">读取当前播放位置</button></div>
+        <textarea id="companion-note-text" class="pf-input" rows="2" placeholder="记录当前时间点的学习笔记"></textarea>
+        <button id="companion-save-btn" type="button" class="pf-btn pf-btn-brand">保存时间戳笔记</button>
+        <ul id="companion-list" class="pf-list"></ul>
+      </section>
+
+      <details class="pf-card pf-details">
+        <summary class="pf-card-head">
+          <h2 id="capture-heading" class="pf-card-title">公开课链接导入（仅限受限 OCW 白名单）</h2>
           <span id="provider-badge" class="pf-pill pf-pill-muted">未读取</span>
-        </div>
+        </summary>
 
         <p class="pf-hint">
-          仅在点击读取时获取当前标签页链接。仅支持 ocw.aca.ntu.edu.tw 和 ocw.mit.edu。
+          仅在点击读取时获取当前标签页链接。仅支持 ocw.aca.ntu.edu.tw 和 ocw.mit.edu，且需服务端显式开启。
         </p>
         <p id="import-availability" class="pf-hint" role="status">请先登录以检查导入服务。</p>
         <label class="pf-field">
@@ -119,7 +128,7 @@
           </label>
           <p id="normalized-preview" class="pf-normalized pf-mono" hidden></p>
         </div>
-      </section>
+      </details>
 
       <section class="pf-card" aria-labelledby="tasks-heading">
         <div class="pf-card-head">
@@ -163,15 +172,6 @@
           <p id="study-summary" class="pf-hint">登录后读取当前账号的私有课程笔记。</p>
           <ul id="study-citations" class="pf-list" hidden></ul>
         </div>
-      </section>
-
-      <section class="pf-card" aria-labelledby="companion-heading">
-        <div class="pf-card-head"><h2 id="companion-heading" class="pf-card-title">全站 video 伴随笔记</h2><span id="companion-state" class="pf-pill pf-pill-muted">未读取</span></div>
-        <p class="pf-hint">在当前标签页读取 HTML5 video 的播放位置，笔记按页面地址私有保存。</p>
-        <div class="pf-row"><button id="companion-refresh-btn" type="button" class="pf-btn pf-btn-subtle">读取当前播放位置</button></div>
-        <textarea id="companion-note-text" class="pf-input" rows="2" placeholder="记录当前时间点的学习笔记"></textarea>
-        <button id="companion-save-btn" type="button" class="pf-btn pf-btn-brand">保存时间戳笔记</button>
-        <ul id="companion-list" class="pf-list"></ul>
       </section>
     </div>
 

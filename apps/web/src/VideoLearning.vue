@@ -19,6 +19,7 @@ import {NARRATION_POLL_MS,acceptRefusalText,coverageText,isActiveJob,jobStatusTe
 import {MAX_SEARCH_CHARS,SEARCH_HINT,searchFailureText,searchPath,searchScope} from './lib/video-search.js';
 import {QA_POLL_MS} from './lib/video-qa.js';
 import {httpError} from './lib/http-error.js';
+import {notifyUnauthorized} from './lib/apiClient.js';
 
 const emit = defineEmits(['open-interview']);
 
@@ -131,6 +132,7 @@ const json={'Content-Type':'application/json'};
 async function request(path,options={}){
   const headers=new Headers(options.headers||{});headers.set('Authorization',`Bearer ${props.token}`);
   const response=await fetch(`/api/v1/videos${path}`,{...options,headers,cache:'no-store'});
+  if(response.status===401)notifyUnauthorized();
   // PF-LV-M1 B6: Chinese text from the error table; `status` stays for the danmu, window and search rules.
   if(!response.ok)throw await httpError(response);
   return response;
@@ -214,6 +216,7 @@ async function loadDetails(){
 async function jobApi(taskId){
   const headers=new Headers();headers.set('Authorization',`Bearer ${props.token}`);
   const response=await fetch(`/api/v1/jobs/${encodeURIComponent(taskId)}`,{headers,cache:'no-store'});
+  if(response.status===401)notifyUnauthorized();
   if(!response.ok)throw await httpError(response);
   return response.json();
 }
@@ -247,6 +250,7 @@ async function startNarration(){const video=selected.value;if(!video)return;awai
   const headers=new Headers(json);headers.set('Authorization',`Bearer ${props.token}`);
   const response=await fetch(`/api/v1/videos/${video.video_id}/narration-jobs`,{method:'POST',headers,cache:'no-store',
     body:JSON.stringify({sourceVersion:video.source_version,idempotencyKey:narrationKey()})});
+  if(response.status===401)notifyUnauthorized();
   if(!response.ok){
     let code=null;try{code=(await response.json())?.code??null;}catch{/* the body only explains the refusal */}
     throw new Error(acceptRefusalText(response.status,code));

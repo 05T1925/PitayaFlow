@@ -16,6 +16,7 @@ import {provenanceLines,disclosureText} from './lib/review-provenance.js';
 import {refRoleMarker,legacyRoleNotice,pendingAdviceNotice} from './lib/ref-roles.js';
 import {RUNNING_SAVE_CONFIRM,generateBlockers} from './lib/review-readiness.js';
 import {httpError} from './lib/http-error.js';
+import {notifyUnauthorized} from './lib/apiClient.js';
 import {copyText} from './lib/clipboard.js';
 import {PRACTICE_DRAFTS_KEY} from './lib/storage-keys.js';
 // PF-UI-05 F3: `transcriptDirty` is computed by the page that owns the transcript draft.
@@ -128,6 +129,7 @@ async function rootApi(path,options={}){
   const {signal}=session;
   const headers=new Headers(options.headers||{});headers.set('Authorization',`Bearer ${props.token}`);
   const response=await fetch(`/api/v1${path}`,{...options,headers,cache:'no-store',signal});
+  if(response.status===401)notifyUnauthorized();
   // PF-LV-M1 B6: the error table's Chinese text and code; the response body is not pasted into the page.
   if(!response.ok)throw await httpError(response);
   const data=response.status===204?null:await response.json();
@@ -519,7 +521,7 @@ onBeforeUnmount(()=>{clearSession();emit('review-active',false);emit('outline-bi
           <p v-if="reviewSummary.revised_answer_coverage?.text" class="review-revised-coverage" data-revised-coverage>{{reviewSummary.revised_answer_coverage.text}}</p>
         </div>
         <p class="hint status-source" :class="{'source-unknown':!reportSource.recorded}" data-status-source><Icon name="shield" />{{statusSourceText}}</p>
-        <p class="hint status-note"><Icon name="info" />状态仅描述录音中的作答情况，不评价答案质量。缺口与准备建议供回听核对和文字准备，不证明答案正确性。本报告不检测答偏、逻辑漏洞和事实错误。</p>
+        <p class="hint status-note"><Icon name="info" />轨 A 作答状态仅描述录音中的事实作答情况，由服务端按转写与题界确定性派生；轨 B 的 AI 质量诊断、追问教练与准备建议均标为 AI_SUGGESTION，供回听核对与练习参考，不代表客观事实或评分。</p>
         <div v-if="ranking.verification.length" class="review-more" data-verification>
           <strong>先核对（{{ranking.verification.length}} 题）</strong>
           <button v-for="{index} in ranking.verification" :key="index" class="btn btn-ghost btn-sm" :data-verification-question="index+1" :aria-label="`核对 Q${index+1}`" @click="openQuestion(index)"><Icon name="play" />Q{{index+1}}</button>
