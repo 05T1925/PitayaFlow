@@ -1,5 +1,5 @@
 <script setup>
-import {computed, ref} from 'vue';
+import {computed, onBeforeUnmount, onMounted, ref} from 'vue';
 import Icon from '../../Icon.vue';
 import {assignLanes, densityCap, visibleAt, DANMAKU_TRAIL_MS} from '../../lib/danmaku.js';
 import {danmuBody, prepareDanmuSend, retryableDanmuFailure} from '../../lib/danmu-send.js';
@@ -7,10 +7,16 @@ import {apiJson} from '../shared/apiClient.js';
 import {isQuestionDanmu} from '../community/useDanmuStream.js';
 
 const COLOR_OPTIONS = [
-  { id: 'white', label: '默认白' },
-  { id: 'pink', label: '品牌粉' },
-  { id: 'amber', label: '琥珀金' },
-  { id: 'emerald', label: '翠绿' },
+  { id: 'white', label: '默认白', hex: '#FFFFFF' },
+  { id: 'pink', label: '珊瑚粉', hex: '#FB7299' },
+  { id: 'amber', label: '琥珀金', hex: '#FBBF24' },
+  { id: 'emerald', label: '翠绿', hex: '#34D399' },
+];
+
+const MODE_OPTIONS = [
+  { id: 'scroll', label: '滚动' },
+  { id: 'top', label: '顶部' },
+  { id: 'bottom', label: '底部' },
 ];
 
 const DENSITY_OPTIONS = [
@@ -18,6 +24,15 @@ const DENSITY_OPTIONS = [
   { id: 'medium', label: '标准', cap: 12, lanes: 5 },
   { id: 'high', label: '热闹', cap: 20, lanes: 7 },
 ];
+
+function colorIdFromValue(raw) {
+  if (!raw) return 'white';
+  const low = String(raw).toLowerCase();
+  if (low === 'pink' || low === '#fb7299') return 'pink';
+  if (low === 'amber' || low === '#fbbf24') return 'amber';
+  if (low === 'emerald' || low === '#34d399') return 'emerald';
+  return 'white';
+}
 
 const props = defineProps({
   videoId: { type: String, required: true },
@@ -35,16 +50,35 @@ const props = defineProps({
 
 const emit = defineEmits(['sent']);
 
+const stageHostRef = ref(null);
+const stageWidthPx = ref(680);
 const enabled = ref(true);
 const opacity = ref(90);
 const density = ref('medium');
+const halfScreenOnly = ref(true);
 const questionsOnly = ref(false);
 const settingsOpen = ref(false);
 const selectedColor = ref('white');
+const selectedMode = ref('scroll');
 const draftText = ref('');
 const sending = ref(false);
 const sendError = ref('');
 let pendingSend = null;
+let resizeObserver = null;
+
+onMounted(() => {
+  if (typeof ResizeObserver !== 'undefined' && stageHostRef.value) {
+    resizeObserver = new ResizeObserver(entries => {
+      const w = entries[0]?.contentRect?.width;
+      if (w && w > 240) stageWidthPx.value = Math.round(w);
+    });
+    resizeObserver.observe(stageHostRef.value);
+  }
+});
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect?.();
+  resizeObserver = null;
+});
 
 const densityMeta = computed(() => DENSITY_OPTIONS.find(d => d.id === density.value) || DENSITY_OPTIONS[1]);
 
@@ -68,9 +102,13 @@ const filteredPool = computed(() => {
   return densityCap([...visibleMap.values()], densityMeta.value.cap);
 });
 
-const stagedLayout = computed(() => assignLanes(filteredPool.value, {
-  lanes: densityMeta.value.lanes,
-  widthPx: 620,
+const scrollPool = computed(() => filteredPool.value.filter(i => (i.mode || 'scroll') === 'scroll'));
+const topBullets = computed(() => filteredPool.value.filter(i => i.mode === 'top').slice(0, 3));
+const bottomBullets = computed(() => filteredPool.value.filter(i => i.mode === 'bottom').slice(0, 2));
+
+const stagedLayout = computed(() => assignLanes(scrollPool.value, {
+  lanes: halfScreenOnly.value ? Math.min(4, densityMeta.value.lanes) : densityMeta.value.lanes,
+  widthPx: stageWidthPx.value,
   speedPxPerMs: 0.11,
   charWidthPx: 14,
 }));
@@ -95,6 +133,8 @@ async function submitDanmu() {
   if (!clean || sending.value || !canSend.value) return;
   sendError.value = '';
   const color = selectedColor.value;
+  const colorHex = COLOR_OPTIONS.find(c => c.id === color)?.hex || '#FFFFFF';
+  const mode = selectedMode.value;
 
   if (props.demoMode || !props.isReal) {
     const localItem = {
@@ -104,6 +144,7 @@ async function submitDanmu() {
       playback_ms: Math.max(0, Math.round(Number(props.currentMs) || 0)),
       text: clean,
       color,
+      mode,
       is_self: true,
       is_live: true,
     };
@@ -124,7 +165,7 @@ async function submitDanmu() {
     const created = await apiJson(`/videos/${encodeURIComponent(send.videoId)}/danmu`, {
       token: props.token,
       method: 'POST',
-      body: danmuBody(send),
+      body: { ...danmuBody(send), color: colorHex, mode },
     });
     pendingSend = null;
     draftText.value = '';
@@ -136,6 +177,7 @@ async function submitDanmu() {
       playback_ms: Number(created?.playback_ms ?? send.playbackMs),
       text: created?.text ?? send.text,
       color,
+      mode: created?.mode || mode,
       is_self: true,
       is_live: true,
     });
@@ -150,10 +192,10 @@ async function submitDanmu() {
 
 <template>
   <div class="pf-danmu-wrap" data-live-danmu-stage>
-    <div class="pf-danmu-stage-host">
+    <div ref="stageHostRef" class="pf-danmu-stage-host">
       <slot />
 
-      <!-- 多轨道防重叠飘过弹幕画面层（pointer-events: none 不干扰视频交互） -->
+      <!-- 多轨道防重叠飘过弹幕 + 顶部/底部固定弹幕画面层 -->
       <div
         v-if="enabled"
         class="pf-danmu-overlay"
@@ -162,6 +204,15 @@ async function submitDanmu() {
         data-danmu-stage
         aria-live="off"
       >
+        <div v-if="topBullets.length" class="pf-danmu-pinned is-top">
+          <span
+            v-for="entry in topBullets"
+            :key="`top-${entry.danmu_id}`"
+            class="pf-danmu-pinned-bullet"
+            :class="[`is-color-${colorIdFromValue(entry.color)}`, { 'is-self': entry.is_self }]"
+          >{{ entry.text }}</span>
+        </div>
+
         <div
           v-for="(lane, laneIndex) in stagedLayout.lanes"
           :key="`dm-lane-${laneIndex}`"
@@ -172,12 +223,21 @@ async function submitDanmu() {
             v-for="entry in lane"
             :key="entry.danmu_id"
             class="pf-danmu-bullet"
-            :class="[`is-color-${entry.color || 'white'}`, { 'is-self': entry.is_self, 'is-question': isQuestionDanmu(entry.text) }]"
+            :class="[`is-color-${colorIdFromValue(entry.color)}`, { 'is-self': entry.is_self, 'is-question': isQuestionDanmu(entry.text) }]"
             :style="{ animationDuration: `${entry.durationMs}ms` }"
             :data-danmu-bullet="entry.danmu_id"
           >
             {{ entry.text }}
           </span>
+        </div>
+
+        <div v-if="bottomBullets.length" class="pf-danmu-pinned is-bottom">
+          <span
+            v-for="entry in bottomBullets"
+            :key="`bot-${entry.danmu_id}`"
+            class="pf-danmu-pinned-bullet"
+            :class="[`is-color-${colorIdFromValue(entry.color)}`, { 'is-self': entry.is_self }]"
+          >{{ entry.text }}</span>
         </div>
 
         <span class="pf-danmu-disclaimer-pill" data-danmu-disclaimer>
@@ -235,6 +295,26 @@ async function submitDanmu() {
                 </button>
               </div>
             </div>
+            <div class="pf-danmu-popover__row">
+              <span>模式</span>
+              <div class="pf-danmu-density-group">
+                <button
+                  v-for="m in MODE_OPTIONS"
+                  :key="m.id"
+                  type="button"
+                  class="pf-danmu-density-btn"
+                  :class="{ 'is-active': selectedMode === m.id }"
+                  :data-danmu-mode="m.id"
+                  @click="selectedMode = m.id"
+                >
+                  {{ m.label }}
+                </button>
+              </div>
+            </div>
+            <label class="pf-toggle-inline">
+              <input v-model="halfScreenOnly" type="checkbox" />
+              <span>半屏防挡字幕</span>
+            </label>
             <label class="pf-toggle-inline">
               <input v-model="questionsOnly" type="checkbox" data-danmu-questions-only />
               <span>仅看提问弹幕</span>

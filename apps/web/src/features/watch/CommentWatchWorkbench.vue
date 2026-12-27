@@ -383,6 +383,21 @@ onBeforeUnmount(() => {
                 @change="toggleSelect(item.item_id)"
               />
               <strong>{{ item.comment_author_name || '观众' }}</strong>
+              <span
+                v-if="typeof item.priority_score === 'number'"
+                class="pf-badge pf-tabular"
+                :class="item.priority_score >= 80 ? 'pf-badge--conflict' : item.priority_score >= 60 ? 'pf-badge--brand' : 'pf-badge--muted'"
+                data-priority-score
+              >
+                {{ item.priority_score >= 80 ? 'P0 急' : item.priority_score >= 60 ? 'P1 高' : '常规' }} {{ item.priority_score }}
+              </span>
+              <span
+                v-if="item.risk_reason && item.risk_reason !== 'NONE'"
+                class="pf-badge pf-badge--conflict"
+                data-risk-reason
+              >
+                风险：{{ REASON_ZH[item.risk_reason] || GUARD_FLAG_ZH[item.risk_reason] || item.risk_reason }}
+              </span>
               <span class="pf-badge pf-badge--neutral">{{ LANE_ZH[item.lane] || item.lane }}</span>
               <span class="pf-badge" :class="`pf-badge--status-${String(item.status || '').toLowerCase()}`">
                 {{ STATUS_ZH[item.status] || item.status }}
