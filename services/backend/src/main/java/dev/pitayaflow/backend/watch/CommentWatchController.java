@@ -1,0 +1,130 @@
+package dev.pitayaflow.backend.watch;
+
+import com.fasterxml.jackson.annotation.JsonAlias;
+import dev.pitayaflow.backend.ApiError;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.util.List;
+import java.util.Map;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.HttpStatus;
+import org.springframework.lang.Nullable;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Creator-only REST endpoints for comment watch triage, batch undo, and audience feedback reports. */
+@RestController
+@ConditionalOnProperty(name = "pf.role", havingValue = "api", matchIfMissing = true)
+@RequestMapping("/api/v1/creator/watch")
+public final class CommentWatchController {
+    public record WatchConfigRequest(
+            @Nullable Boolean enabled,
+            @JsonAlias({"auto_clear_chatter", "autoClearChatter"}) @Nullable Boolean autoClearChatter,
+            @JsonAlias({"praise_reply_pool", "praiseReplyPool"}) @Nullable List<String> praiseReplyPool) {}
+
+    public record BatchActionRequest(
+            String action,
+            @JsonAlias({"item_ids", "itemIds"}) List<String> itemIds,
+            @JsonAlias({"reply_override", "replyOverride"}) @Nullable String replyOverride,
+            @JsonAlias({"reply_overrides", "replyOverrides"}) @Nullable Map<String, String> replyOverrides) {}
+
+    private final CommentWatchService watch;
+
+    public CommentWatchController(CommentWatchService watch) {
+        this.watch = watch;
+    }
+
+    private static long requireCreator(HttpServletRequest req) {
+        Object value = req.getAttribute("pf_user_id");
+        if (!(value instanceof Number num)) {
+            throw ApiError.unauthorized();
+        }
+        return num.longValue();
+    }
+
+    @GetMapping("/portal")
+    public Map<String, Object> portal(HttpServletRequest req) {
+        return watch.portal(requireCreator(req));
+    }
+
+    @PutMapping("/videos/{videoId}/config")
+    public Map<String, Object> updateConfig(
+            @PathVariable String videoId,
+            @RequestBody WatchConfigRequest input,
+            HttpServletRequest req) {
+        if (input == null) {
+            throw ApiError.bad("request body is required");
+        }
+        return watch.updateConfig(
+                requireCreator(req),
+                videoId,
+                input.enabled(),
+                input.autoClearChatter(),
+                input.praiseReplyPool());
+    }
+
+    @GetMapping("/videos/{videoId}/items")
+    public Map<String, Object> listItems(
+            @PathVariable String videoId,
+            @RequestParam(required = false) String lane,
+            @RequestParam(required = false) String status,
+            HttpServletRequest req) {
+        return watch.listItems(requireCreator(req), videoId, lane, status);
+    }
+
+    @PostMapping("/videos/{videoId}/items/{itemId}/regenerate-draft")
+    public Map<String, Object> regenerateDraft(
+            @PathVariable String videoId,
+            @PathVariable String itemId,
+            HttpServletRequest req) {
+        return watch.regenerateDraft(requireCreator(req), videoId, itemId);
+    }
+
+    @PostMapping("/videos/{videoId}/batch")
+    public Map<String, Object> batchAction(
+            @PathVariable String videoId,
+            @RequestBody BatchActionRequest input,
+            HttpServletRequest req) {
+        if (input == null) {
+            throw ApiError.bad("request body is required");
+        }
+        return watch.executeBatch(
+                requireCreator(req),
+                videoId,
+                input.action(),
+                input.itemIds(),
+                input.replyOverride(),
+                input.replyOverrides());
+    }
+
+    @PostMapping("/batches/{batchKey}/undo")
+    public Map<String, Object> undoBatch(
+            @PathVariable String batchKey,
+            HttpServletRequest req) {
+        return watch.undoBatch(requireCreator(req), batchKey);
+    }
+
+    @PostMapping("/videos/{videoId}/feedback-report")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String, Object> generateFeedbackReport(
+            @PathVariable String videoId,
+            HttpServletRequest req, HttpServletResponse response) {
+        response.setHeader("Cache-Control", "private, no-store");
+        return watch.generateFeedbackReport(requireCreator(req), videoId);
+    }
+
+    @GetMapping("/videos/{videoId}/feedback-report")
+    public Map<String, Object> latestFeedbackReport(
+            @PathVariable String videoId,
+            HttpServletRequest req, HttpServletResponse response) {
+        response.setHeader("Cache-Control", "private, no-store");
+        return watch.latestFeedbackReport(requireCreator(req), videoId);
+    }
+}
