@@ -1,0 +1,362 @@
+{
+  "schema_version": "s10-perf-benchmark-v1",
+  "date": "2026-12-27",
+  "environment": {
+    "runtime": "Java 21 (Spring Boot 3.4)",
+    "database": "MySQL 8.4.13 (Docker, Flyway V43 before -> V44 after)",
+    "cache_and_pubsub": "Redis 7.4-alpine (Docker)",
+    "object_storage": "MinIO (Docker)",
+    "media_tools": "FFmpeg / FFprobe (real open-licensed media fixtures, local-only, not committed)",
+    "live_paid_llm_asr_called": false
+  },
+  "dataset": {
+    "published_videos": 50,
+    "video_segments": 12000,
+    "comments": 2500,
+    "danmu": 3000,
+    "notifications": 150
+  },
+  "p0_functional_fixes_before_vs_after": {
+    "interview_speech_flow": {
+      "before_http_status": 500,
+      "after_http_status": 200,
+      "root_cause_fixed": "Queried non-existent r.segments_json instead of pf_transcript_segment",
+      "after_verified_fields": {
+        "chars_per_minute": 280,
+        "candidate_talk_ratio": 0.7,
+        "filler_count": 5,
+        "long_pause_count": 2,
+        "source": "SERVER_DETERMINISTIC"
+      }
+    },
+    "companion_private_interview_chat": {
+      "before_http_status": 500,
+      "after_http_status": 200,
+      "root_cause_fixed": "Queried non-existent r.segments_json; upgraded to pf_transcript_segment + CJK bigram scoring + real source_version"
+    },
+    "chunk_upload_over_32mb": {
+      "before_http_status": 400,
+      "before_error": "FILE_SIZE_INVALID on chunk_0 (hardcoded 32MB guard)",
+      "after_http_status": 200,
+      "after_size_mb": 58.87,
+      "after_chunks": 12,
+      "after_elapsed_s": 1.5,
+      "after_throughput_mb_s": 39.34,
+      "after_no_audio_rejected_honestly": {
+        "status": 400,
+        "code": "AUDIO_TRACK_REQUIRED"
+      }
+    },
+    "sql_explain_comment_rate_limit": {
+      "before": "1\tSIMPLE\tpf_video_comment\tNULL\tALL\tNULL\tNULL\tNULL\tNULL\t2462\t3.33\tUsing where",
+      "after": "1\tSIMPLE\tpf_video_comment\tNULL\trange\tidx_pf_comment_author_created\tidx_pf_comment_author_created\t15\tNULL\t1\t100.00\tUsing where; Using index",
+      "rows_examined_reduction": "2462 (type=ALL) -> 1 (type=range, idx_pf_comment_author_created, Using index)"
+    },
+    "sql_explain_notification_multi_user_1500_rows": {
+      "before_single_user_150": "1\tSIMPLE\tpf_notification\tNULL\tALL\tidx_pf_notification_user_unread\tNULL\tNULL\tNULL\t150\t100.00\tUsing where; Using filesort",
+      "after_multi_user_1500": "1\tSIMPLE\tpf_notification\tNULL\tref\tidx_pf_notification_user_unread,idx_pf_notification_user_created\tidx_pf_notification_user_unread\t8\tconst\t150\t100.00\tUsing filesort"
+    },
+    "prometheus_custom_business_metrics": {
+      "before_count": 0,
+      "after_count": 9,
+      "metrics": [
+        "pitayaflow_cache_requests_total",
+        "pitayaflow_danmu_published_total",
+        "pitayaflow_http_cover_etag_total",
+        "pitayaflow_search_latency_seconds_count",
+        "pitayaflow_search_latency_seconds_max",
+        "pitayaflow_search_latency_seconds_sum",
+        "pitayaflow_search_requests_total",
+        "pitayaflow_upload_chunk_bytes_total",
+        "pitayaflow_visual_frames_total"
+      ],
+      "observed_cache_hit_rates": {
+        "community_channels": "209/210 (99.52%)",
+        "community_feed": "209/210 (99.52%)",
+        "user_space": "129/130 (99.23%)"
+      },
+      "observed_search_like_fallback_count": 0,
+      "observed_danmu_redis_relay_events": 1
+    }
+  },
+  "http_concurrency_before_vs_after": [
+    {
+      "endpoint": "channels",
+      "concurrency": 20,
+      "requests": 200,
+      "before_qps": 1917.97,
+      "after_qps": 1979.3,
+      "qps_speedup_x": 1.03,
+      "before_p50_ms": 8.81,
+      "after_p50_ms": 7.21,
+      "before_p95_ms": 16.51,
+      "after_p95_ms": 11.71,
+      "p95_change_pct": -29.1,
+      "before_p99_ms": 25.59,
+      "after_p99_ms": 13.3,
+      "before_wire_bytes": 879,
+      "after_wire_bytes": 558,
+      "wire_bytes_change_pct": -36.5,
+      "before_encoding": [
+        "identity"
+      ],
+      "after_encoding": [
+        "gzip"
+      ]
+    },
+    {
+      "endpoint": "feed_page1",
+      "concurrency": 20,
+      "requests": 200,
+      "before_qps": 634.81,
+      "after_qps": 1960.68,
+      "qps_speedup_x": 3.09,
+      "before_p50_ms": 25.45,
+      "after_p50_ms": 8.62,
+      "before_p95_ms": 65.22,
+      "after_p95_ms": 15.51,
+      "p95_change_pct": -76.2,
+      "before_p99_ms": 88.94,
+      "after_p99_ms": 18.47,
+      "before_wire_bytes": 9702,
+      "after_wire_bytes": 1719,
+      "wire_bytes_change_pct": -82.3,
+      "before_encoding": [
+        "identity"
+      ],
+      "after_encoding": [
+        "gzip"
+      ]
+    },
+    {
+      "endpoint": "user_space_50videos",
+      "concurrency": 20,
+      "requests": 120,
+      "before_qps": 573.96,
+      "after_qps": 1378.56,
+      "qps_speedup_x": 2.4,
+      "before_p50_ms": 31.85,
+      "after_p50_ms": 11.75,
+      "before_p95_ms": 44.6,
+      "after_p95_ms": 21.81,
+      "p95_change_pct": -51.1,
+      "before_p99_ms": 48.15,
+      "after_p99_ms": 30.3,
+      "before_wire_bytes": 20512,
+      "after_wire_bytes": 2970,
+      "wire_bytes_change_pct": -85.5,
+      "before_encoding": [
+        "identity"
+      ],
+      "after_encoding": [
+        "gzip"
+      ]
+    },
+    {
+      "endpoint": "feed_keyword_search",
+      "concurrency": 20,
+      "requests": 160,
+      "before_qps": 1230.22,
+      "after_qps": 838.85,
+      "qps_speedup_x": 0.68,
+      "before_p50_ms": 14.16,
+      "after_p50_ms": 19.44,
+      "before_p95_ms": 27.14,
+      "after_p95_ms": 42.79,
+      "p95_change_pct": 57.7,
+      "before_p99_ms": 35.84,
+      "after_p99_ms": 65.6,
+      "before_wire_bytes": 2925,
+      "after_wire_bytes": 696,
+      "wire_bytes_change_pct": -76.2,
+      "before_encoding": [
+        "identity"
+      ],
+      "after_encoding": [
+        "gzip"
+      ]
+    },
+    {
+      "endpoint": "global_search_hit_12k",
+      "concurrency": 20,
+      "requests": 160,
+      "before_qps": 292.56,
+      "after_qps": 1710.13,
+      "qps_speedup_x": 5.85,
+      "before_p50_ms": 65.55,
+      "after_p50_ms": 9.97,
+      "before_p95_ms": 96.06,
+      "after_p95_ms": 17.57,
+      "p95_change_pct": -81.7,
+      "before_p99_ms": 100.69,
+      "after_p99_ms": 26.06,
+      "before_wire_bytes": 1440,
+      "after_wire_bytes": 477,
+      "wire_bytes_change_pct": -66.9,
+      "before_encoding": [
+        "identity"
+      ],
+      "after_encoding": [
+        "gzip"
+      ]
+    },
+    {
+      "endpoint": "global_search_zero_hit_12k",
+      "concurrency": 20,
+      "requests": 120,
+      "before_qps": 307.91,
+      "after_qps": 2202.95,
+      "qps_speedup_x": 7.15,
+      "before_p50_ms": 62.43,
+      "after_p50_ms": 7.84,
+      "before_p95_ms": 89.14,
+      "after_p95_ms": 12.33,
+      "p95_change_pct": -86.2,
+      "before_p99_ms": 91.15,
+      "after_p99_ms": 13.95,
+      "before_wire_bytes": 142,
+      "after_wire_bytes": 151,
+      "wire_bytes_change_pct": 6.3,
+      "before_encoding": [
+        "identity"
+      ],
+      "after_encoding": [
+        "gzip"
+      ]
+    }
+  ],
+  "real_open_licensed_media_e2e": {
+    "six_media_formats_upload_and_206_range_play": [
+      {
+        "file": "real_human_speech_en.wav",
+        "kind": "WAV",
+        "size_kb": 343.8,
+        "duration_ms": 11000,
+        "upload_status": 201,
+        "upload_ms": 84.8,
+        "play_range_status": 206,
+        "play_content_type": "audio/wav",
+        "play_bytes": 1024,
+        "mime_exact_match": true
+      },
+      {
+        "file": "real_multiscene_course.mp4",
+        "kind": "MP4",
+        "size_kb": 5945.7,
+        "duration_ms": 50023,
+        "upload_status": 201,
+        "upload_ms": 167.3,
+        "play_range_status": 206,
+        "play_content_type": "video/mp4",
+        "play_bytes": 1024,
+        "mime_exact_match": true
+      },
+      {
+        "file": "real_speech.mp3",
+        "kind": "MP3",
+        "size_kb": 173.9,
+        "duration_ms": 11033,
+        "upload_status": 201,
+        "upload_ms": 73.4,
+        "play_range_status": 206,
+        "play_content_type": "audio/mpeg",
+        "play_bytes": 1024,
+        "mime_exact_match": true
+      },
+      {
+        "file": "real_speech.webm",
+        "kind": "WEBM",
+        "size_kb": 92.1,
+        "duration_ms": 11008,
+        "upload_status": 201,
+        "upload_ms": 77.8,
+        "play_range_status": 206,
+        "play_content_type": "audio/webm",
+        "play_bytes": 1024,
+        "mime_exact_match": true
+      },
+      {
+        "file": "real_speech.flac",
+        "kind": "FLAC",
+        "size_kb": 198.6,
+        "duration_ms": 11000,
+        "upload_status": 201,
+        "upload_ms": 75.8,
+        "play_range_status": 206,
+        "play_content_type": "audio/flac",
+        "play_bytes": 1024,
+        "mime_exact_match": true
+      },
+      {
+        "file": "real_speech.ogg",
+        "kind": "OGG",
+        "size_kb": 88.7,
+        "duration_ms": 11007,
+        "upload_status": 201,
+        "upload_ms": 75.0,
+        "play_range_status": 206,
+        "play_content_type": "audio/ogg",
+        "play_bytes": 1024,
+        "mime_exact_match": true
+      }
+    ],
+    "long_75min_lecture": {
+      "file": "real_75min_lecture.mp4",
+      "size_mb": 13.33,
+      "upload_status": 201,
+      "upload_ms": 267.6,
+      "duration_ms": 4522000,
+      "duration_min": 75.37,
+      "planned_20min_windows": 4,
+      "window0_wav_extract_ms": 229.0,
+      "window0_wav_kb": 37500.1,
+      "error": null
+    },
+    "multiscene_course_visual_and_etag": {
+      "cover_etag": {
+        "first_status": 200,
+        "first_bytes": 23729,
+        "conditional_status": 304,
+        "conditional_bytes": 0,
+        "cache_control": "private, max-age=60, must-revalidate"
+      },
+      "multiscene_50s_720p_visual_index": {
+        "elapsed_ms": 546.4,
+        "frames_scanned": 11,
+        "frames_kept_after_dhash": 11,
+        "dedup_ratio": 0.0,
+        "keyframes_listed": 11
+      },
+      "classroom_33s_1080p_dhash_dedup": {
+        "elapsed_ms": 740.6,
+        "frames_scanned": 7,
+        "frames_kept_after_dhash": 2,
+        "dedup_ratio": 0.714
+      },
+      "danmu_density_ms": 4.6,
+      "danmu_rate_limit_verified": [
+        201,
+        429,
+        429,
+        429,
+        429
+      ],
+      "author_feedback_html_bytes": 1306,
+      "trending_ms": 5.3,
+      "my_videos_ms": 9.6,
+      "search_suggest_ms": 3.8
+    }
+  },
+  "retrieval_benchmark_honest_sliding_bigram": {
+    "script": "evals/retrieval/benchmark_retrieval.py",
+    "corpus": "evals/retrieval/queries-50.json (40 passages including 4 long-transcript overview distractors, 50 queries)",
+    "bm25_recall_at_5": 0.94,
+    "like2_sliding_bigram_recall_at_5": 0.94,
+    "bm25_mrr_at_10": 0.875,
+    "like2_sliding_bigram_mrr_at_10": 0.845,
+    "bm25_ndcg_at_10": 0.892,
+    "like2_sliding_bigram_ndcg_at_10": 0.8752,
+    "mrr_gain": "+0.0300",
+    "ndcg_gain": "+0.0168"
+  }
+}
