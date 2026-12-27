@@ -47,6 +47,10 @@ test('manifest.json declares MV3 sidePanel/activeTab/storage/scripting with expl
   assert.equal(manifest.background?.type, 'module');
   assert.ok(existsSync(path.join(extRoot, manifest.background.service_worker)));
   assert.ok(existsSync(path.join(extRoot, manifest.side_panel.default_path)));
+  for (const size of ['16', '48', '128']) {
+    assert.ok(manifest.icons?.[size], `missing manifest icon size ${size}`);
+    assert.ok(existsSync(path.join(extRoot, manifest.icons[size])), `missing icon file ${manifest.icons[size]}`);
+  }
   const sidepanelSource = readFileSync(path.join(extRoot, 'sidepanel.js'), 'utf8');
   assert.ok(
     sidepanelSource.includes("DEFAULT_SERVER_ORIGIN = 'http://127.0.0.1:18080'"),

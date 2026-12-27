@@ -394,11 +394,11 @@ watch(() => [props.token, props.video?.video_id, props.video?.source_version], l
 .cn-revise { display: flex; gap: 6px; align-items: center; padding-top: 6px; border-top: 1px dashed var(--border-1); }
 .cn-revise input { flex: 1; min-width: 0; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border-1); background: var(--surface-1); color: var(--text-body); font-size: 12px; }
 .cn-mindmap { display: grid; gap: 12px; padding: 10px; border-radius: 10px; background: var(--surface-1); border: 1px solid var(--border-1); }
-.cn-mindmap__root { display: flex; flex-direction: column; gap: 3px; padding: 8px 12px; border-radius: 8px; background: rgba(0, 174, 236, 0.1); border-left: 4px solid #00aeec; }
+.cn-mindmap__root { display: flex; flex-direction: column; gap: 3px; padding: 8px 12px; border-radius: 8px; background: var(--accent-sky-soft); border-left: 4px solid var(--accent-sky); }
 .cn-mindmap__branches { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--border-1); display: grid; gap: 10px; }
 .cn-mindmap__branch { display: grid; gap: 6px; }
 .cn-mindmap__node--chapter { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 8px; background: var(--surface-2); font-size: 13px; }
 .cn-mindmap__leaves { list-style: none; margin: 0; padding: 0 0 0 16px; border-left: 1px dashed var(--border-1); display: grid; gap: 5px; }
 .cn-mindmap__leaf { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; font-size: 12px; padding: 5px 8px; border-radius: 6px; background: var(--surface-2); }
-.cn-mindmap__leaf--warn { border-left: 3px solid #fb7299; }
+.cn-mindmap__leaf--warn { border-left: 3px solid var(--brand-500); }
 </style>

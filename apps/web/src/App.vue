@@ -17,6 +17,8 @@ import VideoCard from './components/VideoCard.vue';
 import CardGrid from './components/CardGrid.vue';
 import SectionTabs from './components/SectionTabs.vue';
 import SettingsDrawer from './components/SettingsDrawer.vue';
+import GlobalSearchBox from './components/GlobalSearchBox.vue';
+import NotificationBell from './components/NotificationBell.vue';
 import EmptyState from './ui/EmptyState.vue';
 import Tag from './ui/Tag.vue';
 import Skeleton from './ui/Skeleton.vue';
@@ -41,9 +43,15 @@ const {route,query,demo:demoMode,go,setDemo,destroy:destroyRouter}=createRouter(
 const traceAttempt=computed(()=>query.value?.attempt||'');
 const creatorTab=computed(()=>query.value?.tab||'watch');
 const theme=createThemeController();
+const resolvedTheme=ref(theme.get().resolved);
+const stopThemeSub=theme.subscribe(state=>{resolvedTheme.value=state.resolved;});
+function toggleQuickTheme(){
+  theme.set(resolvedTheme.value==='dark'?'light':'dark');
+}
 const prefs=ref(readPrefs());
 const settingsOpen=ref(false),settingsTrigger=ref(null);
 const userMenuOpen=ref(false);
+const accountWrapRef=ref(null);
 const globalSearchInput=ref('');
 const communitySearchQuery=ref('');
 const workbenchMode=ref('library'); // 'library' | 'dual'
@@ -64,10 +72,48 @@ function openDueCards(){
   });
 }
 function toggleMenu(){menuOpen.value=!menuOpen.value;}
-function submitGlobalSearch(){
-  communitySearchQuery.value=globalSearchInput.value.trim();
+function submitGlobalSearch(explicitQuery){
+  const q=typeof explicitQuery==='string'?explicitQuery.trim():globalSearchInput.value.trim();
+  communitySearchQuery.value=q;
   if(route.value.name!=='community'){
-    void go({name:'community',query:communitySearchQuery.value?{q:communitySearchQuery.value}:{}});
+    void go({name:'community',query:q?{q}:{}});
+  }
+}
+function onSearchOpenVideo(v){
+  if(!v?.video_id)return;
+  openVideoInWorkbench({
+    video_id:v.video_id,
+    title:v.title||v.video_id,
+    source_version:Number(v.source_version)||1,
+    duration_ms:Number(v.duration_ms)||600_000,
+    author_name:v.author_name||'',
+    status:'PUBLISHED',
+  });
+}
+function onSearchOpenSegment(seg){
+  if(!seg?.video_id)return;
+  openVideoInWorkbench({
+    video_id:seg.video_id,
+    title:seg.video_title||seg.video_id,
+    source_version:Number(seg.source_version)||1,
+    duration_ms:Math.max(Number(seg.end_ms)||0,600_000),
+    status:'PUBLISHED',
+    resume_ms:Number(seg.start_ms)||0,
+  });
+}
+function onSearchOpenInterview(item){
+  if(!item?.media_id)return;
+  void openMedia(item.media_id);
+}
+function onNotificationNavigate(targetUrl){
+  if(!targetUrl)return;
+  if(targetUrl.startsWith('/creator')){void goCreator('watch');return;}
+  if(targetUrl.startsWith('/workbench')){void goWorkbench();return;}
+  void goHome();
+}
+function onGlobalDocClick(e){
+  if(userMenuOpen.value&&!accountWrapRef.value?.contains?.(e.target)){
+    userMenuOpen.value=false;
   }
 }
 const sessionToken=ref(sessionStorage.getItem('pf_token')||'');
@@ -604,6 +650,7 @@ watch([demoMode,sessionToken],()=>{
 watch(()=>route.value,target=>{void syncRoute(target).catch(handleFailure);});
 onMounted(async()=>{
   window.addEventListener('keydown',onKeydown);
+  document.addEventListener('click',onGlobalDocClick);
   void setupPlayer().catch(()=>{playerIssue.value='浏览器未能启用受控播放，请在安全连接中重试。';});
   taskOverview.start({immediate:demoMode.value||Boolean(token.value)});
   const {signal}=workspace;
@@ -619,7 +666,8 @@ onBeforeUnmount(()=>{
   stopUnauthorized();
   workspace.abort();
   window.removeEventListener('keydown',onKeydown);
-  stopPrefs();stopStorageSync();theme.destroy();taskOverview.stop();
+  document.removeEventListener('click',onGlobalDocClick);
+  stopPrefs();stopStorageSync();stopThemeSub();theme.destroy();taskOverview.stop();
   if(poll)clearInterval(poll);
   stopStream();
   navigator.serviceWorker?.removeEventListener('message',answerWorker);
@@ -651,19 +699,35 @@ onBeforeUnmount(()=>{
         </nav>
       </div>
 
-      <form class="bili-search-bar" role="search" @submit.prevent="submitGlobalSearch">
-        <input
-          v-model="globalSearchInput"
-          type="search"
-          placeholder="搜索公开课程、面试复盘与技术专题…"
-          aria-label="全局搜索"
-        />
-        <button type="submit" class="bili-search-bar__btn" aria-label="搜索">
-          <Icon name="search" :size="16" />
-        </button>
-      </form>
+      <GlobalSearchBox
+        v-model="globalSearchInput"
+        :token="token"
+        :demo-mode="demoMode"
+        @submit="submitGlobalSearch"
+        @open-video="onSearchOpenVideo"
+        @open-segment="onSearchOpenSegment"
+        @open-interview="onSearchOpenInterview"
+      />
 
       <div class="topbar-right bili-header__right">
+        <NotificationBell
+          v-if="hasAccess"
+          :token="token"
+          :demo-mode="demoMode"
+          @navigate="onNotificationNavigate"
+        />
+
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm bili-theme-btn"
+          :aria-label="resolvedTheme==='dark'?'切换浅色主题':'切换深色主题'"
+          :title="resolvedTheme==='dark'?'切换浅色主题':'切换深色主题'"
+          data-quick-theme-toggle
+          @click="toggleQuickTheme"
+        >
+          <Icon :name="resolvedTheme==='dark'?'sun':'moon'" :size="16" />
+        </button>
+
         <TaskOverviewBar
           v-if="hasAccess"
           :key="demoMode"
@@ -692,7 +756,7 @@ onBeforeUnmount(()=>{
           <Icon name="sparkle" :size="14" />演示
         </button>
 
-        <div class="bili-account-wrap">
+        <div ref="accountWrapRef" class="bili-account-wrap">
           <button
             v-if="token"
             type="button"
@@ -858,6 +922,7 @@ onBeforeUnmount(()=>{
       :key="'CreatorStudio-' + demoMode"
       :token="token"
       :demo-mode="demoMode"
+      :current-user="currentUser"
       :initial-tab="creatorTab"
       :initial-attempt-id="traceAttempt"
       @open-workbench="openVideoInWorkbench"
