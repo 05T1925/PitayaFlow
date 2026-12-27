@@ -13,9 +13,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.lang.Nullable;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -26,6 +28,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 public final class DanmuMicroBatchService {
     private static final int DEFAULT_BATCH_SIZE = 200;
     private static final int MAX_PENDING = 10_000;
+    private static final long CALIBRATION_INTERVAL_NANOS = 2_000_000_000L;
     private static final int LEASE_SECONDS = 10;
     private static final java.util.regex.Pattern UUID_PATTERN = java.util.regex.Pattern.compile(
             "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
@@ -37,6 +40,11 @@ public final class DanmuMicroBatchService {
     @Nullable
     private final DanmuRoomBroadcaster broadcaster;
     private final AtomicBoolean stopping = new AtomicBoolean();
+    private final AtomicLong pendingEstimate = new AtomicLong();
+    private final AtomicLong lastCalibrationNanos = new AtomicLong();
+    private final AtomicLong lastCalibrationEstimate = new AtomicLong();
+    @Value("${pf.danmu.max-pending:10000}")
+    private int maxPending = MAX_PENDING;
 
     @Autowired
     public DanmuMicroBatchService(
@@ -48,6 +56,14 @@ public final class DanmuMicroBatchService {
 
     public DanmuMicroBatchService(JdbcTemplate db, TransactionTemplate transaction) {
         this(db, transaction, null);
+    }
+
+    DanmuMicroBatchService(
+            JdbcTemplate db, TransactionTemplate transaction, @Nullable DanmuRoomBroadcaster broadcaster, int maxPending) {
+        this.db = db;
+        this.transaction = transaction;
+        this.broadcaster = broadcaster;
+        this.maxPending = Math.max(1, maxPending);
     }
 
     /** Enqueues one idempotent event without taking the video statistics row lock. */
@@ -78,10 +94,6 @@ public final class DanmuMicroBatchService {
         if (playbackMs > ((Number) video.get("duration_ms")).longValue()) {
             throw ApiError.bad("invalid playback time");
         }
-        int pending = countPending();
-        if (pending >= MAX_PENDING) {
-            throw ApiError.tooManyRequests("danmu ingest queue is full");
-        }
         String digest = digest(cleanVideoId, senderId, sourceVersion, playbackMs, cleanText, eventId, color, mode);
         try {
             Map<String, Object> result = transaction.execute(status -> insertOrReplay(
@@ -101,6 +113,10 @@ public final class DanmuMicroBatchService {
         List<Map<String, Object>> broadcasts = new ArrayList<>();
         Integer applied = transaction.execute(status -> applyBatch(batchSize, broadcasts));
         int count = applied == null ? 0 : applied;
+        if (count > 0) {
+            pendingEstimate.updateAndGet(value -> Math.max(0L, value - count));
+            lastCalibrationEstimate.updateAndGet(value -> Math.max(0L, value - count));
+        }
         for (Map<String, Object> payload : broadcasts) {
             if (broadcaster != null) {
                 broadcaster.publish(String.valueOf(payload.get("video_id")), payload);
@@ -112,6 +128,15 @@ public final class DanmuMicroBatchService {
     @Scheduled(fixedDelay = 25)
     public void scheduledFlush() {
         flushPendingBatch(DEFAULT_BATCH_SIZE);
+    }
+
+    /** Refreshes the in-memory estimate for maintenance and tests that write directly to the table. */
+    public long refreshPendingEstimate() {
+        long exact = countPending();
+        pendingEstimate.set(exact);
+        lastCalibrationEstimate.set(exact);
+        lastCalibrationNanos.set(System.nanoTime());
+        return exact;
     }
 
     @PreDestroy
@@ -137,18 +162,27 @@ public final class DanmuMicroBatchService {
         if (!existing.isEmpty()) {
             return replay(existing.getFirst(), videoId, senderId, eventId, digest);
         }
-        db.update(
-                "INSERT INTO pf_danmu_ingest(video_id,sender_id,client_event_id,source_version,payload_digest,"
-                        + "playback_ms,text_content,color,mode,status) VALUES(?,?,?,?,?,?,?,?,?,'PENDING')",
-                videoId, senderId, eventId, sourceVersion, digest, playbackMs, text, color, mode);
-        Long ingestId = db.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("ingest_id", ingestId);
-        out.put("video_id", videoId);
-        out.put("sender_id", senderId);
-        out.put("client_event_id", eventId);
-        out.put("status", "PENDING");
-        return out;
+        reservePendingSlot();
+        boolean inserted = false;
+        try {
+            db.update(
+                    "INSERT INTO pf_danmu_ingest(video_id,sender_id,client_event_id,source_version,payload_digest,"
+                            + "playback_ms,text_content,color,mode,status) VALUES(?,?,?,?,?,?,?,?,?,'PENDING')",
+                    videoId, senderId, eventId, sourceVersion, digest, playbackMs, text, color, mode);
+            Long ingestId = db.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+            inserted = true;
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("ingest_id", ingestId);
+            out.put("video_id", videoId);
+            out.put("sender_id", senderId);
+            out.put("client_event_id", eventId);
+            out.put("status", "PENDING");
+            return out;
+        } finally {
+            if (!inserted) {
+                pendingEstimate.updateAndGet(value -> Math.max(0L, value - 1));
+            }
+        }
     }
 
     private Map<String, Object> replayOrConflict(String videoId, long senderId, String eventId, String digest) {
@@ -279,6 +313,34 @@ public final class DanmuMicroBatchService {
         Integer count = db.queryForObject(
                 "SELECT COUNT(*) FROM pf_danmu_ingest WHERE status IN ('PENDING','PROCESSING')", Integer.class);
         return count == null ? 0 : count;
+    }
+
+    private void reservePendingSlot() {
+        long now = System.nanoTime();
+        long estimate = pendingEstimate.get();
+        long nearThreshold = (maxPending * 4L) / 5L;
+        if (lastCalibrationNanos.get() == 0L
+                || now - lastCalibrationNanos.get() >= CALIBRATION_INTERVAL_NANOS
+                || (estimate >= nearThreshold && lastCalibrationEstimate.get() < nearThreshold)) {
+            estimate = refreshPendingEstimate();
+        }
+        while (true) {
+            estimate = pendingEstimate.get();
+            if (estimate >= maxPending) {
+                long exact = countPending();
+                lastCalibrationNanos.set(System.nanoTime());
+                lastCalibrationEstimate.set(exact);
+                if (exact >= maxPending) {
+                    pendingEstimate.set(exact);
+                    throw ApiError.tooManyRequests("danmu ingest queue is full");
+                }
+                pendingEstimate.compareAndSet(estimate, exact);
+                continue;
+            }
+            if (pendingEstimate.compareAndSet(estimate, estimate + 1L)) {
+                return;
+            }
+        }
     }
 
     private static Object[] leaseSecondsAndIds(List<Map<String, Object>> rows) {

@@ -20,6 +20,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.http.HttpStatus;
 import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
@@ -44,6 +45,13 @@ public final class CommunityReadCache {
     private static final long SINGLEFLIGHT_WAIT_MS = 3_000L;
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
     private static final TypeReference<List<Map<String, Object>>> LIST_MAP_TYPE = new TypeReference<>() {};
+    private static final DefaultRedisScript<Long> HOT_SEARCH_SCRIPT = new DefaultRedisScript<>(
+            "redis.call('ZINCRBY',KEYS[1],ARGV[1],ARGV[2]); "
+                    + "local size=redis.call('ZCARD',KEYS[1]); "
+                    + "local cap=tonumber(ARGV[3]); "
+                    + "if size>cap then redis.call('ZREMRANGEBYRANK',KEYS[1],0,size-cap-1); end; "
+                    + "return redis.call('EXPIRE',KEYS[1],ARGV[4]);",
+            Long.class);
 
     @Nullable
     private final StringRedisTemplate redis;
@@ -254,10 +262,14 @@ public final class CommunityReadCache {
         }
         try {
             String key = PREFIX + "search_hot:" + java.time.LocalDate.now(java.time.ZoneOffset.UTC);
-            redis.opsForZSet().incrementScore(key, trimmed, 1.0);
-            // Bound ZSET cardinality to top 500 entries per day so random queries cannot grow Redis memory unboundedly.
-            redis.opsForZSet().removeRange(key, 0, -501);
-            redis.expire(key, Duration.ofDays(3));
+            try {
+                redis.execute(HOT_SEARCH_SCRIPT, List.of(key), "1", trimmed, "500", "259200");
+            } catch (Exception scriptFailure) {
+                // Older Redis clients may not expose script execution. Preserve the best-effort write path.
+                redis.opsForZSet().incrementScore(key, trimmed, 1.0);
+                redis.opsForZSet().removeRange(key, 0, -501);
+                redis.expire(key, Duration.ofDays(3));
+            }
         } catch (Exception ex) {
             log.debug("hot_search_record_skipped type={}", ex.getClass().getSimpleName());
         }

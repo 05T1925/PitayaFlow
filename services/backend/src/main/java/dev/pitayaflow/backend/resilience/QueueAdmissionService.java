@@ -4,6 +4,7 @@ import dev.pitayaflow.backend.ApiError;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.lang.Nullable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -51,9 +52,28 @@ public final class QueueAdmissionService {
             throw ApiError.tooManyRequests("user queue capacity reached for lane " + lane);
         }
         if (activeGlobal >= maxGlobal) {
+            if ("PROBE".equals(lane) || "AGENT".equals(lane)) {
+                throw ApiError.tooManyRequests("global queue capacity reached for lane " + lane);
+            }
             throw ApiError.serviceUnavailable("global queue capacity reached for lane " + lane);
         }
         return new CapacitySnapshot(lane, activeGlobal, maxGlobal, activeUser, maxPerUser);
+    }
+
+    /**
+     * Replays an already persisted idempotent request without consulting capacity. New requests are
+     * admitted under the caller's transaction and are the only requests that consume a lane slot.
+     */
+    @Nullable
+    public CapacitySnapshot admitOrReplay(
+            long ownerId, String lane, boolean existing, boolean fingerprintMatches) {
+        if (existing) {
+            if (!fingerprintMatches) {
+                throw ApiError.conflict("idempotency key changed input");
+            }
+            return null;
+        }
+        return admitInCurrentTx(ownerId, lane);
     }
 
     private record Limits(int global, int perUser) {}

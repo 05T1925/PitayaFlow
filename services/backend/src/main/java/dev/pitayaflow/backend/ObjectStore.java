@@ -2,18 +2,24 @@ package dev.pitayaflow.backend;
 
 // Private object-storage bucket operations only.
 
-import io.minio.*;
+import io.minio.BucketExistsArgs;
+import io.minio.GetObjectArgs;
+import io.minio.ListObjectsArgs;
+import io.minio.MakeBucketArgs;
+import io.minio.MinioClient;
+import io.minio.PutObjectArgs;
+import io.minio.RemoveObjectArgs;
 import io.minio.messages.Item;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import okhttp3.OkHttpClient;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-import okhttp3.OkHttpClient;
-import java.time.Duration;
 
 @Component
 public final class ObjectStore {
@@ -69,7 +75,7 @@ public final class ObjectStore {
     public void copyTo(String key,Path destination,long limit) throws Exception {
         try(InputStream input=minioStream.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build())) {
             try(var output=Files.newOutputStream(destination)) {
-                byte[] buffer=new byte[8192];long total=0;
+                byte[] buffer=new byte[256 * 1024];long total=0;
                 for(int n;(n=input.read(buffer))!=-1;) {total+=n;if(total>limit)throw new IllegalStateException("object too large");output.write(buffer,0,n);}
             }
         }

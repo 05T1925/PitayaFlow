@@ -2,6 +2,7 @@ package dev.pitayaflow.backend;
 
 import dev.pitayaflow.backend.resilience.DurableCallLedgerService;
 import jakarta.annotation.PreDestroy;
+import java.time.Instant;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -25,6 +26,10 @@ final class WorkerRecoveryScheduler {
     private final DurableCallLedgerService ledger;
     private final ExecutorService executor;
     private final Set<String> inFlight = ConcurrentHashMap.newKeySet();
+    private static final int RECOVERY_PAGE_SIZE = 20;
+    private static final int MAX_PAGES_PER_ROUND = 4;
+    private Instant recoveryCursorCreatedAt;
+    private String recoveryCursorId;
 
     @Autowired
     WorkerRecoveryScheduler(
@@ -53,25 +58,44 @@ final class WorkerRecoveryScheduler {
     }
 
     @Scheduled(fixedDelay = 2000, initialDelay = 2000)
-    void recover() {
-        for (String id : jobs.recoverable()) {
-            if (!inFlight.add(id)) {
-                continue;
+    synchronized void recover() {
+        for (int page = 0; page < MAX_PAGES_PER_ROUND; page++) {
+            var candidates = jobs.recoverableCandidatesAfter(recoveryCursorCreatedAt, recoveryCursorId, RECOVERY_PAGE_SIZE);
+            if (candidates.isEmpty()) {
+                recoveryCursorCreatedAt = null;
+                recoveryCursorId = null;
+                return;
             }
-            try {
-                executor.execute(() -> {
-                    try {
-                        jobs.run(id);
-                    } catch (Throwable failure) {
-                        log.warn("worker_recovery_job_failed task_id={} type={}", id, failure.getClass().getSimpleName());
-                    } finally {
-                        inFlight.remove(id);
-                    }
-                });
-            } catch (RuntimeException rejected) {
-                inFlight.remove(id);
-                break;
+            for (JobService.RecoveryCandidate candidate : candidates) {
+                submitRecovery(candidate.id());
             }
+            JobService.RecoveryCandidate last = candidates.getLast();
+            recoveryCursorCreatedAt = last.createdAt();
+            recoveryCursorId = last.id();
+            if (candidates.size() < RECOVERY_PAGE_SIZE) {
+                recoveryCursorCreatedAt = null;
+                recoveryCursorId = null;
+                return;
+            }
+        }
+    }
+
+    private void submitRecovery(String id) {
+        if (!inFlight.add(id)) {
+            return;
+        }
+        try {
+            executor.execute(() -> {
+                try {
+                    jobs.run(id);
+                } catch (Throwable failure) {
+                    log.warn("worker_recovery_job_failed task_id={} type={}", id, failure.getClass().getSimpleName());
+                } finally {
+                    inFlight.remove(id);
+                }
+            });
+        } catch (RuntimeException rejected) {
+            inFlight.remove(id);
         }
     }
 
