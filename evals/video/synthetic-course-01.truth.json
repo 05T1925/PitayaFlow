@@ -1,0 +1,613 @@
+{
+  "truth_id": "synthetic-course-01",
+  "synthetic_notice": "合成：幻灯片文字由 PF-LV-01 执行方撰写并用 ffmpeg drawtext 渲染；真值由生成脚本按时间表写出并经解码自检。只用于筛选采样参数，不代表真实课程视频效果，产品默认值须经真实 E0 复核。",
+  "generator": "scripts/dev/lv-probes/make-synthetic-course.mjs",
+  "video": {
+    "width": 1280,
+    "height": 720,
+    "fps": 25,
+    "duration_ms": 420000,
+    "audio": "anullsrc 16 kHz mono (silent)",
+    "codec": "libx264 crf 18 yuv420p"
+  },
+  "fonts": {
+    "cjk": "C:/Windows/Fonts/msyh.ttc",
+    "code": "C:/Windows/Fonts/consola.ttf"
+  },
+  "duration_ms": 420000,
+  "rules": {
+    "event_window_ms": 2000,
+    "event_window_note": "a kept frame must lie in [event, min(event+2000, next state start)) so that it shows the new state",
+    "t0_excluded": true
+  },
+  "segments": {
+    "walking": [
+      180000,
+      220000
+    ],
+    "static_long": [
+      220000,
+      290000
+    ],
+    "flash": [
+      310000,
+      311200
+    ],
+    "reveal": [
+      76000,
+      124000
+    ]
+  },
+  "walking_block": {
+    "color": "0xE07B39",
+    "w": 200,
+    "h": 280,
+    "y": 390,
+    "center": 540,
+    "amplitude": 380,
+    "period_s": 10
+  },
+  "slides": [
+    {
+      "slide_id": "S01",
+      "page": 1,
+      "kind": "normal",
+      "title": "分布式对象存储 Distributed Object Storage",
+      "lines": [
+        "第 1 讲：从数据放置到故障修复",
+        "Lecturer：PitayaFlow 合成课程组",
+        "目标：理解 Placement、Replication 与 Repair"
+      ]
+    },
+    {
+      "slide_id": "S02",
+      "page": 2,
+      "kind": "normal",
+      "title": "对象、桶与键 Objects, Buckets and Keys",
+      "lines": [
+        "对象 = 数据 + 元数据 + 唯一键 key",
+        "桶 bucket 提供扁平的命名空间",
+        "通过 HTTP 的 PUT / GET / DELETE 访问"
+      ]
+    },
+    {
+      "slide_id": "S03",
+      "page": 3,
+      "kind": "normal",
+      "title": "一致性哈希 Consistent Hashing",
+      "lines": [
+        "节点与键映射到同一个哈希环",
+        "虚拟节点 virtual nodes 改善均衡",
+        "增删节点只迁移约 1/N 的数据"
+      ]
+    },
+    {
+      "slide_id": "S04",
+      "page": 4,
+      "kind": "reveal",
+      "title": "副本放置 Replica Placement",
+      "lines": [
+        "Rendezvous 哈希为每个节点打分",
+        "选择得分最高的 2 个节点存放副本",
+        "两个副本必须位于不同的故障域"
+      ]
+    },
+    {
+      "slide_id": "S05",
+      "page": 5,
+      "kind": "code",
+      "title": "代码：Rendezvous Hashing",
+      "code_lines": [
+        "def place(key, nodes, r=2):",
+        "    scores = []",
+        "    for node in nodes:",
+        "        h = sha256(f\"{node}:{key}\")",
+        "        scores.append((h, node))",
+        "    scores.sort(reverse=True)",
+        "    return [n for _, n in scores[:r]]"
+      ]
+    },
+    {
+      "slide_id": "S06",
+      "page": 6,
+      "kind": "formula",
+      "title": "负载均衡度量 Load Balance Metrics",
+      "formula_lines": [
+        [
+          {
+            "text": "E[x^2] = Var(x) + (E[x])^2"
+          }
+        ],
+        [
+          {
+            "text": "σ^2 = (1/n) ∑ (x"
+          },
+          {
+            "text": "i",
+            "role": "sub"
+          },
+          {
+            "text": " − μ)^2"
+          }
+        ],
+        [
+          {
+            "text": "L = ∑ w"
+          },
+          {
+            "text": "i",
+            "role": "sub"
+          },
+          {
+            "text": " · s"
+          },
+          {
+            "text": "i",
+            "role": "sub"
+          },
+          {
+            "text": " ≤ C"
+          }
+        ]
+      ]
+    },
+    {
+      "slide_id": "S07",
+      "page": 7,
+      "kind": "walking",
+      "title": "故障检测 Failure Detection",
+      "lines": [
+        "节点每 5 秒发送一次心跳 heartbeat",
+        "连续 3 次超时才标记为 suspect",
+        "误判会触发不必要的修复流量"
+      ]
+    },
+    {
+      "slide_id": "S08",
+      "page": 8,
+      "kind": "static_long",
+      "title": "纠删码 Erasure Coding",
+      "lines": [
+        "把对象切成 k 个数据块和 m 个校验块",
+        "RS(6,3) 可容忍任意 3 块丢失",
+        "存储开销 1.5x，低于三副本的 3x"
+      ]
+    },
+    {
+      "slide_id": "S09",
+      "page": 9,
+      "kind": "normal",
+      "title": "写入流程 Write Path",
+      "lines": [
+        "客户端先写入两个副本节点",
+        "两个副本都确认后才发布版本 version",
+        "失败的写入不会对读者可见"
+      ]
+    },
+    {
+      "slide_id": "S10",
+      "page": 10,
+      "kind": "flash",
+      "title": "条件发布 Conditional Publish",
+      "lines": [
+        "只有当前版本等于 expected 时才更新",
+        "相当于一次 compare-and-swap",
+        "防止并发写覆盖较新的对象"
+      ]
+    },
+    {
+      "slide_id": "S11",
+      "page": 11,
+      "kind": "normal",
+      "title": "读修复 Read Repair",
+      "lines": [
+        "读取时比较两个副本的版本号",
+        "发现落后的副本就在后台补齐",
+        "修复流量需要限速 rate limit"
+      ]
+    },
+    {
+      "slide_id": "S12",
+      "page": 12,
+      "kind": "normal",
+      "title": "元数据服务 Metadata Service",
+      "lines": [
+        "记录对象到副本节点的映射",
+        "单点故障：用主备 + 租约 lease 缓解",
+        "元数据写入必须持久化 fsync"
+      ]
+    },
+    {
+      "slide_id": "S13",
+      "page": 13,
+      "kind": "normal",
+      "title": "压测结果 Benchmark",
+      "lines": [
+        "吞吐 throughput：1200 ops/s",
+        "p99 延迟 latency：48 ms",
+        "瓶颈在元数据服务的磁盘写入"
+      ]
+    },
+    {
+      "slide_id": "S14",
+      "page": 14,
+      "kind": "normal",
+      "title": "总结 Summary",
+      "lines": [
+        "放置：Rendezvous 哈希 + 故障域",
+        "可靠：双副本、条件发布与读修复",
+        "下一讲：纠删码的修复代价"
+      ]
+    }
+  ],
+  "states": [
+    {
+      "state_id": "S01_0",
+      "slide_id": "S01",
+      "page": 1,
+      "visible_lines": null,
+      "start_ms": 0,
+      "end_ms": 24000,
+      "lines": [
+        "分布式对象存储 Distributed Object Storage",
+        "• 第 1 讲：从数据放置到故障修复",
+        "• Lecturer：PitayaFlow 合成课程组",
+        "• 目标：理解 Placement、Replication 与 Repair",
+        "合成课程 Synthetic Lecture · 第 1 页"
+      ],
+      "text": "分布式对象存储 Distributed Object Storage\n• 第 1 讲：从数据放置到故障修复\n• Lecturer：PitayaFlow 合成课程组\n• 目标：理解 Placement、Replication 与 Repair\n合成课程 Synthetic Lecture · 第 1 页"
+    },
+    {
+      "state_id": "S02_0",
+      "slide_id": "S02",
+      "page": 2,
+      "visible_lines": null,
+      "start_ms": 24000,
+      "end_ms": 50000,
+      "lines": [
+        "对象、桶与键 Objects, Buckets and Keys",
+        "• 对象 = 数据 + 元数据 + 唯一键 key",
+        "• 桶 bucket 提供扁平的命名空间",
+        "• 通过 HTTP 的 PUT / GET / DELETE 访问",
+        "合成课程 Synthetic Lecture · 第 2 页"
+      ],
+      "text": "对象、桶与键 Objects, Buckets and Keys\n• 对象 = 数据 + 元数据 + 唯一键 key\n• 桶 bucket 提供扁平的命名空间\n• 通过 HTTP 的 PUT / GET / DELETE 访问\n合成课程 Synthetic Lecture · 第 2 页"
+    },
+    {
+      "state_id": "S03_0",
+      "slide_id": "S03",
+      "page": 3,
+      "visible_lines": null,
+      "start_ms": 50000,
+      "end_ms": 76000,
+      "lines": [
+        "一致性哈希 Consistent Hashing",
+        "• 节点与键映射到同一个哈希环",
+        "• 虚拟节点 virtual nodes 改善均衡",
+        "• 增删节点只迁移约 1/N 的数据",
+        "合成课程 Synthetic Lecture · 第 3 页"
+      ],
+      "text": "一致性哈希 Consistent Hashing\n• 节点与键映射到同一个哈希环\n• 虚拟节点 virtual nodes 改善均衡\n• 增删节点只迁移约 1/N 的数据\n合成课程 Synthetic Lecture · 第 3 页"
+    },
+    {
+      "state_id": "S04_0",
+      "slide_id": "S04",
+      "page": 4,
+      "visible_lines": 0,
+      "start_ms": 76000,
+      "end_ms": 84000,
+      "lines": [
+        "副本放置 Replica Placement",
+        "合成课程 Synthetic Lecture · 第 4 页"
+      ],
+      "text": "副本放置 Replica Placement\n合成课程 Synthetic Lecture · 第 4 页"
+    },
+    {
+      "state_id": "S04_1",
+      "slide_id": "S04",
+      "page": 4,
+      "visible_lines": 1,
+      "start_ms": 84000,
+      "end_ms": 96000,
+      "lines": [
+        "副本放置 Replica Placement",
+        "• Rendezvous 哈希为每个节点打分",
+        "合成课程 Synthetic Lecture · 第 4 页"
+      ],
+      "text": "副本放置 Replica Placement\n• Rendezvous 哈希为每个节点打分\n合成课程 Synthetic Lecture · 第 4 页"
+    },
+    {
+      "state_id": "S04_2",
+      "slide_id": "S04",
+      "page": 4,
+      "visible_lines": 2,
+      "start_ms": 96000,
+      "end_ms": 108000,
+      "lines": [
+        "副本放置 Replica Placement",
+        "• Rendezvous 哈希为每个节点打分",
+        "• 选择得分最高的 2 个节点存放副本",
+        "合成课程 Synthetic Lecture · 第 4 页"
+      ],
+      "text": "副本放置 Replica Placement\n• Rendezvous 哈希为每个节点打分\n• 选择得分最高的 2 个节点存放副本\n合成课程 Synthetic Lecture · 第 4 页"
+    },
+    {
+      "state_id": "S04_3",
+      "slide_id": "S04",
+      "page": 4,
+      "visible_lines": 3,
+      "start_ms": 108000,
+      "end_ms": 124000,
+      "lines": [
+        "副本放置 Replica Placement",
+        "• Rendezvous 哈希为每个节点打分",
+        "• 选择得分最高的 2 个节点存放副本",
+        "• 两个副本必须位于不同的故障域",
+        "合成课程 Synthetic Lecture · 第 4 页"
+      ],
+      "text": "副本放置 Replica Placement\n• Rendezvous 哈希为每个节点打分\n• 选择得分最高的 2 个节点存放副本\n• 两个副本必须位于不同的故障域\n合成课程 Synthetic Lecture · 第 4 页"
+    },
+    {
+      "state_id": "S05_0",
+      "slide_id": "S05",
+      "page": 5,
+      "visible_lines": null,
+      "start_ms": 124000,
+      "end_ms": 154000,
+      "lines": [
+        "代码：Rendezvous Hashing",
+        "def place(key, nodes, r=2):",
+        "    scores = []",
+        "    for node in nodes:",
+        "        h = sha256(f\"{node}:{key}\")",
+        "        scores.append((h, node))",
+        "    scores.sort(reverse=True)",
+        "    return [n for _, n in scores[:r]]",
+        "合成课程 Synthetic Lecture · 第 5 页"
+      ],
+      "text": "代码：Rendezvous Hashing\ndef place(key, nodes, r=2):\n    scores = []\n    for node in nodes:\n        h = sha256(f\"{node}:{key}\")\n        scores.append((h, node))\n    scores.sort(reverse=True)\n    return [n for _, n in scores[:r]]\n合成课程 Synthetic Lecture · 第 5 页"
+    },
+    {
+      "state_id": "S06_0",
+      "slide_id": "S06",
+      "page": 6,
+      "visible_lines": null,
+      "start_ms": 154000,
+      "end_ms": 180000,
+      "lines": [
+        "负载均衡度量 Load Balance Metrics",
+        "E[x^2] = Var(x) + (E[x])^2",
+        "σ^2 = (1/n) ∑ (xi − μ)^2",
+        "L = ∑ wi · si ≤ C",
+        "合成课程 Synthetic Lecture · 第 6 页"
+      ],
+      "text": "负载均衡度量 Load Balance Metrics\nE[x^2] = Var(x) + (E[x])^2\nσ^2 = (1/n) ∑ (xi − μ)^2\nL = ∑ wi · si ≤ C\n合成课程 Synthetic Lecture · 第 6 页"
+    },
+    {
+      "state_id": "S07_0",
+      "slide_id": "S07",
+      "page": 7,
+      "visible_lines": null,
+      "start_ms": 180000,
+      "end_ms": 220000,
+      "lines": [
+        "故障检测 Failure Detection",
+        "• 节点每 5 秒发送一次心跳 heartbeat",
+        "• 连续 3 次超时才标记为 suspect",
+        "• 误判会触发不必要的修复流量",
+        "合成课程 Synthetic Lecture · 第 7 页"
+      ],
+      "text": "故障检测 Failure Detection\n• 节点每 5 秒发送一次心跳 heartbeat\n• 连续 3 次超时才标记为 suspect\n• 误判会触发不必要的修复流量\n合成课程 Synthetic Lecture · 第 7 页"
+    },
+    {
+      "state_id": "S08_0",
+      "slide_id": "S08",
+      "page": 8,
+      "visible_lines": null,
+      "start_ms": 220000,
+      "end_ms": 290000,
+      "lines": [
+        "纠删码 Erasure Coding",
+        "• 把对象切成 k 个数据块和 m 个校验块",
+        "• RS(6,3) 可容忍任意 3 块丢失",
+        "• 存储开销 1.5x，低于三副本的 3x",
+        "合成课程 Synthetic Lecture · 第 8 页"
+      ],
+      "text": "纠删码 Erasure Coding\n• 把对象切成 k 个数据块和 m 个校验块\n• RS(6,3) 可容忍任意 3 块丢失\n• 存储开销 1.5x，低于三副本的 3x\n合成课程 Synthetic Lecture · 第 8 页"
+    },
+    {
+      "state_id": "S09_0",
+      "slide_id": "S09",
+      "page": 9,
+      "visible_lines": null,
+      "start_ms": 290000,
+      "end_ms": 310000,
+      "lines": [
+        "写入流程 Write Path",
+        "• 客户端先写入两个副本节点",
+        "• 两个副本都确认后才发布版本 version",
+        "• 失败的写入不会对读者可见",
+        "合成课程 Synthetic Lecture · 第 9 页"
+      ],
+      "text": "写入流程 Write Path\n• 客户端先写入两个副本节点\n• 两个副本都确认后才发布版本 version\n• 失败的写入不会对读者可见\n合成课程 Synthetic Lecture · 第 9 页"
+    },
+    {
+      "state_id": "S10_0",
+      "slide_id": "S10",
+      "page": 10,
+      "visible_lines": null,
+      "start_ms": 310000,
+      "end_ms": 311200,
+      "lines": [
+        "条件发布 Conditional Publish",
+        "• 只有当前版本等于 expected 时才更新",
+        "• 相当于一次 compare-and-swap",
+        "• 防止并发写覆盖较新的对象",
+        "合成课程 Synthetic Lecture · 第 10 页"
+      ],
+      "text": "条件发布 Conditional Publish\n• 只有当前版本等于 expected 时才更新\n• 相当于一次 compare-and-swap\n• 防止并发写覆盖较新的对象\n合成课程 Synthetic Lecture · 第 10 页"
+    },
+    {
+      "state_id": "S11_0",
+      "slide_id": "S11",
+      "page": 11,
+      "visible_lines": null,
+      "start_ms": 311200,
+      "end_ms": 336000,
+      "lines": [
+        "读修复 Read Repair",
+        "• 读取时比较两个副本的版本号",
+        "• 发现落后的副本就在后台补齐",
+        "• 修复流量需要限速 rate limit",
+        "合成课程 Synthetic Lecture · 第 11 页"
+      ],
+      "text": "读修复 Read Repair\n• 读取时比较两个副本的版本号\n• 发现落后的副本就在后台补齐\n• 修复流量需要限速 rate limit\n合成课程 Synthetic Lecture · 第 11 页"
+    },
+    {
+      "state_id": "S12_0",
+      "slide_id": "S12",
+      "page": 12,
+      "visible_lines": null,
+      "start_ms": 336000,
+      "end_ms": 362000,
+      "lines": [
+        "元数据服务 Metadata Service",
+        "• 记录对象到副本节点的映射",
+        "• 单点故障：用主备 + 租约 lease 缓解",
+        "• 元数据写入必须持久化 fsync",
+        "合成课程 Synthetic Lecture · 第 12 页"
+      ],
+      "text": "元数据服务 Metadata Service\n• 记录对象到副本节点的映射\n• 单点故障：用主备 + 租约 lease 缓解\n• 元数据写入必须持久化 fsync\n合成课程 Synthetic Lecture · 第 12 页"
+    },
+    {
+      "state_id": "S13_0",
+      "slide_id": "S13",
+      "page": 13,
+      "visible_lines": null,
+      "start_ms": 362000,
+      "end_ms": 392000,
+      "lines": [
+        "压测结果 Benchmark",
+        "• 吞吐 throughput：1200 ops/s",
+        "• p99 延迟 latency：48 ms",
+        "• 瓶颈在元数据服务的磁盘写入",
+        "合成课程 Synthetic Lecture · 第 13 页"
+      ],
+      "text": "压测结果 Benchmark\n• 吞吐 throughput：1200 ops/s\n• p99 延迟 latency：48 ms\n• 瓶颈在元数据服务的磁盘写入\n合成课程 Synthetic Lecture · 第 13 页"
+    },
+    {
+      "state_id": "S14_0",
+      "slide_id": "S14",
+      "page": 14,
+      "visible_lines": null,
+      "start_ms": 392000,
+      "end_ms": 420000,
+      "lines": [
+        "总结 Summary",
+        "• 放置：Rendezvous 哈希 + 故障域",
+        "• 可靠：双副本、条件发布与读修复",
+        "• 下一讲：纠删码的修复代价",
+        "合成课程 Synthetic Lecture · 第 14 页"
+      ],
+      "text": "总结 Summary\n• 放置：Rendezvous 哈希 + 故障域\n• 可靠：双副本、条件发布与读修复\n• 下一讲：纠删码的修复代价\n合成课程 Synthetic Lecture · 第 14 页"
+    }
+  ],
+  "events": [
+    {
+      "type": "page_change",
+      "at_ms": 24000,
+      "state_id": "S02_0"
+    },
+    {
+      "type": "page_change",
+      "at_ms": 50000,
+      "state_id": "S03_0"
+    },
+    {
+      "type": "page_change",
+      "at_ms": 76000,
+      "state_id": "S04_0"
+    },
+    {
+      "type": "reveal",
+      "at_ms": 84000,
+      "state_id": "S04_1"
+    },
+    {
+      "type": "reveal",
+      "at_ms": 96000,
+      "state_id": "S04_2"
+    },
+    {
+      "type": "reveal",
+      "at_ms": 108000,
+      "state_id": "S04_3"
+    },
+    {
+      "type": "page_change",
+      "at_ms": 124000,
+      "state_id": "S05_0"
+    },
+    {
+      "type": "page_change",
+      "at_ms": 154000,
+      "state_id": "S06_0"
+    },
+    {
+      "type": "page_change",
+      "at_ms": 180000,
+      "state_id": "S07_0"
+    },
+    {
+      "type": "page_change",
+      "at_ms": 220000,
+      "state_id": "S08_0"
+    },
+    {
+      "type": "page_change",
+      "at_ms": 290000,
+      "state_id": "S09_0"
+    },
+    {
+      "type": "page_change",
+      "at_ms": 310000,
+      "state_id": "S10_0"
+    },
+    {
+      "type": "page_change",
+      "at_ms": 311200,
+      "state_id": "S11_0"
+    },
+    {
+      "type": "page_change",
+      "at_ms": 336000,
+      "state_id": "S12_0"
+    },
+    {
+      "type": "page_change",
+      "at_ms": 362000,
+      "state_id": "S13_0"
+    },
+    {
+      "type": "page_change",
+      "at_ms": 392000,
+      "state_id": "S14_0"
+    }
+  ],
+  "counts": {
+    "slides": 14,
+    "states": 17,
+    "page_change_events": 13,
+    "reveal_events": 3
+  },
+  "self_check": {
+    "method": "decode at 320x180 gray; a frame changes when >=4 pixels differ by >24 from the previous frame",
+    "frames": 10500,
+    "expected_changes": 16,
+    "confirmed_changes": 16,
+    "missing_ms": [],
+    "unexpected_changes": [],
+    "min_pixels_at_expected_change": 627,
+    "changed_frames_inside_walking": 927
+  }
+}

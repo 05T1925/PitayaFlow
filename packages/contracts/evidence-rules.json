@@ -1,0 +1,104 @@
+{
+  "version": "evidence-rules-1",
+  "allowed_source_types": ["ASR", "OCR", "ASR+OCR", "MATERIAL"],
+  "forbidden_source_types": ["DANMU", "COMMENT"],
+  "en_negations": [
+    "never", "not", "no", "without", "neither", "nor", "cannot",
+    "can't", "don't", "doesn't", "didn't", "won't", "wouldn't",
+    "haven't", "hasn't", "hadn't", "isn't", "aren't", "wasn't", "weren't"
+  ],
+  "zh_negations": [
+    "从来没有", "从未", "从不", "并没有", "并未", "没有", "未曾", "未能",
+    "并非", "不是", "不会", "不能", "不可", "不敢", "不曾", "无法", "否认",
+    "没", "未", "不", "无"
+  ],
+  "neutral_compounds": [
+    "未来", "无状态", "非阻塞", "不仅", "不但", "不过", "不断", "不止", "不错",
+    "无论", "无疑", "不同", "不可变", "无穷", "无限", "无锁", "无缝",
+    "不少", "不难", "不乏", "淹没", "吞没", "埋没", "沉没"
+  ],
+  "contrast_pivots": [
+    "但是", "不过", "可是", "然而", "而是", "但", "however", "instead", "but", "yet"
+  ],
+  "conditional_en": [
+    "if", "whether", "suppose", "assuming", "hypothetically", "might", "could",
+    "plan to", "intend to", "in the future"
+  ],
+  "conditional_zh": [
+    "如果", "假如", "假设", "要是", "倘若", "若以后", "若未来", "未来可能",
+    "以后可能", "以后上", "打算以后", "计划以后", "准备以后", "还没来得及",
+    "是否", "能不能", "要不要", "是不是", "吗？", "吗?"
+  ],
+  "antonym_pairs": [
+    {
+      "name": "sync_async",
+      "left": ["同步", "synchronous", "sync"],
+      "right": ["异步", "asynchronous", "async"]
+    },
+    {
+      "name": "serial_parallel",
+      "left": ["串行", "顺序执行", "serial", "sequential"],
+      "right": ["并行", "并发执行", "parallel", "concurrent"]
+    },
+    {
+      "name": "consistency",
+      "left": ["强一致", "强一致性", "strong consistency", "strongly consistent"],
+      "right": ["最终一致", "最终一致性", "eventual consistency", "eventually consistent"]
+    },
+    {
+      "name": "stateful_stateless",
+      "left": ["有状态", "stateful"],
+      "right": ["无状态", "stateless"]
+    },
+    {
+      "name": "local_distributed",
+      "left": ["本地", "单机", "local"],
+      "right": ["分布式", "distributed"]
+    },
+    {
+      "name": "blocking_nonblocking",
+      "left": ["阻塞", "blocking"],
+      "right": ["非阻塞", "non-blocking", "nonblocking"]
+    },
+    {
+      "name": "read_write_ratio",
+      "left": ["读多写少", "read-heavy"],
+      "right": ["写多读少", "write-heavy"]
+    },
+    {
+      "name": "increase_decrease",
+      "left": ["增加", "上升", "提升", "提高", "增长", "延长", "变长", "increase", "increased"],
+      "right": ["减少", "下降", "降低", "缩减", "缩短", "变短", "decrease", "decreased", "reduced"]
+    },
+    {
+      "name": "approve_reject",
+      "left": ["通过", "允许", "放行", "approved", "allowed"],
+      "right": ["拒绝", "拦截", "驳回", "rejected", "denied"]
+    },
+    {
+      "name": "support_unsupport",
+      "left": ["支持", "兼容", "supported", "supports"],
+      "right": ["不支持", "不兼容", "unsupported", "not supported"]
+    },
+    {
+      "name": "enable_disable",
+      "left": ["启用", "开启", "enabled"],
+      "right": ["禁用", "关闭", "停用", "disabled"]
+    },
+    {
+      "name": "success_failure",
+      "left": ["成功", "succeeded", "success", "successful"],
+      "right": ["失败", "failed", "failure"]
+    },
+    {
+      "name": "public_private",
+      "left": ["公开", "公共", "public"],
+      "right": ["私有", "私密", "private"]
+    },
+    {
+      "name": "optimistic_pessimistic",
+      "left": ["乐观锁", "optimistic lock"],
+      "right": ["悲观锁", "pessimistic lock"]
+    }
+  ]
+}

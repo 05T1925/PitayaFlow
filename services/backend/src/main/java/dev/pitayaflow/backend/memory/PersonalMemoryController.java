@@ -1,0 +1,99 @@
+package dev.pitayaflow.backend.memory;
+
+import com.fasterxml.jackson.annotation.JsonAlias;
+import dev.pitayaflow.backend.ApiError;
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/** User-only host endpoints for managing version-guarded personal long-term memory. */
+@RestController
+@ConditionalOnProperty(name = "pf.role", havingValue = "api", matchIfMissing = true)
+@RequestMapping("/api/v1/memory")
+public final class PersonalMemoryController {
+    public record CreateOrUpgradeRequest(
+            String category,
+            @JsonAlias({"fact_key", "factKey"}) String factKey,
+            String content,
+            @JsonAlias({"source_kind", "sourceKind"}) String sourceKind,
+            @JsonAlias({"source_ref", "sourceRef"}) String sourceRef) {}
+
+    public record UpdateRequest(String content, String category) {}
+
+    private final PersonalMemoryService memory;
+
+    public PersonalMemoryController(PersonalMemoryService memory) {
+        this.memory = memory;
+    }
+
+    private static long owner(HttpServletRequest req) {
+        Object value = req.getAttribute("pf_user_id");
+        if (!(value instanceof Long id)) {
+            throw ApiError.unauthorized();
+        }
+        return id;
+    }
+
+    @GetMapping
+    public Map<String, Object> list(
+            @RequestParam(required = false) String category,
+            HttpServletRequest req) {
+        List<Map<String, Object>> items = memory.list(owner(req), category);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("count", items.size());
+        body.put("items", items);
+        return body;
+    }
+
+    @PostMapping
+    public ResponseEntity<Map<String, Object>> upsert(
+            @RequestBody CreateOrUpgradeRequest input,
+            HttpServletRequest req) {
+        if (input == null) {
+            throw ApiError.bad("request body is required");
+        }
+        Map<String, Object> saved = memory.upsert(
+                owner(req), input.category(), input.factKey(), input.content(), input.sourceKind(), input.sourceRef());
+        HttpStatus status = Boolean.TRUE.equals(saved.get("created")) ? HttpStatus.CREATED : HttpStatus.OK;
+        return ResponseEntity.status(status).body(saved);
+    }
+
+    @PutMapping("/{id}")
+    public Map<String, Object> update(
+            @PathVariable String id,
+            @RequestBody UpdateRequest input,
+            HttpServletRequest req) {
+        if (input == null) {
+            throw ApiError.bad("request body is required");
+        }
+        return memory.update(owner(req), id, input.content(), input.category());
+    }
+
+    @PostMapping("/{id}/pause")
+    public Map<String, Object> pause(@PathVariable String id, HttpServletRequest req) {
+        return memory.pause(owner(req), id);
+    }
+
+    @PostMapping("/{id}/resume")
+    public Map<String, Object> resume(@PathVariable String id, HttpServletRequest req) {
+        return memory.resume(owner(req), id);
+    }
+
+    @DeleteMapping("/{id}")
+    public Map<String, Object> revoke(@PathVariable String id, HttpServletRequest req) {
+        return memory.revoke(owner(req), id);
+    }
+}

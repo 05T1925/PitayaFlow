@@ -1,0 +1,270 @@
+[
+  {
+    "name": "minimal-required-slots",
+    "valid": true,
+    "value": {
+      "schemaVersion": "1.0",
+      "phase": "LOOP",
+      "policyVersion": "s1-policy-v1",
+      "parts": [
+        {"slot": "system_prompt", "revision": "prompt-r7", "payload": {"text": "只依据录音与已核实材料作答。"}},
+        {"slot": "current_context", "revision": "turn-3", "payload": {"question": "请说明你如何定位这个性能问题。"}}
+      ]
+    }
+  },
+  {
+    "name": "all-twelve-slots-in-declared-order",
+    "valid": true,
+    "value": {
+      "schemaVersion": "1.0",
+      "phase": "PREPARATION",
+      "policyVersion": "s1-policy-v1",
+      "parts": [
+        {"slot": "system_prompt", "revision": "prompt-r7", "payload": {"text": "系统规则"}},
+        {"slot": "tool_catalog", "revision": "tools-r3", "payload": {"names": ["read_synthetic_transcript"]}},
+        {"slot": "skill_catalog", "revision": "skills-r2", "payload": {"names": ["interview-review"]}},
+        {"slot": "agent_catalog", "revision": "agents-r1", "payload": {"names": []}},
+        {"slot": "execution_context", "revision": "run-r1", "payload": {"run_id": "run-1"}},
+        {"slot": "focus", "revision": "focus-r1", "payload": {"question_id": "q-1"}},
+        {"slot": "memory_context", "revision": "mem-r1", "payload": {"items": []}},
+        {"slot": "environment_context", "revision": "env-r1", "payload": {"timezone": "Asia/Shanghai"}},
+        {"slot": "reference_context", "revision": "ref-r1", "payload": {"materials": []}},
+        {"slot": "current_context", "revision": "turn-1", "payload": {"text": "当前问题"}},
+        {"slot": "runtime_state", "revision": "state-r1", "payload": {"step": 1}},
+        {"slot": "output_contract", "revision": "out-r1", "payload": {"format": "s2-review-script-2"}}
+      ]
+    }
+  },
+  {
+    "name": "s1-run-spec-backed-envelope",
+    "valid": true,
+    "value": {
+      "schemaVersion": "1.0",
+      "phase": "LOOP",
+      "policyVersion": "s1-policy-v1",
+      "parts": [
+        {"slot": "system_prompt", "revision": "prompt-r7", "payload": {"text": "面试复盘只引用录音原话；背景材料仅供评价。"}},
+        {"slot": "tool_catalog", "revision": "tools-r3", "payload": {"names": ["read_synthetic_transcript"], "version": "s1-int-1"}},
+        {"slot": "execution_context", "revision": "attempt-1", "payload": {
+          "run_spec": {
+            "task_id": "task-7f3a", "run_id": "run-7f3a-1", "attempt_id": "attempt-7f3a-1", "execution_epoch": 1,
+            "claim_token": "claim-synthetic-1", "owner_id": "owner-a", "case_id": "PF-C001-synthetic",
+            "source_id": "src-1", "source_revision": 1, "source_sha256": "a3f1c2d4e5b6",
+            "speaker_revision": 1, "rule_version": "s1-int-1", "tool_version": "tools-r3",
+            "deadline_ms": 600000, "dsh_source": "ce7073d5", "bridge_url": "http://127.0.0.1:18081",
+            "grant_token": "grant-synthetic-1"
+          }
+        }},
+        {"slot": "current_context", "revision": "turn-2", "payload": {
+          "case_id": "PF-C001-synthetic", "transcript_revision": "rev-1",
+          "segment": {"id": "seg-1", "start_ms": 1000, "end_ms": 4200, "text": "I used a queue to process jobs."}
+        }}
+      ]
+    }
+  },
+  {
+    "name": "s2-review-backed-envelope",
+    "valid": true,
+    "value": {
+      "schemaVersion": "1.0",
+      "phase": "EXTRACTION",
+      "policyVersion": "s2-review-v2",
+      "parts": [
+        {"slot": "system_prompt", "revision": "prompt-r8", "payload": {"text": "逐题结果按 question_id 关联，不按完成顺序拼接。"}},
+        {"slot": "reference_context", "revision": "materials-r2", "payload": {
+          "materials": [{"material_id": "mat-1", "revision": 2, "sha256": "b7c1", "name": "合成项目说明"}]
+        }},
+        {"slot": "current_context", "revision": "review-r1", "payload": {
+          "source_id": "src-1", "source_revision": 1, "outline_revision": 1,
+          "questions": [{"id": "q-1", "status": "await_confirmation"}]
+        }},
+        {"slot": "output_contract", "revision": "s2-review-script-2", "payload": {
+          "required": ["source_id", "source_revision", "outline_revision", "questions", "unassigned_refs"],
+          "source_kinds": ["spoken_quote", "material_background", "practice_suggestion"]
+        }}
+      ]
+    }
+  },
+  {
+    "name": "preparation-phase-with-capability-slots",
+    "valid": true,
+    "value": {
+      "schemaVersion": "1.0",
+      "phase": "PREPARATION",
+      "policyVersion": "s1-policy-v1",
+      "parts": [
+        {"slot": "system_prompt", "revision": "prompt-r7", "payload": {"text": "先固定任务范围与资源版本。"}},
+        {"slot": "skill_catalog", "revision": "skills-r2", "payload": {"names": ["synthetic-review", "review"]}},
+        {"slot": "agent_catalog", "revision": "agents-r1", "payload": {"names": [], "note": "预留扩展位，不代表已具备委派能力"}},
+        {"slot": "focus", "revision": "focus-r1", "payload": {"question_id": "q-1", "boundary": "material-not-spoken"}},
+        {"slot": "current_context", "revision": "turn-1", "payload": {"text": "准备阶段"}}
+      ]
+    }
+  },
+  {
+    "name": "s1-and-s2-mixed-loop-with-max-revision",
+    "valid": true,
+    "value": {
+      "schemaVersion": "1.0",
+      "phase": "FINALIZATION",
+      "policyVersion": "s1-policy-v1",
+      "parts": [
+        {"slot": "system_prompt", "revision": "prompt-r7", "payload": {"text": "发布前复核引用版本。"}},
+        {"slot": "tool_catalog", "revision": "tools-r3", "payload": {"names": ["read_synthetic_transcript", "read_review_transcript"]}},
+        {"slot": "execution_context", "revision": "attempt-1", "payload": {"run_id": "run-7f3a-1", "execution_epoch": 1}},
+        {"slot": "reference_context", "revision": "materials-r2", "payload": {"materials": [{"material_id": "mat-1", "revision": 2}]}},
+        {"slot": "current_context", "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "payload": {"source_id": "src-1", "source_revision": 1}},
+        {"slot": "output_contract", "revision": "s2-review-script-2", "payload": {"format": "s2-review-script-2"}}
+      ]
+    }
+  },
+  {
+    "name": "reject-duplicate-slot",
+    "valid": false,
+    "errorIncludes": "duplicate slot: focus",
+    "value": {
+      "schemaVersion": "1.0", "phase": "LOOP", "policyVersion": "p",
+      "parts": [
+        {"slot": "system_prompt", "revision": "r1", "payload": {"text": "s"}},
+        {"slot": "focus", "revision": "r1", "payload": {"question_id": "q-1"}},
+        {"slot": "focus", "revision": "r2", "payload": {"question_id": "q-2"}},
+        {"slot": "current_context", "revision": "r1", "payload": {"text": "c"}}
+      ]
+    }
+  },
+  {
+    "name": "reject-empty-slot-payload",
+    "valid": false,
+    "errorIncludes": "empty payload for slot runtime_state",
+    "value": {
+      "schemaVersion": "1.0", "phase": "LOOP", "policyVersion": "p",
+      "parts": [
+        {"slot": "system_prompt", "revision": "r1", "payload": {"text": "s"}},
+        {"slot": "runtime_state", "revision": "r1", "payload": {}},
+        {"slot": "current_context", "revision": "r1", "payload": {"text": "c"}}
+      ]
+    }
+  },
+  {
+    "name": "reject-missing-system-prompt",
+    "valid": false,
+    "errorIncludes": "missing required slot: system_prompt",
+    "value": {
+      "schemaVersion": "1.0", "phase": "LOOP", "policyVersion": "p",
+      "parts": [{"slot": "current_context", "revision": "r1", "payload": {"text": "c"}}]
+    }
+  },
+  {
+    "name": "reject-missing-current-context",
+    "valid": false,
+    "errorIncludes": "missing required slot: current_context",
+    "value": {
+      "schemaVersion": "1.0", "phase": "LOOP", "policyVersion": "p",
+      "parts": [{"slot": "system_prompt", "revision": "r1", "payload": {"text": "s"}}]
+    }
+  },
+  {
+    "name": "reject-bad-revision-format",
+    "valid": false,
+    "errorIncludes": "invalid revision for slot focus",
+    "value": {
+      "schemaVersion": "1.0", "phase": "LOOP", "policyVersion": "p",
+      "parts": [
+        {"slot": "system_prompt", "revision": "r1", "payload": {"text": "s"}},
+        {"slot": "focus", "revision": "rev 1", "payload": {"question_id": "q-1"}},
+        {"slot": "current_context", "revision": "r1", "payload": {"text": "c"}}
+      ]
+    }
+  },
+  {
+    "name": "reject-revision-too-long",
+    "valid": false,
+    "errorIncludes": "invalid revision for slot current_context",
+    "value": {
+      "schemaVersion": "1.0", "phase": "LOOP", "policyVersion": "p",
+      "parts": [
+        {"slot": "system_prompt", "revision": "r1", "payload": {"text": "s"}},
+        {"slot": "current_context", "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "payload": {"text": "c"}}
+      ]
+    }
+  },
+  {
+    "name": "reject-unknown-phase",
+    "valid": false,
+    "errorIncludes": "invalid phase: PLANNING",
+    "value": {
+      "schemaVersion": "1.0", "phase": "PLANNING", "policyVersion": "p",
+      "parts": [
+        {"slot": "system_prompt", "revision": "r1", "payload": {"text": "s"}},
+        {"slot": "current_context", "revision": "r1", "payload": {"text": "c"}}
+      ]
+    }
+  },
+  {
+    "name": "reject-bad-schema-version",
+    "valid": false,
+    "errorIncludes": "invalid schemaVersion: 2.0",
+    "value": {
+      "schemaVersion": "2.0", "phase": "LOOP", "policyVersion": "p",
+      "parts": [
+        {"slot": "system_prompt", "revision": "r1", "payload": {"text": "s"}},
+        {"slot": "current_context", "revision": "r1", "payload": {"text": "c"}}
+      ]
+    }
+  },
+  {
+    "name": "reject-empty-policy-version",
+    "valid": false,
+    "errorIncludes": "invalid policyVersion",
+    "value": {
+      "schemaVersion": "1.0", "phase": "LOOP", "policyVersion": "  ",
+      "parts": [
+        {"slot": "system_prompt", "revision": "r1", "payload": {"text": "s"}},
+        {"slot": "current_context", "revision": "r1", "payload": {"text": "c"}}
+      ]
+    }
+  },
+  {
+    "name": "reject-unknown-slot",
+    "valid": false,
+    "errorIncludes": "unknown slot: tools",
+    "value": {
+      "schemaVersion": "1.0", "phase": "LOOP", "policyVersion": "p",
+      "parts": [
+        {"slot": "system_prompt", "revision": "r1", "payload": {"text": "s"}},
+        {"slot": "tools", "revision": "r1", "payload": {"names": []}},
+        {"slot": "current_context", "revision": "r1", "payload": {"text": "c"}}
+      ]
+    }
+  },
+  {
+    "name": "reject-parts-not-array",
+    "valid": false,
+    "errorIncludes": "invalid parts",
+    "value": {"schemaVersion": "1.0", "phase": "LOOP", "policyVersion": "p", "parts": {}}
+  },
+  {
+    "name": "reject-payload-not-object",
+    "valid": false,
+    "errorIncludes": "invalid payload for slot current_context",
+    "value": {
+      "schemaVersion": "1.0", "phase": "LOOP", "policyVersion": "p",
+      "parts": [
+        {"slot": "system_prompt", "revision": "r1", "payload": {"text": "s"}},
+        {"slot": "current_context", "revision": "r1", "payload": "raw text"}
+      ]
+    }
+  },
+  {
+    "name": "reject-unknown-top-level-field",
+    "valid": false,
+    "errorIncludes": "unknown field: model",
+    "value": {
+      "schemaVersion": "1.0", "phase": "LOOP", "policyVersion": "p", "model": "x",
+      "parts": [
+        {"slot": "system_prompt", "revision": "r1", "payload": {"text": "s"}},
+        {"slot": "current_context", "revision": "r1", "payload": {"text": "c"}}
+      ]
+    }
+  }
+]

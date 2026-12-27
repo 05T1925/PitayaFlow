@@ -1,0 +1,830 @@
+#!/usr/bin/env python3
+"""Layered Evidence Evaluation Pyramid runner for PitayaFlow.
+
+Zero third-party dependencies (Python 3 standard library only).
+
+Modes:
+  --mode boundary  Run deterministic rule verification over boundary-cases.tsv
+                   and assert 100% agreement on status, reason_code, and boundary.
+  --mode semantic  Validate and evaluate the 24x3 (72-row) stratified semantic
+                   holdout set across interview_review and course_learning.
+                   Supports optional --predictions <file> (JSON or TSV) to merge
+                   Layer-2 model verdicts under rule-first override semantics.
+  --summary        Emit machine-readable JSON metrics (accuracy, per-label
+                   precision/recall/F1, confusion matrix, stratified breakdown).
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections import Counter, defaultdict
+import csv
+from dataclasses import dataclass
+import json
+import math
+from pathlib import Path
+import re
+import sys
+from typing import Any
+import unicodedata
+
+def _load_evidence_rules() -> dict[str, Any]:
+    rules_path = Path(__file__).resolve().parents[2] / "packages" / "contracts" / "evidence-rules.json"
+    if not rules_path.is_file():
+        raise FileNotFoundError(f"Missing single-source evidence rules contract: {rules_path}")
+    return json.loads(rules_path.read_text(encoding="utf-8"))
+
+
+_RULES = _load_evidence_rules()
+
+ALLOWED_SOURCE_TYPES = frozenset(item.strip().upper() for item in _RULES["allowed_source_types"])
+FORBIDDEN_SOURCE_TYPES = frozenset(item.strip().upper() for item in _RULES["forbidden_source_types"])
+LABELS = ("SUPPORTED", "CONTRADICTED", "INSUFFICIENT")
+
+STATUS_SUPPORTED = "SUPPORTED"
+STATUS_CONTRADICTED = "CONTRADICTED"
+STATUS_INSUFFICIENT = "INSUFFICIENT"
+
+BOUNDARY_COMPLETE = "COMPLETE_SENTENCE"
+BOUNDARY_PARTIAL = "PARTIAL_FRAGMENT"
+BOUNDARY_NEGATED = "NEGATED_TRUNCATION"
+BOUNDARY_UNMATCHED = "UNMATCHED"
+
+EN_NEGATION = re.compile(
+    r"\b(" + "|".join(re.escape(term) for term in _RULES["en_negations"]) + r")\b",
+    re.IGNORECASE,
+)
+
+ZH_NEGATIONS = tuple(_RULES["zh_negations"])
+NEUTRAL_COMPOUNDS = tuple(_RULES["neutral_compounds"])
+CONTRAST_PIVOTS = tuple(_RULES["contrast_pivots"])
+
+CONDITIONAL_EN = re.compile(
+    r"\b(" + "|".join(re.escape(term) for term in _RULES["conditional_en"]) + r")\b",
+    re.IGNORECASE,
+)
+
+CONDITIONAL_ZH = tuple(_RULES["conditional_zh"])
+
+QUANTITY_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9.])(\d+(?:\.\d+)?)\s*"
+    r"(?:(百万|[kKwWmM千万])(?![A-Za-z]))?\s*"
+    r"(?:(ms|seconds?|sec|minutes?|min|hours?|qps|tps|rps|ops|tb|gb|mb|kb|bytes?|b|h|s)(?![A-Za-z])"
+    r"|(毫秒|秒|分钟|小时|百分比|%|次|个|条|台|节点|人|倍|核|天|周|月|年|位))?",
+    re.IGNORECASE,
+)
+
+CHINESE_QUANTITY_PATTERN = re.compile(
+    r"([零一二两三四五六七八九十百千万]+)\s*(毫秒|秒|分钟|小时|百分比|%|次|个|条|台|节点|人|倍|核|天|周|月|年|位)"
+)
+
+ANTONYM_PAIRS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = tuple(
+    (pair["name"], tuple(pair["left"]), tuple(pair["right"]))
+    for pair in _RULES["antonym_pairs"]
+)
+
+OPENING_PUNCT = frozenset({'"', "'", "“", "‘", "「", "『", "(", "（"})
+CLOSING_OR_TERMINAL_PUNCT = frozenset(
+    {"。", "！", "？", ".", "!", "?", "；", ";", '"', "'", "”", "’", "」", "』", ")", "）"}
+)
+
+
+@dataclass(frozen=True)
+class Verdict:
+    status: str
+    reason_code: str
+    boundary: str
+    timestamp_ms: int
+    source_type: str
+
+
+def is_sentence_terminator(text: str, index: int) -> bool:
+    ch = text[index]
+    if ch == ".":
+        left_digit = index > 0 and text[index - 1].isdigit()
+        right_digit = index + 1 < len(text) and text[index + 1].isdigit()
+        return not (left_digit and right_digit)
+    return ch in ("。", "！", "？", "!", "?", "；", ";", "\n", "\r", "：", ":")
+
+
+def locate_quote(raw_text: str, quote: str) -> tuple[int, int, int, int] | None:
+    start = raw_text.find(quote)
+    if start < 0:
+        return None
+    end = start + len(quote)
+
+    sentence_start = start
+    while sentence_start > 0 and not is_sentence_terminator(raw_text, sentence_start - 1):
+        sentence_start -= 1
+    while sentence_start < start and raw_text[sentence_start].isspace():
+        sentence_start += 1
+
+    sentence_end = end
+    while sentence_end < len(raw_text) and not is_sentence_terminator(raw_text, sentence_end):
+        sentence_end += 1
+    if sentence_end < len(raw_text) and is_sentence_terminator(raw_text, sentence_end):
+        sentence_end += 1
+    return start, end, sentence_start, sentence_end
+
+
+def is_complete_sentence_boundary(raw_text: str, match: tuple[int, int, int, int]) -> bool:
+    quote_start, quote_end, sentence_start, sentence_end = match
+    left_gap = raw_text[sentence_start:quote_start].strip()
+    left_ok = (not left_gap) or all(ch in OPENING_PUNCT for ch in left_gap)
+    right_gap = raw_text[quote_end:sentence_end].strip()
+    right_ok = (not right_gap) or all(ch in CLOSING_OR_TERMINAL_PUNCT for ch in right_gap)
+    return left_ok and right_ok
+
+
+def strip_neutral_compounds(text: str) -> str:
+    result = text
+    for neutral in NEUTRAL_COMPOUNDS:
+        result = result.replace(neutral, " ")
+    return result
+
+
+def has_negation(text: str) -> bool:
+    if not text or not text.strip():
+        return False
+    cleaned = strip_neutral_compounds(text)
+    if EN_NEGATION.search(cleaned):
+        return True
+    return any(cue in cleaned for cue in ZH_NEGATIONS)
+
+
+def slice_after_last_pivot(prefix: str) -> str:
+    lower = prefix.lower()
+    cut = 0
+    for pivot in CONTRAST_PIVOTS:
+        pos = lower.rfind(pivot)
+        if pos >= 0:
+            cut = max(cut, pos + len(pivot))
+    return prefix[cut:]
+
+
+def has_truncated_negation(prefix_in_sentence: str, quote: str) -> bool:
+    if not prefix_in_sentence or not prefix_in_sentence.strip():
+        return False
+    lower_quote = quote.lower().strip()
+    if any(lower_quote.startswith(pivot) for pivot in CONTRAST_PIVOTS):
+        return False
+    relevant = slice_after_last_pivot(prefix_in_sentence)
+    return has_negation(relevant)
+
+
+def is_conditional_or_question(text: str) -> bool:
+    if not text or not text.strip():
+        return False
+    if "?" in text or "？" in text:
+        return True
+    if any(marker in text for marker in CONDITIONAL_ZH):
+        return True
+    return bool(CONDITIONAL_EN.search(text))
+
+
+def multiplier_factor(mult: str) -> float:
+    low = mult.lower()
+    if low in ("k", "千"):
+        return 1_000.0
+    if low in ("w", "万"):
+        return 10_000.0
+    if low in ("m", "百万"):
+        return 1_000_000.0
+    return 1.0
+
+
+def extract_quantities(text: str) -> list[tuple[float, str, str]]:
+    quantities: list[tuple[float, str, str]] = []
+    for match in QUANTITY_PATTERN.finditer(text):
+        number = float(match.group(1))
+        mult = match.group(2)
+        unit = match.group(3) if match.group(3) is not None else match.group(4)
+        if mult is not None:
+            number *= multiplier_factor(mult)
+        norm_unit = "" if unit is None else unit.lower()
+        canonical = number
+        if norm_unit in ("ms", "毫秒"):
+            dimension = "TIME_MS"
+        elif norm_unit in ("s", "sec", "second", "seconds", "秒"):
+            canonical = number * 1000.0
+            dimension = "TIME_MS"
+        elif norm_unit in ("min", "minute", "minutes", "分钟"):
+            canonical = number * 60_000.0
+            dimension = "TIME_MS"
+        elif norm_unit in ("h", "hour", "hours", "小时"):
+            canonical = number * 3_600_000.0
+            dimension = "TIME_MS"
+        elif norm_unit in ("qps", "tps", "rps", "ops"):
+            dimension = f"THROUGHPUT_{norm_unit.upper()}"
+        elif norm_unit in ("b", "byte", "bytes"):
+            dimension = "BYTES"
+        elif norm_unit == "kb":
+            canonical = number * 1024.0
+            dimension = "BYTES"
+        elif norm_unit == "mb":
+            canonical = number * (1024.0 ** 2)
+            dimension = "BYTES"
+        elif norm_unit == "gb":
+            canonical = number * (1024.0 ** 3)
+            dimension = "BYTES"
+        elif norm_unit == "tb":
+            canonical = number * (1024.0 ** 4)
+            dimension = "BYTES"
+        elif norm_unit in ("%", "百分比"):
+            dimension = "PERCENT"
+        elif norm_unit == "":
+            dimension = "BARE"
+        else:
+            dimension = f"UNIT_{norm_unit}"
+        quantities.append((canonical, dimension, match.group(0)))
+    for zh_match in CHINESE_QUANTITY_PATTERN.finditer(text):
+        number = parse_chinese_number(zh_match.group(1))
+        if number <= 0:
+            continue
+        norm_unit = zh_match.group(2).lower()
+        canonical = number
+        if norm_unit == "毫秒":
+            dimension = "TIME_MS"
+        elif norm_unit == "秒":
+            canonical = number * 1000.0
+            dimension = "TIME_MS"
+        elif norm_unit == "分钟":
+            canonical = number * 60_000.0
+            dimension = "TIME_MS"
+        elif norm_unit == "小时":
+            canonical = number * 3_600_000.0
+            dimension = "TIME_MS"
+        elif norm_unit in ("%", "百分比"):
+            dimension = "PERCENT"
+        else:
+            dimension = f"UNIT_{norm_unit}"
+        quantities.append((canonical, dimension, zh_match.group(0)))
+    return quantities
+
+
+def parse_chinese_number(raw: str) -> float:
+    if not raw:
+        return -1.0
+    digits = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+    units = {"十": 10, "百": 100, "千": 1_000, "万": 10_000}
+    total = 0
+    section = 0
+    current = 0
+    for ch in raw:
+        if ch in digits:
+            current = digits[ch]
+            continue
+        unit = units.get(ch, 0)
+        if unit == 0:
+            return -1.0
+        if unit == 10_000:
+            section = (section + current) or 1
+            total += section * 10_000
+            section = 0
+            current = 0
+        else:
+            factor = 1 if (current == 0 and unit == 10) else current
+            if factor == 0:
+                return -1.0
+            section += factor * unit
+            current = 0
+    return float(total + section + current)
+
+
+def approximately_equal(a: float, b: float) -> bool:
+    scale = max(1.0, abs(a), abs(b))
+    return abs(a - b) <= scale * 1e-6
+
+
+def has_numeric_mismatch(evidence: str, assertion: str) -> bool:
+    src = extract_quantities(evidence)
+    claim = extract_quantities(assertion)
+    if not src or not claim:
+        return False
+    for c_val, c_dim, _ in claim:
+        same_dim = [s_val for s_val, s_dim, _ in src if s_dim == c_dim]
+        if same_dim and not any(approximately_equal(s_val, c_val) for s_val in same_dim):
+            return True
+    return False
+
+
+def has_ungrounded_numeric(evidence: str, assertion: str) -> bool:
+    source = extract_quantities(evidence)
+    return any(
+        dimension != "BARE" and not any(source_dimension == dimension for _, source_dimension, _ in source)
+        for _, dimension, _ in extract_quantities(assertion)
+    )
+
+
+def contrast_parts(text: str) -> tuple[str, str] | None:
+    if not text or not text.strip():
+        return None
+    lower = text.lower()
+    matches = []
+    for pivot in CONTRAST_PIVOTS:
+        token = pivot.lower()
+        ascii_word = is_ascii_token(token)
+        pos = 0
+        limit = len(lower) - len(token)
+        while pos <= limit:
+            index = lower.find(token, pos)
+            if index < 0:
+                break
+            end = index + len(token)
+            if not ascii_word or has_ascii_boundaries(lower, index, end):
+                matches.append((index, end))
+                break
+            pos = index + 1
+    if not matches:
+        return None
+    start, end = min(matches)
+    return text[:start], text[end:]
+
+
+def bigrams(text: str) -> set[str]:
+    normalized = re.sub(r"\s+", "", (text or "").lower())
+    return {normalized[index:index + 2] for index in range(len(normalized) - 1)}
+
+
+def select_relevant_contrast_part(parts: tuple[str, str], assertion: str) -> str:
+    before = len(bigrams(parts[0]) & bigrams(assertion))
+    after = len(bigrams(parts[1]) & bigrams(assertion))
+    return parts[1] if after > before else parts[0]
+
+
+def has_polarity_reversal(evidence: str, assertion: str) -> bool:
+    evidence_parts = contrast_parts(evidence)
+    assertion_parts = contrast_parts(assertion)
+    if evidence_parts and assertion_parts:
+        return (
+            has_negation(evidence_parts[0]) != has_negation(assertion_parts[0])
+            or has_negation(evidence_parts[1]) != has_negation(assertion_parts[1])
+        )
+    if evidence_parts:
+        selected = select_relevant_contrast_part(evidence_parts, assertion)
+        return has_negation(selected) != has_negation(assertion)
+    return has_negation(evidence) != has_negation(assertion)
+
+
+def is_ascii_token(token: str) -> bool:
+    return all(ord(ch) <= 127 for ch in token)
+
+
+def is_ascii_alnum(ch: str) -> bool:
+    return ("a" <= ch <= "z") or ("A" <= ch <= "Z") or ("0" <= ch <= "9")
+
+
+def has_ascii_boundaries(text: str, start: int, end: int) -> bool:
+    left_ok = start == 0 or not is_ascii_alnum(text[start - 1])
+    right_ok = end == len(text) or not is_ascii_alnum(text[end])
+    return left_ok and right_ok
+
+
+def detect_side_mask(text: str, left_tokens: tuple[str, ...], right_tokens: tuple[str, ...]) -> int:
+    lower = text.lower()
+    tagged: list[tuple[str, int]] = [(tok.lower(), 1) for tok in left_tokens] + [
+        (tok.lower(), 2) for tok in right_tokens
+    ]
+    tagged.sort(key=lambda item: len(item[0]), reverse=True)
+
+    consumed = [False] * len(lower)
+    mask = 0
+    for tok, bit in tagged:
+        ascii_word = is_ascii_token(tok)
+        pos = 0
+        limit = len(lower) - len(tok)
+        while pos <= limit:
+            idx = lower.find(tok, pos)
+            if idx < 0:
+                break
+            end = idx + len(tok)
+            if not any(consumed[idx:end]) and (not ascii_word or has_ascii_boundaries(lower, idx, end)):
+                mask |= bit
+                for i in range(idx, end):
+                    consumed[i] = True
+            pos = idx + 1
+    return mask
+
+
+def has_antonym_conflict(evidence: str, assertion: str) -> bool:
+    for _, left_tokens, right_tokens in ANTONYM_PAIRS:
+        src_side = detect_side_mask(evidence, left_tokens, right_tokens)
+        claim_side = detect_side_mask(assertion, left_tokens, right_tokens)
+        if (src_side == 1 and claim_side == 2) or (src_side == 2 and claim_side == 1):
+            return True
+    return False
+
+
+def verify_claim(
+    *,
+    source_type: str,
+    segment_text: str,
+    start_ms: int,
+    quote: str,
+    assertion: str,
+    model_verdict: str = "",
+) -> Verdict:
+    if not assertion or not assertion.strip():
+        return Verdict(STATUS_INSUFFICIENT, "EMPTY_ASSERTION", BOUNDARY_UNMATCHED, -1, "UNKNOWN")
+
+    norm_source = source_type.strip().upper() if source_type and source_type.strip() else "UNKNOWN"
+    if norm_source in FORBIDDEN_SOURCE_TYPES or norm_source not in ALLOWED_SOURCE_TYPES:
+        return Verdict(STATUS_CONTRADICTED, "FORBIDDEN_SOURCE_TYPE", BOUNDARY_UNMATCHED, start_ms, norm_source)
+
+    trimmed_quote = quote.strip() if quote else ""
+    if not trimmed_quote:
+        return Verdict(STATUS_INSUFFICIENT, "QUOTE_NOT_FOUND", BOUNDARY_UNMATCHED, start_ms, norm_source)
+
+    match = locate_quote(segment_text or "", trimmed_quote)
+    if match is None:
+        return Verdict(STATUS_INSUFFICIENT, "QUOTE_NOT_FOUND", BOUNDARY_UNMATCHED, start_ms, norm_source)
+
+    quote_start, _, sentence_start, sentence_end = match
+    prefix_in_sentence = segment_text[sentence_start:quote_start]
+    if has_truncated_negation(prefix_in_sentence, trimmed_quote):
+        return Verdict(STATUS_CONTRADICTED, "NEGATED_BOUNDARY", BOUNDARY_NEGATED, start_ms, norm_source)
+
+    complete_boundary = is_complete_sentence_boundary(segment_text, match)
+    boundary = BOUNDARY_COMPLETE if complete_boundary else BOUNDARY_PARTIAL
+    evidence_sentence = segment_text[sentence_start:sentence_end].strip()
+    clean_assertion = assertion.strip()
+
+    if is_conditional_or_question(evidence_sentence) and not is_conditional_or_question(clean_assertion):
+        return Verdict(STATUS_CONTRADICTED, "CONDITIONAL_TO_FACT", boundary, start_ms, norm_source)
+    if has_numeric_mismatch(evidence_sentence, clean_assertion):
+        return Verdict(STATUS_CONTRADICTED, "NUMERIC_MISMATCH", boundary, start_ms, norm_source)
+    if has_antonym_conflict(evidence_sentence, clean_assertion):
+        return Verdict(STATUS_CONTRADICTED, "ANTONYM_CONFLICT", boundary, start_ms, norm_source)
+    if complete_boundary and has_ungrounded_numeric(evidence_sentence, clean_assertion):
+        return Verdict(STATUS_INSUFFICIENT, "UNGROUNDED_NUMERIC", boundary, start_ms, norm_source)
+    if has_polarity_reversal(evidence_sentence, clean_assertion):
+        return Verdict(STATUS_CONTRADICTED, "POLARITY_REVERSAL", boundary, start_ms, norm_source)
+    if not complete_boundary:
+        return Verdict(STATUS_INSUFFICIENT, "PARTIAL_BOUNDARY", BOUNDARY_PARTIAL, start_ms, norm_source)
+
+    norm_model = model_verdict.strip().upper() if model_verdict else ""
+    if norm_model == STATUS_CONTRADICTED:
+        return Verdict(STATUS_CONTRADICTED, "MODEL_CONTRADICTED", BOUNDARY_COMPLETE, start_ms, norm_source)
+    if norm_model == STATUS_INSUFFICIENT:
+        return Verdict(STATUS_INSUFFICIENT, "MODEL_INSUFFICIENT", BOUNDARY_COMPLETE, start_ms, norm_source)
+    return Verdict(STATUS_SUPPORTED, "VERIFIED", BOUNDARY_COMPLETE, start_ms, norm_source)
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open("r", encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        return [dict(row) for row in reader]
+
+
+def load_predictions(path: Path) -> dict[str, Any]:
+    if path.suffix.lower() == ".json":
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            return raw
+        raise ValueError("JSON predictions file must be an object mapping sample_id to verdict")
+    preds: dict[str, Any] = {}
+    for row in read_tsv(path):
+        sid = row.get("sample_id") or row.get("case_id")
+        verdict = row.get("verdict") or row.get("model_verdict") or row.get("predicted_label") or ""
+        if sid:
+            structured = any(key in row for key in ("minimal_quote", "supporting_segment_id", "latency_ms", "total_tokens"))
+            preds[sid] = {**row, "verdict": verdict} if structured else verdict
+    return preds
+
+
+def normalized_contains_quote(text: str, quote: str) -> bool:
+    if not text or not quote or not quote.strip():
+        return False
+    if quote in text:
+        return True
+
+    def normalize(value: str) -> str:
+        return "".join(
+            ch for ch in value
+            if not (ch.isspace() or unicodedata.category(ch).startswith("P") or unicodedata.category(ch).startswith("Z"))
+        )
+
+    needle = normalize(quote)
+    return bool(needle) and needle in normalize(text)
+
+
+def apply_prediction(row: dict[str, str], baseline: Verdict, prediction: Any) -> Verdict:
+    # Legacy labels can veto support, but a bare SUPPORTED has no verifiable quote.
+    legacy = isinstance(prediction, str)
+    data = {"verdict": prediction} if legacy else prediction
+    if not isinstance(data, dict) or not isinstance(data.get("verdict"), str):
+        return baseline
+    status = data["verdict"].strip().upper()
+    if status not in LABELS:
+        return baseline
+    # The frozen holdout has one evidence segment per row and no segment_id column.
+    segment_id = row.get("segment_id", row["sample_id"]).strip()
+    quote = data.get("minimal_quote")
+    valid_id = segment_id and data.get("supporting_segment_id") == segment_id
+    valid_quote = isinstance(quote, str) and normalized_contains_quote(row["segment_text"], quote)
+    if (not legacy and not valid_id) or (status == STATUS_SUPPORTED and not valid_quote):
+        status, reason = STATUS_INSUFFICIENT, "MODEL_CITATION_INVALID"
+    else:
+        reason = "MODEL_" + status
+    return Verdict(status, reason, baseline.boundary, baseline.timestamp_ms, baseline.source_type)
+
+
+def usage_summary(predictions: list[Any]) -> dict[str, Any]:
+    latencies = []
+    tokens = []
+    for prediction in predictions:
+        if not isinstance(prediction, dict):
+            continue
+        latency = prediction.get("latency_ms")
+        count = prediction.get("total_tokens")
+        if re.fullmatch(r"[0-9]+(?:[.][0-9]+)?", str(latency)) and math.isfinite(float(latency)):
+            latencies.append(float(latency))
+        if re.fullmatch(r"[0-9]+", str(count)):
+            tokens.append(int(count))
+    return {
+        "eligible_count": len(predictions),
+        "missing_predictions": predictions.count(None),
+        "latency_reported": len(latencies),
+        "latency_ms_total": sum(latencies) if latencies else None,
+        "latency_ms_mean": round(sum(latencies) / len(latencies), 2) if latencies else None,
+        "tokens_reported": len(tokens),
+        "total_tokens": sum(tokens) if tokens else None,
+    }
+
+
+def comparison_metrics(metrics: dict[str, Any]) -> dict[str, float]:
+    return {
+        "accuracy": metrics["accuracy"],
+        "macro_f1": metrics["macro_f1"],
+        "insufficient_recall": metrics["per_label"][STATUS_INSUFFICIENT]["recall"],
+        "supported_recall": metrics["per_label"][STATUS_SUPPORTED]["recall"],
+    }
+
+
+def compute_classification_metrics(pairs: list[tuple[str, str]]) -> dict[str, Any]:
+    matrix: dict[str, dict[str, int]] = {g: {p: 0 for p in LABELS} for g in LABELS}
+    correct = 0
+    for gold, pred in pairs:
+        if gold in matrix and pred in matrix[gold]:
+            matrix[gold][pred] += 1
+        if gold == pred:
+            correct += 1
+
+    total = len(pairs)
+    accuracy = round(correct / total, 4) if total else 0.0
+    per_label: dict[str, dict[str, Any]] = {}
+    macro_p = 0.0
+    macro_r = 0.0
+    macro_f1 = 0.0
+
+    for label in LABELS:
+        tp = matrix[label][label]
+        fp = sum(matrix[other][label] for other in LABELS if other != label)
+        fn = sum(matrix[label][other] for other in LABELS if other != label)
+        support = tp + fn
+        precision = tp / (tp + fp) if (tp + fp) else 0.0
+        recall = tp / support if support else 0.0
+        f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) else 0.0
+        macro_p += precision
+        macro_r += recall
+        macro_f1 += f1
+        per_label[label] = {
+            "tp": tp,
+            "fp": fp,
+            "fn": fn,
+            "support": support,
+            "precision": round(precision, 4),
+            "recall": round(recall, 4),
+            "f1": round(f1, 4),
+        }
+
+    n_labels = len(LABELS)
+    return {
+        "total": total,
+        "correct": correct,
+        "accuracy": accuracy,
+        "macro_precision": round(macro_p / n_labels, 4),
+        "macro_recall": round(macro_r / n_labels, 4),
+        "macro_f1": round(macro_f1 / n_labels, 4),
+        "per_label": per_label,
+        "confusion_matrix": matrix,
+    }
+
+
+def _portable_path(path: Path) -> str:
+    try:
+        return path.resolve().relative_to(Path(__file__).resolve().parents[2]).as_posix()
+    except ValueError:
+        return path.name
+
+
+def run_boundary_mode(input_path: Path, summary_json: bool) -> int:
+    rows = read_tsv(input_path)
+    if len(rows) < 60:
+        print(f"FAIL: boundary suite requires >= 60 cases, found {len(rows)}", file=sys.stderr)
+        return 1
+
+    failures: list[dict[str, str]] = []
+    by_category: dict[str, dict[str, int]] = defaultdict(lambda: {"total": 0, "passed": 0})
+    pairs: list[tuple[str, str]] = []
+
+    for row in rows:
+        case_id = row["case_id"]
+        category = row["category"]
+        verdict = verify_claim(
+            source_type=row["source_type"],
+            segment_text=row["segment_text"],
+            start_ms=int(row["start_ms"]),
+            quote=row["quote"],
+            assertion=row["assertion"],
+            model_verdict=row.get("model_verdict", ""),
+        )
+        expected_status = row["expected_status"]
+        expected_reason = row["expected_reason"]
+        expected_boundary = row["expected_boundary"]
+
+        pairs.append((expected_status, verdict.status))
+        by_category[category]["total"] += 1
+        matched = (
+            verdict.status == expected_status
+            and verdict.reason_code == expected_reason
+            and verdict.boundary == expected_boundary
+        )
+        if matched:
+            by_category[category]["passed"] += 1
+        else:
+            failures.append({
+                "case_id": case_id,
+                "category": category,
+                "expected": f"{expected_status}/{expected_reason}/{expected_boundary}",
+                "actual": f"{verdict.status}/{verdict.reason_code}/{verdict.boundary}",
+            })
+
+    total = len(rows)
+    passed = total - len(failures)
+    metrics = compute_classification_metrics(pairs)
+    payload = {
+        "mode": "boundary",
+        "dataset": _portable_path(input_path),
+        "total": total,
+        "passed": passed,
+        "failed": len(failures),
+        "pass_rate": round(passed / total, 4) if total else 0.0,
+        "by_category": dict(sorted(by_category.items())),
+        "classification": metrics,
+        "failures": failures,
+    }
+
+    if summary_json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print(f"[boundary] dataset={input_path.name} total={total} passed={passed} failed={len(failures)} pass_rate={payload['pass_rate']:.2%}")
+        for cat, stats in sorted(by_category.items()):
+            print(f"  - {cat}: {stats['passed']}/{stats['total']}")
+        for fail in failures:
+            print(f"  FAIL {fail['case_id']} ({fail['category']}): expected {fail['expected']}, got {fail['actual']}", file=sys.stderr)
+
+    return 0 if not failures else 1
+
+
+def run_semantic_mode(input_path: Path, predictions_path: Path | None, summary_json: bool) -> int:
+    rows = read_tsv(input_path)
+    predictions = load_predictions(predictions_path) if predictions_path else {}
+
+    seen_ids: set[str] = set()
+    groups: dict[str, set[str]] = defaultdict(set)
+    scenario_counts: Counter[str] = Counter()
+    label_counts: Counter[str] = Counter()
+    reason_counts: Counter[str] = Counter()
+
+    baseline_pairs: list[tuple[str, str]] = []
+    eligible_predictions: list[Any] = []
+    all_pairs: list[tuple[str, str]] = []
+    by_scenario_pairs: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    by_difficulty_pairs: dict[str, list[tuple[str, str]]] = defaultdict(list)
+
+    for row in rows:
+        sid = row["sample_id"]
+        if sid in seen_ids:
+            print(f"FAIL: duplicate sample_id {sid}", file=sys.stderr)
+            return 1
+        seen_ids.add(sid)
+
+        gold = row["gold_label"]
+        if gold not in LABELS:
+            print(f"FAIL: invalid gold_label {gold} for {sid}", file=sys.stderr)
+            return 1
+        scenario = row["scenario"]
+        group_id = row["group_id"]
+        difficulty = row.get("difficulty", "unspecified")
+
+        groups[group_id].add(gold)
+        scenario_counts[scenario] += 1
+        label_counts[gold] += 1
+
+        verdict = verify_claim(
+            source_type=row["source_type"],
+            segment_text=row["segment_text"],
+            start_ms=int(row["start_ms"]),
+            quote=row["quote"],
+            assertion=row["assertion"],
+        )
+        baseline_pairs.append((gold, verdict.status))
+        if predictions_path and verdict.status == STATUS_SUPPORTED and verdict.boundary == BOUNDARY_COMPLETE:
+            prediction = predictions.get(sid)
+            eligible_predictions.append(prediction)
+            verdict = apply_prediction(row, verdict, prediction)
+        reason_counts[verdict.reason_code] += 1
+        pair = (gold, verdict.status)
+        all_pairs.append(pair)
+        by_scenario_pairs[scenario].append(pair)
+        by_difficulty_pairs[difficulty].append(pair)
+
+    balanced_groups = len(groups) == 24 and all(labels == set(LABELS) for labels in groups.values())
+    if len(rows) != 72 or not balanced_groups:
+        print(
+            f"FAIL: semantic holdout must have 24 balanced groups x 3 labels (72 rows), "
+            f"found rows={len(rows)} groups={len(groups)} balanced={balanced_groups}",
+            file=sys.stderr,
+        )
+        return 1
+
+    payload = {
+        "mode": "semantic",
+        "evaluator": "rule_plus_predictions" if predictions_path else "deterministic_rules_offline",
+        "dataset": {
+            "path": _portable_path(input_path),
+            "total": len(rows),
+            "groups": len(groups),
+            "balanced_24x3": balanced_groups,
+            "scenarios": dict(sorted(scenario_counts.items())),
+            "label_distribution": {label: label_counts[label] for label in LABELS},
+        },
+        "overall": compute_classification_metrics(all_pairs),
+        "by_scenario": {
+            scenario: compute_classification_metrics(pairs)
+            for scenario, pairs in sorted(by_scenario_pairs.items())
+        },
+        "by_difficulty": {
+            diff: {
+                "total": len(pairs),
+                "correct": sum(1 for g, p in pairs if g == p),
+                "accuracy": round(sum(1 for g, p in pairs if g == p) / len(pairs), 4) if pairs else 0.0,
+            }
+            for diff, pairs in sorted(by_difficulty_pairs.items())
+        },
+        "reason_code_distribution": dict(sorted(reason_counts.items())),
+    }
+    if predictions_path:
+        baseline = compute_classification_metrics(baseline_pairs)
+        before = comparison_metrics(baseline)
+        after = comparison_metrics(payload["overall"])
+        payload["shadow_comparison"] = {
+            "baseline_l1": {**baseline, **before},
+            "hybrid_l1_plus_l2": {**payload["overall"], **after},
+            "delta": {key: round(after[key] - before[key], 4) for key in before},
+            "usage": usage_summary(eligible_predictions),
+        }
+        passed = after["insufficient_recall"] >= 0.80 and after["macro_f1"] >= 0.85 and after["supported_recall"] >= 0.85
+        payload["gate_decision"] = "PASS_PROMOTION_GATE" if passed else "KEEP_HYBRID_VERIFIER_DISABLED"
+
+    if summary_json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        overall = payload["overall"]
+        print(
+            f"[semantic] dataset={input_path.name} rows={len(rows)} groups={len(groups)} "
+            f"evaluator={payload['evaluator']} accuracy={overall['accuracy']:.2%} macro_f1={overall['macro_f1']:.4f}"
+        )
+        for scenario, metrics in payload["by_scenario"].items():
+            print(f"  - {scenario}: total={metrics['total']} accuracy={metrics['accuracy']:.2%} macro_f1={metrics['macro_f1']:.4f}")
+        print("  - confusion_matrix:")
+        for gold in LABELS:
+            row_counts = overall["confusion_matrix"][gold]
+            print(f"      gold={gold:<12} -> " + ", ".join(f"{pred}={row_counts[pred]}" for pred in LABELS))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    eval_dir = Path(__file__).resolve().parent
+    parser = argparse.ArgumentParser(description="PitayaFlow layered evidence claim evaluation runner.")
+    parser.add_argument(
+        "--mode",
+        choices=("boundary", "semantic"),
+        required=True,
+        help="Evaluation pyramid layer: boundary (deterministic rules) or semantic (24x3 holdout).",
+    )
+    parser.add_argument("--input", type=Path, default=None, help="Optional custom TSV input path.")
+    parser.add_argument("--predictions", type=Path, default=None, help="Optional JSON/TSV model verdicts for semantic mode.")
+    parser.add_argument("--summary", action="store_true", help="Output structured JSON accuracy/recall/confusion matrix.")
+    args = parser.parse_args(argv)
+
+    if args.mode == "boundary":
+        target = args.input or (eval_dir / "boundary-cases.tsv")
+        return run_boundary_mode(target, args.summary)
+    target = args.input or (eval_dir / "semantic-holdout.tsv")
+    return run_semantic_mode(target, args.predictions, args.summary)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

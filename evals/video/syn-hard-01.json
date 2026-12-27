@@ -1,0 +1,257 @@
+{
+  "case_id": "syn-hard-01",
+  "synthetic_notice": "合成：题目由 PF-LV-02 执行方编写，刻意避开讲稿原词（每题与金标单元规范化后的字符二元组重合 ≤1），读数是悲观估计；单元取自 synthetic-transcript-01.json，不改变 LV-01 的 LEXICAL_SUFFICIENT_FOR_R1。",
+  "units_ref": "synthetic-transcript-01",
+  "video": {
+    "ref": "synthetic-transcript-01",
+    "sha256": null,
+    "duration_ms": 1912140,
+    "license": "synthetic (written for PF-LV-01)"
+  },
+  "units_source": "synthetic",
+  "questions": [
+    {
+      "qid": "H01",
+      "text": "哪种资料一旦放入便极少变动但会被反复取用？",
+      "answerable": true,
+      "modality": "NARRATION",
+      "kind": "paraphrase",
+      "gold_ranges": [
+        [
+          129000,
+          138200
+        ]
+      ],
+      "gold_units": [
+        "u017"
+      ]
+    },
+    {
+      "qid": "H02",
+      "text": "枚举时单次最多能拿回多少条名字，剩下的又怎么接着取？",
+      "answerable": true,
+      "modality": "NARRATION",
+      "kind": "paraphrase",
+      "gold_ranges": [
+        [
+          287940,
+          295070
+        ]
+      ],
+      "gold_units": [
+        "u036"
+      ]
+    },
+    {
+      "qid": "H03",
+      "text": "看片时把进度条往后拽，服务端如何只送回中间那截内容？",
+      "answerable": true,
+      "modality": "NARRATION",
+      "kind": "paraphrase",
+      "gold_ranges": [
+        [
+          365770,
+          375660
+        ]
+      ],
+      "gold_units": [
+        "u046"
+      ]
+    },
+    {
+      "qid": "H04",
+      "text": "集群由三台增至四台时，按余数分配的方案大概要挪走多大比例？",
+      "answerable": true,
+      "modality": "NARRATION",
+      "kind": "paraphrase",
+      "gold_ranges": [
+        [
+          434060,
+          446420
+        ]
+      ],
+      "gold_units": [
+        "u054",
+        "u055"
+      ]
+    },
+    {
+      "qid": "H05",
+      "text": "为了让分布更匀，一台实体服务器要在圈上占多少个点？",
+      "answerable": true,
+      "modality": "NARRATION",
+      "kind": "paraphrase",
+      "gold_ranges": [
+        [
+          537640,
+          543620
+        ]
+      ],
+      "gold_units": [
+        "u068"
+      ]
+    },
+    {
+      "qid": "H06",
+      "text": "用最高随机权重法时，一台机器退出后哪些对象需要换地方？",
+      "answerable": true,
+      "modality": "NARRATION",
+      "kind": "paraphrase",
+      "gold_ranges": [
+        [
+          603630,
+          612370
+        ]
+      ],
+      "gold_units": [
+        "u076"
+      ]
+    },
+    {
+      "qid": "H07",
+      "text": "存储机拿到上传内容后，要先做什么才能回 ACK？",
+      "answerable": true,
+      "modality": "NARRATION",
+      "kind": "paraphrase",
+      "gold_ranges": [
+        [
+          728740,
+          734720
+        ]
+      ],
+      "gold_units": [
+        "u093"
+      ]
+    },
+    {
+      "qid": "H08",
+      "text": "那种靠访问时顺手修补的办法，对极少有人看的文件有什么隐患？",
+      "answerable": true,
+      "modality": "NARRATION",
+      "kind": "paraphrase",
+      "gold_ranges": [
+        [
+          830770,
+          844510
+        ]
+      ],
+      "gold_units": [
+        "u106",
+        "u107"
+      ]
+    },
+    {
+      "qid": "H09",
+      "text": "补齐副本的作业如果元数据服务半路挂掉重开，应该怎样接着干？",
+      "answerable": true,
+      "modality": "NARRATION",
+      "kind": "paraphrase",
+      "gold_ranges": [
+        [
+          973930,
+          981060
+        ]
+      ],
+      "gold_units": [
+        "u125"
+      ]
+    },
+    {
+      "qid": "H10",
+      "text": "借助 CPU 的 SIMD 加速，这类冗余计算一秒能处理多大的量？",
+      "answerable": true,
+      "modality": "NARRATION",
+      "kind": "paraphrase",
+      "gold_ranges": [
+        [
+          1083660,
+          1091480
+        ]
+      ],
+      "gold_units": [
+        "u140"
+      ]
+    },
+    {
+      "qid": "H11",
+      "text": "AWS 那家早年对同名对象重新上传后，读者会不会看到旧内容？",
+      "answerable": true,
+      "modality": "NARRATION",
+      "kind": "paraphrase",
+      "gold_ranges": [
+        [
+          1268840,
+          1278730
+        ]
+      ],
+      "gold_units": [
+        "u164"
+      ]
+    },
+    {
+      "qid": "H12",
+      "text": "疑似无主的残留文件要等多久才真正清掉？",
+      "answerable": true,
+      "modality": "NARRATION",
+      "kind": "paraphrase",
+      "gold_ranges": [
+        [
+          1372420,
+          1379780
+        ]
+      ],
+      "gold_units": [
+        "u178"
+      ]
+    },
+    {
+      "qid": "H13",
+      "text": "大文件分块传到一半不想传了，不做收尾会有什么后果？",
+      "answerable": true,
+      "modality": "NARRATION",
+      "kind": "paraphrase",
+      "gold_ranges": [
+        [
+          1444820,
+          1452870
+        ]
+      ],
+      "gold_units": [
+        "u188"
+      ]
+    },
+    {
+      "qid": "H14",
+      "text": "怎样让元数据那边每秒处理的请求翻上去？",
+      "answerable": true,
+      "modality": "NARRATION",
+      "kind": "paraphrase",
+      "gold_ranges": [
+        [
+          1662850,
+          1677970
+        ]
+      ],
+      "gold_units": [
+        "u218",
+        "u219"
+      ]
+    },
+    {
+      "qid": "H15",
+      "text": "不少隐私外流的事件，根源往往是哪项权限配错了？",
+      "answerable": true,
+      "modality": "NARRATION",
+      "kind": "paraphrase",
+      "gold_ranges": [
+        [
+          1749360,
+          1755110
+        ]
+      ],
+      "gold_units": [
+        "u229"
+      ]
+    }
+  ]
+}

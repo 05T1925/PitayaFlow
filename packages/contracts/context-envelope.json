@@ -1,0 +1,20 @@
+{
+  "version": "context-envelope-v1.0",
+  "schemaVersion": "1.0",
+  "phases": ["PREPARATION", "LOOP", "EXTRACTION", "COMPACTION", "FINALIZATION"],
+  "revisionPattern": "^[A-Za-z0-9_.:/-]{1,128}$",
+  "slots": [
+    {"key": "system_prompt", "trust": "POLICY", "required": true},
+    {"key": "tool_catalog", "trust": "CAPABILITY"},
+    {"key": "skill_catalog", "trust": "CAPABILITY"},
+    {"key": "agent_catalog", "trust": "CAPABILITY"},
+    {"key": "execution_context", "trust": "HOST_STATE"},
+    {"key": "focus", "trust": "HOST_STATE"},
+    {"key": "memory_context", "trust": "REFERENCE"},
+    {"key": "environment_context", "trust": "REFERENCE"},
+    {"key": "reference_context", "trust": "REFERENCE"},
+    {"key": "current_context", "trust": "CONVERSATION", "required": true},
+    {"key": "runtime_state", "trust": "HOST_STATE"},
+    {"key": "output_contract", "trust": "POLICY"}
+  ]
+}
