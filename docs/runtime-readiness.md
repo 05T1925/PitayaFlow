@@ -60,7 +60,7 @@ npm run test:extension
 cd services/backend && ./mvnw test
 ```
 
-## 3. 完整真库集成测试（MySQL 8.4.13 V1–V40 + Redis 7.4 + MinIO）
+## 3. 完整真库集成测试（MySQL 8.4.13 V1–V41 + Redis 7.4 + MinIO）
 
 > 注意：设置 `PF_VERIFY_REQUIRE=integration` 时会强制探测 MySQL、MinIO 与 Redis，任一不可达直接 `FAIL` 而非静默 `SKIP`。
 
@@ -83,14 +83,21 @@ PF_VERIFY_REQUIRE=integration npm run verify:full
 docker compose -p pf-it -f deploy/s1-01/compose.yml down -v
 ```
 
-## 4. 并发压测与可选真模型评测
+## 4. 生产反向代理、并发压测与可选真模型评测
 
-- **k6 并发压测**：在运行中的 Docker 轻量栈执行：
+- **Nginx TLS 与 SSE 反代参考**：生产公网部署请参考 `deploy/nginx/pitayaflow.example.conf`（关闭 SSE 路径 `proxy_buffering`、禁用公网访问 `/internal/agent/`、透传 `X-Request-Id` 与可信代理转发头并配置 `PF_AUTH_TRUST_FORWARDED_HEADERS=true` + `PF_AUTH_TRUSTED_PROXIES`）。
+- **k6 单机容器烟雾压测**：在运行中的 Docker 轻量栈执行（Linux 可用 `--network host`；macOS Docker Desktop 需使用 `host.docker.internal` 并将目标端口指向宿主机）：
   ```bash
+  # Linux
   docker run --rm --network host \
     -v "$PWD/evals/load:/load:ro" \
     grafana/k6:0.55.0 run /load/pitayaflow-smoke-load.js
+  # macOS Docker Desktop
+  docker run --rm --add-host=host.docker.internal:host-gateway \
+    -e PF_BASE_URL=http://host.docker.internal:18080 \
+    -v "$PWD/evals/load:/load:ro" \
+    grafana/k6:0.55.0 run /load/pitayaflow-smoke-load.js
   ```
-- **真模型 L2 / E2 对照评测**（需自备模型 API Key，默认离线不发起任何付费外网请求）：
+- **真模型 L2 / E2 对照评测**（需自备模型 API Key，默认离线不发起任何付费外网请求；E2 含 12 个双场景用例）：
   - `python3 evals/evidence/run_l2_live.py --help`
   - `python3 evals/experiments/run_e2_live.py --help`
