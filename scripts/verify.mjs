@@ -249,14 +249,19 @@ const steps = {
   python: () => {
     const boundary = run(python, ['-X', 'utf8', 'evals/evidence/evaluate_claims.py', '--mode', 'boundary'])
     if (boundary.status !== 0) return boundary
-    const semantic = run(python, ['-X', 'utf8', 'evals/evidence/evaluate_claims.py', '--mode', 'semantic', '--min-accuracy', '0.86'])
+    const semantic = run(python, ['-X', 'utf8', 'evals/evidence/evaluate_claims.py', '--mode', 'semantic', '--min-accuracy', '0.90'])
     if (semantic.status !== 0) return semantic
     const semanticV2Path = path.join(root, 'evals', 'evidence', 'semantic-holdout-v2.tsv')
     if (existsSync(semanticV2Path)) {
-      const semanticV2 = run(python, ['-X', 'utf8', 'evals/evidence/evaluate_claims.py', '--mode', 'semantic', '--input', 'evals/evidence/semantic-holdout-v2.tsv', '--min-accuracy', '0.80'])
+      const semanticV2 = run(python, ['-X', 'utf8', 'evals/evidence/evaluate_claims.py', '--mode', 'semantic', '--input', 'evals/evidence/semantic-holdout-v2.tsv', '--min-accuracy', '0.92'])
       if (semanticV2.status !== 0) return semanticV2
     }
-    for (const directory of ['evals/evidence', 'evals/experiments', 'evals/retrieval']) {
+    const assistantEvalPath = path.join(root, 'evals', 'assistant', 'evaluate_assistant.py')
+    if (existsSync(assistantEvalPath)) {
+      const assistantEval = run(python, ['-X', 'utf8', 'evals/assistant/evaluate_assistant.py', '--min-accuracy', '0.95'])
+      if (assistantEval.status !== 0) return assistantEval
+    }
+    for (const directory of ['evals/evidence', 'evals/experiments', 'evals/retrieval', 'evals/assistant']) {
       if (!existsSync(path.join(root, directory))) continue
       const tests = readdirSync(path.join(root, directory)).filter(name => name.startsWith('test_') && name.endsWith('.py'))
       if (!tests.length) return {error: new Error('no test_*.py under ' + directory)}
@@ -275,7 +280,7 @@ const steps = {
   integration: async () => {
     const reason = await integrationSkipReason()
     if (reason) return skip(reason)
-    const result = run(maven, ['-q', 'test', '-Dtest=PolicySnapshotStorageTest,PublicVideoMediaTest,PublicVideoReapTest,S3VideoStorageTest,DanmuReadModelStorageTest,DanmuWriteStorageTest,S1R2StorageTest,MediaPageStorageTest,S102StorageTest,LearningCardStorageTest,LearningFlywheelStorageTest,AttemptTraceStorageTest,VideoNarrationStorageTest,JobSubjectStorageTest,VideoSearchStorageTest,VideoQaStorageTest,CommunitySourceStorageTest,QueueAdmissionStorageTest,S5ClosureStorageTest,ByokAndVectorLoopStorageTest,CourseNotesAndCardsStorageTest,DurableLedgerStorageTest,ReviewIncrementalReuseStorageTest,OutboxFaultAndFairnessStorageTest,ReviewPublishSeamTest,ReviewStageClockTest,RedisSecurityAndQuotaStorageTest,MultiUserAuthAndGatewayStorageTest,S9RealStackStorageTest,S10RealStackStorageTest,S11RealStackStorageTest,S12RealStackStorageTest', '-DfailIfNoTests=false'], {
+    const result = run(maven, ['-q', 'test', '-Dtest=PolicySnapshotStorageTest,PublicVideoMediaTest,PublicVideoReapTest,S3VideoStorageTest,DanmuReadModelStorageTest,DanmuWriteStorageTest,S1R2StorageTest,MediaPageStorageTest,S102StorageTest,LearningCardStorageTest,LearningFlywheelStorageTest,AttemptTraceStorageTest,VideoNarrationStorageTest,JobSubjectStorageTest,VideoSearchStorageTest,VideoQaStorageTest,CommunitySourceStorageTest,QueueAdmissionStorageTest,S5ClosureStorageTest,ByokAndVectorLoopStorageTest,CourseNotesAndCardsStorageTest,DurableLedgerStorageTest,ReviewIncrementalReuseStorageTest,OutboxFaultAndFairnessStorageTest,ReviewPublishSeamTest,ReviewStageClockTest,RedisSecurityAndQuotaStorageTest,MultiUserAuthAndGatewayStorageTest,S9RealStackStorageTest,S10RealStackStorageTest,S11RealStackStorageTest,S12RealStackStorageTest,S13RealStackStorageTest', '-DfailIfNoTests=false'], {
       cwd: javaRoot,
       env: {...process.env, PF_S3_INTEGRATION: '1', PF_S1_R2_INTEGRATION: '1', PF_S5_INTEGRATION: '1', PF_MEDIA_INTEGRATION: '1', PF_TRACE_INTEGRATION: '1'}
     })

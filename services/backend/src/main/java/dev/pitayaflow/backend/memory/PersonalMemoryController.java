@@ -92,6 +92,24 @@ public final class PersonalMemoryController {
         return memory.resume(owner(req), id);
     }
 
+    public record ConflictCheckRequest(
+            String category,
+            @JsonAlias({"fact_key", "factKey"}) String factKey,
+            String content) {}
+
+    @GetMapping("/{id}/audit")
+    public Map<String, Object> audit(@PathVariable String id, HttpServletRequest req) {
+        return memory.auditHistory(owner(req), id);
+    }
+
+    @PostMapping("/check-conflict")
+    public Map<String, Object> checkConflict(@RequestBody ConflictCheckRequest input, HttpServletRequest req) {
+        if (input == null) {
+            throw ApiError.bad("request body is required");
+        }
+        return memory.checkConflicts(owner(req), input.category(), input.factKey(), input.content());
+    }
+
     @DeleteMapping("/{id}")
     public Map<String, Object> revoke(@PathVariable String id, HttpServletRequest req) {
         return memory.revoke(owner(req), id);

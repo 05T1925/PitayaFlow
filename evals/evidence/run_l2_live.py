@@ -46,7 +46,8 @@ def eligible_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
             start_ms=int(row["start_ms"]), quote=row["quote"], assertion=row["assertion"],
         )
         if baseline.boundary == evaluate_claims.BOUNDARY_COMPLETE and (
-            baseline.status == evaluate_claims.STATUS_SUPPORTED or baseline.reason_code == "UNGROUNDED_NUMERIC"
+            baseline.status == evaluate_claims.STATUS_SUPPORTED
+            or baseline.reason_code in ("UNGROUNDED_NUMERIC", "UNGROUNDED_ENTITY")
         ):
             result.append(row)
     return result
