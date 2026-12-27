@@ -139,6 +139,31 @@ final class IdentityService {
         safeRedisSet(epochKey(targetUserId),"DISABLED",EPOCH_TTL.toSeconds());
         return Map.of("status","disabled","user_id",targetUserId);
     }
+    Map<String,Object> updateRole(long adminId,long targetUserId,String rawRole){
+        requireAdmin(adminId);
+        String nextRole=rawRole==null?"":rawRole.trim().toUpperCase(Locale.ROOT);
+        if(!"ADMIN".equals(nextRole)&&!"USER".equals(nextRole))throw ApiError.bad("INVALID_ROLE");
+        if(adminId==targetUserId&&!"ADMIN".equals(nextRole))throw ApiError.bad("CANNOT_DEMOTE_SELF");
+        return inTransaction(()->{
+            var rows=db.queryForList("SELECT id,username,role,disabled_at FROM pf_user WHERE id=? FOR UPDATE",targetUserId);
+            if(rows.size()!=1||rows.getFirst().get("disabled_at")!=null)throw ApiError.missing();
+            String currentRole=String.valueOf(rows.getFirst().get("role"));
+            if("ADMIN".equals(currentRole)&&!"ADMIN".equals(nextRole)){
+                Integer activeAdmins=db.queryForObject("SELECT COUNT(*) FROM pf_user WHERE role='ADMIN' AND disabled_at IS NULL",Integer.class);
+                if(activeAdmins==null||activeAdmins<=1)throw ApiError.conflict("LAST_ADMIN_PROTECTED");
+            }
+            if(!currentRole.equals(nextRole)){
+                db.update("UPDATE pf_user SET role=?,token_epoch=token_epoch+1 WHERE id=?",nextRole,targetUserId);
+                Long epoch=db.queryForObject("SELECT token_epoch FROM pf_user WHERE id=?",Long.class,targetUserId);
+                if(epoch!=null)safeRedisSet(epochKey(targetUserId),Long.toString(epoch),EPOCH_TTL.toSeconds());
+            }
+            return Map.of("user_id",targetUserId,"username",rows.getFirst().get("username"),"role",nextRole,"status","updated");
+        });
+    }
+    List<Map<String,Object>> listUsers(long adminId){
+        requireAdmin(adminId);
+        return db.queryForList("SELECT id AS user_id,username,COALESCE(display_name,'') AS display_name,role,disabled_at IS NOT NULL AS disabled,created_at FROM pf_user ORDER BY id ASC LIMIT 200");
+    }
     Map<String,Object> login(String username,String password){return login(username,password,"local");}
     Map<String,Object> login(String username,String password,String clientIp){
         if(username==null||!username.matches("[A-Za-z0-9_]{3,32}")||password==null||password.length()>MAX_PASSWORD_CHARS)throw ApiError.unauthorized();

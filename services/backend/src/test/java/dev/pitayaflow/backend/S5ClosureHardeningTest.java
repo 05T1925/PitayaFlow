@@ -301,7 +301,7 @@ class S5ClosureHardeningTest {
             verify(db).update(
                     contains("INSERT INTO pf_comment_watch_item"),
                     anyString(), eq("vid-c02"), eq(10L), eq("c-c02"),
-                    eq("NEEDS_REPLY"), eq("AUDIENCE_QUESTION"), anyString(), anyString(),
+                    eq("NEEDS_REPLY"), eq("AUDIENCE_QUESTION"), anyString(), eq(80), eq("NONE"), anyString(),
                     anyString(), eq(CommentWatchDraftGateway.SOURCE_TEMPLATE_FALLBACK), eq(null), eq("PENDING"));
             verify(db).update(
                     contains("INSERT INTO pf_comment_watch_retry"),

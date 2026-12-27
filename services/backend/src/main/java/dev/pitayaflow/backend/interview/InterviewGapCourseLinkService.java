@@ -108,13 +108,32 @@ public final class InterviewGapCourseLinkService {
     }
 
     private List<Map<String, Object>> rankCandidates(List<String> terms, int limit) {
-        List<Map<String, Object>> rows = db.queryForList(
-                "SELECT v.id AS video_id,v.title AS video_title,v.source_version,s.id AS segment_id,"
-                        + "s.start_ms,s.end_ms,s.source_type,s.text_content AS snippet "
-                        + "FROM pf_public_video v JOIN pf_video_segment s ON s.video_id=v.id "
-                        + "AND s.source_version=v.source_version "
-                        + "WHERE v.status='PUBLISHED' AND s.source_type IN ('NARRATION','VISUAL') "
-                        + "ORDER BY v.id,s.start_ms,s.id LIMIT " + MAX_CANDIDATE_SCAN);
+        List<Map<String, Object>> rows = List.of();
+        String booleanQuery = String.join(" ", terms.stream().limit(8).toList());
+        if (!booleanQuery.isBlank()) {
+            try {
+                rows = db.queryForList(
+                        "SELECT v.id AS video_id,v.title AS video_title,v.source_version,s.id AS segment_id,"
+                                + "s.start_ms,s.end_ms,s.source_type,s.text_content AS snippet "
+                                + "FROM pf_public_video v JOIN pf_video_segment s ON s.video_id=v.id "
+                                + "AND s.source_version=v.source_version "
+                                + "WHERE v.status='PUBLISHED' AND s.source_type IN ('NARRATION','VISUAL','OCR','ASR') "
+                                + "AND MATCH(s.text_content) AGAINST(? IN BOOLEAN MODE) "
+                                + "ORDER BY MATCH(s.text_content) AGAINST(? IN BOOLEAN MODE) DESC, s.start_ms ASC LIMIT 200",
+                        booleanQuery, booleanQuery);
+            } catch (Exception ignored) {
+                rows = List.of();
+            }
+        }
+        if (rows.isEmpty()) {
+            rows = db.queryForList(
+                    "SELECT v.id AS video_id,v.title AS video_title,v.source_version,s.id AS segment_id,"
+                            + "s.start_ms,s.end_ms,s.source_type,s.text_content AS snippet "
+                            + "FROM pf_public_video v JOIN pf_video_segment s ON s.video_id=v.id "
+                            + "AND s.source_version=v.source_version "
+                            + "WHERE v.status='PUBLISHED' AND s.source_type IN ('NARRATION','VISUAL','OCR','ASR') "
+                            + "ORDER BY v.id,s.start_ms,s.id LIMIT " + MAX_CANDIDATE_SCAN);
+        }
         List<Scored> scored = new ArrayList<>();
         for (Map<String, Object> row : rows) {
             String haystack = (String.valueOf(row.get("video_title")) + " " + String.valueOf(row.get("snippet")))

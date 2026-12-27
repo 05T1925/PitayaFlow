@@ -115,6 +115,15 @@ final class OutboxPublisher {
         }
     }
 
+    /** Bounded hourly retention sweep so delivered outbox rows do not accumulate unboundedly. */
+    @Scheduled(fixedDelay = 3_600_000, initialDelay = 300_000)
+    int purgeExpiredDeliveredRows() {
+        return db.update(
+                "DELETE FROM pf_outbox WHERE delivered_at IS NOT NULL "
+                        + "AND delivered_at < DATE_SUB(NOW(3), INTERVAL 7 DAY) "
+                        + "ORDER BY id LIMIT 500");
+    }
+
     private static String sanitizeError(Exception ex) {
         String raw = ex.getMessage();
         String summary = (raw == null || raw.isBlank())

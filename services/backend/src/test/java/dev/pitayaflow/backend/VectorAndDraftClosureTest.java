@@ -384,7 +384,7 @@ class VectorAndDraftClosureTest {
             verify(db).update(
                     contains("INSERT INTO pf_comment_watch_item"),
                     anyString(), eq("vid-1"), eq(10L), eq(commentId),
-                    eq("NEEDS_REPLY"), eq("AUDIENCE_QUESTION"), anyString(), anyString(),
+                    eq("NEEDS_REPLY"), eq("AUDIENCE_QUESTION"), anyString(), eq(80), eq("NONE"), anyString(),
                     anyString(), eq("TEMPLATE_FALLBACK"), eq(null), eq("PENDING"));
             verify(db).update(
                     contains("UPDATE pf_comment_watch_item SET draft_reply = ?, draft_source = ?, model_slot = ?"),

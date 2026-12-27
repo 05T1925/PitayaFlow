@@ -233,8 +233,9 @@ public final class CommentWatchService implements CommentWatchIntake {
         db.update(
                 "INSERT INTO pf_comment_watch_item("
                         + "id, video_id, author_id, comment_id, lane, primary_reason, secondary_reason, "
+                        + "priority_score, risk_reason, "
                         + "guard_flags_json, draft_reply, draft_source, model_slot, status) "
-                        + "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                        + "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                         + "ON DUPLICATE KEY UPDATE updated_at = updated_at",
                 itemId,
                 videoId,
@@ -243,6 +244,8 @@ public final class CommentWatchService implements CommentWatchIntake {
                 decision.lane(),
                 decision.primaryReason(),
                 decision.secondaryReason(),
+                decision.priorityScore(),
+                decision.riskReason(),
                 flagsJson,
                 draftReply,
                 draftSource,
@@ -599,7 +602,8 @@ public final class CommentWatchService implements CommentWatchIntake {
 
         StringBuilder sql = new StringBuilder(
                 "SELECT i.id, i.video_id, i.author_id, i.comment_id, i.lane, i.primary_reason, "
-                        + "i.secondary_reason, i.guard_flags_json, i.draft_reply, i.draft_source, i.model_slot, "
+                        + "i.secondary_reason, i.priority_score, i.risk_reason, "
+                        + "i.guard_flags_json, i.draft_reply, i.draft_source, i.model_slot, "
                         + "i.status, i.batch_key, i.undo_expires_at, i.published_comment_id, i.created_at, i.updated_at, "
                         + "c.body AS comment_body, c.author_id AS comment_author_id, u.username AS comment_author_name "
                         + "FROM pf_comment_watch_item i "
@@ -618,7 +622,7 @@ public final class CommentWatchService implements CommentWatchIntake {
             sql.append(" AND i.status = ?");
             args.add(status);
         }
-        sql.append(" ORDER BY (i.status = 'PENDING') DESC, i.created_at DESC, i.id DESC LIMIT 200");
+        sql.append(" ORDER BY (i.status = 'PENDING') DESC, i.priority_score DESC, i.created_at DESC, i.id DESC LIMIT 200");
 
         List<Map<String, Object>> rows = db.queryForList(sql.toString(), args.toArray());
         List<Map<String, Object>> items = new ArrayList<>(rows.size());
@@ -633,6 +637,8 @@ public final class CommentWatchService implements CommentWatchIntake {
             item.put("lane", row.get("lane"));
             item.put("primary_reason", row.get("primary_reason"));
             item.put("secondary_reason", row.get("secondary_reason"));
+            item.put("priority_score", row.get("priority_score") instanceof Number n ? n.intValue() : 50);
+            item.put("risk_reason", row.get("risk_reason") == null ? "NONE" : row.get("risk_reason"));
             item.put("guard_flags", parseJsonStringList(row.get("guard_flags_json")));
             item.put("draft_reply", row.get("draft_reply"));
             item.put("draft_source", row.get("draft_source") == null
