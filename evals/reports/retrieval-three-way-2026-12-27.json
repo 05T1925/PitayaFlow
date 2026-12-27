@@ -1,0 +1,31 @@
+{
+  "benchmark": "OFFLINE_RETRIEVAL_50Q_THREE_WAY",
+  "data_origin": "synthetic_fixture",
+  "document_count": 40,
+  "query_count": 50,
+  "like2": {
+    "recall_at_5": 1.0,
+    "mrr_at_10": 0.9067,
+    "ndcg_at_10": 0.9276
+  },
+  "bm25": {
+    "recall_at_5": 1.0,
+    "mrr_at_10": 0.9367,
+    "ndcg_at_10": 0.9444
+  },
+  "local_hybrid_rrf": {
+    "recall_at_5": 1.0,
+    "mrr_at_10": 0.9367,
+    "ndcg_at_10": 0.9422
+  },
+  "delta_bm25_minus_like2": {
+    "recall_at_5": 0.0,
+    "mrr_at_10": 0.03,
+    "ndcg_at_10": 0.0168
+  },
+  "delta_hybrid_minus_like2": {
+    "recall_at_5": 0.0,
+    "mrr_at_10": 0.03,
+    "ndcg_at_10": 0.0146
+  }
+}
