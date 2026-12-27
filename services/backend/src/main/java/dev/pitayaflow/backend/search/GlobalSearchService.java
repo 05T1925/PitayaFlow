@@ -129,7 +129,8 @@ public final class GlobalSearchService {
             boolean needVideos,
             boolean needSegments) {
         if (readCache != null) {
-            String cacheKey = pubScope + ":" + CommunityReadCache.hashKeyPart(query.toLowerCase(Locale.ROOT)) + ":" + limit;
+            String cacheKey = pubScope + ":g" + readCache.publicSearchGeneration() + ":"
+                    + CommunityReadCache.hashKeyPart(query.toLowerCase(Locale.ROOT)) + ":" + limit;
             Map<String, Object> result = readCache.getOrLoadMap(
                     "global_search",
                     cacheKey,

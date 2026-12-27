@@ -207,6 +207,12 @@ final class PublicVideoService {
                 String oldCover=(String)rows.getFirst().get("cover_key");
                 db.update("UPDATE pf_public_video SET object_key=?,title=?,content_sha256=?,size_bytes=?,duration_ms=?,source_version=source_version+1,status='DRAFT',rights_confirmed_at=NOW(3),cover_key=NULL,cover_version=NULL WHERE id=?",
                         key,title.trim(),uploaded.sha256(),uploaded.size(),uploaded.durationMs(),id);
+                try {
+                    db.update("UPDATE pf_video_mode_report SET status='STALE',updated_at=CURRENT_TIMESTAMP(3) "
+                            + "WHERE video_id=? AND source_version=? AND status='READY'", id, expectedVersion);
+                } catch (org.springframework.jdbc.BadSqlGrammarException unavailable) {
+                    log.debug("mode_report_stale_update_skipped type={}", unavailable.getClass().getSimpleName());
+                }
                 db.update("DELETE FROM pf_video_embedding WHERE video_id=? AND source_version=?", id, expectedVersion);
                 enqueueRetiredKeyframes(id, expectedVersion);
                 if (artifactCleanup != null) {
@@ -236,6 +242,7 @@ final class PublicVideoService {
             // Partial schema test fixtures.
         }
         if (readCache != null) {
+            readCache.evictPublicSearch();
             readCache.evictFeedAndTrending();
             readCache.evictUserSpace(owner);
             readCache.evictDanmuDensity(id, expectedVersion);
@@ -350,6 +357,7 @@ final class PublicVideoService {
         // Best-effort: a failed cover never blocks a successful publication.
         generateCover(id,version);
         if (readCache != null) {
+            readCache.evictPublicSearch();
             readCache.evictFeedAndTrending();
             readCache.evictUserSpace(owner);
         }
@@ -408,6 +416,12 @@ final class PublicVideoService {
             String objectKey = (String) rows.getFirst().get("object_key");
             String coverKey = (String) rows.getFirst().get("cover_key");
             db.update("UPDATE pf_public_video SET status='WITHDRAWN' WHERE id=?",id);
+            try {
+                db.update("UPDATE pf_video_mode_report SET status='STALE',updated_at=CURRENT_TIMESTAMP(3) "
+                        + "WHERE video_id=? AND status='READY'", id);
+            } catch (org.springframework.jdbc.BadSqlGrammarException unavailable) {
+                log.debug("mode_report_withdraw_stale_update_skipped type={}", unavailable.getClass().getSimpleName());
+            }
             deleteQuestionAnswers(id);
             db.update("DELETE FROM pf_course_note WHERE video_id=?", id);
             db.update("DELETE FROM pf_video_embedding WHERE video_id=? AND source_version=?", id, version);
@@ -427,6 +441,7 @@ final class PublicVideoService {
             }
         });
         if (readCache != null) {
+            readCache.evictPublicSearch();
             readCache.evictFeedAndTrending();
             readCache.evictUserSpace(owner);
             readCache.evictDanmuDensity(id, version);

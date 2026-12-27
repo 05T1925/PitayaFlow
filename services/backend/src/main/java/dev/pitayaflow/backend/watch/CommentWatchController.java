@@ -8,6 +8,9 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.lang.Nullable;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -126,5 +129,31 @@ public final class CommentWatchController {
             HttpServletRequest req, HttpServletResponse response) {
         response.setHeader("Cache-Control", "private, no-store");
         return watch.latestFeedbackReport(requireCreator(req), videoId);
+    }
+}
+
+/** Download endpoint kept on the video resource path for creator tooling integrations. */
+@RestController
+@ConditionalOnProperty(name = "pf.role", havingValue = "api", matchIfMissing = true)
+final class VideoFeedbackExportController {
+    private final CommentWatchService watch;
+
+    VideoFeedbackExportController(CommentWatchService watch) {
+        this.watch = watch;
+    }
+
+    @GetMapping("/api/v1/videos/{videoId}/watch/feedback-report/export.html")
+    ResponseEntity<String> export(@PathVariable String videoId, HttpServletRequest request) {
+        Object value = request.getAttribute("pf_user_id");
+        if (!(value instanceof Number creator)) throw ApiError.unauthorized();
+        String html = watch.feedbackReportHtml(creator.longValue(), videoId);
+        String safeId = videoId == null ? "video" : videoId.replaceAll("[^a-zA-Z0-9_-]", "");
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
+                .header("Content-Security-Policy",
+                        "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"feedback-" + safeId + ".html\"")
+                .contentType(new MediaType("text", "html", java.nio.charset.StandardCharsets.UTF_8))
+                .body(html);
     }
 }

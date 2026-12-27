@@ -1995,12 +1995,17 @@ public final class CommunityService {
                 throw ApiError.forbidden("only comment author can edit comment");
             }
             String videoId = String.valueOf(rows.getFirst().get("video_id"));
+            long sourceVersion = longOrZero(rows.getFirst().get("source_version"));
             try {
                 db.update("UPDATE pf_video_comment SET body=?, edited_at=CURRENT_TIMESTAMP(3), updated_at=CURRENT_TIMESTAMP(3) WHERE id=?",
                         body, cleanCommentId);
             } catch (DataAccessException legacySchema) {
                 db.update("UPDATE pf_video_comment SET body=?, updated_at=CURRENT_TIMESTAMP(3) WHERE id=?",
                         body, cleanCommentId);
+            }
+            if (db.update("UPDATE pf_public_video SET feedback_revision=feedback_revision+1, updated_at=updated_at "
+                    + "WHERE id=? AND source_version=?", videoId, sourceVersion) != 1) {
+                throw ApiError.conflict("feedback revision changed");
             }
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("comment_id", cleanCommentId);
