@@ -164,9 +164,15 @@ final class DeepgramAsr {
     private static String readLimited(InputStream input,long until,BooleanSupplier cancelled) throws Exception {
         try(input;var output=new ByteArrayOutputStream()){
             byte[] buffer=new byte[8192];int total=0;
+            long lastCancelCheck=System.nanoTime();
+            final long cancelIntervalNanos=250_000_000L;
             for(int count;(count=input.read(buffer))!=-1;){
-                if(cancelled.getAsBoolean())throw new Failure("ASR_CANCELLED");
-                if(System.nanoTime()>until)throw new Failure("ASR_TIMEOUT");
+                long now=System.nanoTime();
+                if(now-lastCancelCheck>=cancelIntervalNanos){
+                    lastCancelCheck=now;
+                    if(cancelled.getAsBoolean())throw new Failure("ASR_CANCELLED");
+                }
+                if(now>until)throw new Failure("ASR_TIMEOUT");
                 total+=count;if(total>8_000_000)throw new Failure("ASR_RESPONSE_SIZE");
                 output.write(buffer,0,count);
             }

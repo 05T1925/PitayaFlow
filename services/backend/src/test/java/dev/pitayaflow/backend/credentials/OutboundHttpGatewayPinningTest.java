@@ -11,10 +11,15 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 final class OutboundHttpGatewayPinningTest {
 
@@ -85,6 +90,70 @@ final class OutboundHttpGatewayPinningTest {
                     () -> gateway.send(req, HttpResponse.BodyHandlers.ofString(), Duration.ofSeconds(2)));
         } finally {
             gateway.close();
+        }
+    }
+
+    @Test
+    void streamsLargeUploadTranslatesTimeoutToHttpTimeoutAndFallsBackAcrossAddresses(@TempDir Path tempDir) throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicInteger receivedBytes = new AtomicInteger();
+        server.createContext("/upload", exchange -> {
+            byte[] all = exchange.getRequestBody().readAllBytes();
+            receivedBytes.set(all.length);
+            byte[] ok = ("size=" + all.length).getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, ok.length);
+            exchange.getResponseBody().write(ok);
+            exchange.close();
+        });
+        server.createContext("/slow", exchange -> {
+            try {
+                Thread.sleep(600);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            byte[] ok = "late".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, ok.length);
+            exchange.getResponseBody().write(ok);
+            exchange.close();
+        });
+        server.start();
+        try {
+            int port = server.getAddress().getPort();
+            Path payloadFile = tempDir.resolve("sample.bin");
+            byte[] payload = new byte[128 * 1024];
+            for (int i = 0; i < payload.length; i++) payload[i] = (byte) (i % 251);
+            Files.write(payloadFile, payload);
+
+            OutboundUrlGuard guard = new OutboundUrlGuard(true, host -> new InetAddress[] {
+                    InetAddress.getByAddress(host, new byte[] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 }),
+                    InetAddress.getByAddress(host, new byte[] { 127, 0, 0, 1 })
+            });
+            OutboundHttpGateway gateway = new OutboundHttpGateway(guard);
+            try {
+                HttpRequest uploadReq = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/upload"))
+                        .header("Content-Type", "application/octet-stream")
+                        .POST(HttpRequest.BodyPublishers.ofFile(payloadFile))
+                        .build();
+                HttpResponse<String> res = gateway.send(
+                        uploadReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8), Duration.ofSeconds(5));
+                assertEquals(200, res.statusCode());
+                assertEquals("size=" + payload.length, res.body());
+                assertEquals(payload.length, receivedBytes.get());
+
+                HttpRequest slowReq = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/slow"))
+                        .GET().build();
+                assertThrows(HttpTimeoutException.class, () -> gateway.send(
+                        slowReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8), Duration.ofMillis(120)));
+
+                ExecutionException asyncErr = assertThrows(ExecutionException.class, () -> gateway.sendAsync(
+                        slowReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8), Duration.ofMillis(120)).get());
+                assertTrue(asyncErr.getCause() instanceof HttpTimeoutException,
+                        "Expected HttpTimeoutException directly on sendAsync, got: " + asyncErr.getCause());
+            } finally {
+                gateway.close();
+            }
+        } finally {
+            server.stop(0);
         }
     }
 }

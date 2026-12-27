@@ -22,7 +22,7 @@ final class IdentityFilter extends OncePerRequestFilter {
             "/login", "/library", "/videos", "/community", "/workbench", "/creator/watch", "/traces");
     private static final Pattern SPA_DEEP_ROUTE = Pattern.compile("^/(sessions|runs)/[^./]+$");
     private static final Pattern PUBLIC_COMMUNITY_GET = Pattern.compile(
-            "^/api/v1/community/(channels|feed|users/[^/]+/space|videos/[^/]+/comments|videos/[^/]+/danmu/stream)$");
+            "^/api/v1/(?:community/(?:channels|feed|users/[^/]+/space|videos/[^/]+/comments|videos/[^/]+/danmu/stream)|videos/[^/]+/cover)$");
 
     private final IdentityService identity;
     private final ErrorCodes codes;
@@ -55,7 +55,9 @@ final class IdentityFilter extends OncePerRequestFilter {
             return;
         }
         if (path.equals("/") || path.equals("/index.html") || path.equals("/media-auth-sw.js") || path.startsWith("/assets/")
-                || path.equals("/actuator/health") || path.equals("/api/v1/login") || path.equals("/api/v1/bootstrap")
+                || path.equals("/actuator/health") || path.equals("/actuator/health/liveness")
+                || path.equals("/actuator/health/readiness") || path.equals("/api/v1/login")
+                || path.equals("/api/v1/bootstrap")
                 || ("GET".equalsIgnoreCase(req.getMethod()) && path.equals("/api/v1/auth/config"))
                 || ("POST".equalsIgnoreCase(req.getMethod()) && path.equals("/api/v1/auth/register"))) {
             chain.doFilter(req, res);

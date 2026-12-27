@@ -47,7 +47,9 @@ class ReviewResponseTest {
         });
         MaterialService materials = mock(MaterialService.class);
         PracticeService practice = mock(PracticeService.class);
+        when(materials.selection(anyLong(), anyString(), anyBoolean())).thenReturn(new MaterialService.Selection(0, List.of()));
         when(materials.matches(anyLong(), anyString(), any())).thenReturn(true);
+        when(practice.snapshot(anyLong(), anyString(), anyLong(), anyLong(), anyBoolean())).thenReturn(List.of());
         when(practice.matches(anyLong(), anyString(), anyLong(), anyLong(), anyList(), anyBoolean())).thenReturn(true);
         service = new QuestionReviewService(new JdbcTemplate(source), null, MAPPER, null, null, materials,
                 practice, "fixed-dsh", "success", "review", true, 0, 300,
@@ -142,12 +144,25 @@ class ReviewResponseTest {
             if (!detail) values.put("id", "task");
             values.put("status", status);
             values.put("failure_code", null);
-            if (detail) values.put("result_json", resultTime == null ? null : "{\"questions\":[]}");
-            values.put("source_revision", 1L);
-            values.put("outline_revision", 1L);
             if (detail) {
+                values.put("result_json", resultTime == null ? null : "{\"questions\":[]}");
+                values.put("source_revision", 1L);
+                values.put("outline_revision", 1L);
                 values.put("attempt_id", resultTime == null ? null : "attempt");
                 values.put("task_created_at", Timestamp.from(Instant.parse(dates.path("task_created_at").asText())));
+            } else {
+                values.put("source_revision", 1L);
+                values.put("source_sha256", "hash");
+                values.put("speaker_revision", 1L);
+                values.put("outline_revision", 1L);
+                values.put("outline_sha256", "hash");
+                values.put("selection_revision", 0L);
+                values.put("materials_json", "[]");
+                values.put("practice_json", "[]");
+                values.put("rule_version", QuestionReviewService.RULE);
+                values.put("model_version", QuestionReviewService.MODEL);
+                values.put("tool_version", QuestionReviewService.TOOL);
+                values.put("media_version", 1L);
             }
             values.put("result_created_at", resultTime);
             return row(values);

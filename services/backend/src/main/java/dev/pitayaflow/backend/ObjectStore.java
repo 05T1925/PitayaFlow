@@ -17,18 +17,24 @@ import java.time.Duration;
 @Component
 public final class ObjectStore {
     private final MinioClient minio;
+    private final MinioClient minioStream;
     private final String bucket;
     ObjectStore(@Value("${pf.minio.endpoint}") String endpoint, @Value("${pf.minio.access-key}") String access,
                 @Value("${pf.minio.secret-key}") String secret, @Value("${pf.minio.bucket}") String bucket) {
         OkHttpClient bounded = new OkHttpClient.Builder().connectTimeout(Duration.ofSeconds(5))
                 .readTimeout(Duration.ofSeconds(15)).writeTimeout(Duration.ofSeconds(15))
                 .callTimeout(Duration.ofSeconds(30)).build();
-        this.minio = MinioClient.builder().endpoint(endpoint).credentials(access, secret).httpClient(bounded).build(); this.bucket = bucket;
+        OkHttpClient streaming = new OkHttpClient.Builder().connectTimeout(Duration.ofSeconds(5))
+                .readTimeout(Duration.ofSeconds(30)).writeTimeout(Duration.ofSeconds(30))
+                .callTimeout(Duration.ZERO).build();
+        this.minio = MinioClient.builder().endpoint(endpoint).credentials(access, secret).httpClient(bounded).build();
+        this.minioStream = MinioClient.builder().endpoint(endpoint).credentials(access, secret).httpClient(streaming).build();
+        this.bucket = bucket;
     }
     public void put(String key, Path path) throws Exception {
         ensureBucket();
         try (InputStream input = Files.newInputStream(path)) {
-            minio.putObject(PutObjectArgs.builder().bucket(bucket).object(key).stream(input, Files.size(path), -1)
+            minioStream.putObject(PutObjectArgs.builder().bucket(bucket).object(key).stream(input, Files.size(path), -1)
                     .contentType("application/octet-stream").build());
         }
     }
@@ -40,7 +46,7 @@ public final class ObjectStore {
         }
     }
     void copyTo(String key,Path destination,long limit) throws Exception {
-        try(InputStream input=minio.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build())) {
+        try(InputStream input=minioStream.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build())) {
             try(var output=Files.newOutputStream(destination)) {
                 byte[] buffer=new byte[8192];long total=0;
                 for(int n;(n=input.read(buffer))!=-1;) {total+=n;if(total>limit)throw new IllegalStateException("object too large");output.write(buffer,0,n);}
@@ -48,7 +54,7 @@ public final class ObjectStore {
         }
     }
     InputStream openRange(String key,long offset,long length) throws Exception {
-        return minio.getObject(GetObjectArgs.builder().bucket(bucket).object(key).offset(offset).length(length).build());
+        return minioStream.getObject(GetObjectArgs.builder().bucket(bucket).object(key).offset(offset).length(length).build());
     }
     public void remove(String key) throws Exception { minio.removeObject(RemoveObjectArgs.builder().bucket(bucket).object(key).build()); }
     public void delete(String key) throws Exception { remove(key); }
