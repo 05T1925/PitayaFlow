@@ -135,11 +135,11 @@ test('parseVideoUrl accepts exactly the two approved OCW hosts and strips tracki
 test('parseVideoUrl blocks SSRF, non-HTTPS schemes, userinfo, non-443 ports, and non-whitelisted hosts', () => {
   const blocked = [
     ['', 'EMPTY_URL'],
-    ['http://www.bilibili.com/video/BV1xx411c7mD', 'INSECURE_SCHEME'],
+    ['http://video.example.org/watch/demo123', 'INSECURE_SCHEME'],
     ['javascript:alert(1)', 'INSECURE_SCHEME'],
     ['file:///etc/passwd', 'INSECURE_SCHEME'],
-    ['https://user:pass@www.bilibili.com/video/BV1xx411c7mD', 'USERINFO_FORBIDDEN'],
-    ['https://www.bilibili.com:8443/video/BV1xx411c7mD', 'PORT_FORBIDDEN'],
+    ['https://user:pass@video.example.org/watch/demo123', 'USERINFO_FORBIDDEN'],
+    ['https://video.example.org:8443/watch/demo123', 'PORT_FORBIDDEN'],
     ['https://localhost/video/1', 'SSRF_BLOCKED'],
     ['https://127.0.0.1/video/1', 'SSRF_BLOCKED'],
     ['https://169.254.169.254/latest/meta-data/', 'SSRF_BLOCKED'],
@@ -148,15 +148,15 @@ test('parseVideoUrl blocks SSRF, non-HTTPS schemes, userinfo, non-443 ports, and
     ['https://[::1]/video', 'SSRF_BLOCKED'],
     ['https://metadata.google.internal/computeMetadata', 'SSRF_BLOCKED'],
     ['https://nas.local/lecture.mp4', 'SSRF_BLOCKED'],
-    ['https://bilibili.com.evil.example/video/BV1xx411c7mD', 'HOST_NOT_ALLOWED'],
+    ['https://video.example.org.evil.example/watch/demo123', 'HOST_NOT_ALLOWED'],
     ['https://example.com/watch?v=123', 'HOST_NOT_ALLOWED'],
-    ['https://www.bilibili.com/video/1', 'HOST_NOT_ALLOWED'],
-    ['https://b23.tv/video', 'HOST_NOT_ALLOWED'],
+    ['https://video.example.org/watch/1', 'HOST_NOT_ALLOWED'],
+    ['https://short.example.net/video', 'HOST_NOT_ALLOWED'],
     ['https://www.youtube.com/watch?v=abc', 'HOST_NOT_ALLOWED'],
     ['https://youtu.be/abc', 'HOST_NOT_ALLOWED'],
     ['https://archive.org/details/ocw', 'HOST_NOT_ALLOWED'],
     ['https://sub.ocw.mit.edu/1', 'HOST_NOT_ALLOWED'],
-    ['https://www.bilibili.com/video/BV1xx\n411c7mD', 'INVALID_URL'],
+    ['https://video.example.org/watch/demo\n123', 'INVALID_URL'],
   ];
 
   for (const [raw, expectedCode] of blocked) {
@@ -167,7 +167,7 @@ test('parseVideoUrl blocks SSRF, non-HTTPS schemes, userinfo, non-443 ports, and
 });
 
 test('buildTimestampUrl restricts timestamp targets to approved OCW hosts', () => {
-  for (const url of ['https://www.bilibili.com/video/1', 'https://youtu.be/abc', 'https://archive.org/test']) {
+  for (const url of ['https://video.example.org/watch/1', 'https://youtu.be/abc', 'https://archive.org/test']) {
     assert.throws(() => buildTimestampUrl(url, 125), { code: 'HOST_NOT_ALLOWED' });
   }
   assert.equal(
@@ -186,7 +186,7 @@ test('buildTimestampUrl restricts timestamp targets to approved OCW hosts', () =
   assert.equal(formatSeconds(3665), '1:01:05');
 
   assert.throws(() => buildTimestampUrl('https://127.0.0.1/video', 10), { code: 'SSRF_BLOCKED' });
-  assert.throws(() => buildTimestampUrl('https://www.bilibili.com/video/BV1xx411c7mD', Number.NaN), RangeError);
+  assert.throws(() => buildTimestampUrl('https://video.example.org/watch/demo123', Number.NaN), RangeError);
 });
 
 test('normalizeServerOrigin permits localhost http and https, rejects remote plaintext http', () => {

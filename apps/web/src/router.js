@@ -1,10 +1,13 @@
 /*
- * 轻量 history 路由（S9 统一收束版）：
- *   / | /community           发现广场（B站式公开课程与面试复盘广场）
- *   /workbench               统一工作台（私有场次库 + 音视频回听转写 + 逐题双轨复盘 + 双栏精读）
- *   /workbench/:mediaId      单场私有面试工作台深链（彻底整合，不再保留冗余 /sessions 壳）
+ * 轻量 history 路由（S12 完整工作台版）：
+ *   / | /community           发现广场（双强调影院式全景头图 + 2×2 轮播 + 5 列高密度发现墙）
+ *   /workbench               统一工作台（私有场次库 + 音视频回听转写 + 逐题双轨复盘 + 双栏影院精读）
+ *   /workbench/:mediaId      单场私有面试工作台深链
  *   /videos                  公开课程与间隔复习学习卡
- *   /creator                 创作中心（评论值守 / 投稿与频道管理 / Trace 运行观测）
+ *   /assistant               个人助手独立全页工作台（多会话持久化 + 弹幕统计 + 个人记忆 + 追踪深链）
+ *   /traces                  Trace Studio 可视化诊断台（交互式 DAG + 双 SVG 环图 + 瀑布时间线 + 日志导入）
+ *   /traces/:attemptId       指定运行追踪深链
+ *   /creator                 创作中心（评论值守 / 投稿与频道管理 / Trace 运行观测 / 多管理员 RBAC）
  *   /space/:userId           UP主个人空间
  *   /runs/:attemptId         只读运行追踪
  *   /login                   登录 / 注册
@@ -14,6 +17,7 @@ import {ref} from 'vue';
 const WORKBENCH_MEDIA_PATTERN = /^\/workbench\/([A-Za-z0-9_-]{1,64})$/;
 const SPACE_PATTERN = /^\/space\/([0-9]{1,20})$/;
 const RUN_PATTERN = /^\/runs\/([A-Za-z0-9_-]{1,64})$/;
+const TRACE_PATTERN = /^\/traces\/([A-Za-z0-9_-]{1,64})$/;
 const BASE_PREFIX = String(import.meta?.env?.BASE_URL || '/').replace(/\/+$/, '');
 const STATIC_DEMO_BUILD = String(import.meta?.env?.VITE_STATIC_DEMO || '') === '1';
 
@@ -66,7 +70,11 @@ export function parseRoute(pathname) {
   if (path === '/login') return { name: 'login', params: {} };
   if (path === '/videos') return { name: 'videos', params: {} };
   if (path === '/workbench') return { name: 'workbench', params: {} };
+  if (path === '/assistant') return { name: 'assistant', params: {} };
+  if (path === '/traces') return { name: 'traces', params: {} };
   if (path === '/creator') return { name: 'creator', params: {} };
+  const traceMatch = path.match(TRACE_PATTERN);
+  if (traceMatch) return { name: 'traces', params: { attemptId: traceMatch[1] } };
   const wbMedia = path.match(WORKBENCH_MEDIA_PATTERN);
   if (wbMedia) return { name: 'workbench', params: { mediaId: wbMedia[1] } };
   const space = path.match(SPACE_PATTERN);
@@ -83,6 +91,11 @@ export function routePath(route) {
   if (route.name === 'workbench') {
     if (route.params?.mediaId) return `/workbench/${encodeURIComponent(route.params.mediaId)}`;
     return '/workbench';
+  }
+  if (route.name === 'assistant') return '/assistant';
+  if (route.name === 'traces') {
+    if (route.params?.attemptId) return `/traces/${encodeURIComponent(route.params.attemptId)}`;
+    return '/traces';
   }
   if (route.name === 'creator') return '/creator';
   if (route.name === 'space' && route.params?.userId) return `/space/${encodeURIComponent(route.params.userId)}`;
