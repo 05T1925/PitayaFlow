@@ -1,0 +1,146 @@
+{
+  "suite": "s13-performance-and-capability-benchmark",
+  "date": "2026-12-27",
+  "environment": {
+    "java": "21",
+    "mysql": "8.4.13",
+    "redis": "7.4-alpine",
+    "minio": "bitnamilegacy/minio:2025.7.23",
+    "live_paid_llm_asr_called": false,
+    "note": "All latencies, EXPLAIN plans, FFmpeg dHash metrics, and SSE streams measured on live local Docker infrastructure without external paid API calls."
+  },
+  "real_media_e2e": {
+    "classroom_1080p_mp4": {
+      "size_bytes": 13966409,
+      "upload_ms": 420.64,
+      "range_206_64kb_ms": 20.82,
+      "visual_index_ms": 492.2,
+      "frames_scanned": 4,
+      "frames_kept_after_sliding_window_dhash": 2,
+      "dedup_ratio": 0.5,
+      "visual_units_persisted": 2
+    },
+    "multiscene_course_mp4": {
+      "size_bytes": 6088400,
+      "upload_ms": 156.62,
+      "visual_index_ms": 174.53,
+      "frames_scanned": 5,
+      "frames_kept_after_sliding_window_dhash": 3,
+      "dedup_ratio": 0.4
+    },
+    "private_speech_wav": {
+      "size_bytes": 1152693,
+      "upload_ms": 93.33,
+      "media_id": "b1cbc680-a9b2-4879-9bb0-cfb1ba2022d7"
+    }
+  },
+  "benchmarks": {
+    "trending_limit8_unified_cache": {
+      "cold_ms": 7.14,
+      "warm_40_reqs": {
+        "count": 40,
+        "min_ms": 1.42,
+        "p50_ms": 2.06,
+        "p95_ms": 2.88,
+        "p99_ms": 2.96,
+        "avg_ms": 2.12
+      }
+    },
+    "comments_500_authenticated_layered_cache": {
+      "total_comments": 500,
+      "cold_ms": 34.73,
+      "warm_30_reqs": {
+        "count": 30,
+        "min_ms": 7.92,
+        "p50_ms": 9.41,
+        "p95_ms": 13.27,
+        "p99_ms": 13.6,
+        "avg_ms": 9.7
+      }
+    },
+    "trace_studio_detail_10_spans": {
+      "span_count": 12,
+      "first_0ms_hot_cache_ms": 5.13,
+      "warm_30_reqs": {
+        "count": 30,
+        "min_ms": 3.23,
+        "p50_ms": 4.56,
+        "p95_ms": 5.97,
+        "p99_ms": 6.27,
+        "avg_ms": 4.64
+      },
+      "s12_baseline_avg_ms": 9.59
+    },
+    "companion_assistant_10_stage": {
+      "danmu_metrics_first_ms": 26.72,
+      "followup_reuse_15_reqs": {
+        "count": 15,
+        "min_ms": 10.63,
+        "p50_ms": 11.44,
+        "p95_ms": 14.41,
+        "p99_ms": 14.41,
+        "avg_ms": 11.68
+      },
+      "relative_time_window_ms": 15.28,
+      "security_block_ms": 5.89,
+      "sse_stream_ttfe_ms": 7.01,
+      "sse_stream_total_ms": 88.29,
+      "sse_event_types": [
+        "delta",
+        "done",
+        "retrieval",
+        "stage"
+      ]
+    },
+    "global_search_v47_ngram_and_hot_zset": {
+      "private_200_segments_25_reqs": {
+        "count": 25,
+        "min_ms": 4.93,
+        "p50_ms": 6.2,
+        "p95_ms": 14.75,
+        "p99_ms": 39.33,
+        "avg_ms": 8.18
+      },
+      "hot_search_top_count": 1
+    },
+    "concurrent_100_trending_20_threads": {
+      "total_requests": 100,
+      "concurrency": 20,
+      "wall_seconds": 0.032,
+      "qps": 3103.6,
+      "latency": {
+        "count": 100,
+        "min_ms": 2.03,
+        "p50_ms": 4.98,
+        "p95_ms": 8.51,
+        "p99_ms": 10.68,
+        "avg_ms": 5.17
+      }
+    }
+  },
+  "mysql_explain": {
+    "v47_heat_score_index": "1\tSIMPLE\tpf_video_stats\tNULL\tindex\tNULL\tidx_pf_video_stats_heat\t152\tNULL\t2\t100.00\tUsing index",
+    "v47_transcript_ngram_fulltext": "1\tSIMPLE\tpf_transcript_segment\tNULL\tfulltext\tft_pf_transcript_segment_text\tft_pf_transcript_segment_text\t0\tconst\t1\t100.00\tUsing where; Ft_hints: no_ranking, limit = 20",
+    "v47_attempt_trace_owner_created": "1\tSIMPLE\tpf_attempt_trace\tNULL\tref\tidx_pf_attempt_trace_owner_created\tidx_pf_attempt_trace_owner_created\t8\tconst\t19\t100.00\tUsing index"
+  },
+  "capabilities": {
+    "silent_video_audio_track_guard": {
+      "status": 400,
+      "code": "AUDIO_TRACK_REQUIRED"
+    },
+    "keyframe_pollution_guard": {
+      "status_code": 201,
+      "course_notes_status": "READY",
+      "chapter_count": 1,
+      "keyframe_units_persisted": 2,
+      "keyframe_pollution_detected": false,
+      "course_notes_ms": 21.61
+    },
+    "creator_overview_and_series": {
+      "published_videos": 2,
+      "total_plays": 30900,
+      "series_created_episodes": 2,
+      "bio_update_ms": 10.25
+    }
+  }
+}
