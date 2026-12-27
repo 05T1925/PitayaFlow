@@ -1,5 +1,5 @@
 <script setup>
-import {computed} from 'vue';
+import {computed, ref} from 'vue';
 
 const props = defineProps({
   totalTokens: { type: Number, default: 0 },
@@ -8,6 +8,7 @@ const props = defineProps({
   segments: { type: Array, default: () => [] },
 });
 
+const hoveredName = ref('');
 const RADIUS = 52;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 const PALETTE = [
@@ -23,6 +24,7 @@ const BUCKET_LABELS = {
   system: '系统消息',
   system_prompt: '系统消息',
   user_message: '用户消息',
+  assistant_history: '助手消息',
   history: '历史对话',
   transcript: '转写证据',
   evidence_snippets: '原文证据',
@@ -50,21 +52,28 @@ const resolvedTotalBytes = computed(() => {
 
 const arcs = computed(() => {
   const list = Array.isArray(props.segments) ? props.segments : [];
-  const computedTotal = list.reduce((sum, item) => sum + Math.max(0, Number(item.tokens) || 0), 0);
-  const denominator = props.totalTokens > 0 ? props.totalTokens : Math.max(1, computedTotal);
+  const sumBytes = list.reduce((sum, item) => sum + Math.max(0, Number(item.bytes ?? item.estimated_bytes) || 0), 0);
+  const useBytes = sumBytes > 0;
+  const computedTotalTokens = list.reduce((sum, item) => sum + Math.max(0, Number(item.tokens) || 0), 0);
+  const denominator = useBytes
+    ? Math.max(1, sumBytes)
+    : (props.totalTokens > 0 ? props.totalTokens : Math.max(1, computedTotalTokens));
 
   let offset = 0;
   return list.map((item, idx) => {
     const tokens = Math.max(0, Number(item.tokens) || 0);
     const bytes = Math.max(0, Number(item.bytes ?? item.estimated_bytes) || tokens * 4);
-    const ratio = denominator > 0 ? tokens / denominator : 0;
+    const weight = useBytes ? bytes : tokens;
+    const ratio = denominator > 0 ? weight / denominator : 0;
     const length = ratio * CIRCUMFERENCE;
     const arc = {
       name: item.name,
       label: BUCKET_LABELS[item.name] || item.name,
       tokens,
       bytes,
-      percent: Number.isFinite(item.percent) ? item.percent : Number((ratio * 100).toFixed(1)),
+      percent: useBytes
+        ? Number((ratio * 100).toFixed(1))
+        : (Number.isFinite(item.percent) ? item.percent : Number((ratio * 100).toFixed(1))),
       color: PALETTE[idx % PALETTE.length],
       dasharray: `${length.toFixed(2)} ${CIRCUMFERENCE.toFixed(2)}`,
       dashoffset: (-offset).toFixed(2),
@@ -74,8 +83,15 @@ const arcs = computed(() => {
   });
 });
 
-const centerPrimary = computed(() => (resolvedTotalBytes.value > 0 ? formatBytes(resolvedTotalBytes.value) : String(props.totalTokens)));
-const centerSub = computed(() => (resolvedTotalBytes.value > 0 ? `/ ${Math.round(props.budgetBytes / 1024)} KiB` : 'context tokens'));
+const hoveredArc = computed(() => arcs.value.find(a => a.name === hoveredName.value) || null);
+const centerPrimary = computed(() => {
+  if (hoveredArc.value) return formatBytes(hoveredArc.value.bytes);
+  return resolvedTotalBytes.value > 0 ? formatBytes(resolvedTotalBytes.value) : String(props.totalTokens);
+});
+const centerSub = computed(() => {
+  if (hoveredArc.value) return `${hoveredArc.value.label} · ${hoveredArc.value.percent.toFixed(1)}%`;
+  return resolvedTotalBytes.value > 0 ? `/ ${Math.round(props.budgetBytes / 1024)} KiB` : 'context tokens';
+});
 </script>
 
 <template>
@@ -86,24 +102,34 @@ const centerSub = computed(() => (resolvedTotalBytes.value > 0 ? `/ ${Math.round
         v-for="arc in arcs"
         :key="arc.name"
         class="pf-donut-seg"
+        :class="{ 'is-dimmed': hoveredName && hoveredName !== arc.name, 'is-hovered': hoveredName === arc.name }"
         :data-donut-segment="arc.name"
         cx="78"
         cy="78"
         :r="RADIUS"
         fill="none"
-        stroke-width="16"
+        :stroke-width="hoveredName === arc.name ? 19 : 16"
         :stroke="arc.color"
         :stroke-dasharray="arc.dasharray"
         :stroke-dashoffset="arc.dashoffset"
         transform="rotate(-90 78 78)"
+        @mouseenter="hoveredName = arc.name"
+        @mouseleave="hoveredName = ''"
       />
       <text x="78" y="72" text-anchor="middle" class="pf-donut-total pf-tabular">{{ centerPrimary }}</text>
       <text x="78" y="88" text-anchor="middle" class="pf-donut-sub pf-tabular">{{ centerSub }}</text>
-      <text v-if="totalTokens > 0 && resolvedTotalBytes > 0" x="78" y="102" text-anchor="middle" class="pf-donut-sub pf-tabular">{{ totalTokens }} tok</text>
+      <text v-if="!hoveredArc && totalTokens > 0 && resolvedTotalBytes > 0" x="78" y="102" text-anchor="middle" class="pf-donut-sub pf-tabular">{{ totalTokens }} tok</text>
     </svg>
 
     <ul v-if="arcs.length" class="pf-donut-legend" data-donut-legend>
-      <li v-for="arc in arcs" :key="arc.name" class="pf-donut-legend__item">
+      <li
+        v-for="arc in arcs"
+        :key="arc.name"
+        class="pf-donut-legend__item"
+        :class="{ 'is-hovered': hoveredName === arc.name }"
+        @mouseenter="hoveredName = arc.name"
+        @mouseleave="hoveredName = ''"
+      >
         <span class="pf-donut-swatch" :style="{ background: arc.color }" aria-hidden="true"></span>
         <span class="pf-donut-legend__name">{{ arc.label }}</span>
         <span class="pf-donut-legend__val pf-tabular">{{ formatBytes(arc.bytes) }} · {{ arc.percent.toFixed(1) }}%</span>

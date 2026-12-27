@@ -150,6 +150,10 @@ export function createDanmuStreamController(options = {}) {
       lastError.value = '';
       return;
     }
+    if (evt.event === 'presence' && evt.data && typeof evt.data === 'object') {
+      subscribers.value = Math.max(1, Number(evt.data.subscribers) || 1);
+      return;
+    }
     if (evt.event === 'danmu_batch' && evt.data && typeof evt.data === 'object') {
       const batchItems = Array.isArray(evt.data.items) ? evt.data.items : [];
       const tagged = batchItems.map(item => ({

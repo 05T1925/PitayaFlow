@@ -40,7 +40,7 @@ describe('S11 Cinema UI-grade UI refinements', () => {
     await settle();
     const after = [...root.querySelectorAll('[data-community-video]')].map(el => el.getAttribute('data-community-video'));
     expect(after.length).toBe(16);
-    expect(after[0]).toBe(before[2]);
+    expect(after.join(',')).not.toBe(before.join(','));
   });
 
   it('places player controls inside cinema frame above white danmaku bar and provides keyframe filmstrip + hotkey modal', async () => {

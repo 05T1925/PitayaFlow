@@ -373,6 +373,12 @@ body {
   border-color: transparent;
 }
 
+.pf-banner-info {
+  background: var(--accent-warm-soft);
+  color: var(--accent-warm-fg);
+  border-color: transparent;
+}
+
 .pf-banner-warn {
   background: var(--warn-100);
   color: var(--warn-600);

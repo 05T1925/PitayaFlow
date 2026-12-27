@@ -3,32 +3,46 @@ import {computed, onMounted, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
 import {formatCount, formatDuration} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
-import {createDemoState} from '../demo/demoData.js';
+import {DEMO_SERIES, getSharedDemoState} from '../demo/demoData.js';
 import {BANNER_DARK, BANNER_LIGHT} from '../demo/demoCovers.js';
 
 const props = defineProps({
   userId: { type: [String, Number], required: true },
   token: { type: String, default: '' },
   demoMode: { type: Boolean, default: false },
+  currentUser: { type: Object, default: null },
   resolvedTheme: { type: String, default: 'light' },
 });
 
-const emit = defineEmits(['open-workbench', 'back']);
+const emit = defineEmits(['open-workbench', 'open-space', 'back']);
 const bannerTexture = computed(() => (props.resolvedTheme === 'dark' ? BANNER_DARK : BANNER_LIGHT));
 
 const loading = ref(false);
 const errorText = ref('');
+const profileNotice = ref('');
 const space = ref(null);
 const followBusy = ref(false);
-const activeTab = ref('uploads'); // 'uploads' | 'popular' | 'about'
+const activeTab = ref('uploads'); // 'uploads' | 'popular' | 'series' | 'favorites' | 'likes' | 'following' | 'about'
 const activeChannel = ref('');
+const creatorSeries = ref([]);
+const selfFavorites = ref([]);
+const selfLikes = ref([]);
+const selfFollowing = ref([]);
+const editingBio = ref(false);
+const bioDraft = ref('');
+const savingBio = ref(false);
+
+const isSelfSpace = computed(() => {
+  if (space.value?.is_self) return true;
+  if (props.currentUser?.user_id && Number(props.currentUser.user_id) === Number(props.userId)) return true;
+  return props.demoMode && Number(props.userId) === 201;
+});
 
 const avatarInitial = computed(() => {
   const name = String(space.value?.username || 'UP').trim();
   return name ? [...name][0].toUpperCase() : 'U';
 });
 
-/** Locally aggregates 5-dimension Cinema UI UP stats without issuing extra network requests. */
 const totalPlays = computed(() =>
   (space.value?.videos || []).reduce((acc, v) => acc + (Number(v.play_count) || 0), 0),
 );
@@ -57,10 +71,12 @@ const displayVideos = computed(() => {
 async function loadSpace() {
   loading.value = true;
   errorText.value = '';
+  profileNotice.value = '';
   activeChannel.value = '';
+  editingBio.value = false;
   try {
     if (props.demoMode) {
-      const demo = createDemoState();
+      const demo = getSharedDemoState();
       const targetId = Number(props.userId);
       const matched = demo.videos.filter(v => Number(v.owner_id) === targetId);
       const rawList = matched.length ? matched : demo.videos.slice(0, 3);
@@ -69,17 +85,52 @@ async function loadSpace() {
       space.value = {
         user_id: Number.isFinite(targetId) ? targetId : 1,
         username: author,
+        bio: rawList[0]?.author_bio || '技术课程与面试实战分享，专注系统架构与可追溯证据复盘。',
         public_video_count: list.length,
-        follower_count: 1280 + list.length * 42,
+        follower_count: rawList[0]?.follower_count || (1280 + list.length * 42),
         following_count: 36,
         viewer_following: Boolean(list[0]?.following),
+        is_self: targetId === 201,
         videos: list,
       };
+      bioDraft.value = space.value.bio || '';
+      creatorSeries.value = DEMO_SERIES
+        .filter(s => s.owner_id === targetId || (!matched.length && s.owner_id === 201))
+        .map(s => ({
+          ...s,
+          video_count: s.video_ids.length,
+          items: s.video_ids.map(id => demo.videos.find(v => v.video_id === id)).filter(Boolean),
+        }));
+      selfFavorites.value = demo.videos.filter(v => v.favorited);
+      selfLikes.value = demo.videos.filter(v => v.liked);
+      const seenAuthors = new Map();
+      for (const v of demo.videos) {
+        if (v.following && !seenAuthors.has(v.owner_id)) {
+          seenAuthors.set(v.owner_id, { user_id: v.owner_id, username: v.author_name, public_video_count: demo.videos.filter(x => x.owner_id === v.owner_id).length, follower_count: v.follower_count || 1200 });
+        }
+      }
+      selfFollowing.value = [...seenAuthors.values()];
       return;
     }
-    space.value = await apiJson(`/community/users/${encodeURIComponent(props.userId)}/space`, {
-      token: props.token,
-    });
+
+    const [spaceRes, seriesRes] = await Promise.all([
+      apiJson(`/community/users/${encodeURIComponent(props.userId)}/space`, { token: props.token }),
+      apiJson(`/community/series?ownerId=${encodeURIComponent(props.userId)}`, { token: props.token }).catch(() => null),
+    ]);
+    space.value = spaceRes;
+    bioDraft.value = spaceRes?.bio || '';
+    creatorSeries.value = Array.isArray(seriesRes?.items) ? seriesRes.items : [];
+
+    if (props.token && (spaceRes?.is_self || (props.currentUser?.user_id && Number(props.currentUser.user_id) === Number(props.userId)))) {
+      const [favRes, likeRes, folRes] = await Promise.all([
+        apiJson('/community/me/reactions?kind=FAVORITE&limit=24', { token: props.token }).catch(() => null),
+        apiJson('/community/me/reactions?kind=LIKE&limit=24', { token: props.token }).catch(() => null),
+        apiJson('/community/me/following?limit=30', { token: props.token }).catch(() => null),
+      ]);
+      selfFavorites.value = Array.isArray(favRes?.items) ? favRes.items : [];
+      selfLikes.value = Array.isArray(likeRes?.items) ? likeRes.items : [];
+      selfFollowing.value = Array.isArray(folRes?.items) ? folRes.items : [];
+    }
   } catch (err) {
     space.value = null;
     errorText.value = String(err?.message || err);
@@ -88,8 +139,36 @@ async function loadSpace() {
   }
 }
 
+async function saveBio() {
+  if (!space.value || savingBio.value) return;
+  const clean = bioDraft.value.trim();
+  savingBio.value = true;
+  errorText.value = '';
+  profileNotice.value = '';
+  try {
+    if (props.demoMode || !props.token) {
+      space.value = { ...space.value, bio: clean };
+      editingBio.value = false;
+      profileNotice.value = '个人简介已更新（体验态）';
+      return;
+    }
+    const res = await apiJson('/community/me/profile', {
+      token: props.token,
+      method: 'PATCH',
+      body: { bio: clean },
+    });
+    space.value = { ...space.value, bio: res?.bio ?? clean };
+    editingBio.value = false;
+    profileNotice.value = '个人简介已保存。';
+  } catch (err) {
+    errorText.value = String(err?.message || err);
+  } finally {
+    savingBio.value = false;
+  }
+}
+
 async function toggleFollow() {
-  if (!space.value || followBusy.value) return;
+  if (!space.value || followBusy.value || isSelfSpace.value) return;
   if (props.demoMode) {
     const next = !space.value.viewer_following;
     space.value = {
@@ -139,10 +218,21 @@ onMounted(() => { void loadSpace(); });
             <div class="pf-ui-space__name-row">
               <h1>{{ space.username }}</h1>
               <span class="pf-ui-up-tag">UP</span>
+              <span v-if="isSelfSpace" class="pf-badge pf-badge--accent">我的空间</span>
             </div>
-            <p class="pf-ui-space__bio">技术课程与面试实战分享 · 共发布 {{ space.public_video_count || 0 }} 个公开视频</p>
+            <p class="pf-ui-space__bio">{{ space.bio || `技术课程与面试实战分享 · 共发布 ${space.public_video_count || 0} 个公开视频` }}</p>
           </div>
           <button
+            v-if="isSelfSpace"
+            type="button"
+            class="btn btn-sm btn-ghost pf-ui-btn-following"
+            data-space-edit-bio
+            @click="activeTab = 'about'; editingBio = true"
+          >
+            <Icon name="edit" :size="14" />编辑简介
+          </button>
+          <button
+            v-else
             type="button"
             class="btn btn-sm"
             :class="space.viewer_following ? 'btn-ghost pf-ui-btn-following' : 'btn-primary'"
@@ -155,17 +245,29 @@ onMounted(() => { void loadSpace(); });
         </div>
       </div>
 
-      <!-- 现代视频社区第二层：导航 Tabs + 五维数据指标栏（获赞 / 播放 / 关注 / 粉丝 / 投稿） -->
+      <!-- 二层粘性导航 Tabs + 五维数据指标栏 -->
       <div v-if="space" class="pf-ui-space__nav-bar" data-space-nav-bar>
         <nav class="pf-ui-space__tabs" role="tablist" aria-label="个人空间栏目">
           <button type="button" role="tab" class="pf-ui-space__tab" :class="{ 'is-active': activeTab === 'uploads' }" data-space-tab="uploads" @click="activeTab = 'uploads'">
-            TA 的投稿 ({{ space.public_video_count || 0 }})
+            投稿 ({{ space.public_video_count || 0 }})
           </button>
           <button type="button" role="tab" class="pf-ui-space__tab" :class="{ 'is-active': activeTab === 'popular' }" data-space-tab="popular" @click="activeTab = 'popular'">
-            热门排序
+            热门
+          </button>
+          <button type="button" role="tab" class="pf-ui-space__tab" :class="{ 'is-active': activeTab === 'series' }" data-space-tab="series" @click="activeTab = 'series'">
+            合集 ({{ creatorSeries.length }})
+          </button>
+          <button v-if="isSelfSpace" type="button" role="tab" class="pf-ui-space__tab" :class="{ 'is-active': activeTab === 'favorites' }" data-space-tab="favorites" @click="activeTab = 'favorites'">
+            收藏 ({{ selfFavorites.length }})
+          </button>
+          <button v-if="isSelfSpace" type="button" role="tab" class="pf-ui-space__tab" :class="{ 'is-active': activeTab === 'likes' }" data-space-tab="likes" @click="activeTab = 'likes'">
+            点赞 ({{ selfLikes.length }})
+          </button>
+          <button v-if="isSelfSpace" type="button" role="tab" class="pf-ui-space__tab" :class="{ 'is-active': activeTab === 'following' }" data-space-tab="following" @click="activeTab = 'following'">
+            关注 ({{ selfFollowing.length }})
           </button>
           <button type="button" role="tab" class="pf-ui-space__tab" :class="{ 'is-active': activeTab === 'about' }" data-space-tab="about" @click="activeTab = 'about'">
-            个人简介
+            简介
           </button>
         </nav>
 
@@ -180,6 +282,7 @@ onMounted(() => { void loadSpace(); });
     </div>
 
     <p v-if="errorText" class="message alert-error" role="alert"><Icon name="alert" /><span>{{ errorText }}</span></p>
+    <p v-if="profileNotice" class="message alert-success" role="status"><Icon name="check" /><span>{{ profileNotice }}</span></p>
     <div v-if="loading" class="pf-ui-skeleton-grid" role="status" aria-label="正在加载创作者空间">
       <div v-for="n in 4" :key="`sp-sk-${n}`" class="pf-ui-skeleton-card">
         <div class="pf-ui-skeleton-box pf-ui-skeleton-cover"></div>
@@ -188,11 +291,95 @@ onMounted(() => { void loadSpace(); });
       </div>
     </div>
 
+    <!-- 个人简介（本人可编辑） -->
     <section v-else-if="space && activeTab === 'about'" class="panel" data-space-about>
-      <h3>创作者档案</h3>
-      <p class="muted">UP 主 {{ space.username }}（UID #{{ space.user_id }}）专注于公开技术课程、系统架构拆解与面试证据复盘示范。所有公开视频均与个人私有面试工作区严格隔离。</p>
+      <div class="pf-ui-section-head">
+        <h3>创作者档案</h3>
+        <button v-if="isSelfSpace && !editingBio" type="button" class="btn btn-ghost btn-sm" @click="editingBio = true">编辑简介</button>
+      </div>
+      <form v-if="isSelfSpace && editingBio" class="pf-bio-form" @submit.prevent="saveBio">
+        <textarea v-model="bioDraft" rows="3" maxlength="280" placeholder="写一句介绍你的技术方向、代表系列或面试分享主题（最多 280 字）"></textarea>
+        <div class="pf-inline-actions">
+          <button type="submit" class="btn btn-primary btn-sm" :disabled="savingBio">{{ savingBio ? '保存中…' : '保存简介' }}</button>
+          <button type="button" class="btn btn-ghost btn-sm" @click="editingBio = false">取消</button>
+        </div>
+      </form>
+      <p v-else class="muted">{{ space.bio || `UP 主 ${space.username}（UID #${space.user_id}）专注于公开技术课程、系统架构拆解与面试证据复盘示范。所有公开视频均与个人私有面试工作区严格隔离。` }}</p>
     </section>
 
+    <!-- 多 P 课程合集 -->
+    <section v-else-if="space && activeTab === 'series'" class="pf-ui-space__videos" data-space-series>
+      <h2>课程系列合集</h2>
+      <div v-if="!creatorSeries.length" class="panel muted">该创作者暂未整理公开课程合集。</div>
+      <div v-else class="pf-series-grid">
+        <article v-for="s in creatorSeries" :key="s.series_id" class="panel panel-compact pf-series-card">
+          <div class="pf-subcard__head">
+            <h3>{{ s.title }}</h3>
+            <span class="pf-badge pf-badge--brand pf-tabular">{{ s.video_count || s.items?.length || 0 }} 集</span>
+          </div>
+          <p class="muted">{{ s.description }}</p>
+          <div v-if="s.items?.length" class="pf-ui-series-list">
+            <button v-for="(v, idx) in s.items" :key="v.video_id" type="button" class="pf-ui-series-row" @click="emit('open-workbench', v)">
+              <span class="pf-badge pf-badge--neutral pf-tabular">P{{ idx + 1 }}</span>
+              <span class="pf-ui-series-row__name">{{ v.title }}</span>
+              <time class="muted pf-tabular">{{ formatDuration(v.duration_ms || 0) }}</time>
+            </button>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 我的收藏 / 我的点赞 -->
+    <section v-else-if="space && (activeTab === 'favorites' || activeTab === 'likes')" class="pf-ui-space__videos" :data-space-list="activeTab">
+      <h2>{{ activeTab === 'favorites' ? '我收藏的课程' : '我点赞的课程' }}</h2>
+      <div v-if="!(activeTab === 'favorites' ? selfFavorites : selfLikes).length" class="panel muted">
+        暂无{{ activeTab === 'favorites' ? '收藏' : '点赞' }}记录。
+      </div>
+      <div v-else class="pf-ui-video-grid">
+        <article
+          v-for="video in (activeTab === 'favorites' ? selfFavorites : selfLikes)"
+          :key="video.video_id"
+          class="pf-ui-card"
+          @click="emit('open-workbench', video)"
+        >
+          <div class="pf-ui-card__cover">
+            <img v-if="video.cover_url" :src="video.cover_url" :alt="video.title" loading="lazy" />
+            <div v-else class="pf-ui-card__cover-fallback"><Icon name="video" :size="28" /><span>{{ video.channel_name || '精选课程' }}</span></div>
+            <div class="pf-ui-card__overlay">
+              <span class="pf-ui-card__stat"><Icon name="play" :size="12" />{{ formatCount(video.play_count || 0) }}</span>
+              <span class="pf-ui-card__dur pf-tabular">{{ formatDuration(video.duration_ms || 0) }}</span>
+            </div>
+          </div>
+          <div class="pf-ui-card__info">
+            <h3 class="pf-ui-card__title">{{ video.title }}</h3>
+            <div class="pf-ui-card__meta"><span>{{ video.author_name || '学习社区' }}</span></div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 我的关注 -->
+    <section v-else-if="space && activeTab === 'following'" class="pf-ui-space__videos" data-space-following>
+      <h2>我关注的 UP 主</h2>
+      <div v-if="!selfFollowing.length" class="panel muted">暂未关注任何创作者。</div>
+      <div v-else class="pf-following-grid">
+        <button
+          v-for="u in selfFollowing"
+          :key="u.user_id"
+          type="button"
+          class="panel panel-compact pf-following-card"
+          @click="emit('open-space', u.user_id)"
+        >
+          <span class="pf-ui-up-card__avatar">{{ String(u.username || 'U')[0].toUpperCase() }}</span>
+          <div class="pf-following-card__meta">
+            <strong>{{ u.username }}</strong>
+            <small class="muted pf-tabular">{{ u.public_video_count || 0 }} 投稿 · {{ formatCount(u.follower_count || 0) }} 粉丝</small>
+          </div>
+        </button>
+      </div>
+    </section>
+
+    <!-- 投稿 / 热门 -->
     <section v-else-if="space" class="pf-ui-space__videos">
       <header class="pf-ui-section-head">
         <h2>{{ activeTab === 'popular' ? '最热公开投稿' : 'TA 的公开投稿' }}</h2>

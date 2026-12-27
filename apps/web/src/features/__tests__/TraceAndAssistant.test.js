@@ -506,10 +506,10 @@ describe('CommunityHub', () => {
     expect(document.querySelector('[data-card-comment-count="demo-video-raft"]').textContent).toContain('3');
     expect(document.querySelector('[data-comment-total]').textContent).toBe('3');
 
-    // Filter to system-design channel
+    // Filter to system-design channel (4 demo courses in S13)
     document.querySelector('[data-channel-slug="system-design"]').click();
     await settle();
-    expect(document.querySelectorAll('[data-community-video]')).toHaveLength(3);
+    expect(document.querySelectorAll('[data-community-video]')).toHaveLength(4);
 
     // Toggle LIKE reaction
     const likeBtn = document.querySelector('[data-like-btn="demo-video-raft"]');

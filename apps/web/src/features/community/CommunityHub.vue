@@ -4,7 +4,7 @@ import Icon from '../../Icon.vue';
 import CommentThread from './CommentThread.vue';
 import {formatCount, formatDuration, formatStamp} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
-import {createDemoState} from '../demo/demoData.js';
+import {getSharedDemoState} from '../demo/demoData.js';
 import {BANNER_DARK, BANNER_LIGHT} from '../demo/demoCovers.js';
 
 const props = defineProps({
@@ -25,8 +25,9 @@ const emit = defineEmits([
   'feed-scope-change',
 ]);
 
-const demoState = createDemoState();
+const demoState = getSharedDemoState();
 const channels = ref([]);
+const hotSearches = ref([]);
 const activeChannel = ref('');
 const feedScope = ref(props.initialFeedScope === 'following' ? 'following' : 'all'); // 'all' | 'following'
 const sortBy = ref('latest'); // 'latest' | 'hot' | 'plays' | 'danmu'
@@ -108,11 +109,11 @@ const showHeroMosaic = computed(() =>
   && !activeChannel.value
   && !searchQuery.value.trim()
   && feedScope.value === 'all'
-  && videos.value.length >= 6,
+  && videos.value.length >= 10,
 );
 
-const heroSideVideos = computed(() => (showHeroMosaic.value ? videos.value.slice(0, 6) : []));
-const discoveryVideos = computed(() => (showHeroMosaic.value ? videos.value.slice(6) : videos.value));
+const heroSideVideos = computed(() => (showHeroMosaic.value ? videos.value.slice(4, 10) : []));
+const discoveryVideos = computed(() => (showHeroMosaic.value ? videos.value.slice(10) : videos.value));
 
 const immersiveVideo = computed(() => {
   if (!videos.value.length) return null;
@@ -280,14 +281,26 @@ async function loadTrending() {
       .sort((a, b) => ((Number(b.play_count) || 0) + (Number(b.danmu_count) || 0) * 3)
         - ((Number(a.play_count) || 0) + (Number(a.danmu_count) || 0) * 3))
       .slice(0, 6);
+    hotSearches.value = Array.isArray(demoState.hotSearches) ? demoState.hotSearches.slice(0, 6) : [];
     return;
   }
   try {
-    const res = await apiJson('/community/trending?limit=8', { token: props.token });
-    trendingVideos.value = Array.isArray(res?.items) ? res.items : [];
+    const [trendRes, hotRes] = await Promise.all([
+      apiJson('/community/trending?limit=8', { token: props.token }),
+      apiJson('/search/trending?limit=6', { token: props.token }).catch(() => null),
+    ]);
+    trendingVideos.value = Array.isArray(trendRes?.items) ? trendRes.items : [];
+    hotSearches.value = Array.isArray(hotRes?.items) ? hotRes.items : [];
   } catch {
     trendingVideos.value = [];
   }
+}
+
+function applyHotSearch(term) {
+  const clean = String(term || '').trim();
+  if (!clean) return;
+  searchQuery.value = clean;
+  void loadFeed(false);
 }
 
 async function loadChannels() {
@@ -366,7 +379,12 @@ async function loadFeed(append = false) {
     const page = await apiJson(`/community/feed${qs}`, { token: props.token });
     if (request !== feedRequest) return;
     const incoming = Array.isArray(page?.items) ? page.items : [];
-    videos.value = append ? [...videos.value, ...incoming] : incoming;
+    if (append) {
+      const seenIds = new Set(videos.value.map(v => v.video_id));
+      videos.value = [...videos.value, ...incoming.filter(v => v?.video_id && !seenIds.has(v.video_id))];
+    } else {
+      videos.value = incoming;
+    }
 
     const nextLiked = append ? new Set(likedIds.value) : new Set();
     const nextFav = append ? new Set(favoritedIds.value) : new Set();
@@ -380,8 +398,8 @@ async function loadFeed(append = false) {
     favoritedIds.value = nextFav;
     followedAuthors.value = nextFollow;
 
-    hasMore.value = Boolean(page?.has_more);
-    nextCursor.value = page?.has_more && page?.next_before_created_at && page?.next_before_id
+    hasMore.value = sortBy.value === 'latest' && Boolean(page?.has_more);
+    nextCursor.value = hasMore.value && page?.next_before_created_at && page?.next_before_id
       ? { createdAt: page.next_before_created_at, id: page.next_before_id }
       : null;
     if (!selectedVideo.value && videos.value.length) {
@@ -416,8 +434,12 @@ function shuffleFeed() {
   if (videos.value.length <= 1) return;
   shuffleSpinning.value = true;
   setTimeout(() => { shuffleSpinning.value = false; }, 440);
-  const rotated = [...videos.value.slice(2), ...videos.value.slice(0, 2)];
-  videos.value = rotated;
+  const copy = [...videos.value];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  videos.value = copy;
   heroIndex.value = 0;
 }
 
@@ -507,6 +529,8 @@ async function toggleReaction(video, kind) {
     else next.add(video.video_id);
     setRef.value = next;
     video[field] = Math.max(0, (Number(video[field]) || 0) + (active ? -1 : 1));
+    if (kind === 'LIKE') video.liked = !active;
+    if (kind === 'FAVORITE') video.favorited = !active;
     return;
   }
   if (!props.token) {
@@ -816,6 +840,19 @@ onBeforeUnmount(() => {
           <Icon name="layers" :size="14" /><span>创作中心</span>
         </button>
       </div>
+      <div v-if="hotSearches.length" class="pf-ui-hot-bar" aria-label="热门技术搜索" data-community-hot-bar>
+        <span class="pf-ui-hot-bar__label"><Icon name="flame" :size="13" />热搜</span>
+        <button
+          v-for="item in hotSearches"
+          :key="item.query"
+          type="button"
+          class="pf-ui-hot-pill"
+          :class="{ 'is-active': searchQuery.trim() === item.query }"
+          @click="applyHotSearch(item.query)"
+        >
+          {{ item.query }}
+        </button>
+      </div>
     </div>
 
     <!-- 3. 推荐控制行：标题 + 排序 + 换一换 + 网格/沉浸视图切换 -->
@@ -940,7 +977,26 @@ onBeforeUnmount(() => {
                 </button>
                 <button
                   type="button"
+                  class="pf-hero-ghost-btn pf-tabular"
+                  :class="{ 'is-active': likedIds.has(heroVideo.video_id) }"
+                  :data-like-btn="heroVideo.video_id"
+                  @click.stop="toggleReaction(heroVideo, 'LIKE')"
+                >
+                  <Icon name="heart" :size="13" />{{ heroVideo.like_count || 0 }}
+                </button>
+                <button
+                  type="button"
+                  class="pf-hero-ghost-btn pf-tabular"
+                  :class="{ 'is-active': favoritedIds.has(heroVideo.video_id) }"
+                  :data-fav-btn="heroVideo.video_id"
+                  @click.stop="toggleReaction(heroVideo, 'FAVORITE')"
+                >
+                  <Icon name="bookmark" :size="13" />{{ heroVideo.favorite_count || 0 }}
+                </button>
+                <button
+                  type="button"
                   class="pf-hero-ghost-btn"
+                  :data-card-comment-count="heroVideo.video_id"
                   @click.stop="openVideo(heroVideo); scrollToComments()"
                 >
                   <Icon name="message" :size="13" />讨论 ({{ formatCount(heroVideo.comment_count || 0) }})
@@ -999,9 +1055,9 @@ onBeforeUnmount(() => {
               </div>
 
               <div v-if="hoveredPreview[video.video_id]" class="pf-comm-card__preview" aria-hidden="true">
-                <span v-if="hoveredPreview[video.video_id].chapter" class="pf-comm-card__preview-tip">
-                  <code class="pf-tabular">{{ formatStamp(hoveredPreview[video.video_id].chapter.start_ms || 0) }}</code>
-                  {{ hoveredPreview[video.video_id].chapter.title }}
+                <span class="pf-comm-card__preview-tip">
+                  <code class="pf-tabular">{{ formatStamp(hoveredPreview[video.video_id].targetMs || 0) }}</code>
+                  {{ hoveredPreview[video.video_id].chapter?.title || '拖动预览进度' }}
                 </span>
                 <div class="pf-comm-card__preview-rail">
                   <i :style="{ width: `${hoveredPreview[video.video_id].pct}%` }"></i>
@@ -1009,13 +1065,24 @@ onBeforeUnmount(() => {
                 </div>
               </div>
 
+              <button
+                type="button"
+                class="pf-ui-watchlater-btn"
+                :class="{ 'is-saved': favoritedIds.has(video.video_id) }"
+                :title="favoritedIds.has(video.video_id) ? '已加入收藏/稍后再看' : '加入稍后再看'"
+                aria-label="稍后再看"
+                @click.stop="toggleReaction(video, 'FAVORITE')"
+              >
+                <Icon :name="favoritedIds.has(video.video_id) ? 'check' : 'clock'" :size="13" />
+              </button>
+
               <span v-if="progressRatioFor(video) > 0" class="pf-comm-card__progress" aria-hidden="true">
                 <i :style="{ width: `${progressRatioFor(video)}%` }"></i>
               </span>
             </div>
 
             <div class="pf-ui-feed-card__body">
-              <button type="button" class="pf-comm-card__title" @click="openVideo(video)">{{ video.title }}</button>
+              <button type="button" class="pf-comm-card__title" @click="openWorkbench(video)">{{ video.title }}</button>
               <div class="pf-ui-feed-card__meta">
                 <button
                   type="button"
@@ -1027,7 +1094,7 @@ onBeforeUnmount(() => {
                   <span class="pf-author-name">{{ video.author_name || `创作者 #${video.owner_id}` }}</span>
                 </button>
                 <span v-if="video.created_at" class="pf-ui-feed-card__date pf-tabular">· {{ formatShortDate(video.created_at) }}</span>
-                <span class="pf-ui-feed-card__cnum pf-tabular" :data-card-comment-count="video.video_id">{{ formatCount(video.comment_count || 0) }}评</span>
+                <button type="button" class="pf-ui-feed-card__cnum pf-tabular" :data-card-comment-count="video.video_id" title="查看并参与本课讨论" @click.stop="openVideo(video); scrollToComments()">{{ formatCount(video.comment_count || 0) }}评</button>
               </div>
               <div class="pf-ui-feed-card__bar">
                 <button
@@ -1094,9 +1161,9 @@ onBeforeUnmount(() => {
             </div>
 
             <div v-if="hoveredPreview[video.video_id]" class="pf-comm-card__preview" aria-hidden="true">
-              <span v-if="hoveredPreview[video.video_id].chapter" class="pf-comm-card__preview-tip">
-                <code class="pf-tabular">{{ formatStamp(hoveredPreview[video.video_id].chapter.start_ms || 0) }}</code>
-                {{ hoveredPreview[video.video_id].chapter.title }}
+              <span class="pf-comm-card__preview-tip">
+                <code class="pf-tabular">{{ formatStamp(hoveredPreview[video.video_id].targetMs || 0) }}</code>
+                {{ hoveredPreview[video.video_id].chapter?.title || '拖动预览进度' }}
               </span>
               <div class="pf-comm-card__preview-rail">
                 <i :style="{ width: `${hoveredPreview[video.video_id].pct}%` }"></i>
@@ -1104,13 +1171,24 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
+            <button
+              type="button"
+              class="pf-ui-watchlater-btn"
+              :class="{ 'is-saved': favoritedIds.has(video.video_id) }"
+              :title="favoritedIds.has(video.video_id) ? '已加入收藏/稍后再看' : '加入稍后再看'"
+              aria-label="稍后再看"
+              @click.stop="toggleReaction(video, 'FAVORITE')"
+            >
+              <Icon :name="favoritedIds.has(video.video_id) ? 'check' : 'clock'" :size="13" />
+            </button>
+
             <span v-if="progressRatioFor(video) > 0" class="pf-comm-card__progress" aria-hidden="true">
               <i :style="{ width: `${progressRatioFor(video)}%` }"></i>
             </span>
           </div>
 
           <div class="pf-ui-feed-card__body">
-            <button type="button" class="pf-comm-card__title" @click="openVideo(video)">{{ video.title }}</button>
+            <button type="button" class="pf-comm-card__title" @click="openWorkbench(video)">{{ video.title }}</button>
             <div class="pf-ui-feed-card__meta">
               <button
                 type="button"
@@ -1122,7 +1200,7 @@ onBeforeUnmount(() => {
                 <span class="pf-author-name">{{ video.author_name || `创作者 #${video.owner_id}` }}</span>
               </button>
               <span v-if="video.created_at" class="pf-ui-feed-card__date pf-tabular">· {{ formatShortDate(video.created_at) }}</span>
-              <span class="pf-ui-feed-card__cnum pf-tabular" :data-card-comment-count="video.video_id">{{ formatCount(video.comment_count || 0) }}评</span>
+              <button type="button" class="pf-ui-feed-card__cnum pf-tabular" :data-card-comment-count="video.video_id" title="查看并参与本课讨论" @click.stop="openVideo(video); scrollToComments()">{{ formatCount(video.comment_count || 0) }}评</button>
             </div>
             <div class="pf-ui-feed-card__bar">
               <button

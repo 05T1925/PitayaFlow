@@ -1,5 +1,5 @@
 <script setup>
-import {computed, onBeforeUnmount, onMounted, ref} from 'vue';
+import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
 import MemoryManagerPanel from './MemoryManagerPanel.vue';
 import {formatStamp} from '../../lib/format.js';
@@ -124,7 +124,7 @@ async function sendPrompt(text = promptText.value) {
     if (!props.demoMode && props.token) {
       const history = messages.value
         .filter(m => m.id !== 'welcome' && !m.isError)
-        .slice(-6)
+        .slice(-7, -1)
         .map(m => ({ role: m.role, content: m.text }));
       try {
         const res = await apiJson('/companion/chat', {
@@ -266,6 +266,10 @@ async function sendPrompt(text = promptText.value) {
     sending.value = false;
   }
 }
+
+watch(() => [props.activeVideoId, props.activeMediaId], () => {
+  activeSessionId.value = '';
+});
 
 onMounted(() => document.addEventListener('keydown', onKeydown));
 onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));

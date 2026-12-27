@@ -72,7 +72,7 @@ function savePrefs(partial){updatePrefs(partial);}
 function openSettings(){menuOpen.value=false;userMenuOpen.value=false;settingsOpen.value=true;}
 function closeSettings(){settingsOpen.value=false;nextTick(()=>settingsTrigger.value?.focus?.());}
 function onLocalCleared(count){reviewedIds.value=new Set();notice.value=`已清空 ${count} 项本机数据（仅本机浏览器）`;}
-function openTrace(attemptId){if(attemptId)go({name:'run',params:{attemptId}});}
+function openTrace(attemptId){if(attemptId)goTraces(attemptId);}
 function openDueCards(){
   menuOpen.value=false;userMenuOpen.value=false;
   void go({name:'videos',query:{due:'1'}});
@@ -137,7 +137,7 @@ async function toggleQuickPopover(kind){
   try{
     if(demoMode.value||!token.value){
       const mod=await import('./features/demo/demoData.js');
-      const state=mod.createDemoState();
+      const state=mod.getSharedDemoState();
       if(kind==='favorites'){
         quickFavItems.value=(state.videos||[]).filter(v=>v.favorited);
       }else{
@@ -162,7 +162,10 @@ async function toggleQuickPopover(kind){
 async function deleteQuickHistoryItem(videoId){
   if(!videoId)return;
   if(demoMode.value||!token.value){
-    quickHistoryItems.value=quickHistoryItems.value.filter(i=>i.video_id!==videoId);
+    const mod=await import('./features/demo/demoData.js');
+    const state=mod.getSharedDemoState();
+    state.history=(state.history||[]).filter(i=>i.video_id!==videoId);
+    quickHistoryItems.value=state.history;
     return;
   }
   try{
@@ -171,10 +174,14 @@ async function deleteQuickHistoryItem(videoId){
   }catch{/* ignore */}
 }
 async function clearQuickHistory(){
-  if(demoMode.value||!token.value){quickHistoryItems.value=[];return;}
+  quickHistoryItems.value=[];
+  if(demoMode.value||!token.value){
+    const mod=await import('./features/demo/demoData.js');
+    mod.getSharedDemoState().history=[];
+    return;
+  }
   try{
     await api('/community/history',{method:'DELETE'});
-    quickHistoryItems.value=[];
   }catch{/* ignore */}
 }
 function openQuickVideo(item){
@@ -193,13 +200,21 @@ function onCompanionSeek(ms){
   if(workbenchRef.value?.seekTo){workbenchRef.value.seekTo(target);return;}
   playerRef.value?.seek?.(target);
 }
-function onAssistantOpenVideo(payload){
+async function onAssistantOpenVideo(payload){
   if(!payload?.videoId){goHome();return;}
+  let meta;
+  if(demoMode.value||!token.value){
+    const mod=await import('./features/demo/demoData.js');
+    meta=(mod.getSharedDemoState().videos||[]).find(v=>v.video_id===payload.videoId)||null;
+  }else{
+    try{meta=await api(`/videos/${encodeURIComponent(payload.videoId)}`);}catch{meta=null;}
+  }
   openVideoInWorkbench({
+    ...(meta||{}),
     video_id:payload.videoId,
-    title:payload.title||payload.videoId,
-    source_version:1,
-    duration_ms:600_000,
+    title:meta?.title||payload.title||payload.videoId,
+    source_version:Number(meta?.source_version||payload.sourceVersion)||1,
+    duration_ms:Number(meta?.duration_ms||payload.durationMs)||600_000,
     resume_ms:Number(payload.startMs)||0,
     status:'PUBLISHED',
   });
@@ -237,8 +252,9 @@ function markReviewed(mediaId){
 }
 const playedMs=ref(0),playerRef=ref(null),reviewRef=ref(null);
 const workbenchVideo=ref(null),workbenchContext=ref({title:'',videoId:'',sourceVersion:1});
-const isWorkbench=computed(()=>route.value.name==='workbench');
-const isWorkbenchSession=computed(()=>isWorkbench.value&&Boolean(route.value.params?.mediaId)&&!demoMode.value&&Boolean(token.value));
+const isWorkbench=computed(()=>route.value.name==='workbench'||route.value.name==='watch');
+const isWatchRoute=computed(()=>route.value.name==='watch');
+const isWorkbenchSession=computed(()=>route.value.name==='workbench'&&Boolean(route.value.params?.mediaId)&&!demoMode.value&&Boolean(token.value));
 const isRun=computed(()=>route.value.name==='run');
 const isVideos=computed(()=>route.value.name==='videos');
 const isCommunity=computed(()=>route.value.name==='community');
@@ -248,7 +264,7 @@ const isAssistant=computed(()=>route.value.name==='assistant');
 const isTraces=computed(()=>route.value.name==='traces');
 const tracesAttemptParam=computed(()=>route.value.params?.attemptId||query.value?.attempt||'');
 const hasAccess=computed(()=>Boolean(token.value)||demoMode.value);
-const showDualPaneWorkbench=computed(()=>isWorkbench.value&&!isWorkbenchSession.value&&(demoMode.value||workbenchMode.value==='dual'||Boolean(workbenchVideo.value)));
+const showDualPaneWorkbench=computed(()=>isWatchRoute.value||(isWorkbench.value&&!isWorkbenchSession.value&&(demoMode.value||workbenchMode.value==='dual'||Boolean(workbenchVideo.value))));
 const companionTitle=computed(()=>isWorkbenchSession.value?selected.value?.filename||'':isWorkbench.value?workbenchContext.value.title:'');
 const companionVideoId=computed(()=>isWorkbench.value&&!isWorkbenchSession.value?workbenchContext.value.videoId:'');
 const companionSourceVersion=computed(()=>companionVideoId.value?workbenchContext.value.sourceVersion:1);
@@ -409,6 +425,9 @@ function openVideoInWorkbench(video){
       videoId:video.video_id||'',
       sourceVersion:Number(video.source_version)||1,
     };
+    const tSec=Math.floor((Number(video.resume_ms)||0)/1000);
+    goView('watch',{params:{videoId:video.video_id},query:tSec>0?{t:String(tSec)}:{}});
+    return;
   }
   goView('workbench');
 }
@@ -691,15 +710,41 @@ async function syncRoute(target=route.value){
     globalSearchInput.value=query.value.q;
     communitySearchQuery.value=query.value.q;
   }
+  if(target.name==='watch'&&target.params?.videoId){
+    const vid=target.params.videoId;
+    const tSec=Number(query.value?.t);
+    const resumeMs=Number.isFinite(tSec)&&tSec>0?tSec*1000:0;
+    if(!workbenchVideo.value||workbenchVideo.value.video_id!==vid){
+      if(demoMode.value||!token.value){
+        const mod=await import('./features/demo/demoData.js');
+        const found=(mod.getSharedDemoState().videos||[]).find(v=>v.video_id===vid);
+        if(found){
+          workbenchVideo.value={...found,resume_ms:resumeMs||found.resume_ms||0};
+          workbenchMode.value='dual';
+        }
+      }else{
+        try{
+          const loaded=await api(`/videos/${encodeURIComponent(vid)}`);
+          if(loaded){
+            workbenchVideo.value={...loaded,video_id:loaded.video_id||vid,status:loaded.status||'PUBLISHED',resume_ms:resumeMs};
+            workbenchMode.value='dual';
+          }
+        }catch{
+          workbenchVideo.value={video_id:vid,title:vid,source_version:1,duration_ms:600_000,status:'PUBLISHED',resume_ms:resumeMs};
+          workbenchMode.value='dual';
+        }
+      }
+    }
+  }
   if(demoMode.value){
-    if(!['community','workbench','creator','space','assistant','traces'].includes(target.name)){
+    if(!['community','workbench','watch','creator','space','assistant','traces'].includes(target.name)){
       await go({name:'community'},{replace:true});
     }
     return;
   }
-  // 发现广场与 UP主个人空间支持未登录匿名浏览；私有工作台、创作中心、个人助手与追踪台需登录。
+  // 发现广场、课程播放与 UP主个人空间支持未登录匿名浏览；私有工作台、创作中心、个人助手与追踪台需登录。
   if(!token.value){
-    if(['community','space','login'].includes(target.name)){
+    if(['community','space','login','watch'].includes(target.name)){
       if(target.name==='login')void loadAuthConfig();
       return;
     }
@@ -710,7 +755,7 @@ async function syncRoute(target=route.value){
   }
   if(target.name==='login'){await go({name:'workbench'},{replace:true});return;}
   denied.value=false;missing.value=false;
-  if(['community','videos','run','creator','space','assistant','traces'].includes(target.name)){return;}
+  if(['community','videos','run','creator','space','assistant','traces','watch'].includes(target.name)){return;}
   if(target.name==='workbench'){
     if(!mediaLoaded.value)await loadMedia();
     if(target.params?.mediaId){
@@ -793,6 +838,9 @@ onBeforeUnmount(()=>{
           <a class="nav-link" :class="{active:isWorkbench}" href="/workbench" @click.prevent="goWorkbench">工作台</a>
           <a v-if="!demoMode" class="nav-link" :class="{active:isVideos}" href="/videos" @click.prevent="goVideos">课程</a>
           <a class="nav-link" :class="{active:isCreator}" href="/creator" @click.prevent="goCreator('watch')">创作中心</a>
+          <a v-if="hasAccess" class="nav-link pf-ui-mobile-only-nav" :class="{active:isAssistant}" href="/assistant" @click.prevent="goAssistant">个人助手</a>
+          <a v-if="hasAccess" class="nav-link pf-ui-mobile-only-nav" :class="{active:isTraces}" href="/traces" @click.prevent="goTraces('')">运行追踪</a>
+          <a v-if="hasAccess" class="nav-link pf-ui-mobile-only-nav" href="#settings" @click.prevent="openSettings">外观与模型设置</a>
         </nav>
       </div>
 
@@ -1127,8 +1175,10 @@ onBeforeUnmount(()=>{
       :user-id="route.params.userId"
       :token="token"
       :demo-mode="demoMode"
+      :current-user="currentUser"
       :resolved-theme="resolvedTheme"
       @open-workbench="openVideoInWorkbench"
+      @open-space="openSpace"
       @back="goHome"
     />
 
@@ -1141,6 +1191,7 @@ onBeforeUnmount(()=>{
       :initial-tab="creatorTab"
       :initial-attempt-id="traceAttempt"
       @open-workbench="openVideoInWorkbench"
+      @open-assistant="goAssistant"
       @tab-change="tab=>go({name:'creator',query:{tab}},{replace:true})"
     />
 
@@ -1321,7 +1372,7 @@ onBeforeUnmount(()=>{
     </template>
 
     <CompanionAssistant
-      v-if="hasAccess && !isAssistant"
+      v-if="hasAccess && !isAssistant && !(showDualPaneWorkbench && Boolean(companionVideoId))"
       ref="companionRef"
       :key="'CompanionAssistant-' + demoMode"
       :token="token"

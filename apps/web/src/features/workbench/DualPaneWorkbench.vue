@@ -18,7 +18,8 @@ import {isQuestionDanmu, useDanmuStream} from '../community/useDanmuStream.js';
 import {questionStatusLabel} from '../../lib/answer-status.js';
 import {readPracticeDrafts, writePracticeDrafts} from '../../lib/practice-drafts.js';
 import CourseStudy from './CourseStudy.vue';
-import {DEMO_INTERVIEW_SESSION, DEMO_VIDEOS} from '../demo/demoData.js';
+import {DEMO_INTERVIEW_SESSION, DEMO_SERIES, getSharedDemoState} from '../demo/demoData.js';
+import {read as readPrefs, update as updatePrefs} from '../../lib/prefs.js';
 
 const props = defineProps({
   token: { type: String, default: '' },
@@ -65,9 +66,12 @@ const danmuStream = useDanmuStream();
 const danmuQuestionsOnly = ref(false);
 const selectedSourceId = ref('');
 const activeTab = ref('report'); // 'report' | 'danmu' | 'evidence' | 'import'
+const initialPrefs = readPrefs();
 const currentMs = ref(12_000);
 const playing = ref(false);
-const muted = ref(false);
+const volume = ref(initialPrefs.volume ?? 0.8);
+const muted = ref(Boolean(initialPrefs.muted));
+const bufferedPct = ref(0);
 const widescreen = ref(false);
 const shareCopied = ref(false);
 const courseLiked = ref(false);
@@ -78,6 +82,12 @@ const courseFavoriteCount = ref(0);
 const reactionBusy = ref(false);
 const followBusy = ref(false);
 const remoteRelatedVideos = ref([]);
+const remoteSeries = ref(null);
+const seriesDrawerOpen = ref(true);
+const dockedChatOpen = ref(false);
+const dockedInput = ref('');
+const dockedSending = ref(false);
+const dockedMessages = ref([]);
 const showHotkeyModal = ref(false);
 const danmuDrawerOpen = ref(false);
 const stageCardRef = ref(null);
@@ -110,6 +120,43 @@ const danmuSparklinePoints = computed(() => {
 function toggleMute() {
   muted.value = !muted.value;
   if (mediaEl.value) mediaEl.value.muted = muted.value;
+  updatePrefs({ muted: muted.value });
+}
+
+function setVolumeLevel(next) {
+  const clamped = Math.max(0, Math.min(1, Number(next)));
+  volume.value = Number(clamped.toFixed(2));
+  muted.value = volume.value === 0;
+  if (mediaEl.value) {
+    mediaEl.value.volume = volume.value;
+    mediaEl.value.muted = muted.value;
+  }
+  updatePrefs({ volume: volume.value, muted: muted.value });
+}
+
+function onMediaProgress(event) {
+  const el = event?.target;
+  if (!el || !el.duration || !el.buffered?.length) return;
+  try {
+    const end = el.buffered.end(el.buffered.length - 1);
+    bufferedPct.value = Math.min(100, Math.max(0, Math.round((end / el.duration) * 100)));
+  } catch {
+    // ignore buffered range error
+  }
+}
+
+async function togglePictureInPicture() {
+  const el = mediaEl.value;
+  if (!el || typeof document === 'undefined' || !document.pictureInPictureEnabled) return;
+  try {
+    if (document.pictureInPictureElement) {
+      await document.exitPictureInPicture();
+    } else if (typeof el.requestPictureInPicture === 'function') {
+      await el.requestPictureInPicture();
+    }
+  } catch {
+    // ignore unsupported PiP
+  }
 }
 
 function toggleFullscreen() {
@@ -124,7 +171,10 @@ function toggleFullscreen() {
 
 async function copyShareLink() {
   try {
-    await navigator.clipboard?.writeText?.(window.location.href);
+    const url = new URL(window.location.href);
+    const sec = Math.floor((Number(currentMs.value) || 0) / 1000);
+    if (sec > 0) url.searchParams.set('t', String(sec));
+    await navigator.clipboard?.writeText?.(url.toString());
     shareCopied.value = true;
     setTimeout(() => { shareCopied.value = false; }, 1800);
   } catch {
@@ -138,12 +188,16 @@ async function toggleCourseReaction(kind) {
   const isLike = kind === 'LIKE';
   const current = isLike ? courseLiked.value : courseFavorited.value;
   if (!source.isReal || props.demoMode || !props.token) {
+    const shared = getSharedDemoState();
+    const demoItem = (shared.videos || []).find(v => v.video_id === source.id);
     if (isLike) {
       courseLiked.value = !current;
       courseLikeCount.value = Math.max(0, courseLikeCount.value + (current ? -1 : 1));
+      if (demoItem) { demoItem.liked = courseLiked.value; demoItem.like_count = courseLikeCount.value; }
     } else {
       courseFavorited.value = !current;
       courseFavoriteCount.value = Math.max(0, courseFavoriteCount.value + (current ? -1 : 1));
+      if (demoItem) { demoItem.favorited = courseFavorited.value; demoItem.favorite_count = courseFavoriteCount.value; }
     }
     return;
   }
@@ -228,6 +282,21 @@ function onPlayerHotkey(e) {
   } else if (e.key === 'ArrowLeft') {
     e.preventDefault();
     seekTo(Math.max(0, currentMs.value - 5000));
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    setVolumeLevel(volume.value + 0.1);
+  } else if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    setVolumeLevel(volume.value - 0.1);
+  } else if (e.key === ']') {
+    const idx = PLAYBACK_RATES.indexOf(playbackRate.value);
+    if (idx >= 0 && idx < PLAYBACK_RATES.length - 1) playbackRate.value = PLAYBACK_RATES[idx + 1];
+  } else if (e.key === '[') {
+    const idx = PLAYBACK_RATES.indexOf(playbackRate.value);
+    if (idx > 0) playbackRate.value = PLAYBACK_RATES[idx - 1];
+  } else if (e.key >= '0' && e.key <= '9') {
+    const pct = Number(e.key) / 10;
+    seekTo(Math.round((currentSource.value.duration_ms || 0) * pct));
   } else if (e.key === 'm' || e.key === 'M') {
     toggleMute();
   } else if (e.key === 'f' || e.key === 'F') {
@@ -444,7 +513,8 @@ const SOURCES = computed(() => {
   }
 
   // 体验模式或独立单元测试默认样本
-  if (props.selectedVideo?.video_id && !DEMO_VIDEOS.some(v => v.video_id === props.selectedVideo.video_id)) {
+  const sharedVideos = getSharedDemoState().videos || [];
+  if (props.selectedVideo?.video_id && !sharedVideos.some(v => v.video_id === props.selectedVideo.video_id)) {
     seen.add(props.selectedVideo.video_id);
     list.push(mapDemoVideoToSource(props.selectedVideo));
   }
@@ -468,7 +538,7 @@ const SOURCES = computed(() => {
       hasReview: true,
     });
   }
-  for (const video of DEMO_VIDEOS) {
+  for (const video of sharedVideos) {
     if (!seen.has(video.video_id)) {
       seen.add(video.video_id);
       list.push(mapDemoVideoToSource(video));
@@ -504,6 +574,103 @@ const relatedLocalCourses = computed(() => {
   const curId = currentSource.value?.id;
   return SOURCES.value.filter(s => s.kind === 'VIDEO' && s.id !== curId).slice(0, 6);
 });
+
+/** 当前课程所属多 P 合集（真实态来自 /community/videos/:id/series，体验态来自 DEMO_SERIES）。 */
+const activeSeries = computed(() => {
+  if (!isCourse.value) return null;
+  if (remoteSeries.value?.items?.length) return remoteSeries.value;
+  if (!currentSource.value?.isReal || props.demoMode) {
+    const curId = currentSource.value?.id;
+    const found = DEMO_SERIES.find(s => s.video_ids.includes(curId));
+    if (!found) return null;
+    const allVids = getSharedDemoState().videos || [];
+    const items = found.video_ids
+      .map((vid, idx) => {
+        const v = allVids.find(entry => entry.video_id === vid);
+        if (!v) return null;
+        return {
+          position: idx + 1,
+          video_id: v.video_id,
+          title: v.title,
+          duration_ms: v.duration_ms,
+          source_version: v.source_version,
+        };
+      })
+      .filter(Boolean);
+    return items.length > 1 ? { ...found, items } : null;
+  }
+  return null;
+});
+
+/** 私有面试波形条：按真实句段密度与说话角色动态生成 64 根可点击 Seek 的能量柱。 */
+const dynamicWaveformBars = computed(() => {
+  const segs = currentSource.value?.segments || [];
+  const duration = Math.max(1_000, Number(currentSource.value?.duration_ms) || 1_000);
+  const count = 64;
+  if (!segs.length) return PROGRESS_BARS.slice(0, count).map((h, i) => ({ height: h, ms: Math.round((i / count) * duration), role: 'ME' }));
+  return Array.from({ length: count }, (_, idx) => {
+    const ms = Math.round(((idx + 0.5) / count) * duration);
+    const matched = segs.find(s => ms >= (s.start_ms ?? s.startMs ?? 0) && ms <= (s.end_ms ?? s.endMs ?? 0));
+    if (!matched) return { height: 18, ms, role: 'SILENCE' };
+    const textLen = String(matched.text || '').length;
+    const seed = (idx * 37 + textLen * 13) % 42;
+    const height = Math.min(96, Math.max(32, 34 + Math.min(36, Math.round(textLen / 3)) + (seed % 24)));
+    return { height, ms, role: matched.role || 'ME' };
+  });
+});
+
+async function sendDockedPrompt(explicitText = null) {
+  const clean = String(explicitText ?? dockedInput.value ?? '').trim();
+  if (!clean || dockedSending.value) return;
+  dockedChatOpen.value = true;
+  dockedInput.value = '';
+  dockedMessages.value = [...dockedMessages.value, { id: `du-${Date.now()}`, role: 'user', text: clean }];
+  dockedSending.value = true;
+  try {
+    const src = currentSource.value;
+    if (!props.demoMode && props.token && src) {
+      const res = await apiJson('/companion/chat', {
+        token: props.token,
+        method: 'POST',
+        body: {
+          message: clean,
+          video_id: src.kind === 'VIDEO' ? src.id : null,
+          source_version: src.kind === 'VIDEO' ? src.source_version : null,
+          played_ms: currentMs.value,
+          history: dockedMessages.value.slice(-5, -1).map(m => ({ role: m.role, content: m.text })),
+          persist: true,
+        },
+      });
+      dockedMessages.value = [...dockedMessages.value, {
+        id: `da-${Date.now() + 1}`,
+        role: 'assistant',
+        text: String(res?.reply || '已检索当前课程上下文。'),
+        citations: Array.isArray(res?.citations) ? res.citations.slice(0, 2) : [],
+      }];
+      return;
+    }
+    const isDanmu = /弹幕|高能|讨论最多|几条/i.test(clean);
+    const ch = (src?.chapters || []).find(c => currentMs.value >= (c.start_ms || 0)) || src?.chapters?.[0];
+    const reply = isDanmu
+      ? `《${src?.title || '本课'}》累计装填 ${danmuStream.items.value.length || src?.danmu_count || 0} 条弹幕（观众观点，不代表原片事实）。高能讨论集中在 ${formatStamp(ch?.start_ms || currentMs.value)} 附近。`
+      : `已锚定 ${formatStamp(currentMs.value)}《${ch?.title || src?.title || '当前片段'}》：${ch?.summary || '建议按问题背景→核心机制→量化取舍三段口述复盘。'}`;
+    dockedMessages.value = [...dockedMessages.value, {
+      id: `da-${Date.now() + 1}`,
+      role: 'assistant',
+      text: reply,
+      citations: ch ? [{ start_ms: ch.start_ms || 0, text: ch.title }] : [],
+    }];
+  } catch (err) {
+    dockedMessages.value = [...dockedMessages.value, {
+      id: `de-${Date.now() + 1}`,
+      role: 'assistant',
+      text: `助手暂不可用：${String(err?.message || err)}`,
+      citations: [],
+    }];
+  } finally {
+    dockedSending.value = false;
+  }
+}
 
 const authorInitial = computed(() => {
   const name = String(currentSource.value?.author_name || 'UP').trim();
@@ -652,6 +819,8 @@ function onMetadata(event) {
   const duration = Math.round(event.target.duration * 1000);
   if (duration > 0 && Number.isFinite(duration)) snapshot.value.duration = duration;
   event.target.playbackRate = playbackRate.value;
+  event.target.volume = volume.value;
+  event.target.muted = muted.value;
   seekTo(currentMs.value);
 }
 
@@ -718,6 +887,9 @@ watch([sourceKey, () => props.token, () => props.transcript?.revision, refreshTi
   courseLikeCount.value = Number(source?.like_count) || 0;
   courseFavoriteCount.value = Number(source?.favorite_count) || 0;
   remoteRelatedVideos.value = [];
+  remoteSeries.value = null;
+  bufferedPct.value = 0;
+  dockedMessages.value = [];
   history.bind(source, props.token);
   emit('active-context', {
     title: source?.title || '',
@@ -755,6 +927,13 @@ watch([sourceKey, () => props.token, () => props.transcript?.revision, refreshTi
       .then(res => {
         if (!controller.signal.aborted && Array.isArray(res?.items)) {
           remoteRelatedVideos.value = res.items;
+        }
+      })
+      .catch(() => {});
+    void apiJson(`/community/videos/${encodeURIComponent(source.id)}/series`, { token: props.token })
+      .then(res => {
+        if (!controller.signal.aborted && res?.items?.length) {
+          remoteSeries.value = res;
         }
       })
       .catch(() => {});
@@ -837,6 +1016,7 @@ defineExpose({ seekTo });
             :live-queue="danmuStream.liveQueue.value"
             :current-ms="currentMs"
             :paused="!playing"
+            :playback-rate="playbackRate"
             :connection-status="danmuStream.status.value"
             :subscribers="danmuStream.subscribers.value"
             :token="token"
@@ -853,7 +1033,10 @@ defineExpose({ seekTo });
                   :src="currentSource.playbackUrl"
                   preload="metadata"
                   crossorigin="anonymous"
+                  @click="togglePlay"
+                  @dblclick="toggleFullscreen"
                   @loadedmetadata="onMetadata"
+                  @progress="onMediaProgress"
                   @timeupdate="onMediaTimeUpdate"
                   @play="playing = true"
                   @pause="onPause"
@@ -893,6 +1076,7 @@ defineExpose({ seekTo });
                   <Icon :name="playing ? 'pause' : 'play'" :size="15" />{{ playing ? '暂停' : currentSource.isReal ? '播放' : '模拟播放' }}
                 </button>
                 <div class="pf-scrubber-wrap">
+                  <span v-if="bufferedPct > 0" class="pf-ui-buffered-bar" :style="{ width: `${bufferedPct}%` }" aria-hidden="true"></span>
                   <svg
                     v-if="danmuSparklinePoints"
                     class="pf-ui-energy-bar"
@@ -922,8 +1106,23 @@ defineExpose({ seekTo });
                 <select v-model.number="playbackRate" class="pf-rate-select pf-tabular" aria-label="播放倍速">
                   <option v-for="rate in PLAYBACK_RATES" :key="rate" :value="rate">{{ rate.toFixed(rate % 1 === 0 ? 1 : 2) }}x</option>
                 </select>
-                <button type="button" class="btn btn-ghost btn-sm pf-ui-player-icon-btn" :aria-label="muted ? '取消静音' : '静音'" title="静音 (M)" @click="toggleMute">
-                  <Icon :name="muted ? 'volume-mute' : 'volume'" :size="15" />
+                <div class="pf-ui-volume-wrap">
+                  <button type="button" class="btn btn-ghost btn-sm pf-ui-player-icon-btn" :aria-label="muted ? '取消静音' : '静音'" title="静音 (M)" @click="toggleMute">
+                    <Icon :name="muted ? 'volume-mute' : 'volume'" :size="15" />
+                  </button>
+                  <input
+                    type="range"
+                    class="pf-ui-volume-slider"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    :value="muted ? 0 : volume"
+                    aria-label="音量"
+                    @input="setVolumeLevel($event.target.value)"
+                  />
+                </div>
+                <button v-if="currentSource.playbackUrl && currentSource.mediaKind === 'MP4'" type="button" class="btn btn-ghost btn-sm pf-ui-player-icon-btn" aria-label="画中画" title="画中画" @click="togglePictureInPicture">
+                  <Icon name="layers" :size="14" />
                 </button>
                 <button type="button" class="btn btn-ghost btn-sm pf-ui-player-icon-btn" :class="{ 'is-active': widescreen }" :aria-label="widescreen ? '退出宽屏' : '宽屏模式'" title="宽屏模式 (T)" data-workbench-widescreen @click="widescreen = !widescreen">
                   <Icon name="columns" :size="15" />
@@ -1086,16 +1285,80 @@ defineExpose({ seekTo });
           <div class="pf-ui-docked-assistant__head">
             <span class="pf-ui-docked-assistant__title"><Icon name="sparkle" :size="15" />个人助手</span>
             <span class="pf-ui-docked-assistant__time pf-tabular">{{ formatStamp(currentMs) }}</span>
-            <button type="button" class="pf-ui-docked-assistant__open" aria-label="打开个人助手" @click="emit('open-assistant', '')">↗</button>
+            <button type="button" class="pf-ui-docked-assistant__open" :title="dockedChatOpen ? '收起内嵌对话' : '原地展开对话'" @click="dockedChatOpen = !dockedChatOpen">
+              {{ dockedChatOpen ? '−' : '+' }}
+            </button>
+            <button type="button" class="pf-ui-docked-assistant__open" aria-label="打开全页个人助手" title="打开全页助手" @click="emit('open-assistant', '')">↗</button>
           </div>
-          <p class="muted pf-ui-docked-assistant__sub">已自动锁定当前课程与播放时间锚点，点击一键提问或核查弹幕统计：</p>
+          <p class="muted pf-ui-docked-assistant__sub">已自动锁定当前课程与播放时间锚点，点击一键提问或直接在下方对话：</p>
           <div class="pf-ui-docked-assistant__prompts">
-            <button type="button" class="pf-ui-docked-prompt" @click="emit('open-assistant', '这个视频弹幕有多少条，哪一段讨论最多？')">
+            <button type="button" class="pf-ui-docked-prompt" @click="emit('open-assistant', '这个视频弹幕有多少条，哪一段讨论最多？'); sendDockedPrompt('这个视频弹幕有多少条，哪一段讨论最多？')">
               查本视频弹幕高能区
             </button>
-            <button type="button" class="pf-ui-docked-prompt" @click="emit('open-assistant', '把当前片段整理成 60 秒面试口播复习卡')">
+            <button type="button" class="pf-ui-docked-prompt" @click="emit('open-assistant', '把当前片段整理成 60 秒面试口播复习卡'); sendDockedPrompt('把当前片段整理成 60 秒面试口播复习卡')">
               生成 60 秒面试口播卡
             </button>
+          </div>
+          <div v-if="dockedChatOpen" class="pf-ui-docked-chat" data-docked-inline-chat>
+            <div v-if="dockedMessages.length" class="pf-ui-docked-chat__list">
+              <div v-for="m in dockedMessages" :key="m.id" class="pf-ui-docked-msg" :class="`is-${m.role}`">
+                <p>{{ m.text }}</p>
+                <div v-if="m.citations?.length" class="pf-ui-docked-cites">
+                  <button v-for="(c, idx) in m.citations" :key="idx" type="button" class="pf-time-pill pf-tabular" @click="seekTo(c.start_ms || 0)">
+                    {{ formatStamp(c.start_ms || 0) }} {{ String(c.text || '').slice(0, 14) }}
+                  </button>
+                </div>
+              </div>
+            </div>
+            <form class="pf-ui-docked-form" @submit.prevent="sendDockedPrompt()">
+              <input v-model="dockedInput" type="text" placeholder="针对当前时间点直接提问…" aria-label="内嵌伴随助手提问" />
+              <button type="submit" class="btn btn-primary btn-sm" :disabled="dockedSending || !dockedInput.trim()">
+                {{ dockedSending ? '…' : '发' }}
+              </button>
+            </form>
+          </div>
+        </section>
+
+        <!-- 课程多 P 合集 / 章节选集卡 -->
+        <section v-if="activeSeries || (currentSource.chapters && currentSource.chapters.length)" class="pf-ui-danmu-drawer" data-course-series-drawer>
+          <button
+            type="button"
+            class="pf-ui-danmu-drawer__summary"
+            :aria-expanded="seriesDrawerOpen ? 'true' : 'false'"
+            @click="seriesDrawerOpen = !seriesDrawerOpen"
+          >
+            <span>{{ activeSeries ? `合集选集（${activeSeries.items.length}P）` : `课程章节大纲（${currentSource.chapters.length} 节）` }}</span>
+            <small class="muted">{{ seriesDrawerOpen ? '收起' : '展开' }}</small>
+          </button>
+          <div v-if="seriesDrawerOpen" class="pf-ui-series-list">
+            <template v-if="activeSeries">
+              <p class="pf-ui-series-title muted">{{ activeSeries.title }}</p>
+              <button
+                v-for="ep in activeSeries.items"
+                :key="ep.video_id"
+                type="button"
+                class="pf-ui-series-row"
+                :class="{ 'is-active': ep.video_id === currentSource.id }"
+                @click="selectRelatedVideo(ep)"
+              >
+                <span class="pf-badge pf-badge--neutral pf-tabular">P{{ ep.position }}</span>
+                <span class="pf-ui-series-row__name">{{ ep.title }}</span>
+                <time class="muted pf-tabular">{{ formatDuration(ep.duration_ms || 0) }}</time>
+              </button>
+            </template>
+            <template v-else>
+              <button
+                v-for="ch in currentSource.chapters"
+                :key="ch.id"
+                type="button"
+                class="pf-ui-series-row"
+                :class="{ 'is-active': currentMs >= (ch.start_ms || 0) && currentMs < (ch.end_ms || Infinity) }"
+                @click="seekTo(ch.start_ms || 0)"
+              >
+                <time class="pf-time-pill pf-tabular">{{ formatStamp(ch.start_ms || 0) }}</time>
+                <span class="pf-ui-series-row__name">{{ ch.title }}</span>
+              </button>
+            </template>
           </div>
         </section>
 
@@ -1193,14 +1456,18 @@ defineExpose({ seekTo });
                 @error="playbackError = '媒体暂时不可用，请检查访问权限或重新打开素材。'"
               ></audio>
             </div>
-            <div v-if="!currentSource.playbackUrl || currentSource.mediaKind !== 'MP4'" class="pf-stage-wave" aria-hidden="true">
-              <span
-                v-for="(h, idx) in PROGRESS_BARS"
+            <div v-if="!currentSource.playbackUrl || currentSource.mediaKind !== 'MP4'" class="pf-stage-wave" role="group" aria-label="音频动态波形（点击定位）">
+              <button
+                v-for="(bar, idx) in dynamicWaveformBars"
                 :key="idx"
+                type="button"
                 class="pf-stage-wave__bar"
-                :class="{ 'is-passed': (idx / PROGRESS_BARS.length) * 100 <= progressPct }"
-                :style="{ height: `${h}%` }"
-              ></span>
+                :class="[`is-role-${String(bar.role || 'me').toLowerCase()}`, { 'is-passed': (idx / dynamicWaveformBars.length) * 100 <= progressPct }]"
+                :style="{ height: `${bar.height}%` }"
+                :title="`跳至 ${formatStamp(bar.ms)}`"
+                :aria-label="`跳至 ${formatStamp(bar.ms)}`"
+                @click="seekTo(bar.ms)"
+              ></button>
             </div>
           </div>
           <p v-if="playbackError || historyError" class="pf-playback-warning" role="status">{{ playbackError || historyError }}</p>
@@ -1517,12 +1784,14 @@ defineExpose({ seekTo });
         <div class="pf-ui-hotkey-grid">
           <div class="pf-ui-hotkey-row"><span>播放 / 暂停</span><kbd>Space</kbd></div>
           <div class="pf-ui-hotkey-row"><span>快进 / 后退 5s</span><kbd>← / →</kbd></div>
+          <div class="pf-ui-hotkey-row"><span>音量增减 10%</span><kbd>↑ / ↓</kbd></div>
+          <div class="pf-ui-hotkey-row"><span>切换播放倍速</span><kbd>[ / ]</kbd></div>
+          <div class="pf-ui-hotkey-row"><span>跳转至 0%–90%</span><kbd>0 – 9</kbd></div>
           <div class="pf-ui-hotkey-row"><span>宽屏切换</span><kbd>T</kbd></div>
           <div class="pf-ui-hotkey-row"><span>全屏切换</span><kbd>F</kbd></div>
           <div class="pf-ui-hotkey-row"><span>开关弹幕</span><kbd>D</kbd></div>
           <div class="pf-ui-hotkey-row"><span>静音切换</span><kbd>M</kbd></div>
           <div class="pf-ui-hotkey-row"><span>打开 / 关闭帮助</span><kbd>?</kbd></div>
-          <div class="pf-ui-hotkey-row"><span>关闭弹层</span><kbd>Esc</kbd></div>
         </div>
       </div>
     </div>

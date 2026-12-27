@@ -67,6 +67,7 @@ async function loadDemoTraces() {
 }
 
 const runs = ref([]);
+const scenarioFilter = ref('ALL'); // 'ALL' | 'COMPANION_CHAT' | 'INTERVIEW_REVIEW' | 'VIDEO_QA' | 'FAILED'
 const selectedAttemptId = ref('');
 const detail = ref(null);
 const health = ref(null);
@@ -80,6 +81,13 @@ const loadingList = ref(false);
 const loadingHealth = ref(false);
 const loadingDetail = ref(false);
 const errorText = ref('');
+
+const filteredRuns = computed(() => {
+  const f = scenarioFilter.value;
+  if (f === 'ALL') return runs.value;
+  if (f === 'FAILED') return runs.value.filter(r => r.status === 'FAILED' || (Number(r.error_count) || 0) > 0);
+  return runs.value.filter(r => r.scenario === f);
+});
 
 const nodes = computed(() => {
   const dagNodes = detail.value?.dag?.nodes;
@@ -298,18 +306,27 @@ async function onImportTraceFile(event) {
         // JSONL trace file
         const objs = lines.map(l => JSON.parse(l));
         const meta = objs.find(o => o.kind === 'meta') || {};
-        const spanObjs = objs.filter(o => o.kind !== 'meta').map((s, idx) => ({
-          node_id: `span-${s.seq || idx + 1}`,
-          parent_id: idx > 0 ? `span-${objs[idx]?.seq || idx}` : null,
-          seq: s.seq || idx + 1,
-          type: s.type || 'turn',
-          name: s.name || s.type || 'span',
-          at_ms: Number(s.at_ms) || 0,
-          duration_ms: Number(s.duration_ms) || 0,
-          status: s.status || 'ok',
-          error_code: s.error_code || null,
-          bytes: s.bytes ?? null,
-        }));
+        const rawSpans = objs.filter(o => o.kind !== 'meta');
+        const spanObjs = rawSpans.map((s, idx) => {
+          const seqNum = s.seq || idx + 1;
+          const parentId = s.parent_seq
+            ? `span-${s.parent_seq}`
+            : (idx > 0 ? `span-${rawSpans[idx - 1]?.seq || idx}` : null);
+          return {
+            node_id: `span-${seqNum}`,
+            parent_id: parentId,
+            seq: seqNum,
+            type: s.type || 'turn',
+            name: s.name || s.type || 'span',
+            at_ms: Number(s.at_ms) || 0,
+            duration_ms: Number(s.duration_ms) || 0,
+            status: s.status || 'ok',
+            error_code: s.error_code || null,
+            cache_state: s.cache_state || null,
+            hit_count: s.hit_count ?? null,
+            bytes: s.bytes ?? null,
+          };
+        });
         const totalMs = spanObjs.reduce((m, s) => Math.max(m, s.at_ms + s.duration_ms), 0);
         parsedDetail = {
           attempt_id: meta.attempt_id || `imported-${Date.now()}`,
@@ -465,14 +482,20 @@ onMounted(() => {
     </section>
 
     <div class="pf-trace-grid">
-      <!-- 左侧：运行列表 -->
+      <!-- 左侧：运行列表 + 场景/异常筛选 -->
       <aside class="panel panel-compact pf-trace-runs" aria-label="最近运行列表">
         <div class="panel-head">
-          <h3>最近运行（<span class="pf-tabular">{{ runs.length }}</span>）</h3>
+          <h3>最近运行（<span class="pf-tabular">{{ filteredRuns.length }}</span>）</h3>
         </div>
-        <p v-if="!runs.length && !loadingList" class="muted">暂无可查看的追踪记录。</p>
+        <div class="pf-trace-filters" role="group" aria-label="按场景筛选运行" data-trace-filters>
+          <button type="button" class="pf-chip-btn pf-chip-btn--compact" :class="{ 'is-active': scenarioFilter === 'ALL' }" @click="scenarioFilter = 'ALL'">全部</button>
+          <button type="button" class="pf-chip-btn pf-chip-btn--compact" :class="{ 'is-active': scenarioFilter === 'COMPANION_CHAT' }" @click="scenarioFilter = 'COMPANION_CHAT'">个人助手</button>
+          <button type="button" class="pf-chip-btn pf-chip-btn--compact" :class="{ 'is-active': scenarioFilter === 'INTERVIEW_REVIEW' }" @click="scenarioFilter = 'INTERVIEW_REVIEW'">面试复盘</button>
+          <button type="button" class="pf-chip-btn pf-chip-btn--compact" :class="{ 'is-active': scenarioFilter === 'FAILED' }" @click="scenarioFilter = 'FAILED'">异常</button>
+        </div>
+        <p v-if="!filteredRuns.length && !loadingList" class="muted">当前筛选下暂无追踪记录。</p>
         <ul v-else class="pf-run-list">
-          <li v-for="run in runs" :key="run.attempt_id">
+          <li v-for="run in filteredRuns" :key="run.attempt_id">
             <button
               type="button"
               class="pf-run-card"
@@ -584,8 +607,8 @@ onMounted(() => {
           @select="selectedNodeId = $event"
         />
 
-        <!-- 原始缩进树节点列表 -->
-        <ul v-if="!loadingDetail && nodes.length && viewMode === 'tree'" class="pf-dag-tree" :class="{ 'is-compact-below-dag': graphSubMode === 'dag' }" data-trace-tree>
+        <!-- 原始缩进树节点列表（仅在「原始节点」模式下显示） -->
+        <ul v-if="!loadingDetail && nodes.length && viewMode === 'tree' && graphSubMode === 'raw'" class="pf-dag-tree" data-trace-tree>
           <li
             v-for="node in treeNodes"
             :key="node.node_id"
@@ -594,7 +617,7 @@ onMounted(() => {
             <button
               type="button"
               class="pf-span-node"
-              :class="{ 'is-selected': selectedNode?.node_id === node.node_id, 'is-error': node.status === 'error' }"
+              :class="{ 'is-selected': selectedNode?.node_id === node.node_id, 'is-error': node.status === 'error', 'is-skipped': node.status === 'skipped' }"
               :data-trace-node="node.node_id"
               @click="selectedNodeId = node.node_id"
             >
@@ -603,18 +626,18 @@ onMounted(() => {
                 {{ node.type }}
               </span>
               <strong class="pf-span-node__name">{{ node.name }}</strong>
-              <span class="pf-span-node__dur pf-tabular">{{ node.duration_ms ?? 0 }} ms</span>
-              <span class="pf-badge" :class="node.status === 'error' ? 'pf-badge--conflict' : 'pf-badge--ok'">
+              <span class="pf-span-node__dur pf-tabular">{{ node.status === 'skipped' ? '未执行' : `${node.duration_ms ?? 0} ms` }}</span>
+              <span class="pf-badge" :class="node.status === 'error' ? 'pf-badge--conflict' : (node.status === 'skipped' ? 'pf-badge--neutral' : 'pf-badge--ok')">
                 {{ node.error_code || node.status }}
               </span>
             </button>
           </li>
         </ul>
 
-        <!-- 同步甘特执行时间线（带 0ms / mid / total 标尺） -->
-        <div v-if="!loadingDetail && nodes.length && viewMode === 'timeline'" class="pf-gantt-wrap" data-trace-timeline>
+        <!-- 同步甘特执行时间线：默认在 DAG 执行图下方同屏双向高亮联动，也在「时间轴」视图全展开 -->
+        <div v-if="!loadingDetail && nodes.length && (viewMode === 'timeline' || (viewMode === 'tree' && graphSubMode === 'dag'))" class="pf-gantt-wrap" data-trace-timeline>
           <div class="pf-gantt-ruler pf-tabular">
-            <span>执行时间线</span>
+            <span>执行时间线（与上方 DAG 双向联动）</span>
             <div class="pf-gantt-ruler__ticks">
               <span>{{ timelineRuler.start }}</span>
               <span>{{ timelineRuler.mid }}</span>
@@ -628,19 +651,20 @@ onMounted(() => {
               :key="node.node_id"
               type="button"
               class="pf-gantt-row"
-              :class="{ 'is-selected': selectedNode?.node_id === node.node_id, 'is-error': node.status === 'error' }"
+              :class="{ 'is-selected': selectedNode?.node_id === node.node_id, 'is-error': node.status === 'error', 'is-skipped': node.status === 'skipped' }"
               :data-trace-node="node.node_id"
               @click="selectedNodeId = node.node_id"
             >
               <span class="pf-gantt-label" :title="node.name">{{ node.name }}</span>
               <span class="pf-gantt-track">
                 <span
+                  v-if="node.status !== 'skipped'"
                   class="pf-gantt-bar"
                   :class="`is-${node.status === 'error' ? 'error' : node.type}`"
                   :style="timelineBarStyle(node)"
                 ></span>
               </span>
-              <span class="pf-gantt-dur pf-tabular">{{ node.duration_ms ?? 0 }}ms</span>
+              <span class="pf-gantt-dur pf-tabular">{{ node.status === 'skipped' ? '已跳过' : `${node.duration_ms ?? 0}ms` }}</span>
             </button>
           </div>
         </div>
@@ -671,8 +695,29 @@ onMounted(() => {
         </section>
       </section>
 
-      <!-- 右侧：双 SVG 甜甜圈（上下文构成 + 响应耗时）+ Token 堆叠条 + 模型/Span 检视 -->
+      <!-- 右侧：选中节点详情置顶 + 双 SVG 甜甜圈 + Token 堆叠条 + 模型配置卡 -->
       <aside class="pf-trace-inspector" aria-label="诊断详情检视">
+        <article v-if="selectedNode" class="panel panel-compact pf-span-hero-card" data-span-inspector>
+          <div class="pf-subcard__head">
+            <h4>{{ selectedNode.name }}</h4>
+            <span class="pf-badge" :class="selectedNode.status === 'error' ? 'pf-badge--conflict' : (selectedNode.status === 'skipped' ? 'pf-badge--neutral' : 'pf-badge--ok')">
+              {{ selectedNode.error_code || (selectedNode.status === 'skipped' ? '已跳过' : selectedNode.status) }}
+            </span>
+          </div>
+          <dl class="pf-span-fields pf-tabular">
+            <div><dt>seq / node</dt><dd>#{{ selectedNode.seq }} · {{ selectedNode.node_id }}</dd></div>
+            <div><dt>type / parent</dt><dd>{{ selectedNode.type }} ← {{ selectedNode.parent_id || 'ROOT' }}</dd></div>
+            <div><dt>at_ms</dt><dd>{{ formatStamp(selectedNode.at_ms || 0, { millis: true }) }}</dd></div>
+            <div><dt>duration_ms</dt><dd>{{ selectedNode.status === 'skipped' ? '未执行' : `${selectedNode.duration_ms ?? '—'} ms` }}</dd></div>
+            <div v-if="selectedNode.cache_state"><dt>cache_state</dt><dd>{{ selectedNode.cache_state }}</dd></div>
+            <div v-if="selectedNode.hit_count !== null && selectedNode.hit_count !== undefined"><dt>hit_count</dt><dd>{{ selectedNode.hit_count }}</dd></div>
+            <div v-if="selectedNode.bytes !== null && selectedNode.bytes !== undefined"><dt>bytes</dt><dd>{{ selectedNode.bytes }} B</dd></div>
+          </dl>
+          <p class="muted pf-span-privacy">
+            仅保留脱敏结构元数据（零原文落盘 · {{ detail?.created_at ? formatDateTime(detail.created_at) : '—' }}）。
+          </p>
+        </article>
+
         <div v-if="detail" class="pf-dual-donuts">
           <article class="panel panel-compact">
             <h4>上下文构成</h4>
@@ -733,25 +778,17 @@ onMounted(() => {
           </div>
         </article>
 
-        <article v-if="selectedNode" class="panel panel-compact" data-span-inspector>
+        <article v-if="detail && runtimeSlotMeta" class="panel panel-compact" data-model-config-card>
           <div class="pf-subcard__head">
-            <h4>8 字段脱敏 Span 检视</h4>
-            <span class="pf-badge pf-badge--ok">零原文落盘</span>
+            <h4>模型情况与槽位配置</h4>
+            <span class="pf-badge pf-badge--neutral">{{ detail.dag?.model_count ?? 0 }} 次调用</span>
           </div>
           <dl class="pf-span-fields pf-tabular">
-            <div><dt>seq</dt><dd>{{ selectedNode.seq }}</dd></div>
-            <div><dt>node_id</dt><dd>{{ selectedNode.node_id }}</dd></div>
-            <div><dt>parent_id</dt><dd>{{ selectedNode.parent_id || '—' }}</dd></div>
-            <div><dt>type</dt><dd>{{ selectedNode.type }}</dd></div>
-            <div><dt>name</dt><dd>{{ selectedNode.name }}</dd></div>
-            <div><dt>at_ms</dt><dd>{{ formatStamp(selectedNode.at_ms || 0, { millis: true }) }}</dd></div>
-            <div><dt>duration_ms</dt><dd>{{ selectedNode.duration_ms ?? '—' }} ms</dd></div>
-            <div><dt>status</dt><dd>{{ selectedNode.status }}<template v-if="selectedNode.error_code"> ({{ selectedNode.error_code }})</template></dd></div>
-            <div v-if="selectedNode.bytes !== null && selectedNode.bytes !== undefined"><dt>bytes</dt><dd>{{ selectedNode.bytes }} B</dd></div>
+            <div><dt>模型槽位</dt><dd>{{ runtimeSlotMeta.slotLabel || '—' }}</dd></div>
+            <div><dt>推理等级</dt><dd>{{ runtimeSlotMeta.effortLabel || '—' }}</dd></div>
+            <div><dt>末次输出上限</dt><dd>{{ runtimeSlotMeta.cap !== null ? `${runtimeSlotMeta.cap} tok` : '未记录' }}</dd></div>
+            <div><dt>上限收缩</dt><dd>{{ runtimeSlotMeta.capReduced ? '是（历史估计）' : '否' }}</dd></div>
           </dl>
-          <p class="muted pf-span-privacy">
-            仅保留结构计数与耗时元数据（{{ detail?.created_at ? formatDateTime(detail.created_at) : '—' }}）；提示词、逐字稿与工具入参均未记录。
-          </p>
         </article>
       </aside>
     </div>

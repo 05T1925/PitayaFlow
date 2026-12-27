@@ -658,6 +658,8 @@ function renderCourseNotes() {
 function renderCompanionNotes() {
   if (!els.companionList) return;
   els.companionList.replaceChildren();
+  const emptyEl = document.getElementById('companion-empty');
+  if (emptyEl) emptyEl.hidden = state.companionNotes.length > 0;
   for (const note of state.companionNotes) {
     const item = document.createElement('li');
     const button = document.createElement('button');
@@ -755,7 +757,8 @@ async function addVideoCompanionNote() {
   const capturedSeconds = frozenSeconds !== null && priorUrl === targetUrl
     ? frozenSeconds
     : state.videoContext.currentTime;
-  const boundCourse = els.courseSelect?.value || els.studyVideoId?.value?.trim() || '';
+  const companionCourseSelect = document.getElementById('companion-course-select');
+  const boundCourse = companionCourseSelect?.value || els.courseSelect?.value || els.studyVideoId?.value?.trim() || '';
   const note = await saveNote(targetUrl, capturedSeconds, text, boundCourse);
   state.companionNotes = [...state.companionNotes, note];
   state.frozenNoteTime = null;
@@ -778,6 +781,20 @@ async function loadCourseChoices() {
       option.value = String(video.video_id || video.id || '');
       option.textContent = String(video.title || option.value);
       if (option.value) els.courseSelect.appendChild(option);
+    }
+    const companionSelect = document.getElementById('companion-course-select');
+    if (companionSelect) {
+      companionSelect.replaceChildren();
+      const noneOpt = document.createElement('option');
+      noneOpt.value = '';
+      noneOpt.textContent = '暂不绑定课程';
+      companionSelect.appendChild(noneOpt);
+      for (const video of videos.slice(0, 100)) {
+        const opt = document.createElement('option');
+        opt.value = String(video.video_id || video.id || '');
+        opt.textContent = String(video.title || opt.value);
+        if (opt.value) companionSelect.appendChild(opt);
+      }
     }
   } catch { /* 手动 ID 仍可用 */ }
 }
@@ -960,6 +977,22 @@ async function init() {
   els.courseSelect?.addEventListener('change', event => { if (event.target.value) els.studyVideoId.value = event.target.value; });
   els.companionRefreshBtn?.addEventListener('click', () => { void refreshVideoCompanion().catch(err => showBanner(String(err?.message || err), 'warn')); });
   els.companionSaveBtn?.addEventListener('click', () => { void addVideoCompanionNote().catch(err => showBanner(String(err?.message || err), 'warn')); });
+  document.getElementById('companion-export-btn')?.addEventListener('click', () => {
+    if (!state.companionNotes.length) {
+      showBanner('当前页面暂无可导出的伴随笔记', 'warn');
+      return;
+    }
+    const title = state.videoContext?.title || '视频伴随笔记';
+    const md = [`# ${title}`, '', ...state.companionNotes.map(n => `- [${formatSeconds(n.seconds)}] ${n.text}`)].join('\n');
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `pitayaflow-notes-${Date.now()}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showBanner(`已导出 ${state.companionNotes.length} 条伴随笔记 Markdown`, 'ok');
+  });
 
   window.addEventListener('online', () => {
     updateNetworkBadge();
