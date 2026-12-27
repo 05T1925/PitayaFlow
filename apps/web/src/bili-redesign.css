@@ -427,25 +427,35 @@
   gap: 20px;
 }
 
+/* 消除背景视觉噪点，回归 B 站清透极简白/深曜石画布 */
+.aurora {
+  display: none !important;
+}
+
 .bili-space__banner {
   position: relative;
-  padding: 24px 28px;
-  border-radius: var(--radius-16);
-  background: linear-gradient(120deg, #162447 0%, #1f3c68 55%, #321d47 100%);
-  color: #ffffff;
+  padding: 26px 28px 22px;
+  border-radius: var(--radius-16) var(--radius-16) 0 0;
+  background: var(--space-banner-bg);
+  color: var(--space-banner-ink);
   overflow: hidden;
+  min-height: 172px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
 }
 
 .bili-space__back {
+  align-self: flex-start;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  margin-bottom: 18px;
+  margin-bottom: 14px;
   padding: 5px 12px;
   border-radius: var(--radius-pill);
-  border: 1px solid rgba(255, 255, 255, .24);
-  background: rgba(255, 255, 255, .10);
-  color: #ffffff;
+  border: 1px solid var(--space-banner-border);
+  background: var(--space-banner-glass);
+  color: var(--space-banner-ink);
   font-size: 12.5px;
   font-weight: 600;
 }
@@ -465,13 +475,13 @@
   width: 68px;
   height: 68px;
   border-radius: 50%;
-  border: 3px solid rgba(255, 255, 255, .8);
+  border: 3px solid var(--space-banner-border);
   background: linear-gradient(135deg, var(--brand-500), var(--accent-sky));
   display: grid;
   place-items: center;
   font-size: 26px;
   font-weight: 800;
-  color: #ffffff;
+  color: var(--space-banner-ink);
   flex-shrink: 0;
 }
 
@@ -489,25 +499,25 @@
 .bili-space__name-row h1 {
   font-size: 22px;
   font-weight: 750;
-  color: #ffffff;
+  color: var(--space-banner-ink);
 }
 
 .bili-space__name-row .bili-up-tag {
   border-color: var(--brand-400);
   color: var(--brand-100);
-  background: rgba(251, 114, 153, .22);
+  background: var(--ring-brand-strong);
 }
 
 .bili-space__bio {
   margin-top: 6px;
   font-size: 13px;
-  color: rgba(255, 255, 255, .82);
+  color: var(--space-banner-muted);
 }
 
 .bili-space__stats {
   display: flex;
   align-items: center;
-  gap: 22px;
+  gap: 18px;
   flex-wrap: wrap;
 }
 
@@ -519,19 +529,19 @@
 }
 
 .bili-space__stat strong {
-  font-size: 18px;
-  color: #ffffff;
+  font-size: 17px;
+  color: var(--text-strong);
 }
 
 .bili-space__stat span {
-  font-size: 12px;
-  color: rgba(255, 255, 255, .74);
+  font-size: 11.5px;
+  color: var(--text-muted);
 }
 
 .bili-btn-following {
-  background: rgba(255, 255, 255, .16) !important;
-  color: #ffffff !important;
-  border-color: rgba(255, 255, 255, .3) !important;
+  background: var(--space-banner-glass) !important;
+  color: var(--space-banner-ink) !important;
+  border-color: var(--space-banner-border) !important;
 }
 
 .bili-section-head {
@@ -591,7 +601,7 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  color: rgba(255, 255, 255, .86);
+  color: var(--cover-ink-muted);
   font-size: 12.5px;
   font-weight: 600;
 }
@@ -602,11 +612,11 @@
   right: 0;
   bottom: 0;
   padding: 20px 10px 8px;
-  background: linear-gradient(to top, rgba(0, 0, 0, .74), transparent);
+  background: var(--cinema-scrim);
   display: flex;
   align-items: center;
   gap: 10px;
-  color: #ffffff;
+  color: var(--cover-ink);
   font-size: 11.5px;
 }
 
@@ -994,9 +1004,9 @@
   flex-shrink: 0;
   margin-top: 2px;
 }
-.bili-rank-badge.is-rank-1 { background: #f59e0b; color: #ffffff; }
-.bili-rank-badge.is-rank-2 { background: #64748b; color: #ffffff; }
-.bili-rank-badge.is-rank-3 { background: #b45309; color: #ffffff; }
+.bili-rank-badge.is-rank-1 { background: var(--rank-1); color: var(--text-on-brand); }
+.bili-rank-badge.is-rank-2 { background: var(--rank-2); color: var(--text-on-brand); }
+.bili-rank-badge.is-rank-3 { background: var(--rank-3); color: var(--text-on-brand); }
 .bili-trending-copy {
   display: flex;
   flex-direction: column;
@@ -1155,4 +1165,540 @@
   font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 700;
+}
+
+/* ---------- 7. S11 B站级精雕：黄金首屏、换一换、无缝黑底影院、关键帧胶片条、增强评论与双层空间 ---------- */
+.bili-shuffle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: var(--radius-8);
+  border: 1px solid var(--border-1);
+  background: var(--surface-1);
+  color: var(--text-body);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--dur-120), color var(--dur-120), border-color var(--dur-120);
+}
+.bili-shuffle-btn:hover {
+  background: var(--surface-2);
+  border-color: var(--accent-sky);
+  color: var(--accent-sky-fg);
+}
+.bili-shuffle-btn.is-spinning .icon {
+  animation: bili-spin 420ms var(--ease-out);
+}
+@keyframes bili-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.bili-active-query-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-sky-soft);
+  border: 1px solid var(--accent-sky-border);
+  color: var(--accent-sky-fg);
+  font-size: 12px;
+  font-weight: 600;
+}
+.bili-active-query-pill button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+  font-weight: 700;
+}
+
+/* 封面悬停时平滑淡出底部角标，彻底根治与章节预览条重叠 */
+.pf-comm-card__cover.is-previewing .pf-comm-card__overlay-meta {
+  opacity: 0;
+  pointer-events: none;
+}
+.pf-comm-card__overlay-meta {
+  transition: opacity var(--dur-120) var(--ease-out);
+}
+
+/* 骨架屏占位卡片 */
+.bili-skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+}
+.bili-skeleton-card {
+  border-radius: var(--radius-12);
+  border: 1px solid var(--border-1);
+  background: var(--surface-1);
+  overflow: hidden;
+  padding-bottom: 12px;
+}
+.bili-skeleton-box {
+  background: linear-gradient(90deg, var(--skeleton-base) 25%, var(--skeleton-shine) 50%, var(--skeleton-base) 75%);
+  background-size: 200% 100%;
+  animation: bili-shimmer 1.4s ease-in-out infinite;
+}
+.bili-skeleton-cover { aspect-ratio: 16 / 9; width: 100%; }
+.bili-skeleton-line { height: 12px; margin: 10px 12px 0; border-radius: var(--radius-4); }
+.bili-skeleton-line.is-short { width: 58%; height: 10px; }
+@keyframes bili-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* 本周高能榜 Rank #1 封面预览行 */
+.bili-trending-hero {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.bili-trending-thumb {
+  width: 74px;
+  height: 44px;
+  border-radius: 6px;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, var(--cover-sys-a), var(--cover-sys-b));
+  color: var(--cover-ink);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  font-size: 10px;
+  font-weight: 700;
+}
+.bili-trending-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* B站无缝黑底影院控制栏 + 发光高能波峰 */
+.pf-cinema-controls-slot .pf-player-controls {
+  background: var(--cinema-ctrl-bg) !important;
+  color: var(--cinema-ctrl-fg) !important;
+  border-top: 1px solid var(--immersive-border) !important;
+  border-bottom: 0 !important;
+}
+.pf-cinema-controls-slot .pf-time-readout,
+.pf-cinema-controls-slot .pf-time-total,
+.pf-cinema-controls-slot .pf-time-sep,
+.pf-cinema-controls-slot .bili-player-icon-btn {
+  color: var(--cinema-ctrl-fg) !important;
+}
+.pf-cinema-controls-slot .bili-player-icon-btn:hover {
+  background: var(--immersive-glass) !important;
+}
+.pf-cinema-controls-slot .pf-rate-select {
+  background: var(--immersive-glass) !important;
+  color: var(--cinema-ctrl-fg) !important;
+  border-color: var(--immersive-border) !important;
+}
+.pf-cinema-controls-slot .bili-energy-bar {
+  opacity: 0.72;
+  filter: drop-shadow(0 0 4px var(--ring-brand-strong));
+}
+
+/* 工作台右侧标签栏单行防折行（5 Tab 优雅排列，窄屏平滑横滑） */
+.pf-pane-tabs {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 4px !important;
+}
+.pf-pane-tabs::-webkit-scrollbar {
+  display: none;
+}
+.pf-pane-tab {
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  padding: 8px 11px !important;
+  font-size: 13px !important;
+}
+
+/* B站工作台右侧折叠弹幕列表抽屉 + 快捷锚点 + UP主卡 + 相关课程 */
+.bili-danmu-drawer {
+  flex-shrink: 0;
+  margin-top: 12px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-12);
+  background: var(--surface-1);
+  overflow: hidden;
+}
+.bili-danmu-drawer__summary {
+  width: 100%;
+  border: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text-strong);
+  background: var(--surface-2);
+  cursor: pointer;
+  user-select: none;
+  text-align: left;
+}
+.bili-danmu-drawer__summary:hover {
+  background: var(--surface-3);
+}
+.bili-danmu-table {
+  max-height: 210px;
+  overflow-y: auto;
+}
+.bili-danmu-table__row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 0;
+  border-top: 1px solid var(--border-1);
+  background: transparent;
+  color: var(--text-body);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.bili-danmu-table__row:hover {
+  background: var(--surface-2);
+  color: var(--accent-sky-fg);
+}
+.bili-danmu-table__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bili-study-anchors {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 8px 0;
+  margin-bottom: 8px;
+  background: var(--surface-1);
+  border-bottom: 1px solid var(--border-1);
+}
+.bili-study-anchor-pill {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--dur-120);
+}
+.bili-study-anchor-pill:hover {
+  border-color: var(--accent-sky);
+  color: var(--accent-sky-fg);
+  background: var(--accent-sky-soft);
+}
+
+.bili-related-panel {
+  flex-shrink: 0;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-1);
+}
+.bili-related-panel h4 {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-strong);
+  margin: 0 0 8px;
+}
+.bili-related-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bili-related-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-8);
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  color: var(--text-strong);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-120), background var(--dur-120);
+}
+.bili-related-item:hover {
+  border-color: var(--accent-sky);
+  background: var(--accent-sky-soft);
+}
+
+/* 快捷键帮助浮层 (?) */
+.bili-hotkey-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: var(--scrim);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+.bili-hotkey-card {
+  width: min(420px, 100%);
+  padding: 18px 20px;
+  border-radius: var(--radius-16);
+  border: 1px solid var(--border-1);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-overlay);
+}
+.bili-hotkey-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.bili-hotkey-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border-radius: var(--radius-8);
+  background: var(--surface-2);
+  font-size: 12.5px;
+}
+.bili-hotkey-row kbd {
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--kbd-border);
+  background: var(--kbd-bg);
+  color: var(--kbd-fg);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  box-shadow: var(--kbd-shadow);
+}
+
+/* 关键帧视觉胶片条 */
+.bili-kf-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.bili-kf-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-12);
+  border: 1px solid var(--border-1);
+  background: var(--surface-1);
+  overflow: hidden;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  transition: transform var(--dur-120), border-color var(--dur-120), box-shadow var(--dur-120);
+}
+.bili-kf-card:hover,
+.bili-kf-card.is-active {
+  transform: translateY(-2px);
+  border-color: var(--brand-500);
+  box-shadow: var(--shadow-card);
+}
+.bili-kf-thumb {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  background: linear-gradient(135deg, var(--cover-sys-a), var(--cover-sys-b));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.bili-kf-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.bili-kf-thumb__placeholder {
+  color: var(--cover-ink-muted);
+  font-size: 11px;
+  font-weight: 650;
+  padding: 8px;
+  text-align: center;
+}
+.bili-kf-stamp {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--danmu-pill-bg);
+  color: var(--cover-ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+.bili-kf-caption {
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--text-body);
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* 增强评论区（头像 + UP标 + 排序 + 点赞 + 置顶 + 字数计数） */
+.bili-comment-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.bili-comment-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.bili-comment-sort button {
+  border: 0;
+  background: transparent;
+  padding: 3px 8px;
+  border-radius: var(--radius-4);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.bili-comment-sort button.is-active {
+  color: var(--brand-600);
+  background: var(--brand-soft-bg);
+}
+.bili-comment-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.bili-comment-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, var(--accent-sky), var(--brand-500));
+  color: var(--text-on-brand);
+  font-size: 13px;
+  font-weight: 700;
+}
+.bili-comment-avatar.is-sm {
+  width: 24px;
+  height: 24px;
+  font-size: 11px;
+}
+.bili-comment-main {
+  flex: 1;
+  min-width: 0;
+}
+.bili-pin-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--brand-soft-bg);
+  border: 1px solid var(--brand-border);
+  color: var(--brand-600);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.bili-comment-like-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  padding: 2px 6px;
+  border-radius: var(--radius-4);
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.bili-comment-like-btn:hover,
+.bili-comment-like-btn.is-liked {
+  color: var(--brand-600);
+  background: var(--brand-soft-bg);
+}
+.bili-char-counter {
+  font-size: 11.5px;
+  color: var(--text-faint);
+  margin-left: auto;
+}
+
+/* B站 2-tier UP 主个人空间粘性导航与五维统计条 */
+.bili-space__card {
+  border-radius: var(--radius-16);
+  border: 1px solid var(--border-1);
+  background: var(--surface-1);
+  overflow: hidden;
+  box-shadow: var(--shadow-card);
+}
+.bili-space__nav-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 24px;
+  background: var(--surface-1);
+  border-top: 1px solid var(--border-1);
+  flex-wrap: wrap;
+}
+.bili-space__tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.bili-space__tab {
+  position: relative;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: var(--radius-8);
+  background: transparent;
+  color: var(--text-body);
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.bili-space__tab:hover {
+  color: var(--accent-sky);
+  background: var(--surface-2);
+}
+.bili-space__tab.is-active {
+  color: var(--brand-600);
+}
+.bili-space__tab.is-active::after {
+  content: "";
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 0;
+  height: 2.5px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-500);
+}
+@media (max-width: 640px) {
+  .bili-skeleton-grid { grid-template-columns: 1fr; }
+  .bili-kf-grid { grid-template-columns: 1fr; }
 }
