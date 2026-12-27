@@ -72,7 +72,7 @@ class RunE2LiveTest(unittest.TestCase):
         cls.thread.join()
 
     def test_direct_feed_grades_real_draft_deterministically_for_both_modes(self):
-        self.assertEqual(len(self.cases), 12)
+        self.assertEqual(len(self.cases), 24)
         MockLlmHandler.reply_mode = "valid"
         review_case = self.by_id["interview-short"]
         qa_case = self.by_id["video-answerable"]
@@ -141,6 +141,33 @@ class RunE2LiveTest(unittest.TestCase):
         self.assertEqual(spec["home_path"], "/tmp/home")
         self.assertEqual(len(spec["policy_hash"]), 64)
         self.assertEqual(run_e2_live.DSH_BASELINE, "ce7073d5")
+
+    def test_bridge_handler_supports_paginated_transcript_and_symmetric_validation(self):
+        paginated = self.by_id["interview-paginated-long-session"]
+        handler = type("PagedReviewHandler", (run_e2_live._BridgeHandler,), {"case": paginated})
+        bridge = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        t = threading.Thread(target=bridge.serve_forever, daemon=True)
+        t.start()
+        try:
+            with urlopen(f"http://127.0.0.1:{bridge.server_port}/internal/agent/review/grants/p1") as resp:
+                page1 = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(len(page1["segments"]), 4)
+            self.assertEqual(page1["next_cursor"], "4")
+            with urlopen(f"http://127.0.0.1:{bridge.server_port}/internal/agent/review/grants/p1?cursor=4") as resp:
+                page2 = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(len(page2["segments"]), 4)
+            self.assertIsNone(page2["next_cursor"])
+        finally:
+            bridge.shutdown()
+            t.join(timeout=2)
+            bridge.server_close()
+
+        valid, errors = run_e2_live.validate_draft(
+            self.by_id["video-unanswerable"],
+            {"status": "NO_EVIDENCE", "sentences": [], "note": "视频未提及"},
+        )
+        self.assertTrue(valid)
+        self.assertEqual(errors, 0)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,253 @@
+<script setup>
+import {computed, ref, watch} from 'vue';
+import Icon from '../../Icon.vue';
+import {apiJson} from '../shared/apiClient.js';
+import {formatStamp} from '../../lib/format.js';
+
+const props = defineProps({
+  mediaId: { type: String, default: '' },
+  token: { type: String, default: '' },
+  demoMode: { type: Boolean, default: false },
+  isReal: { type: Boolean, default: false },
+  segments: { type: Array, default: () => [] },
+  questions: { type: Array, default: () => [] },
+});
+
+const emit = defineEmits(['seek']);
+
+const expanded = ref(false);
+const loading = ref(false);
+const speechFlow = ref(null);
+const weaknessRadar = ref(null);
+
+function computeDemoSpeechFlow(segments) {
+  const meSegs = (segments || []).filter(s => String(s.role || '').toUpperCase() === 'ME');
+  const interviewerSegs = (segments || []).filter(s => String(s.role || '').toUpperCase() === 'INTERVIEWER');
+  const meMs = meSegs.reduce((sum, s) => sum + Math.max(0, (Number(s.end_ms) || 0) - (Number(s.start_ms) || 0)), 0);
+  const interviewerMs = interviewerSegs.reduce((sum, s) => sum + Math.max(0, (Number(s.end_ms) || 0) - (Number(s.start_ms) || 0)), 0);
+  const chars = meSegs.reduce((sum, s) => sum + String(s.text || '').replace(/\s+/g, '').length, 0);
+  const minutes = meMs > 0 ? meMs / 60000 : 0.5;
+  const cpm = Math.round(chars / Math.max(minutes, 0.1));
+  const talkRatio = meMs + interviewerMs > 0 ? Number((meMs / (meMs + interviewerMs)).toFixed(2)) : 0.68;
+  const pauses = [];
+  for (let i = 1; i < meSegs.length; i++) {
+    const gap = (Number(meSegs[i].start_ms) || 0) - (Number(meSegs[i - 1].end_ms) || 0);
+    if (gap >= 3000) pauses.push({ start_ms: Number(meSegs[i - 1].end_ms) || 0, duration_ms: gap });
+  }
+  return {
+    source: 'DETERMINISTIC_TIMELINE',
+    candidate_char_count: chars,
+    candidate_duration_ms: meMs,
+    interviewer_duration_ms: interviewerMs,
+    chars_per_minute: cpm,
+    candidate_talk_ratio: talkRatio,
+    long_pause_count: pauses.length,
+    long_pauses: pauses.slice(0, 4),
+    filler_count: 1,
+    pacing_hint: cpm > 280 ? '语速偏快，核心架构数字建议放慢停顿' : cpm < 130 ? '语速偏慢，可提前准备高频问题提纲' : '语速平稳适中',
+  };
+}
+
+function computeDemoRadar(questions) {
+  const counts = new Map();
+  for (const q of questions || []) {
+    for (const gap of q.gaps || []) {
+      const label = String(gap).slice(0, 24);
+      counts.set(label, (counts.get(label) || 0) + 1);
+    }
+  }
+  const themes = [...counts.entries()].map(([theme, count]) => ({
+    theme,
+    occurrences: count,
+    sessions_affected: 1,
+  }));
+  return {
+    sessions_analyzed: 1,
+    questions_analyzed: (questions || []).length,
+    recurring_gaps: themes.slice(0, 5),
+  };
+}
+
+async function loadAnalytics(fetchRemote = false) {
+  if (!props.mediaId) return;
+  speechFlow.value = computeDemoSpeechFlow(props.segments);
+  weaknessRadar.value = computeDemoRadar(props.questions);
+  if (!fetchRemote || !props.isReal || !props.token || props.demoMode) {
+    return;
+  }
+  loading.value = true;
+  try {
+    const [flow, radar] = await Promise.all([
+      apiJson(`/api/v1/media/${encodeURIComponent(props.mediaId)}/speech-flow`, { token: props.token }).catch(() => null),
+      apiJson('/api/v1/analytics/weakness-radar', { token: props.token }).catch(() => null),
+    ]);
+    if (flow) speechFlow.value = flow;
+    if (radar) weaknessRadar.value = radar;
+  } finally {
+    loading.value = false;
+  }
+}
+
+watch(() => [props.mediaId, props.segments?.length, props.questions?.length], () => loadAnalytics(expanded.value), { immediate: true });
+watch(expanded, isOpen => {
+  if (isOpen) loadAnalytics(true);
+});
+
+const talkRatioPct = computed(() => Math.round((Number(speechFlow.value?.candidate_talk_ratio) || 0) * 100));
+const topGaps = computed(() => {
+  const list = weaknessRadar.value?.recurring_gaps || weaknessRadar.value?.top_weaknesses || [];
+  return Array.isArray(list) ? list.slice(0, 4) : [];
+});
+</script>
+
+<template>
+  <section class="pf-speech-radar" data-speech-flow-radar>
+    <div class="pf-speech-radar__head">
+      <div class="pf-speech-radar__title">
+        <Icon name="activity" :size="15" />
+        <strong>表达节奏 &amp; 跨场薄弱点雷达</strong>
+        <span class="pf-badge pf-badge--muted">轨 A 确定性统计 · 零模型消耗</span>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" @click="expanded = !expanded">
+        {{ expanded ? '收起详情' : '展开雷达' }}
+      </button>
+    </div>
+
+    <div v-if="speechFlow" class="pf-speech-kpis">
+      <div class="pf-speech-kpi">
+        <small>候选人语速</small>
+        <strong class="pf-tabular">{{ speechFlow.chars_per_minute ?? speechFlow.wpm ?? 0 }} 字/分</strong>
+      </div>
+      <div class="pf-speech-kpi">
+        <small>发言占比</small>
+        <strong class="pf-tabular">{{ talkRatioPct }}%</strong>
+      </div>
+      <div class="pf-speech-kpi">
+        <small>长停顿 (≥3s)</small>
+        <strong class="pf-tabular">{{ speechFlow.long_pause_count ?? 0 }} 次</strong>
+      </div>
+      <div class="pf-speech-kpi">
+        <small>口头禅频次</small>
+        <strong class="pf-tabular">{{ speechFlow.filler_count ?? 0 }} 次</strong>
+      </div>
+    </div>
+
+    <div v-if="expanded" class="pf-speech-radar__body">
+      <p v-if="speechFlow?.pacing_hint" class="muted pf-speech-hint">
+        节奏提示：{{ speechFlow.pacing_hint }}
+      </p>
+
+      <div v-if="speechFlow?.long_pauses?.length" class="pf-speech-pauses">
+        <small class="muted">停顿定位：</small>
+        <button
+          v-for="(pause, idx) in speechFlow.long_pauses"
+          :key="idx"
+          type="button"
+          class="pf-time-pill pf-tabular"
+          @click="emit('seek', pause.start_ms)"
+        >
+          {{ formatStamp(pause.start_ms) }} (+{{ Math.round((pause.duration_ms || 0) / 1000) }}s)
+        </button>
+      </div>
+
+      <div v-if="topGaps.length" class="pf-radar-list">
+        <small class="muted">跨场高频缺口（已分析 {{ weaknessRadar?.sessions_analyzed ?? weaknessRadar?.total_sessions ?? 1 }} 场）：</small>
+        <div class="pf-radar-bars">
+          <div v-for="(item, idx) in topGaps" :key="idx" class="pf-radar-row">
+            <span class="pf-radar-row__label">{{ item.theme || item.topic || item.label }}</span>
+            <span class="pf-radar-row__count pf-tabular">{{ item.occurrences ?? item.count ?? 1 }} 次</span>
+          </div>
+        </div>
+      </div>
+      <p v-else-if="!loading" class="muted">跨场统计将在累计更多复盘报告后自动聚合薄弱主题。</p>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.pf-speech-radar {
+  border: 1px solid var(--line, #e3e5e7);
+  background: var(--surface, #ffffff);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pf-speech-radar__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pf-speech-radar__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.pf-speech-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.pf-speech-kpi {
+  background: var(--bg-soft, #f6f7f8);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pf-speech-kpi small {
+  font-size: 11px;
+  color: var(--muted, #61666d);
+}
+.pf-speech-kpi strong {
+  font-size: 15px;
+  color: var(--ink, #18191c);
+}
+.pf-speech-radar__body {
+  border-top: 1px solid var(--line, #e3e5e7);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pf-speech-hint {
+  margin: 0;
+  font-size: 12px;
+}
+.pf-speech-pauses {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pf-radar-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+.pf-radar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  background: var(--bg-soft, #f6f7f8);
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+.pf-radar-row__count {
+  color: var(--brand, #fb7299);
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .pf-speech-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+</style>

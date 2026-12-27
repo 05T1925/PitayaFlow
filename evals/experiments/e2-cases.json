@@ -197,6 +197,206 @@
       "units": [
         {"unit_id": "u50", "source_type": "ASR", "start_ms": 12000, "end_ms": 24000, "text": "注意 Redis 主从复制默认是异步的，主节点宕机发生故障切换时可能会丢失尚未同步到从节点的写入，因此不能当作强一致零丢数据的金融账本使用。"}
       ]
+    },
+    {
+      "case_id": "interview-paginated-long-session",
+      "mode": "interview-review",
+      "source_id": "e2-src-paginated-1",
+      "source_revision": 1,
+      "outline_revision": 1,
+      "page_size": 4,
+      "segments": [
+        {"id": "pg1", "start_ms": 0, "end_ms": 5000, "text": "先介绍一下你们高并发秒杀库存扣减的核心链路。", "speaker_id": "spk_0", "role": "INTERVIEWER"},
+        {"id": "pg2", "start_ms": 5500, "end_ms": 18000, "text": "入口层用 Redis Lua 脚本做原子预扣减，校验剩余库存大于零后写一条待确认流水，避免把流量直接打到 MySQL。", "speaker_id": "spk_1", "role": "ME"},
+        {"id": "pg3", "start_ms": 19000, "end_ms": 24000, "text": "如果 Redis 预扣成功但后续发 MQ 失败，怎么避免库存泄漏？", "speaker_id": "spk_0", "role": "INTERVIEWER"},
+        {"id": "pg4", "start_ms": 24500, "end_ms": 36000, "text": "我们在扣减同时写带过期时间戳的预占集合，定时补偿任务扫描超过 15 分钟未转成正式订单的预占记录并回补库存。", "speaker_id": "spk_1", "role": "ME"},
+        {"id": "pg5", "start_ms": 37000, "end_ms": 42000, "text": "补偿任务如果并发跑了两个实例会不会重复回补？", "speaker_id": "spk_0", "role": "INTERVIEWER"},
+        {"id": "pg6", "start_ms": 42500, "end_ms": 54000, "text": "回补脚本以预占单号做幂等标记，只有状态从 PENDING 原子切到 RELEASED 才加库存，所以重复扫描不会多加。", "speaker_id": "spk_1", "role": "ME"},
+        {"id": "pg7", "start_ms": 55000, "end_ms": 60000, "text": "你们大促期间实测的峰值 QPS 和平均延迟是多少？", "speaker_id": "spk_0", "role": "INTERVIEWER"},
+        {"id": "pg8", "start_ms": 60500, "end_ms": 72000, "text": "单分片压测到 18000 QPS，线上峰值约 12000 QPS，P99 控制在 28 毫秒以内。", "speaker_id": "spk_1", "role": "ME"}
+      ],
+      "outline": {
+        "groups": [
+          {"id": "q1", "question_ids": ["pg1"], "answer_ids": ["pg2"]},
+          {"id": "q2", "parent_id": "q1", "question_ids": ["pg3"], "answer_ids": ["pg4"]},
+          {"id": "q3", "parent_id": "q2", "question_ids": ["pg5"], "answer_ids": ["pg6"]},
+          {"id": "q4", "question_ids": ["pg7"], "answer_ids": ["pg8"]}
+        ]
+      },
+      "materials": []
+    },
+    {
+      "case_id": "interview-material-conflict-check",
+      "mode": "interview-review",
+      "source_id": "e2-src-mat-conflict",
+      "source_revision": 1,
+      "outline_revision": 1,
+      "segments": [
+        {"id": "mc1", "start_ms": 0, "end_ms": 4500, "text": "简历上写你主导了搜索引擎迁移，能具体说说你负责哪一块吗？", "speaker_id": "spk_0", "role": "INTERVIEWER"},
+        {"id": "mc2", "start_ms": 5000, "end_ms": 17000, "text": "我主要负责索引构建脚本和双写校验，查询链路灰度切换是另一位同事主导的。", "speaker_id": "spk_1", "role": "ME"}
+      ],
+      "outline": {
+        "groups": [
+          {"id": "q1", "question_ids": ["mc1"], "answer_ids": ["mc2"]}
+        ]
+      },
+      "materials": [
+        {
+          "material_id": "mat-resume-1",
+          "revision": 1,
+          "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+          "name": "个人简历.md",
+          "kind": "MD",
+          "text": "主导电商搜索从 MySQL LIKE 迁移到全文检索集群，负责索引同步、双写校验与查询切换。"
+        }
+      ]
+    },
+    {
+      "case_id": "interview-panel-multi-speaker",
+      "mode": "interview-review",
+      "source_id": "e2-src-panel",
+      "source_revision": 1,
+      "outline_revision": 1,
+      "segments": [
+        {"id": "pn1", "start_ms": 0, "end_ms": 4000, "text": "先聊一下你们限流组件的架构选型。", "speaker_id": "spk_0", "role": "INTERVIEWER"},
+        {"id": "pn2", "start_ms": 4500, "end_ms": 14000, "text": "网关层先用单机令牌桶抗突发毛刺，核心计费接口再用 Redis 滑动窗口做全局配额。", "speaker_id": "spk_1", "role": "ME"},
+        {"id": "pn3", "start_ms": 15000, "end_ms": 19500, "text": "我补充问一下，Redis 挂了你们限流是 fail-open 还是 fail-closed？", "speaker_id": "spk_2", "role": "INTERVIEWER"},
+        {"id": "pn4", "start_ms": 20000, "end_ms": 29000, "text": "普通读接口降级到本地保守配额放行，写扣费接口走 fail-closed 直接返回 503 防止资损。", "speaker_id": "spk_1", "role": "ME"}
+      ],
+      "outline": {
+        "groups": [
+          {"id": "q1", "question_ids": ["pn1"], "answer_ids": ["pn2"]},
+          {"id": "q2", "parent_id": "q1", "question_ids": ["pn3"], "answer_ids": ["pn4"]}
+        ]
+      },
+      "materials": []
+    },
+    {
+      "case_id": "interview-jvm-gc-tuning",
+      "mode": "interview-review",
+      "source_id": "e2-src-jvm-gc",
+      "source_revision": 1,
+      "outline_revision": 1,
+      "segments": [
+        {"id": "gc1", "start_ms": 0, "end_ms": 4500, "text": "线上遇到过严重的 GC STW 抖动吗？怎么排查的？", "speaker_id": "spk_0", "role": "INTERVIEWER"},
+        {"id": "gc2", "start_ms": 5000, "end_ms": 19000, "text": "遇到过一次 G1 Humongous 分配导致每隔两分钟触发一次 900ms 停顿，原因是接口把 8MB JSON 一次性反序列化成大数组。我们把 G1RegionSize 调大并改用流式解析后，最大停顿降到 35ms。", "speaker_id": "spk_1", "role": "ME"}
+      ],
+      "outline": {
+        "groups": [
+          {"id": "q1", "question_ids": ["gc1"], "answer_ids": ["gc2"]}
+        ]
+      },
+      "materials": []
+    },
+    {
+      "case_id": "interview-distributed-tx-saga",
+      "mode": "interview-review",
+      "source_id": "e2-src-saga",
+      "source_revision": 1,
+      "outline_revision": 1,
+      "segments": [
+        {"id": "sg1", "start_ms": 0, "end_ms": 5000, "text": "跨微服务的下单、扣优惠券和锁库存，你们为什么没有直接上 2PC？", "speaker_id": "spk_0", "role": "INTERVIEWER"},
+        {"id": "sg2", "start_ms": 5500, "end_ms": 18500, "text": "2PC 锁持有时间长而且协调者单点阻塞吞吐太低。我们改用本地事务表加 Saga 补偿，每一步正向和逆向操作都带幂等号，失败由编排器按状态机逆序补偿。", "speaker_id": "spk_1", "role": "ME"}
+      ],
+      "outline": {
+        "groups": [
+          {"id": "q1", "question_ids": ["sg1"], "answer_ids": ["sg2"]}
+        ]
+      },
+      "materials": []
+    },
+    {
+      "case_id": "interview-algorithm-complexity",
+      "mode": "interview-review",
+      "source_id": "e2-src-algo",
+      "source_revision": 1,
+      "outline_revision": 1,
+      "segments": [
+        {"id": "al1", "start_ms": 0, "end_ms": 4500, "text": "如果要在十亿条日志里找访问频次最高的 Top 100 IP，内存只有 2GB 怎么设计？", "speaker_id": "spk_0", "role": "INTERVIEWER"},
+        {"id": "al2", "start_ms": 5000, "end_ms": 17000, "text": "先按 IP 哈希取模分片写到 128 个临时文件保证相同 IP 落在同分片，再逐片读入内存 HashMap 计数并维护大小为 100 的小顶堆，最后归并各分片的 Top 100。", "speaker_id": "spk_1", "role": "ME"}
+      ],
+      "outline": {
+        "groups": [
+          {"id": "q1", "question_ids": ["al1"], "answer_ids": ["al2"]}
+        ]
+      },
+      "materials": []
+    },
+    {
+      "case_id": "video-paginated-long-lecture",
+      "mode": "video-qa",
+      "video_id": "e2-vid-7",
+      "source_version": 1,
+      "page_size": 3,
+      "question": "课程后半段总结的 MySQL MVCC ReadView 在 RC 和 RR 隔离级别下生成时机有什么区别？",
+      "expected_unanswerable": false,
+      "units": [
+        {"unit_id": "u60", "source_type": "ASR", "start_ms": 5000, "end_ms": 15000, "text": "今天我们先回顾 InnoDB 聚簇索引与二级索引的回表过程。"},
+        {"unit_id": "u61", "source_type": "ASR", "start_ms": 20000, "end_ms": 30000, "text": "接着讲 Undo Log 版本链如何通过 roll_pointer 把同一行记录的历史版本串起来。"},
+        {"unit_id": "u62", "source_type": "ASR", "start_ms": 35000, "end_ms": 45000, "text": "ReadView 里保存了活跃事务列表 m_ids、最小活跃事务号和下一个待分配事务号。"},
+        {"unit_id": "u63", "source_type": "ASR", "start_ms": 50000, "end_ms": 62000, "text": "在 Read Committed 隔离级别下，每一次普通 SELECT 都会重新生成一份新的 ReadView。"},
+        {"unit_id": "u64", "source_type": "ASR", "start_ms": 65000, "end_ms": 78000, "text": "而在 Repeatable Read 隔离级别下，整个事务只在第一次快照读时生成一次 ReadView 并沿用到事务结束。"},
+        {"unit_id": "u65", "source_type": "ASR", "start_ms": 82000, "end_ms": 92000, "text": "但要注意当前读如 SELECT FOR UPDATE 会直接读最新已提交版本并加临键锁。"}
+      ]
+    },
+    {
+      "case_id": "video-ocr-code-snippet-debug",
+      "mode": "video-qa",
+      "video_id": "e2-vid-8",
+      "source_version": 1,
+      "question": "屏幕代码里为什么说直接用 Collectors.toMap 在 key 重复时会抛异常，修复写法是什么？",
+      "expected_unanswerable": false,
+      "units": [
+        {"unit_id": "u70", "source_type": "ASR", "start_ms": 10000, "end_ms": 19000, "text": "这里演示一个生产常踩的 Stream 坑，双参数版本的 toMap 遇到重复键会直接抛出 IllegalStateException。"},
+        {"unit_id": "u71", "source_type": "OCR", "start_ms": 14000, "end_ms": 24000, "text": "FIX: list.stream().collect(Collectors.toMap(Item::id, Function.identity(), (oldVal, newVal) -> newVal))"}
+      ]
+    },
+    {
+      "case_id": "video-multi-chapter-architecture",
+      "mode": "video-qa",
+      "video_id": "e2-vid-9",
+      "source_version": 1,
+      "question": "这节课讲的分片上传到对象存储时，前端和后端分别是怎么保证断点续传和最终文件完整性的？",
+      "expected_unanswerable": false,
+      "units": [
+        {"unit_id": "u80", "source_type": "ASR", "start_ms": 6000, "end_ms": 16000, "text": "前端先把大文件按固定 5MB 切片并计算每片和整文件的 SHA-256 校验和。"},
+        {"unit_id": "u81", "source_type": "ASR", "start_ms": 22000, "end_ms": 34000, "text": "后端在数据库登记已上传分片号，网络中断重连后接口返回已落盘分片列表，前端跳过已完成分片实现断点续传。"},
+        {"unit_id": "u82", "source_type": "ASR", "start_ms": 40000, "end_ms": 50000, "text": "全部分片上传完毕后，服务端在对象存储侧合并分片并比对最终文件大小与摘要，校验不通过则拒绝入库。"}
+      ]
+    },
+    {
+      "case_id": "video-acronym-disambiguation",
+      "mode": "video-qa",
+      "video_id": "e2-vid-10",
+      "source_version": 1,
+      "question": "视频里提到的 WAL 是什么，为什么它能同时保证崩溃恢复和写入吞吐？",
+      "expected_unanswerable": false,
+      "units": [
+        {"unit_id": "u90", "source_type": "ASR", "start_ms": 11000, "end_ms": 23000, "text": "WAL 即 Write-Ahead Logging 预写日志，数据页真正刷盘前先顺序追加写日志，把随机盘写转为顺序追加提升吞吐，崩溃重启时回放未落盘日志恢复状态。"}
+      ]
+    },
+    {
+      "case_id": "video-unanswerable-cloud-cost",
+      "mode": "video-qa",
+      "video_id": "e2-vid-11",
+      "source_version": 1,
+      "question": "讲师给出这套多节点集群在阿里云每月的具体账单费用是多少人民币？",
+      "expected_unanswerable": true,
+      "units": [
+        {"unit_id": "u100", "source_type": "ASR", "start_ms": 9000, "end_ms": 18000, "text": "多实例部署时把实时广播迁移到 Redis Pub/Sub 通道，避免各 API 节点进程内状态割裂。"},
+        {"unit_id": "u101", "source_type": "ASR", "start_ms": 20000, "end_ms": 29000, "text": "Redis 集群开启持久化与哨兵切换后即可支撑中小规模并发连接。"}
+      ]
+    },
+    {
+      "case_id": "video-unanswerable-future-version",
+      "mode": "video-qa",
+      "video_id": "e2-vid-12",
+      "source_version": 1,
+      "question": "这门课里讲师预测 MySQL 10.0 何时正式发布以及会移除哪些旧引擎？",
+      "expected_unanswerable": true,
+      "units": [
+        {"unit_id": "u110", "source_type": "ASR", "start_ms": 12000, "end_ms": 21000, "text": "本节基于 MySQL 8.4 LTS 演示 ngram 中文全文索引的分词粒度与布尔模式检索语法。"}
+      ]
     }
   ]
 }

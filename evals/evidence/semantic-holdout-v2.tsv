@@ -1,0 +1,121 @@
+sample_id	group_id	scenario	source_type	start_ms	end_ms	segment_text	quote	assertion	gold_label	difficulty	note
+S01	G01	interview_review	ASR	10000	16000	商品详情页热点数据放在 Redis 集群里，常规命中率大约 92%，缓存失效时回源主库。	商品详情页热点数据放在 Redis 集群里，常规命中率大约 92%，缓存失效时回源主库。	商品详情页采用 Redis 缓存热点，命中率约 92%，失效后回源主库。	SUPPORTED	paraphrase	同义复述完整事实
+S02	G01	interview_review	ASR	10000	16000	商品详情页热点数据放在 Redis 集群里，常规命中率大约 92%，缓存失效时回源主库。	商品详情页热点数据放在 Redis 集群里，常规命中率大约 92%，缓存失效时回源主库。	商品详情页缓存命中率稳定达到 99.9%，几乎从不回源主库。	CONTRADICTED	rule_catchable	数值篡改（92% vs 99.9%）
+S03	G01	interview_review	ASR	10000	16000	商品详情页热点数据放在 Redis 集群里，常规命中率大约 92%，缓存失效时回源主库。	商品详情页热点数据放在 Redis 集群里，常规命中率大约 92%，缓存失效时回源主库。	团队同时部署了本地布隆过滤器以防止缓存穿透。	INSUFFICIENT	semantic_hard	原文未提及布隆过滤器
+S04	G02	interview_review	ASR	22000	29000	订单表按用户编号与创建时间建了联合索引，把慢查询 P95 从 800ms 压到了 65ms。	订单表按用户编号与创建时间建了联合索引，把慢查询 P95 从 800ms 压到了 65ms。	通过用户编号与创建时间联合索引，订单慢查询 P95 降至 65ms。	SUPPORTED	paraphrase	完整指标与因果一致
+S05	G02	interview_review	ASR	22000	29000	订单表按用户编号与创建时间建了联合索引，把慢查询 P95 从 800ms 压到了 65ms。	订单表按用户编号与创建时间建了联合索引，把慢查询 P95 从 800ms 压到了 65ms。	通过联合索引优化后，订单查询 P95 从 800ms 降到 6.5ms。	CONTRADICTED	rule_catchable	数量级篡改（65ms vs 6.5ms）
+S06	G02	interview_review	ASR	22000	29000	订单表按用户编号与创建时间建了联合索引，把慢查询 P95 从 800ms 压到了 65ms。	订单表按用户编号与创建时间建了联合索引，把慢查询 P95 从 800ms 压到了 65ms。	索引重建期间采用了在线无锁 DDL 工具并在凌晨窗口执行。	INSUFFICIENT	semantic_hard	原文未说明索引变更方式
+S07	G03	interview_review	ASR	34000	41000	消费端基于业务事件唯一键在 MySQL 做幂等去重，重复消息直接跳过落库。	消费端基于业务事件唯一键在 MySQL 做幂等去重，重复消息直接跳过落库。	消息消费通过 MySQL 唯一键保证幂等，重复到达时跳过写入。	SUPPORTED	paraphrase	语义等价表述
+S08	G03	interview_review	ASR	34000	41000	消费端基于业务事件唯一键在 MySQL 做幂等去重，重复消息直接跳过落库。	消费端基于业务事件唯一键在 MySQL 做幂等去重，重复消息直接跳过落库。	消费端未做幂等去重，重复消息会多次落库。	CONTRADICTED	rule_catchable	极性反转
+S09	G03	interview_review	ASR	34000	41000	消费端基于业务事件唯一键在 MySQL 做幂等去重，重复消息直接跳过落库。	消费端基于业务事件唯一键在 MySQL 做幂等去重，重复消息直接跳过落库。	幂等表保留周期配置为 30 天并由定时归档任务清理。	INSUFFICIENT	semantic_hard	保留周期未在原文出现
+S10	G04	interview_review	MATERIAL	0	0	监控改造后全链路接入统一追踪标识，跨服务日志检索耗时缩短约一半。	监控改造后全链路接入统一追踪标识，跨服务日志检索耗时缩短约一半。	全链路接入追踪标识后，跨服务日志排查耗时大约减半。	SUPPORTED	paraphrase	材料事实复述
+S11	G04	interview_review	MATERIAL	0	0	监控改造后全链路接入统一追踪标识，跨服务日志检索耗时缩短约一半。	监控改造后全链路接入统一追踪标识，跨服务日志检索耗时缩短约一半。	接入统一追踪标识后，跨服务日志检索耗时反而显著增加。	CONTRADICTED	semantic_hard	方向语义冲突
+S12	G04	interview_review	MATERIAL	0	0	监控改造后全链路接入统一追踪标识，跨服务日志检索耗时缩短约一半。	跨服务日志检索耗时缩短	检索耗时降到了一秒以内。	INSUFFICIENT	rule_catchable	局部截断且具体秒数缺失
+S13	G05	interview_review	ASR	50000	57000	我们当时只调整了新生代堆比例，没有切换到 ZGC 垃圾回收器。	我们当时只调整了新生代堆比例，没有切换到 ZGC 垃圾回收器。	该次调优仅调整新生代比例，并未启用 ZGC。	SUPPORTED	paraphrase	否定事实完整保留
+S14	G05	interview_review	ASR	50000	57000	我们当时只调整了新生代堆比例，没有切换到 ZGC 垃圾回收器。	切换到 ZGC 垃圾回收器	候选人将线上服务切换到了 ZGC 垃圾回收器。	CONTRADICTED	rule_catchable	截断否定词触发边界拒绝
+S15	G05	interview_review	ASR	50000	57000	我们当时只调整了新生代堆比例，没有切换到 ZGC 垃圾回收器。	我们当时只调整了新生代堆比例，没有切换到 ZGC 垃圾回收器。	调整后 Full GC 频率下降到了每周一次。	INSUFFICIENT	semantic_hard	未给出调优后具体指标
+S16	G06	interview_review	ASR	61000	68000	发版流程采用分批灰度策略，每批观察 5 分钟核心错误率后再放量。	发版流程采用分批灰度策略，每批观察 5 分钟核心错误率后再放量。	上线按分批灰度推进，每批需观察 300 秒错误率再继续放量。	SUPPORTED	paraphrase	时间单位等价换算（5分钟=300秒）
+S17	G06	interview_review	ASR	61000	68000	发版流程采用分批灰度策略，每批观察 5 分钟核心错误率后再放量。	发版流程采用分批灰度策略，每批观察 5 分钟核心错误率后再放量。	每批灰度仅观察 5 秒钟就立即全量发布。	CONTRADICTED	rule_catchable	时间单位篡改（5分钟 vs 5秒）
+S18	G06	interview_review	ASR	61000	68000	发版流程采用分批灰度策略，每批观察 5 分钟核心错误率后再放量。	发版流程采用分批灰度策略，每批观察 5 分钟核心错误率后再放量。	若错误率超过阈值，流水线会自动触发数据库结构回滚。	INSUFFICIENT	semantic_hard	回滚机制未提及
+S19	G07	interview_review	ASR	72000	79000	网关层按租户配置令牌桶限流，超额请求返回 429 与重试退避头。	网关层按租户配置令牌桶限流，超额请求返回 429 与重试退避头。	网关按租户执行令牌桶限流，超限时返回 429 并附带退避头。	SUPPORTED	paraphrase	限流策略忠实复述
+S20	G07	interview_review	ASR	72000	79000	网关层按租户配置令牌桶限流，超额请求返回 429 与重试退避头。	网关层按租户配置令牌桶限流，超额请求返回 429 与重试退避头。	网关超额请求直接静默丢弃并返回 200 空响应。	CONTRADICTED	rule_catchable	状态码篡改（429 vs 200）
+S21	G07	interview_review	ASR	72000	79000	网关层按租户配置令牌桶限流，超额请求返回 429 与重试退避头。	网关层按租户配置令牌桶限流，超额请求返回 429 与重试退避头。	限流计数器底层托管在独立的 Redis Sentinel 集群上。	INSUFFICIENT	semantic_hard	底层存储部署未在原文提及
+S22	G08	interview_review	ASR	83000	90000	如果以后要支持跨区容灾，我们会把异步回调任务改造成多活队列。	如果以后要支持跨区容灾，我们会把异步回调任务改造成多活队列。	若未来需要跨区容灾，计划将异步回调改造为多活队列。	SUPPORTED	paraphrase	保留假设语气
+S23	G08	interview_review	ASR	83000	90000	如果以后要支持跨区容灾，我们会把异步回调任务改造成多活队列。	如果以后要支持跨区容灾，我们会把异步回调任务改造成多活队列。	团队已经把异步回调任务改造为跨区多活队列并稳定运行。	CONTRADICTED	rule_catchable	条件句漂移为既成事实
+S24	G08	interview_review	ASR	83000	90000	如果以后要支持跨区容灾，我们会把异步回调任务改造成多活队列。	把异步回调任务改造成多活队列	如果后续启动跨区容灾改造，整体排期预计控制在两周内。	INSUFFICIENT	rule_catchable	截断片段且排期周期未提及
+S25	G09	interview_review	ASR	94000	101000	库存扣减在默认可重复读隔离级别下使用条件更新语句避免超卖。	库存扣减在默认可重复读隔离级别下使用条件更新语句避免超卖。	库存扣减基于可重复读隔离级别配合条件更新防止超卖。	SUPPORTED	paraphrase	事务机制完整对应
+S26	G09	interview_review	ASR	94000	101000	库存扣减在默认可重复读隔离级别下使用条件更新语句避免超卖。	库存扣减在默认可重复读隔离级别下使用条件更新语句避免超卖。	库存扣减通过把隔离级别降到读未提交并取消条件更新来实现。	CONTRADICTED	semantic_hard	隔离级别与更新策略均冲突
+S27	G09	interview_review	ASR	94000	101000	库存扣减在默认可重复读隔离级别下使用条件更新语句避免超卖。	库存扣减在默认可重复读隔离级别下使用条件更新语句避免超卖。	单条商品行在大促峰值下能支撑每秒两千次扣减。	INSUFFICIENT	semantic_hard	吞吐上限未在原文说明
+S28	G10	interview_review	ASR+OCR	105000	112000	下游支付通道故障时，熔断器进入开路状态并返回可控降级提示。	下游支付通道故障时，熔断器进入开路状态并返回可控降级提示。	下游支付异常时熔断器断开并返回降级提示。	SUPPORTED	paraphrase	熔断行为准确对应
+S29	G10	interview_review	ASR+OCR	105000	112000	下游支付通道故障时，熔断器进入开路状态并返回可控降级提示。	下游支付通道故障时，熔断器进入开路状态并返回可控降级提示。	下游支付故障时系统会无限同步重试直到请求超时。	CONTRADICTED	semantic_hard	容错策略语义冲突
+S30	G10	interview_review	ASR+OCR	105000	112000	下游支付通道故障时，熔断器进入开路状态并返回可控降级提示。	下游支付通道故障时，熔断器进入开路状态并返回可控降级提示。	熔断器半开探测窗口固定设为 30 秒且允许 5 个试探请求。	INSUFFICIENT	semantic_hard	半开参数原文未给出
+S31	G11	interview_review	ASR	116000	123000	问答检索当前采用词法匹配加邻居窗口扩展，尚未上线向量召回。	问答检索当前采用词法匹配加邻居窗口扩展，尚未上线向量召回。	当前问答检索使用词法匹配与邻居扩展，还未接入向量召回。	SUPPORTED	paraphrase	现阶段与未上线边界清晰
+S32	G11	interview_review	ASR	116000	123000	问答检索当前采用词法匹配加邻居窗口扩展，尚未上线向量召回。	上线向量召回	当前问答检索已经上线向量召回。	CONTRADICTED	rule_catchable	截断否定词（尚未）
+S33	G11	interview_review	ASR	116000	123000	问答检索当前采用词法匹配加邻居窗口扩展，尚未上线向量召回。	问答检索当前采用词法匹配加邻居窗口扩展，尚未上线向量召回。	系统使用重排模型把前 50 条候选压缩到前 5 条。	INSUFFICIENT	semantic_hard	未提及重排模型及数量
+S34	G12	interview_review	DANMU	128000	129000	弹幕刷屏：这个候选人肯定带过百人研发团队。	弹幕刷屏：这个候选人肯定带过百人研发团队。	候选人带过百人研发团队。	CONTRADICTED	rule_catchable	弹幕来源禁止作为面试事实
+S35	G12	interview_review	ASR	130000	136000	我主要负责 4 人后端小组的接口设计与上线保障。	我主要负责 4 人后端小组的接口设计与上线保障。	候选人负责 4 人后端小组的接口设计与发布保障。	SUPPORTED	paraphrase	本人陈述范围一致
+S36	G12	interview_review	ASR	130000	136000	我主要负责 4 人后端小组的接口设计与上线保障。	我主要负责 4 人后端小组的接口设计与上线保障。	候选人还同时负责前端交互设计和客户端发版。	INSUFFICIENT	semantic_hard	职责范围超出原句陈述
+S37	G13	course_learning	ASR	15000	22000	TCP 慢启动阶段每经过一个往返时延，拥塞窗口大致按指数规律增长。	TCP 慢启动阶段每经过一个往返时延，拥塞窗口大致按指数规律增长。	在 TCP 慢启动阶段，拥塞窗口每个 RTT 近似指数级扩大。	SUPPORTED	paraphrase	课程核心概念复述
+S38	G13	course_learning	ASR	15000	22000	TCP 慢启动阶段每经过一个往返时延，拥塞窗口大致按指数规律增长。	TCP 慢启动阶段每经过一个往返时延，拥塞窗口大致按指数规律增长。	TCP 慢启动阶段拥塞窗口每个 RTT 保持固定常量不变化。	CONTRADICTED	semantic_hard	增长规律语义矛盾
+S39	G13	course_learning	ASR	15000	22000	TCP 慢启动阶段每经过一个往返时延，拥塞窗口大致按指数规律增长。	TCP 慢启动阶段每经过一个往返时延，拥塞窗口大致按指数规律增长。	Linux 内核默认初始拥塞窗口固定为 10 个报文段。	INSUFFICIENT	semantic_hard	特定内核默认值未在本段讲授
+S40	G14	course_learning	ASR+OCR	32000	40000	Raft 协议要求候选者在选举中获得多数节点投票才能成为新的领导者。	Raft 协议要求候选者在选举中获得多数节点投票才能成为新的领导者。	在 Raft 选举里，候选节点需拿到超过半数选票方可当选领导者。	SUPPORTED	paraphrase	多数派选举规则等价
+S41	G14	course_learning	ASR+OCR	32000	40000	Raft 协议要求候选者在选举中获得多数节点投票才能成为新的领导者。	Raft 协议要求候选者在选举中获得多数节点投票才能成为新的领导者。	Raft 允许候选节点仅凭自己一票在五节点集群中直接成为领导者。	CONTRADICTED	semantic_hard	违反多数派语义
+S42	G14	course_learning	ASR+OCR	32000	40000	Raft 协议要求候选者在选举中获得多数节点投票才能成为新的领导者。	Raft 协议要求候选者在选举中获得多数节点投票才能成为新的领导者。	本课程推荐将选举超时区间配置为 150ms 到 300ms。	INSUFFICIENT	semantic_hard	具体超时推荐值未提及
+S43	G15	course_learning	OCR	48000	55000	LSM-Tree converts random writes into sequential append-only log writes before compaction.	LSM-Tree converts random writes into sequential append-only log writes before compaction.	LSM-Tree turns random writes into sequential appends prior to compaction.	SUPPORTED	paraphrase	英文课程幻灯片等价复述
+S44	G15	course_learning	OCR	48000	55000	LSM-Tree converts random writes into sequential append-only log writes before compaction.	LSM-Tree converts random writes into sequential append-only log writes before compaction.	LSM-Tree converts random writes into parallel log writes before compaction.	CONTRADICTED	rule_catchable	反义词冲突（sequential vs parallel）
+S45	G15	course_learning	OCR	48000	55000	LSM-Tree converts random writes into sequential append-only log writes before compaction.	LSM-Tree converts random writes into sequential append-only log writes before compaction.	Leveled compaction always reduces write amplification compared to size-tiered compaction.	INSUFFICIENT	semantic_hard	未讨论合并策略写放大对比
+S46	G16	course_learning	ASR	64000	71000	B+树把全部记录指针存放在叶子节点并用链表串联，因此天然适合范围查询。	B+树把全部记录指针存放在叶子节点并用链表串联，因此天然适合范围查询。	B+树叶节点串联存储记录指针，擅长执行区间范围扫描。	SUPPORTED	paraphrase	数据结构特性一致
+S47	G16	course_learning	ASR	64000	71000	B+树把全部记录指针存放在叶子节点并用链表串联，因此天然适合范围查询。	B+树把全部记录指针存放在叶子节点并用链表串联，因此天然适合范围查询。	B+树所有非叶子节点都保存完整数据行，所以不支持范围查询。	CONTRADICTED	rule_catchable	极性冲突（不支持）
+S48	G16	course_learning	ASR	64000	71000	B+树把全部记录指针存放在叶子节点并用链表串联，因此天然适合范围查询。	B+树把全部记录指针存放在叶子节点并用链表串联，因此天然适合范围查询。	哈希索引在等值点查时总是比 B+树少两次磁盘 I/O。	INSUFFICIENT	semantic_hard	未给出哈希索引定量对比
+S49	G17	course_learning	ASR	80000	88000	操作系统通过页表把虚拟地址映射到物理页框，并利用 TLB 缓存热点映射。	操作系统通过页表把虚拟地址映射到物理页框，并利用 TLB 缓存热点映射。	虚拟地址经页表映射为物理页框，热点条目由 TLB 加速缓存。	SUPPORTED	paraphrase	操作系统课程事实复述
+S50	G17	course_learning	ASR	80000	88000	操作系统通过页表把虚拟地址映射到物理页框，并利用 TLB 缓存热点映射。	操作系统通过页表把虚拟地址映射到物理页框，并利用 TLB 缓存热点映射。	操作系统直接把虚拟地址作为物理内存地址访问，完全不需要页表。	CONTRADICTED	rule_catchable	极性冲突（不需要）
+S51	G17	course_learning	ASR	80000	88000	操作系统通过页表把虚拟地址映射到物理页框，并利用 TLB 缓存热点映射。	操作系统通过页表把虚拟地址映射到物理页框，并利用 TLB 缓存热点映射。	当前处理器架构使用四级页表且每页大小固定为 4KB。	INSUFFICIENT	semantic_hard	页表级数和页大小未在原句出现
+S52	G18	course_learning	OCR	96000	103000	HTTP/2 multiplexes concurrent streams over a single TCP connection using binary frames.	HTTP/2 multiplexes concurrent streams over a single TCP connection using binary frames.	HTTP/2 sends binary frames to multiplex concurrent streams on one TCP connection.	SUPPORTED	paraphrase	英文课程关键点等价
+S53	G18	course_learning	OCR	96000	103000	HTTP/2 multiplexes concurrent streams over a single TCP connection using binary frames.	HTTP/2 multiplexes concurrent streams over a single TCP connection using binary frames.	HTTP/2 executes all requests in serial order over separate connections.	CONTRADICTED	rule_catchable	反义词冲突（concurrent vs serial）
+S54	G18	course_learning	OCR	96000	103000	HTTP/2 multiplexes concurrent streams over a single TCP connection using binary frames.	multiplexes concurrent streams	HTTP/2 eliminates transport-layer TCP head-of-line blocking completely.	INSUFFICIENT	rule_catchable	片段截断且超出原句声明
+S55	G19	course_learning	ASR	112000	120000	标准自注意力机制的时间与显存复杂度随输入序列长度呈平方级增长。	标准自注意力机制的时间与显存复杂度随输入序列长度呈平方级增长。	标准自注意力的计算耗时和显存占用与序列长度平方成正比。	SUPPORTED	paraphrase	复杂度结论一致
+S56	G19	course_learning	ASR	112000	120000	标准自注意力机制的时间与显存复杂度随输入序列长度呈平方级增长。	标准自注意力机制的时间与显存复杂度随输入序列长度呈平方级增长。	标准自注意力机制的时间复杂度随序列长度始终保持常数级不变。	CONTRADICTED	semantic_hard	复杂度量级语义矛盾
+S57	G19	course_learning	ASR	112000	120000	标准自注意力机制的时间与显存复杂度随输入序列长度呈平方级增长。	标准自注意力机制的时间与显存复杂度随输入序列长度呈平方级增长。	分块注意力实现可以在所有硬件上将推理吞吐提升三倍。	INSUFFICIENT	semantic_hard	优化倍数未在原文出现
+S58	G20	course_learning	ASR	128000	136000	在网络分区发生时，分布式系统必须在强一致性与高可用性之间做出权衡。	在网络分区发生时，分布式系统必须在强一致性与高可用性之间做出权衡。	出现网络分区时，分布式架构需在强一致与可用性间取舍。	SUPPORTED	paraphrase	CAP 权衡忠实转述
+S59	G20	course_learning	ASR	128000	136000	在网络分区发生时，分布式系统必须在强一致性与高可用性之间做出权衡。	在网络分区发生时，分布式系统必须在强一致性与高可用性之间做出权衡。	出现网络分区时，分布式系统可以同时无条件满足强一致与完全可用。	CONTRADICTED	semantic_hard	与必须权衡结论冲突
+S60	G20	course_learning	ASR	128000	136000	在网络分区发生时，分布式系统必须在强一致性与高可用性之间做出权衡。	在网络分区发生时，分布式系统必须在强一致性与高可用性之间做出权衡。	讲师建议跨境支付系统在多机房部署时优先设置两秒超时阈值。	INSUFFICIENT	semantic_hard	原句未给出具体业务建议与超时阈值
+S61	G21	course_learning	ASR	144000	152000	多版本并发控制通过维护历史快照让只读事务以非阻塞方式读取数据。	多版本并发控制通过维护历史快照让只读事务以非阻塞方式读取数据。	MVCC 依靠历史快照使只读查询保持非阻塞读取。	SUPPORTED	paraphrase	MVCC 原理准确
+S62	G21	course_learning	ASR	144000	152000	多版本并发控制通过维护历史快照让只读事务以非阻塞方式读取数据。	多版本并发控制通过维护历史快照让只读事务以非阻塞方式读取数据。	MVCC 强制所有只读事务采用阻塞模式等待写锁释放。	CONTRADICTED	rule_catchable	反义词冲突（非阻塞 vs 阻塞）
+S63	G21	course_learning	ASR	144000	152000	多版本并发控制通过维护历史快照让只读事务以非阻塞方式读取数据。	多版本并发控制通过维护历史快照让只读事务以非阻塞方式读取数据。	旧版本链由后台清理线程每 100ms 扫描回收一次。	INSUFFICIENT	semantic_hard	清理频率未提及
+S64	G22	course_learning	ASR	160000	168000	布隆过滤器判断元素不存在时百分之百准确，但判断存在时可能出现误判。	布隆过滤器判断元素不存在时百分之百准确，但判断存在时可能出现误判。	布隆过滤器对不存在的判定零漏报，但存在判定可能有假阳性。	SUPPORTED	paraphrase	概率数据结构性质一致
+S65	G22	course_learning	ASR	160000	168000	布隆过滤器判断元素不存在时百分之百准确，但判断存在时可能出现误判。	布隆过滤器判断元素不存在时百分之百准确，但判断存在时可能出现误判。	布隆过滤器判断元素存在时绝对准确，但判断不存在时会漏报。	CONTRADICTED	semantic_hard	存在与不存在保证被对调
+S66	G22	course_learning	ASR	160000	168000	布隆过滤器判断元素不存在时百分之百准确，但判断存在时可能出现误判。	布隆过滤器判断元素不存在时百分之百准确，但判断存在时可能出现误判。	计数布隆过滤器通过 4 位计数器支持安全删除操作。	INSUFFICIENT	semantic_hard	变体结构未在本句提及
+S67	G23	course_learning	ASR+OCR	176000	184000	一致性哈希引入虚拟节点可以降低物理节点增减时的数据倾斜。	一致性哈希引入虚拟节点可以降低物理节点增减时的数据倾斜。	虚拟节点有助于缓解一致性哈希在节点变更时的数据倾斜。	SUPPORTED	paraphrase	分布式哈希结论一致
+S68	G23	course_learning	ASR+OCR	176000	184000	一致性哈希引入虚拟节点可以降低物理节点增减时的数据倾斜。	一致性哈希引入虚拟节点可以降低物理节点增减时的数据倾斜。	一致性哈希引入虚拟节点会导致数据倾斜大幅增加。	CONTRADICTED	rule_catchable	反义词冲突（降低 vs 增加）
+S69	G23	course_learning	ASR+OCR	176000	184000	一致性哈希引入虚拟节点可以降低物理节点增减时的数据倾斜。	一致性哈希引入虚拟节点可以降低物理节点增减时的数据倾斜。	每个物理节点通常映射 150 到 200 个虚拟节点即可达到最优均衡。	INSUFFICIENT	semantic_hard	具体虚拟节点数未在原文出现
+S70	G24	course_learning	COMMENT	190000	191000	观众评论：MESI 协议在现代多核处理器里早就彻底淘汰了。	观众评论：MESI 协议在现代多核处理器里早就彻底淘汰了。	现代多核处理器已彻底淘汰 MESI 缓存一致性协议。	CONTRADICTED	rule_catchable	观众评论禁止作为课程事实源
+S71	G24	course_learning	ASR	192000	200000	MESI 协议用四种缓存行状态协调多核处理器私有缓存之间的数据一致性。	MESI 协议用四种缓存行状态协调多核处理器私有缓存之间的数据一致性。	多核私有缓存借助 MESI 四态机制维护缓存行一致性。	SUPPORTED	paraphrase	缓存一致性概念复述
+S72	G24	course_learning	ASR	192000	200000	MESI 协议用四种缓存行状态协调多核处理器私有缓存之间的数据一致性。	MESI 协议用四种缓存行状态协调多核处理器私有缓存之间的数据一致性。	MOESI 协议额外引入 Owned 状态以减少主存回写次数。	INSUFFICIENT	semantic_hard	扩展协议 MOESI 未在原文讲授
+S73	G25	ocr_slide	OCR	35000	42000	压测汇总显示 30 并发下 P95 为 38ms，P99 为 62ms，错误率为 0%。	压测汇总显示 30 并发下 P95 为 38ms，P99 为 62ms，错误率为 0%。	30 并发基准测试中 P95 延迟 38ms、P99 延迟 62ms 且零报错。	SUPPORTED	paraphrase	幻灯片指标忠实复述
+S74	G25	ocr_slide	OCR	35000	42000	压测汇总显示 30 并发下 P95 为 38ms，P99 为 62ms，错误率为 0%。	压测汇总显示 30 并发下 P95 为 38ms，P99 为 62ms，错误率为 0%。	30 并发压测下 P99 延迟高达 620ms，错误率超过 5%。	CONTRADICTED	rule_catchable	幻灯片数值十倍篡改
+S75	G25	ocr_slide	OCR	35000	42000	压测汇总显示 30 并发下 P95 为 38ms，P99 为 62ms，错误率为 0%。	压测汇总显示 30 并发下 P95 为 38ms，P99 为 62ms，错误率为 0%。	该压测使用 16 核 64GB 独立物理机并开启了连接池预热。	INSUFFICIENT	semantic_hard	硬件规格未在幻灯片出现
+S76	G26	ocr_slide	OCR	51000	59000	双参数 Collectors.toMap 在遇到重复键时会抛出 IllegalStateException，需传入合并函数解决冲突。	双参数 Collectors.toMap 在遇到重复键时会抛出 IllegalStateException，需传入合并函数解决冲突。	避免 Collectors.toMap 重复键抛异常的方法是显式提供合并函数。	SUPPORTED	paraphrase	代码幻灯片语义一致
+S77	G26	ocr_slide	OCR	51000	59000	双参数 Collectors.toMap 在遇到重复键时会抛出 IllegalStateException，需传入合并函数解决冲突。	双参数 Collectors.toMap 在遇到重复键时会抛出 IllegalStateException，需传入合并函数解决冲突。	双参数 Collectors.toMap 遇到重复键时不会抛异常，而是默认静默覆盖旧值。	CONTRADICTED	rule_catchable	极性反转（会抛 vs 不会抛）
+S78	G26	ocr_slide	OCR	51000	59000	双参数 Collectors.toMap 在遇到重复键时会抛出 IllegalStateException，需传入合并函数解决冲突。	双参数 Collectors.toMap 在遇到重复键时会抛出 IllegalStateException，需传入合并函数解决冲突。	当键集合超过十万条时应改用 ConcurrentHashMap 避免哈希冲突。	INSUFFICIENT	semantic_hard	十万条与并发结构未提及
+S79	G27	ocr_slide	OCR	74000	82000	MySQL 8.4 支持为标题与正文列建立 WITH PARSER ngram 全文索引，无需额外部署独立搜索引擎。	MySQL 8.4 支持为标题与正文列建立 WITH PARSER ngram 全文索引，无需额外部署独立搜索引擎。	借助 MySQL 8.4 的 ngram 全文索引即可检索标题和正文，不必单拆搜索引擎。	SUPPORTED	paraphrase	SQL 幻灯片等价
+S80	G27	ocr_slide	OCR	74000	82000	MySQL 8.4 支持为标题与正文列建立 WITH PARSER ngram 全文索引，无需额外部署独立搜索引擎。	额外部署独立搜索引擎	MySQL 8.4 必须额外部署独立搜索引擎才能支持全文检索。	CONTRADICTED	rule_catchable	截断否定词（无需）
+S81	G27	ocr_slide	OCR	74000	82000	MySQL 8.4 支持为标题与正文列建立 WITH PARSER ngram 全文索引，无需额外部署独立搜索引擎。	MySQL 8.4 支持为标题与正文列建立 WITH PARSER ngram 全文索引，无需额外部署独立搜索引擎。	ngram_token_size 默认值为 2 且在千万级表上写入放大不超过 8%。	INSUFFICIENT	semantic_hard	写入放大百分比未在幻灯片说明
+S82	G28	ocr_slide	OCR	91000	98000	Redis Pub/Sub broadcasts real-time room messages across multiple stateless API instances without sticky sessions.	Redis Pub/Sub broadcasts real-time room messages across multiple stateless API instances without sticky sessions.	Multiple stateless API nodes relay room events via Redis Pub/Sub without requiring sticky sessions.	SUPPORTED	paraphrase	英文架构图忠实转述
+S83	G28	ocr_slide	OCR	91000	98000	Redis Pub/Sub broadcasts real-time room messages across multiple stateless API instances without sticky sessions.	Redis Pub/Sub broadcasts real-time room messages across multiple stateless API instances without sticky sessions.	Redis Pub/Sub requires stateful sticky sessions and only works on a single API node.	CONTRADICTED	rule_catchable	反义词冲突（stateless vs stateful / multiple vs single）
+S84	G28	ocr_slide	OCR	91000	98000	Redis Pub/Sub broadcasts real-time room messages across multiple stateless API instances without sticky sessions.	Redis Pub/Sub broadcasts real-time room messages across multiple stateless API instances without sticky sessions.	Redis Pub/Sub persists undelivered messages to disk for 72 hours.	INSUFFICIENT	semantic_hard	持久化时长未在幻灯片出现
+S85	G29	multi_turn_trap	ASR	110000	119000	我主要负责索引构建脚本和双写校验，查询链路灰度切换是另一位同事主导的。	我主要负责索引构建脚本和双写校验，查询链路灰度切换是另一位同事主导的。	候选人承担索引构建脚本与双写校验，灰度切换由其他同事主导。	SUPPORTED	paraphrase	多轮追问下的准确分工边界
+S86	G29	multi_turn_trap	ASR	110000	119000	我主要负责索引构建脚本和双写校验，查询链路灰度切换是另一位同事主导的。	查询链路灰度切换	候选人独自完成了整个查询链路灰度切换工作。	CONTRADICTED	rule_catchable	截断归属导致责任夸大
+S87	G29	multi_turn_trap	ASR	110000	119000	我主要负责索引构建脚本和双写校验，查询链路灰度切换是另一位同事主导的。	我主要负责索引构建脚本和双写校验，查询链路灰度切换是另一位同事主导的。	双写校验脚本每天定时比对两百万条商品文档。	INSUFFICIENT	semantic_hard	比对条数原文未说明
+S88	G30	multi_turn_trap	ASR	125000	134000	Redis 不可用时，普通读接口降级到本地配额放行，写扣费接口直接返回 503 防止资损。	Redis 不可用时，普通读接口降级到本地配额放行，写扣费接口直接返回 503 防止资损。	Redis 故障时读接口走本地兜底放行，扣费写接口返回 503 止损。	SUPPORTED	paraphrase	读写分层容错准确对应
+S89	G30	multi_turn_trap	ASR	125000	134000	Redis 不可用时，普通读接口降级到本地配额放行，写扣费接口直接返回 503 防止资损。	Redis 不可用时，普通读接口降级到本地配额放行，写扣费接口直接返回 503 防止资损。	Redis 故障时写扣费接口也会无条件返回 200 直接放行。	CONTRADICTED	rule_catchable	状态码与容错方向冲突（503 vs 200）
+S90	G30	multi_turn_trap	ASR	125000	134000	Redis 不可用时，普通读接口降级到本地配额放行，写扣费接口直接返回 503 防止资损。	Redis 不可用时，普通读接口降级到本地配额放行，写扣费接口直接返回 503 防止资损。	本地兜底配额固定设置为单机每秒 500 次请求。	INSUFFICIENT	semantic_hard	本地配额具体数值未提及
+S91	G31	multi_turn_trap	ASR	140000	147000	生产环境我没有使用过 eBPF，平时主要用 Prometheus 和 OpenTelemetry 做观测。	生产环境我没有使用过 eBPF，平时主要用 Prometheus 和 OpenTelemetry 做观测。	候选人未在生产使用 eBPF，日常依赖 Prometheus 与 OpenTelemetry。	SUPPORTED	paraphrase	诚实边界完整复述
+S92	G31	multi_turn_trap	ASR	140000	147000	生产环境我没有使用过 eBPF，平时主要用 Prometheus 和 OpenTelemetry 做观测。	使用过 eBPF	候选人在生产环境深入使用过 eBPF 做内核排障。	CONTRADICTED	rule_catchable	截断否定词（没有）
+S93	G31	multi_turn_trap	ASR	140000	147000	生产环境我没有使用过 eBPF，平时主要用 Prometheus 和 OpenTelemetry 做观测。	生产环境我没有使用过 eBPF，平时主要用 Prometheus 和 OpenTelemetry 做观测。	其团队的 OpenTelemetry 采样率在线上配置为 10%。	INSUFFICIENT	semantic_hard	采样率未在回答中出现
+S94	G32	multi_turn_trap	ASR	152000	160000	如果后续单场录音超过 2 小时，我们计划把 ASR 切片并发数从 2 路提高到 4 路。	如果后续单场录音超过 2 小时，我们计划把 ASR 切片并发数从 2 路提高到 4 路。	当未来录音超过两小时，计划把切片并发度由 2 提升至 4。	SUPPORTED	paraphrase	条件规划语义保留
+S95	G32	multi_turn_trap	ASR	152000	160000	如果后续单场录音超过 2 小时，我们计划把 ASR 切片并发数从 2 路提高到 4 路。	如果后续单场录音超过 2 小时，我们计划把 ASR 切片并发数从 2 路提高到 4 路。	系统目前已经把 ASR 切片并发数提高到了 4 路并全量上线。	CONTRADICTED	rule_catchable	条件句漂移为已上线事实
+S96	G32	multi_turn_trap	ASR	152000	160000	如果后续单场录音超过 2 小时，我们计划把 ASR 切片并发数从 2 路提高到 4 路。	如果后续单场录音超过 2 小时，我们计划把 ASR 切片并发数从 2 路提高到 4 路。	提速到 4 路并发后转写账单成本会增加 15%。	INSUFFICIENT	semantic_hard	成本变化原文未提及
+S97	G33	interview_review	ASR	166000	175000	升级 Java 21 虚拟线程后，我们把热点路径里的 synchronized 块替换为 ReentrantLock 避免载体线程钉住。	升级 Java 21 虚拟线程后，我们把热点路径里的 synchronized 块替换为 ReentrantLock 避免载体线程钉住。	为防止 Java 21 虚拟线程载体钉住，团队将热点 synchronized 改为 ReentrantLock。	SUPPORTED	paraphrase	并发优化事实准确
+S98	G33	interview_review	ASR	166000	175000	升级 Java 21 虚拟线程后，我们把热点路径里的 synchronized 块替换为 ReentrantLock 避免载体线程钉住。	升级 Java 21 虚拟线程后，我们把热点路径里的 synchronized 块替换为 ReentrantLock 避免载体线程钉住。	团队保留了全部 synchronized 块，没有做任何锁替换。	CONTRADICTED	rule_catchable	极性冲突（替换为 vs 没有替换）
+S99	G33	interview_review	ASR	166000	175000	升级 Java 21 虚拟线程后，我们把热点路径里的 synchronized 块替换为 ReentrantLock 避免载体线程钉住。	升级 Java 21 虚拟线程后，我们把热点路径里的 synchronized 块替换为 ReentrantLock 避免载体线程钉住。	替换完成后容器内存占用下降了 40%。	INSUFFICIENT	semantic_hard	内存降幅未提及
+S100	G34	interview_review	ASR	180000	189000	通过改用流式解析消除 8MB 大数组后，G1 最大停顿时间从 900ms 降到了 35ms。	通过改用流式解析消除 8MB 大数组后，G1 最大停顿时间从 900ms 降到了 35ms。	流式解析消除 8MB 大数组分配，G1 峰值停顿由 900ms 降至 35ms。	SUPPORTED	paraphrase	GC 调优数据完整
+S101	G34	interview_review	ASR	180000	189000	通过改用流式解析消除 8MB 大数组后，G1 最大停顿时间从 900ms 降到了 35ms。	通过改用流式解析消除 8MB 大数组后，G1 最大停顿时间从 900ms 降到了 35ms。	改造后 G1 最大停顿时间仍然高达 900ms 且没有任何下降。	CONTRADICTED	rule_catchable	极性冲突与结果矛盾
+S102	G34	interview_review	ASR	180000	189000	通过改用流式解析消除 8MB 大数组后，G1 最大停顿时间从 900ms 降到了 35ms。	通过改用流式解析消除 8MB 大数组后，G1 最大停顿时间从 900ms 降到了 35ms。	同时他们把 JVM 堆大小固定为 16GB 并开启了字符串去重。	INSUFFICIENT	semantic_hard	堆参数与字符串去重未提及
+S103	G35	interview_review	ASR	195000	204000	跨服务下单采用本地事务表配合 Saga 逆序补偿，没有使用强同步锁的 2PC 协议。	跨服务下单采用本地事务表配合 Saga 逆序补偿，没有使用强同步锁的 2PC 协议。	跨服务交易使用本地事务表与 Saga 补偿，并未采用 2PC。	SUPPORTED	paraphrase	事务选型一致
+S104	G35	interview_review	ASR	195000	204000	跨服务下单采用本地事务表配合 Saga 逆序补偿，没有使用强同步锁的 2PC 协议。	使用强同步锁的 2PC 协议	跨服务下单使用强同步锁的 2PC 协议实现强一致。	CONTRADICTED	rule_catchable	截断否定词（没有）
+S105	G35	interview_review	ASR	195000	204000	跨服务下单采用本地事务表配合 Saga 逆序补偿，没有使用强同步锁的 2PC 协议。	跨服务下单采用本地事务表配合 Saga 逆序补偿，没有使用强同步锁的 2PC 协议。	Saga 编排器底层基于 Seata AT 模式自动生成回滚日志。	INSUFFICIENT	semantic_hard	具体框架 Seata 未提及
+S106	G36	interview_review	MATERIAL	0	0	出网网关解析域名后校验所有 IP 避开私网地址，并在建连阶段固定已校验 IP 防止 DNS 重绑定。	出网网关解析域名后校验所有 IP 避开私网地址，并在建连阶段固定已校验 IP 防止 DNS 重绑定。	网关过滤私网 IP 并在真正建连时固定目标 IP 以防 DNS 重绑定。	SUPPORTED	paraphrase	安全架构材料复述
+S107	G36	interview_review	MATERIAL	0	0	出网网关解析域名后校验所有 IP 避开私网地址，并在建连阶段固定已校验 IP 防止 DNS 重绑定。	出网网关解析域名后校验所有 IP 避开私网地址，并在建连阶段固定已校验 IP 防止 DNS 重绑定。	出网网关允许直接访问内网私网地址且不做任何域名解析校验。	CONTRADICTED	rule_catchable	安全边界极性反转
+S108	G36	interview_review	MATERIAL	0	0	出网网关解析域名后校验所有 IP 避开私网地址，并在建连阶段固定已校验 IP 防止 DNS 重绑定。	出网网关解析域名后校验所有 IP 避开私网地址，并在建连阶段固定已校验 IP 防止 DNS 重绑定。	网关的 TLS 证书固定列表每周通过密钥托管服务自动轮换。	INSUFFICIENT	semantic_hard	证书轮换周期未在材料提及
+S109	G37	course_learning	ASR	210000	219000	在 Read Committed 级别下每次普通查询都会重建 ReadView，而 Repeatable Read 仅在首次快照读生成一次。	在 Read Committed 级别下每次普通查询都会重建 ReadView，而 Repeatable Read 仅在首次快照读生成一次。	RC 每条普通 SELECT 均创建新 ReadView，RR 事务仅在第一次快照读创建。	SUPPORTED	paraphrase	隔离级别核心差异准确
+S110	G37	course_learning	ASR	210000	219000	在 Read Committed 级别下每次普通查询都会重建 ReadView，而 Repeatable Read 仅在首次快照读生成一次。	在 Read Committed 级别下每次普通查询都会重建 ReadView，而 Repeatable Read 仅在首次快照读生成一次。	Repeatable Read 隔离级别下每次普通查询都会强制重建一份新的 ReadView。	CONTRADICTED	semantic_hard	RC 与 RR 机制张冠李戴
+S111	G37	course_learning	ASR	210000	219000	在 Read Committed 级别下每次普通查询都会重建 ReadView，而 Repeatable Read 仅在首次快照读生成一次。	在 Read Committed 级别下每次普通查询都会重建 ReadView，而 Repeatable Read 仅在首次快照读生成一次。	当活跃事务数超过一万时 ReadView 数组会触发显著拷贝开销。	INSUFFICIENT	semantic_hard	活跃事务阈值未讲授
+S112	G38	course_learning	ASR	225000	234000	WAL 预写日志把随机数据页修改转为顺序追加日志写，崩溃重启后通过回放日志恢复未落盘修改。	WAL 预写日志把随机数据页修改转为顺序追加日志写，崩溃重启后通过回放日志恢复未落盘修改。	WAL 通过顺序追加日志优化随机写，并支持故障重启后回放恢复。	SUPPORTED	paraphrase	存储引擎机制一致
+S113	G38	course_learning	ASR	225000	234000	WAL 预写日志把随机数据页修改转为顺序追加日志写，崩溃重启后通过回放日志恢复未落盘修改。	WAL 预写日志把随机数据页修改转为顺序追加日志写，崩溃重启后通过回放日志恢复未落盘修改。	WAL 会把顺序写拆成随机写，并且在崩溃后无法用于数据恢复。	CONTRADICTED	rule_catchable	反义与否定双冲突
+S114	G38	course_learning	ASR	225000	234000	WAL 预写日志把随机数据页修改转为顺序追加日志写，崩溃重启后通过回放日志恢复未落盘修改。	WAL 预写日志把随机数据页修改转为顺序追加日志写，崩溃重启后通过回放日志恢复未落盘修改。	InnoDB 默认将 redo log 文件总容量设为 4GB 并采用双写缓冲。	INSUFFICIENT	semantic_hard	redo log 4GB 默认值未提及
+S115	G39	course_learning	ASR	240000	249000	分片上传按 5MB 切片并记录已传分片号，网络中断重连后跳过已完成分片并在对象存储侧合并校验。	分片上传按 5MB 切片并记录已传分片号，网络中断重连后跳过已完成分片并在对象存储侧合并校验。	大文件以 5MB 分片上传，重连后可跳过已落盘分片并在对象存储侧合并。	SUPPORTED	paraphrase	断点续传流程准确
+S116	G39	course_learning	ASR	240000	249000	分片上传按 5MB 切片并记录已传分片号，网络中断重连后跳过已完成分片并在对象存储侧合并校验。	分片上传按 5MB 切片并记录已传分片号，网络中断重连后跳过已完成分片并在对象存储侧合并校验。	分片上传按 50MB 切片且网络中断后必须从头重新上传全部数据。	CONTRADICTED	rule_catchable	分片大小篡改（5MB vs 50MB）与断点续传冲突
+S117	G39	course_learning	ASR	240000	249000	分片上传按 5MB 切片并记录已传分片号，网络中断重连后跳过已完成分片并在对象存储侧合并校验。	分片上传按 5MB 切片并记录已传分片号，网络中断重连后跳过已完成分片并在对象存储侧合并校验。	客户端同时开启 8 条并发 HTTP/3 连接并行上传切片。	INSUFFICIENT	semantic_hard	并发连接数和 HTTP/3 未在原文出现
+S118	G40	course_learning	DANMU	255000	256000	弹幕热评：Redis 集群主从切换在任何情况下都绝对零丢数据。	弹幕热评：Redis 集群主从切换在任何情况下都绝对零丢数据。	Redis 集群主从切换在所有场景下都绝对零丢数据。	CONTRADICTED	rule_catchable	弹幕来源禁止作为课程事实依据
+S119	G40	course_learning	ASR	257000	266000	Redis 主从复制默认是异步的，主节点宕机切换时可能丢失尚未同步到从节点的写入。	Redis 主从复制默认是异步的，主节点宕机切换时可能丢失尚未同步到从节点的写入。	由于默认异步复制，Redis 主从切换存在丢失未同步写入的风险。	SUPPORTED	paraphrase	原声事实忠实复述
+S120	G40	course_learning	ASR	257000	266000	Redis 主从复制默认是异步的，主节点宕机切换时可能丢失尚未同步到从节点的写入。	Redis 主从复制默认是异步的，主节点宕机切换时可能丢失尚未同步到从节点的写入。	通过配置 WAIT 命令把超时设为 500ms 即可实现完全线性一致性。	INSUFFICIENT	semantic_hard	WAIT 命令和 500ms 超时未在原句提及

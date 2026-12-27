@@ -260,7 +260,7 @@ final class VideoQaService {
             JsonNode outcome;
             try {
                 outcome=bridge.invoke(mapper.valueToTree(spec),claim,()->leases.renew(claim,JobLease.Subject.VIDEO_QA));
-                settle(dispatch);
+                settle(dispatch,outcome);
             } catch (Exception error) {
                 markUnknown(dispatch,error.getClass().getSimpleName());
                 throw error;
@@ -294,7 +294,22 @@ final class VideoQaService {
         return new Dispatch(call,attempt,1);
     }
     private void markUnknown(@Nullable Dispatch dispatch,String code){if(dispatch!=null)ledger.markUnknown(dispatch.callId(),dispatch.attemptId(),dispatch.fence(),code);}
-    private void settle(@Nullable Dispatch dispatch){if(dispatch==null)return;ledger.stageResult(dispatch.callId(),dispatch.attemptId(),dispatch.fence(),"UNKNOWN",null,null,null,mode,null,null);ledger.commitCall(dispatch.callId(),dispatch.attemptId(),dispatch.fence(),1);}
+    private void settle(@Nullable Dispatch dispatch,@Nullable JsonNode outcome){
+        if(dispatch==null)return;
+        JsonNode usage=outcome==null?null:outcome.path("usage");
+        JsonNode metrics=outcome==null?null:outcome.path("runtime_metrics");
+        Long inTok=usage!=null&&usage.path("input").canConvertToLong()?usage.path("input").asLong():null;
+        Long outTok=usage!=null&&usage.path("output").canConvertToLong()?usage.path("output").asLong():null;
+        Long totalTok=usage!=null&&usage.path("total").canConvertToLong()?usage.path("total").asLong():null;
+        String usageStatus=(inTok!=null&&outTok!=null&&totalTok!=null)?"REPORTED":"UNKNOWN";
+        String responseModel=outcome!=null&&outcome.path("model").isTextual()&&!outcome.path("model").asText().isBlank()
+                ?outcome.path("model").asText():mode;
+        Integer ttftMs=metrics!=null&&metrics.path("ttft_ms").canConvertToInt()?metrics.path("ttft_ms").asInt():null;
+        Integer durationMs=metrics!=null&&metrics.path("total_ms").canConvertToInt()?metrics.path("total_ms").asInt():null;
+        long chargeUnits=totalTok!=null&&totalTok>0?Math.min(1_000_000L,totalTok):1L;
+        ledger.stageResult(dispatch.callId(),dispatch.attemptId(),dispatch.fence(),usageStatus,inTok,outTok,totalTok,responseModel,ttftMs,durationMs);
+        ledger.commitCall(dispatch.callId(),dispatch.attemptId(),dispatch.fence(),chargeUnits);
+    }
     static String failureCode(String message) {
         if(message==null)return "QA_FAILED";
         for(String code:CODES){if(message.contains(code))return code;}

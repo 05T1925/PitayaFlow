@@ -84,7 +84,7 @@ public final class CourseNotesModelGateway {
     private final EvidenceVerificationService evidenceVerifier;
 
     @Autowired
-    CourseNotesModelGateway(ObjectMapper mapper, UserCredentialService credentials, OutboundUrlGuard urlGuard,
+    public CourseNotesModelGateway(ObjectMapper mapper, UserCredentialService credentials, OutboundUrlGuard urlGuard,
             @Nullable DurableCallLedgerService ledger,
             @Value("$" + "{pf.notes.model-mode-enabled:false}") boolean modelModeEnabled,
             @Value("$" + "{pf.notes.model.base-url:" + "$" + "{pf.watch.model.base-url:" + "$" + "{pf.agent.model.base-url:}}}") String baseUrl,
@@ -238,24 +238,97 @@ public final class CourseNotesModelGateway {
         return out;
     }
     private List<Map<String, Object>> parseSelfTest(JsonNode items, Map<String, ChapterPlanner.NarrationUnit> allowed) {
-        if (!items.isMissingNode() && !items.isArray()) throw new InvalidStructure(); if (items.size() > 3) throw new InvalidStructure(); List<Map<String, Object>> out = new ArrayList<>();
-        for (JsonNode item : items) { List<ChapterPlanner.NarrationUnit> units = references(item, allowed); if (units.isEmpty()) continue; String question = clip(item.path("question").asText(""), 160); String answer = clip(item.path("answer").asText(""), 240); if (question.isBlank() || answer.isBlank()) continue; Map<String, Object> value = new LinkedHashMap<>(); value.put("question", question); value.put("answer", answer); value.put("citations", citations(units)); out.add(value); }
+        if (!items.isMissingNode() && !items.isArray()) {
+            throw new InvalidStructure();
+        }
+        if (items.size() > 3) {
+            throw new InvalidStructure();
+        }
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (JsonNode item : items) {
+            List<ChapterPlanner.NarrationUnit> units = references(item, allowed);
+            if (units.isEmpty()) {
+                continue;
+            }
+            String question = clip(item.path("question").asText(""), 160);
+            String answer = clip(item.path("answer").asText(""), 240);
+            if (question.isBlank() || answer.isBlank() || contradictsCitedUnit(answer, units)) {
+                continue;
+            }
+            Map<String, Object> value = new LinkedHashMap<>();
+            value.put("question", question);
+            value.put("answer", answer);
+            value.put("citations", citations(units));
+            out.add(value);
+        }
         return out;
     }
+
     private List<Map<String, Object>> parseMistakes(JsonNode items, Map<String, ChapterPlanner.NarrationUnit> allowed) {
-        if (!items.isMissingNode() && !items.isArray()) throw new InvalidStructure(); if (items.size() > 3) throw new InvalidStructure(); List<Map<String, Object>> out = new ArrayList<>();
-        for (JsonNode item : items) { List<ChapterPlanner.NarrationUnit> units = references(item, allowed); if (units.isEmpty()) continue; String text = clip(item.path("text").asText(""), 200); if (text.isBlank()) continue; Map<String, Object> value = new LinkedHashMap<>(); value.put("text", text); value.put("citations", citations(units)); out.add(value); }
+        if (!items.isMissingNode() && !items.isArray()) {
+            throw new InvalidStructure();
+        }
+        if (items.size() > 3) {
+            throw new InvalidStructure();
+        }
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (JsonNode item : items) {
+            List<ChapterPlanner.NarrationUnit> units = references(item, allowed);
+            if (units.isEmpty()) {
+                continue;
+            }
+            String text = clip(item.path("text").asText(""), 200);
+            if (text.isBlank() || contradictsCitedUnit(text, units)) {
+                continue;
+            }
+            Map<String, Object> value = new LinkedHashMap<>();
+            value.put("text", text);
+            value.put("citations", citations(units));
+            out.add(value);
+        }
         return out;
     }
+
     private boolean contradictsCitedUnit(String bulletText, List<ChapterPlanner.NarrationUnit> units) {
-        if (evidenceVerifier == null || units.size() != 1) return false;
-        ChapterPlanner.NarrationUnit unit = units.getFirst();
-        String sourceText = unit.text() == null ? "" : unit.text().strip();
-        if (sourceText.isEmpty()) return false;
-        var seg = new EvidenceVerificationService.SourceSegment("u" + unit.segmentId(), "ASR", sourceText, unit.startMs(), unit.endMs());
-        var claim = new EvidenceVerificationService.ClaimAssertion("kp-check", seg.segmentId(), sourceText, bulletText, null);
-        var report = evidenceVerifier.verifyClaims(List.of(seg), List.of(claim));
-        return report.contradictedCount() > 0;
+        if (evidenceVerifier == null || units.isEmpty()) {
+            return false;
+        }
+        // Check single-unit AND multi-unit citations so citing 2+ units can never bypass L1 verification.
+        if (units.size() == 1) {
+            ChapterPlanner.NarrationUnit unit = units.getFirst();
+            String sourceText = unit.text() == null ? "" : unit.text().strip();
+            if (sourceText.isEmpty()) {
+                return false;
+            }
+            var seg = new EvidenceVerificationService.SourceSegment(
+                    "u" + unit.segmentId(), "ASR", sourceText, unit.startMs(), unit.endMs());
+            var claim = new EvidenceVerificationService.ClaimAssertion("kp-check", seg.segmentId(), sourceText, bulletText, null);
+            return evidenceVerifier.verifyClaims(List.of(seg), List.of(claim)).contradictedCount() > 0;
+        }
+        StringBuilder combined = new StringBuilder();
+        long minStart = Long.MAX_VALUE;
+        long maxEnd = 0L;
+        for (ChapterPlanner.NarrationUnit unit : units) {
+            String t = unit.text() == null ? "" : unit.text().strip();
+            if (t.isEmpty()) {
+                continue;
+            }
+            if (!combined.isEmpty()) {
+                combined.append(' ');
+            }
+            combined.append(t);
+            minStart = Math.min(minStart, unit.startMs());
+            maxEnd = Math.max(maxEnd, unit.endMs());
+        }
+        if (combined.isEmpty()) {
+            return false;
+        }
+        String merged = combined.toString();
+        String mergedId = "u" + units.getFirst().segmentId();
+        var mergedSeg = new EvidenceVerificationService.SourceSegment(
+                mergedId, "ASR", merged, minStart == Long.MAX_VALUE ? 0L : minStart, maxEnd);
+        var mergedClaim = new EvidenceVerificationService.ClaimAssertion("kp-check-multi", mergedId, merged, bulletText, null);
+        return evidenceVerifier.verifyClaims(List.of(mergedSeg), List.of(mergedClaim)).contradictedCount() > 0;
     }
     private List<ChapterPlanner.NarrationUnit> references(JsonNode item, Map<String, ChapterPlanner.NarrationUnit> allowed) {
         JsonNode ids = item.path("unit_ids"); if (!ids.isArray()) throw new CitationViolation();

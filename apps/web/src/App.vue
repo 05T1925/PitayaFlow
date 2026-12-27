@@ -1044,6 +1044,7 @@ onBeforeUnmount(()=>{
       :played-ms="playedMs"
       :active-title="companionTitle"
       :active-video-id="companionVideoId"
+      :active-media-id="isWorkbenchSession ? selected?.media_id || '' : ''"
       :active-source-version="companionSourceVersion"
     />
   </main>

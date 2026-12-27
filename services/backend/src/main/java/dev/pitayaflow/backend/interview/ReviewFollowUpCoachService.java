@@ -39,9 +39,28 @@ public final class ReviewFollowUpCoachService {
         int turn = Math.min(4, history == null ? 0 : history.size()) + 1;
         List<PersonalMemoryService.RecalledMemory> memories = List.of();
         if (personalMemory != null && ownerId > 0) {
-            String queryText = (question == null ? "" : question.path("id").asText("")) + " "
-                    + (answer == null ? "" : answer);
-            memories = personalMemory.recallActiveByQuery(ownerId, queryText, MAX_MEMORY_BYTES);
+            StringBuilder queryBuilder = new StringBuilder();
+            if (question != null) {
+                question.path("question_refs").forEach(ref -> {
+                    String txt = ref.path("text").asText("");
+                    if (!txt.isBlank()) {
+                        queryBuilder.append(txt).append(' ');
+                    }
+                });
+                question.path("gaps").forEach(gap -> {
+                    String g = gap.asText("");
+                    if (!g.isBlank()) {
+                        queryBuilder.append(g).append(' ');
+                    }
+                });
+                if (queryBuilder.isEmpty()) {
+                    queryBuilder.append(question.path("id").asText("")).append(' ');
+                }
+            }
+            if (answer != null && !answer.isBlank()) {
+                queryBuilder.append(answer);
+            }
+            memories = personalMemory.recallActiveByQuery(ownerId, queryBuilder.toString().trim(), MAX_MEMORY_BYTES);
         }
         if (model != null) {
             Map<String, Object> generated = model.generate(ownerId, question, answer, history, memories);
