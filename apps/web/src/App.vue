@@ -744,6 +744,8 @@ onBeforeUnmount(()=>{
         <button
           type="button"
           class="bili-upload-cta"
+          aria-label="上传复盘"
+          title="上传复盘"
           @click="goWorkbench"
         >
           <Icon name="upload" :size="15" /><span>上传复盘</span>

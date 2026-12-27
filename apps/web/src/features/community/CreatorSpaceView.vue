@@ -31,8 +31,9 @@ async function loadSpace() {
       const demo = createDemoState();
       const targetId = Number(props.userId);
       const matched = demo.videos.filter(v => Number(v.owner_id) === targetId);
-      const list = matched.length ? matched : demo.videos.slice(0, 3);
-      const author = list[0]?.author_name || `创作者 #${props.userId}`;
+      const rawList = matched.length ? matched : demo.videos.slice(0, 3);
+      const author = rawList[0]?.author_name || `创作者 #${props.userId}`;
+      const list = rawList.map(v => ({ ...v, author_name: author }));
       space.value = {
         user_id: Number.isFinite(targetId) ? targetId : 1,
         username: author,

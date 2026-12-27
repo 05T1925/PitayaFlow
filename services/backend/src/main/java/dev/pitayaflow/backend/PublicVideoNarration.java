@@ -1,7 +1,10 @@
 package dev.pitayaflow.backend;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.pitayaflow.backend.evidence.AnalysisModeRouter;
+import dev.pitayaflow.backend.narration.PipelineCheckpointStore;
+import dev.pitayaflow.backend.narration.SegmentedNarrationPlanner;
 import dev.pitayaflow.backend.resilience.QueueAdmissionService;
 import dev.pitayaflow.backend.resilience.QuotaGuardService;
 import dev.pitayaflow.backend.resilience.DurableCallLedgerService;
@@ -55,42 +58,57 @@ final class PublicVideoNarration {
     @Nullable private final QueueAdmissionService queueAdmission;@Nullable private final QuotaGuardService quotaGuard;
     @Nullable private final LocalHybridVectorRetriever vectorRetriever;
     @Nullable private final DurableCallLedgerService ledger;
+    @Nullable private final SegmentedNarrationPlanner segmentedPlanner;
+    @Nullable private final PipelineCheckpointStore checkpointStore;
+    private final boolean segmentedCourseEnabled;
+    private static final TypeReference<List<SegmentedNarrationPlanner.TimedUtterance>> UTTERANCE_LIST_TYPE = new TypeReference<>() {};
     private record Dispatch(String callId,String attemptId,long fence) {}
     private final Semaphore slots=new Semaphore(2);
 
     @Autowired PublicVideoNarration(JdbcTemplate db,TransactionTemplate tx,ObjectStore objects,Probe probe,ProbeTempFiles temps,
             JobLease leases,DeepgramAsr asr,ObjectMapper mapper,PolicySnapshots policies,@Value("${pf.asr.ffmpeg:ffmpeg}") String ffmpeg,
             @Nullable QueueAdmissionService queueAdmission,@Nullable QuotaGuardService quotaGuard,
-            @Nullable LocalHybridVectorRetriever vectorRetriever, @Nullable DurableCallLedgerService ledger) {
-        this(db,tx,objects,probe,temps,leases,asr,mapper,policies,ffmpeg,()->{},queueAdmission,quotaGuard,vectorRetriever,ledger);
+            @Nullable LocalHybridVectorRetriever vectorRetriever, @Nullable DurableCallLedgerService ledger,
+            @Nullable SegmentedNarrationPlanner segmentedPlanner, @Nullable PipelineCheckpointStore checkpointStore,
+            @Value("${pf.asr.segmented-course-enabled:true}") boolean segmentedCourseEnabled) {
+        this(db,tx,objects,probe,temps,leases,asr,mapper,policies,ffmpeg,()->{},queueAdmission,quotaGuard,
+                vectorRetriever,ledger,segmentedPlanner,checkpointStore,segmentedCourseEnabled);
     }
     PublicVideoNarration(JdbcTemplate db,TransactionTemplate tx,ObjectStore objects,Probe probe,ProbeTempFiles temps,
             JobLease leases,DeepgramAsr asr,ObjectMapper mapper,PolicySnapshots policies,String ffmpeg) {
-        this(db,tx,objects,probe,temps,leases,asr,mapper,policies,ffmpeg,()->{},null,null,null);
+        this(db,tx,objects,probe,temps,leases,asr,mapper,policies,ffmpeg,()->{},null,null,null,null,null,null,false);
     }
     /** Test seam: {@code beforeCommit} runs after the transcript is mapped and before the commit transaction. */
     PublicVideoNarration(JdbcTemplate db,TransactionTemplate tx,ObjectStore objects,Probe probe,ProbeTempFiles temps,
             JobLease leases,DeepgramAsr asr,ObjectMapper mapper,PolicySnapshots policies,String ffmpeg,Runnable beforeCommit) {
-        this(db,tx,objects,probe,temps,leases,asr,mapper,policies,ffmpeg,beforeCommit,null,null,null);
+        this(db,tx,objects,probe,temps,leases,asr,mapper,policies,ffmpeg,beforeCommit,null,null,null,null,null,null,false);
     }
     PublicVideoNarration(JdbcTemplate db,TransactionTemplate tx,ObjectStore objects,Probe probe,ProbeTempFiles temps,
             JobLease leases,DeepgramAsr asr,ObjectMapper mapper,PolicySnapshots policies,String ffmpeg,Runnable beforeCommit,
             @Nullable QueueAdmissionService queueAdmission,@Nullable QuotaGuardService quotaGuard) {
-        this(db,tx,objects,probe,temps,leases,asr,mapper,policies,ffmpeg,beforeCommit,queueAdmission,quotaGuard,null);
+        this(db,tx,objects,probe,temps,leases,asr,mapper,policies,ffmpeg,beforeCommit,queueAdmission,quotaGuard,null,null,null,null,false);
     }
     PublicVideoNarration(JdbcTemplate db,TransactionTemplate tx,ObjectStore objects,Probe probe,ProbeTempFiles temps,
             JobLease leases,DeepgramAsr asr,ObjectMapper mapper,PolicySnapshots policies,String ffmpeg,Runnable beforeCommit,
             @Nullable QueueAdmissionService queueAdmission,@Nullable QuotaGuardService quotaGuard,
             @Nullable LocalHybridVectorRetriever vectorRetriever) {
-        this(db,tx,objects,probe,temps,leases,asr,mapper,policies,ffmpeg,beforeCommit,queueAdmission,quotaGuard,vectorRetriever,null);
+        this(db,tx,objects,probe,temps,leases,asr,mapper,policies,ffmpeg,beforeCommit,queueAdmission,quotaGuard,vectorRetriever,null,null,null,false);
     }
-    private PublicVideoNarration(JdbcTemplate db,TransactionTemplate tx,ObjectStore objects,Probe probe,ProbeTempFiles temps,
+    PublicVideoNarration(JdbcTemplate db,TransactionTemplate tx,ObjectStore objects,Probe probe,ProbeTempFiles temps,
             JobLease leases,DeepgramAsr asr,ObjectMapper mapper,PolicySnapshots policies,String ffmpeg,Runnable beforeCommit,
             @Nullable QueueAdmissionService queueAdmission,@Nullable QuotaGuardService quotaGuard,
-            @Nullable LocalHybridVectorRetriever vectorRetriever,@Nullable DurableCallLedgerService ledger) {
+            @Nullable LocalHybridVectorRetriever vectorRetriever,@Nullable DurableCallLedgerService ledger,
+            @Nullable SegmentedNarrationPlanner segmentedPlanner,@Nullable PipelineCheckpointStore checkpointStore,
+            boolean segmentedCourseEnabled) {
         this.db=db;this.tx=tx;this.objects=objects;this.probe=probe;this.temps=temps;this.leases=leases;this.asr=asr;
         this.mapper=mapper;this.policies=policies;this.ffmpeg=ffmpeg;this.beforeCommit=beforeCommit;
         this.queueAdmission=queueAdmission;this.quotaGuard=quotaGuard;this.vectorRetriever=vectorRetriever;this.ledger=ledger;
+        this.segmentedPlanner=segmentedPlanner;this.checkpointStore=checkpointStore;
+        this.segmentedCourseEnabled=segmentedCourseEnabled && segmentedPlanner != null;
+    }
+
+    long maxAllowedCourseDurationMs() {
+        return segmentedCourseEnabled ? SegmentedNarrationPlanner.COURSE_MAX_DURATION_MS : DeepgramAsr.MAX_ASR_MILLIS;
     }
 
     /**
@@ -113,7 +131,7 @@ final class PublicVideoNarration {
                 var row=rows.getFirst();
                 if(((Number)row.get("source_version")).longValue()!=sourceVersion)throw ApiError.conflict("video source version changed");
                 if(!"DRAFT".equals(row.get("status")))throw ApiError.conflict("video is not draft");
-                if(((Number)row.get("duration_ms")).longValue()>DeepgramAsr.MAX_ASR_MILLIS)throw ApiError.conflict("ASR_DURATION_LIMIT");
+                if(((Number)row.get("duration_ms")).longValue()>maxAllowedCourseDurationMs())throw ApiError.conflict("ASR_DURATION_LIMIT");
                 if(!asr.configured())throw ApiError.conflict("ASR_UNCONFIGURED");
                 try{asr.validateConfig();}catch(DeepgramAsr.Failure failure){throw ApiError.conflict(failure.code);}
                 String digest=digest((String)row.get("content_sha256"),sourceVersion);
@@ -167,35 +185,47 @@ final class PublicVideoNarration {
             var videos=db.queryForList("SELECT duration_ms FROM pf_public_video WHERE id=?",videoId);
             if(videos.size()!=1)throw new IllegalStateException("video missing");
             long duration=((Number)videos.getFirst().get("duration_ms")).longValue();
-            if(duration<=0||duration>DeepgramAsr.MAX_ASR_MILLIS)throw new DeepgramAsr.Failure("ASR_DURATION_LIMIT");
+            if(duration<=0||duration>maxAllowedCourseDurationMs())throw new DeepgramAsr.Failure("ASR_DURATION_LIMIT");
             source=temps.create();
-            objects.copyTo(claim.objectKey(),source,33L*1024*1024);
+            objects.copyTo(claim.objectKey(),source,160L*1024*1024);
             if(!TranscriptService.hash(source).equals(claim.contentHash()))throw new DeepgramAsr.Failure("MEDIA_HASH_CHANGED");
             var details=probe.inspect(source,Duration.ofSeconds(12),()->!leases.renew(claim,SUBJECT));
             if(((Number)details.get("audio_stream_count")).intValue()!=1)throw new DeepgramAsr.Failure("ASR_MULTI_TRACK_UNSUPPORTED");
             long audioOffset=((Number)details.get("audio_start_ms")).longValue();
             if(audioOffset<0||audioOffset>=duration)throw new DeepgramAsr.Failure("ASR_TIMELINE_INVALID");
-            wav=temps.create();
-            AudioExtract.toWav(ffmpeg,source,wav,()->!leases.renew(claim,SUBJECT));
-            Duration budget=claim.remaining().minusSeconds(20);
-            if(budget.isNegative()||budget.isZero())throw new DeepgramAsr.Failure("ASR_TIMEOUT");
             long ownerId=db.queryForObject("SELECT owner_id FROM pf_job WHERE id=?",Long.class,claim.taskId());
-            Dispatch dispatch=beginDispatch(ownerId,asr.configVersion());
+            List<Unit> units;
             DeepgramAsr.Result result;
-            try {
-                result=asr.transcribe(wav,budget,()->!leases.renew(claim,SUBJECT),duration-audioOffset,true);
-                settle(dispatch);
-            } catch (Exception error) {
-                markUnknown(dispatch,error instanceof DeepgramAsr.Failure failure ? failure.code : "ASR_NETWORK");
-                throw error;
+            if (segmentedCourseEnabled && segmentedPlanner != null && duration > SegmentedNarrationPlanner.DEFAULT_WINDOW_MS) {
+                var segmentedOutcome = transcribeSegmentedWithCheckpoints(claim, ownerId, source, audioOffset, duration);
+                units = segmentedOutcome.units();
+                result = segmentedOutcome.metaResult();
+            } else {
+                wav=temps.create();
+                AudioExtract.toWav(ffmpeg,source,wav,()->!leases.renew(claim,SUBJECT));
+                Duration budget=claim.remaining().minusSeconds(20);
+                if(budget.isNegative()||budget.isZero())throw new DeepgramAsr.Failure("ASR_TIMEOUT");
+                Dispatch dispatch=beginDispatch(ownerId,asr.configVersion());
+                try {
+                    result=asr.transcribe(wav,budget,()->!leases.renew(claim,SUBJECT),duration-audioOffset,true);
+                    settle(dispatch);
+                } catch (Exception error) {
+                    markUnknown(dispatch,error instanceof DeepgramAsr.Failure failure ? failure.code : "ASR_NETWORK");
+                    throw error;
+                }
+                units=toUnits(result.segments(),audioOffset,duration);
             }
-            List<Unit> units=toUnits(result.segments(),audioOffset,duration);
             beforeCommit.run();
             Outcome outcome=commit(claim,videoId,units,duration,result);
             if(outcome==Outcome.LEASE_LOST) {
                 leases.fail(claim,"NARRATION_NOT_PUBLISHED",SUBJECT);
-            } else if(outcome==Outcome.COMMITTED&&!units.isEmpty()) {
-                autoIndexNarrationUnits(videoId,claim.mediaVersion());
+            } else if(outcome==Outcome.COMMITTED) {
+                if (checkpointStore != null) {
+                    checkpointStore.clear(claim.taskId(), OPERATION);
+                }
+                if (!units.isEmpty()) {
+                    autoIndexNarrationUnits(videoId,claim.mediaVersion());
+                }
             }
         } catch(Exception error) {
             String code=error instanceof DeepgramAsr.Failure failure?failure.code:"VIDEO_ASR_FAILED";
@@ -212,6 +242,76 @@ final class PublicVideoNarration {
             temps.cleanup(wav,null);temps.cleanup(source,null);
         }
     }
+    private record SegmentedOutcome(List<Unit> units, DeepgramAsr.Result metaResult) {}
+
+    private SegmentedOutcome transcribeSegmentedWithCheckpoints(
+            JobLease.Claim claim, long ownerId, Path source, long audioOffset, long durationMs) throws Exception {
+        SegmentedNarrationPlanner.NarrationPlan plan =
+                segmentedPlanner.plan(SegmentedNarrationPlanner.Track.PUBLIC_COURSE, durationMs);
+        Map<Integer, PipelineCheckpointStore.ChunkCheckpoint> completed =
+                checkpointStore == null ? Map.of() : checkpointStore.loadCompleted(claim.taskId(), OPERATION);
+        List<SegmentedNarrationPlanner.TimedUtterance> allUtterances = new ArrayList<>();
+        DeepgramAsr.Result lastResult = null;
+        for (SegmentedNarrationPlanner.TranscriptionWindow window : plan.windows()) {
+            PipelineCheckpointStore.ChunkCheckpoint cached = completed.get(window.index());
+            if (cached != null && cached.unitsJson() != null) {
+                List<SegmentedNarrationPlanner.TimedUtterance> restored =
+                        mapper.readValue(cached.unitsJson(), UTTERANCE_LIST_TYPE);
+                allUtterances.addAll(restored);
+                continue;
+            }
+            Path windowWav = temps.create();
+            try {
+                long spanMs = Math.max(1000L, window.endMs() - window.startMs());
+                AudioExtract.toWavWindow(ffmpeg, source, windowWav, window.startMs(), spanMs,
+                        () -> !leases.renew(claim, SUBJECT));
+                Duration budget = claim.remaining().minusSeconds(15);
+                if (budget.isNegative() || budget.isZero()) {
+                    throw new DeepgramAsr.Failure("ASR_TIMEOUT");
+                }
+                Dispatch dispatch = beginDispatch(ownerId, asr.configVersion());
+                DeepgramAsr.Result chunkResult;
+                try {
+                    chunkResult = asr.transcribe(windowWav, budget, () -> !leases.renew(claim, SUBJECT), spanMs, true);
+                    settle(dispatch);
+                } catch (Exception error) {
+                    markUnknown(dispatch, error instanceof DeepgramAsr.Failure failure ? failure.code : "ASR_NETWORK");
+                    throw error;
+                }
+                lastResult = chunkResult;
+                List<SegmentedNarrationPlanner.TimedUtterance> windowUtterances = new ArrayList<>();
+                for (DeepgramAsr.Segment seg : chunkResult.segments()) {
+                    String text = seg.text() == null ? "" : seg.text().strip();
+                    if (text.isEmpty()) {
+                        continue;
+                    }
+                    long absStart = Math.min(durationMs, Math.max(0L, audioOffset + window.startMs() + seg.startMs()));
+                    long absEnd = Math.min(durationMs, Math.max(absStart + 1L, audioOffset + window.startMs() + seg.endMs()));
+                    windowUtterances.add(new SegmentedNarrationPlanner.TimedUtterance(
+                            window.index(), absStart, absEnd, text));
+                }
+                allUtterances.addAll(windowUtterances);
+                if (checkpointStore != null) {
+                    checkpointStore.saveCompleted(
+                            claim.taskId(), OPERATION, window.index(), window.startMs(), window.endMs(),
+                            mapper.writeValueAsString(windowUtterances));
+                }
+            } finally {
+                temps.cleanup(windowWav, null);
+            }
+        }
+        List<SegmentedNarrationPlanner.MergedSegment> merged =
+                segmentedPlanner.mergeWindowSegments(plan.windows(), allUtterances);
+        List<Unit> finalUnits = new ArrayList<>(merged.size());
+        for (SegmentedNarrationPlanner.MergedSegment seg : merged) {
+            finalUnits.add(new Unit(seg.unitKey(), seg.startMs(), seg.endMs(), seg.text()));
+        }
+        DeepgramAsr.Result meta = lastResult != null
+                ? lastResult
+                : new DeepgramAsr.Result(List.of(), "{}", "deepgram", asr.configVersion(), "segmented");
+        return new SegmentedOutcome(finalUnits, meta);
+    }
+
     @Nullable private Dispatch beginDispatch(long ownerId,String model){
         if(ledger==null)return null;ledger.ensureBudget(ownerId,"ASR",1_000_000L);String attempt=UUID.randomUUID().toString();
         String call=ledger.prepareCall(ownerId,"ASR",null,attempt,1,1,TranscriptService.hash(model+"|"+ownerId),"deepgram",model);

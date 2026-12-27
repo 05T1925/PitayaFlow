@@ -7,6 +7,11 @@
 .shell {
   max-width: 1480px;
   padding-top: 0;
+  padding-bottom: 84px;
+}
+
+.pf-community-side {
+  padding-bottom: 96px;
 }
 
 .topbar.bili-header {
@@ -170,13 +175,15 @@
 
 .bili-login-pill {
   height: 36px;
-  padding: 0 16px;
+  padding: 0 14px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--accent-sky);
   background: var(--accent-sky-soft);
   color: var(--accent-sky-fg);
   font-size: 13px;
   font-weight: 650;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: all var(--dur-120);
 }
 
@@ -350,6 +357,20 @@
 
 .pf-comm-card:hover .pf-comm-card__title {
   color: var(--accent-sky);
+}
+
+.pf-comm-card__actions {
+  gap: 6px !important;
+  flex-wrap: wrap !important;
+}
+
+.pf-comm-act {
+  padding: 4px 10px !important;
+  font-size: 11.5px !important;
+  width: auto !important;
+  min-width: max-content !important;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .bili-up-tag {
@@ -796,6 +817,9 @@
     grid-template-columns: auto 1fr auto;
     gap: 10px;
   }
+  .topnav.bili-nav:not(.is-open) {
+    display: none;
+  }
   .bili-studio {
     grid-template-columns: 1fr;
   }
@@ -813,8 +837,21 @@
 }
 
 @media (max-width: 640px) {
+  .topbar.bili-header {
+    grid-template-columns: auto 1fr;
+    gap: 6px;
+    min-height: 56px;
+    padding: 0 12px;
+  }
+  .bili-header__right {
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
   .bili-search-bar {
     display: none;
+  }
+  .bili-upload-cta {
+    padding: 0 10px;
   }
   .bili-upload-cta span {
     display: none;

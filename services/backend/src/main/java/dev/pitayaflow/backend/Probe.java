@@ -68,11 +68,25 @@ final class Probe {
             }
             if (audioCount==0) throw ApiError.bad("audio track required");
             String kind;
-            if (format.contains("wav")) kind = "WAV";
-            else if (format.contains("mp4") || format.contains("mov")) {kind = "MP4";}
-            else throw ApiError.bad("unsupported media");
+            if (format.contains("wav")) {
+                kind = "WAV";
+            } else if (format.contains("mp4") || format.contains("mov") || format.contains("m4a")) {
+                kind = "MP4";
+            } else if (format.contains("mp3")) {
+                kind = "MP3";
+            } else if (format.contains("webm") || format.contains("matroska")) {
+                kind = "WEBM";
+            } else if (format.contains("flac")) {
+                kind = "FLAC";
+            } else if (format.contains("ogg")) {
+                kind = "OGG";
+            } else {
+                throw ApiError.bad("unsupported media");
+            }
             double duration = root.path("format").path("duration").asDouble(-1);
-            if (!Double.isFinite(duration) || duration <= 0 || duration > 3600) throw ApiError.bad("invalid duration");
+            if (!Double.isFinite(duration) || duration <= 0 || duration > 7200) {
+                throw ApiError.bad("invalid duration");
+            }
             if(!Double.isFinite(audioStart)||audioStart<0||audioStart>=duration)throw ApiError.bad("audio timeline invalid");
             return Map.of("kind", kind, "duration_seconds", duration, "format", format,"audio_stream_count",audioCount,
                     "audio_stream_index",firstIndex,"audio_start_ms",Math.round(audioStart*1000),"channels",channels);
