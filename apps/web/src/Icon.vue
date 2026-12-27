@@ -82,5 +82,14 @@ defineProps({
     <g v-else-if="name === 'film'"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 4v16 M17 4v16 M3 12h18 M3 8h4 M3 16h4 M17 8h4 M17 16h4" /></g>
     <g v-else-if="name === 'sliders'"><path d="M4 21v-7 M4 10V3 M12 21v-9 M12 8V3 M20 21v-5 M20 12V3 M1 14h6 M9 8h6 M17 16h6" /></g>
     <g v-else-if="name === 'columns'"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M12 4v16 M7 9h2 M7 13h2 M15 9h2 M15 13h2" /></g>
+    <g v-else-if="name === 'bell'"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9 M13.73 21a2 2 0 0 1-3.46 0" /></g>
+    <g v-else-if="name === 'flame'"><path d="M12 2c.5 3.5-2.5 5.5-2.5 8.5a3.5 3.5 0 0 0 7 0c0-1.5-.8-3-1.5-4 2.5 1.2 4 3.8 4 6.5a7 7 0 1 1-14 0c0-4 3-7 7-11Z" /></g>
+    <g v-else-if="name === 'maximize'"><path d="M8 3H5a2 2 0 0 0-2 2v3 M21 8V5a2 2 0 0 0-2-2h-3 M3 16v3a2 2 0 0 0 2 2h3 M16 21h3a2 2 0 0 0 2-2v-3" /></g>
+    <g v-else-if="name === 'minimize'"><path d="M4 14h6v6 M20 10h-6V4 M14 10l7-7 M3 21l7-7" /></g>
+    <g v-else-if="name === 'volume'"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.5 8.5a5 5 0 0 1 0 7 M19 5a10 10 0 0 1 0 14" /></g>
+    <g v-else-if="name === 'volume-mute'"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="m23 9-6 6 M17 9l6 6" /></g>
+    <g v-else-if="name === 'share'"><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><path d="m8.6 13.5 6.8 4 M15.4 6.5l-6.8 4" /></g>
+    <g v-else-if="name === 'key'"><circle cx="7.5" cy="15.5" r="4.5" /><path d="m21 2-9.6 9.6 M15.5 7.5l3 3" /></g>
+    <g v-else-if="name === 'user-check'"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="8.5" cy="7" r="4" /><path d="m17 11 2 2 4-4" /></g>
   </svg>
 </template>

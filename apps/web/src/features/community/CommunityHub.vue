@@ -17,10 +17,20 @@ const emit = defineEmits(['open-workbench', 'open-space']);
 const demoState = createDemoState();
 const channels = ref([]);
 const activeChannel = ref('');
+const sortBy = ref('latest'); // 'latest' | 'hot' | 'plays' | 'danmu'
 const searchQuery = ref(props.initialQuery || '');
 const viewMode = ref('grid'); // 'grid' | 'immersive'
 const videos = ref([]);
+const trendingVideos = ref([]);
+const showAllHistory = ref(false);
 const hasMore = ref(false);
+
+const SORT_OPTIONS = [
+  { id: 'latest', label: '最新上传' },
+  { id: 'hot', label: '高能综合' },
+  { id: 'plays', label: '最多播放' },
+  { id: 'danmu', label: '最多弹幕' },
+];
 const nextCursor = ref(null);
 const loading = ref(false);
 const errorText = ref('');
@@ -183,11 +193,47 @@ function countCommentTree(list) {
 
 const filteredDemoVideos = computed(() => {
   const q = searchQuery.value.trim().toLowerCase();
-  return demoState.videos.filter(v => {
+  const filtered = demoState.videos.filter(v => {
     if (activeChannel.value && v.channel_slug !== activeChannel.value) return false;
     return !q || v.title.toLowerCase().includes(q) || String(v.channel_name || '').toLowerCase().includes(q);
   });
+  const list = [...filtered];
+  if (sortBy.value === 'plays') {
+    list.sort((a, b) => (Number(b.play_count) || 0) - (Number(a.play_count) || 0));
+  } else if (sortBy.value === 'danmu') {
+    list.sort((a, b) => (Number(b.danmu_count) || 0) - (Number(a.danmu_count) || 0));
+  } else if (sortBy.value === 'hot') {
+    list.sort((a, b) => ((Number(b.play_count) || 0) + (Number(b.danmu_count) || 0) * 3)
+      - ((Number(a.play_count) || 0) + (Number(a.danmu_count) || 0) * 3));
+  }
+  return list;
 });
+
+const visibleHistoryItems = computed(() =>
+  showAllHistory.value ? historyItems.value : historyItems.value.slice(0, 5),
+);
+
+function selectSort(mode) {
+  if (sortBy.value === mode) return;
+  sortBy.value = mode;
+  void loadFeed(false);
+}
+
+async function loadTrending() {
+  if (props.demoMode) {
+    trendingVideos.value = [...demoState.videos]
+      .sort((a, b) => ((Number(b.play_count) || 0) + (Number(b.danmu_count) || 0) * 3)
+        - ((Number(a.play_count) || 0) + (Number(a.danmu_count) || 0) * 3))
+      .slice(0, 6);
+    return;
+  }
+  try {
+    const res = await apiJson('/community/trending?limit=8', { token: props.token });
+    trendingVideos.value = Array.isArray(res?.items) ? res.items : [];
+  } catch {
+    trendingVideos.value = [];
+  }
+}
 
 async function loadChannels() {
   if (props.demoMode) {
@@ -241,7 +287,8 @@ async function loadFeed(append = false) {
     const params = new URLSearchParams();
     if (activeChannel.value) params.set('channel', activeChannel.value);
     if (searchQuery.value.trim()) params.set('q', searchQuery.value.trim());
-    if (append && nextCursor.value) {
+    if (sortBy.value && sortBy.value !== 'latest') params.set('sort', sortBy.value);
+    if (append && nextCursor.value && sortBy.value === 'latest') {
       params.set('beforeCreatedAt', nextCursor.value.createdAt);
       params.set('beforeId', nextCursor.value.id);
     }
@@ -546,7 +593,7 @@ watch(() => props.initialQuery, next => {
 
 onMounted(async () => {
   window.addEventListener('keydown', onWindowKeydown);
-  await Promise.all([loadChannels(), loadFeed(false), loadHistory()]);
+  await Promise.all([loadChannels(), loadFeed(false), loadTrending(), loadHistory()]);
 });
 
 onBeforeUnmount(() => {
@@ -583,6 +630,19 @@ onBeforeUnmount(() => {
       </nav>
 
       <div class="bili-toolbar-right">
+        <div class="bili-sort-pills" role="group" aria-label="排序方式" data-community-sort>
+          <button
+            v-for="opt in SORT_OPTIONS"
+            :key="opt.id"
+            type="button"
+            class="bili-sort-pill"
+            :class="{ 'is-active': sortBy === opt.id }"
+            :data-sort-mode="opt.id"
+            @click="selectSort(opt.id)"
+          >
+            {{ opt.label }}
+          </button>
+        </div>
         <form class="pf-community-search bili-inline-search" @submit.prevent="loadFeed(false)">
           <label class="search-field">
             <Icon name="search" :size="15" />
@@ -907,9 +967,8 @@ onBeforeUnmount(() => {
                 </button>
               </div>
               <div class="pf-comm-card__stats pf-tabular">
-                <span>{{ formatCount(video.play_count || 0) }} 播放</span>
-                <span>{{ formatCount(video.danmu_count || 0) }} 弹幕</span>
                 <span :data-card-comment-count="video.video_id">{{ formatCount(video.comment_count || 0) }} 评论</span>
+                <span>{{ video.channel_name || '技术精选' }}</span>
               </div>
               <div class="pf-comm-card__actions">
                 <button
@@ -1105,48 +1164,82 @@ onBeforeUnmount(() => {
         </section>
       </div>
 
-      <aside class="pf-community-side" aria-label="学习观看历史">
+      <aside class="pf-community-side" aria-label="热门榜与学习观看历史">
+        <!-- B站风本周高能学习榜 -->
+        <section v-if="trendingVideos.length" class="panel panel-compact bili-trending-card" data-community-trending>
+          <div class="panel-head">
+            <div class="panel-title">
+              <span class="panel-icon bili-trending-icon"><Icon name="flame" /></span>
+              <div>
+                <h3>本周高能学习榜</h3>
+                <p class="muted">按播放与弹幕互动热度排序</p>
+              </div>
+            </div>
+          </div>
+          <ol class="bili-trending-list">
+            <li v-for="(item, idx) in trendingVideos.slice(0, 6)" :key="item.video_id" class="bili-trending-item">
+              <button type="button" class="bili-trending-btn" @click="openWorkbench(item)">
+                <span class="bili-rank-badge pf-tabular" :class="`is-rank-${idx + 1}`">{{ idx + 1 }}</span>
+                <span class="bili-trending-copy">
+                  <strong>{{ item.title }}</strong>
+                  <small class="pf-tabular">{{ formatCount(item.play_count || 0) }} 播放 · {{ formatCount(item.danmu_count || 0) }} 弹幕</small>
+                </span>
+              </button>
+            </li>
+          </ol>
+        </section>
+
         <section class="panel panel-compact">
           <div class="panel-head">
             <div class="panel-title">
               <span class="panel-icon"><Icon name="clock" /></span>
               <div>
-                <h3>学习观看历史</h3>
-                <p class="muted">{{ demoMode ? "仅展示示例进度" : (token ? "最近 30 条播放记录" : "登录后同步观看进度") }}</p>
+                <h3>最近学习记录</h3>
+                <p class="muted">{{ demoMode ? "仅展示示例进度" : (token ? `共 ${historyItems.length} 条播放记录` : "登录后同步观看进度") }}</p>
               </div>
             </div>
           </div>
 
           <p v-if="historyError" class="muted" role="alert">{{ historyError }}</p>
           <p v-else-if="!historyItems.length" class="muted">暂无观看历史记录。</p>
-          <ul v-else class="pf-history-list">
-            <li v-for="entry in historyItems" :key="entry.video_id" class="pf-history-item">
-              <div class="pf-history-item__top">
-                <strong>{{ availableHistory(entry) ? entry.title : '原课程已更新或下架' }}</strong>
-                <span v-if="availableHistory(entry)" class="pf-badge" :class="entry.completed ? 'pf-badge--ok' : 'pf-badge--neutral'">
-                  {{ entry.completed ? '已学完' : '学习中' }}
-                </span>
-              </div>
-              <div class="pf-bar-track" aria-hidden="true">
-                <span
-                  class="pf-bar-fill"
-                  :style="{ width: `${entry.duration_ms ? Math.min(100, Math.round((entry.position_ms / entry.duration_ms) * 100)) : 0}%` }"
-                ></span>
-              </div>
-              <div class="history-action">
-                <small class="muted pf-tabular">
-                  {{ formatDuration(entry.position_ms || 0) }} / {{ formatDuration(entry.duration_ms || 0) }}
-                </small>
-                <button
-                  v-if="availableHistory(entry)"
-                  type="button"
-                  class="pf-link-btn"
-                  :data-resume-video="entry.video_id"
-                  @click="openWorkbench(entry)"
-                >{{ resumeMs(entry) ? '继续学习' : '从头播放' }}</button>
-              </div>
-            </li>
-          </ul>
+          <template v-else>
+            <ul class="pf-history-list">
+              <li v-for="entry in visibleHistoryItems" :key="entry.video_id" class="pf-history-item">
+                <div class="pf-history-item__top">
+                  <strong>{{ availableHistory(entry) ? entry.title : '原课程已更新或下架' }}</strong>
+                  <span v-if="availableHistory(entry)" class="pf-badge" :class="entry.completed ? 'pf-badge--ok' : 'pf-badge--neutral'">
+                    {{ entry.completed ? '已学完' : '学习中' }}
+                  </span>
+                </div>
+                <div class="pf-bar-track" aria-hidden="true">
+                  <span
+                    class="pf-bar-fill"
+                    :style="{ width: `${entry.duration_ms ? Math.min(100, Math.round((entry.position_ms / entry.duration_ms) * 100)) : 0}%` }"
+                  ></span>
+                </div>
+                <div class="history-action">
+                  <small class="muted pf-tabular">
+                    {{ formatDuration(entry.position_ms || 0) }} / {{ formatDuration(entry.duration_ms || 0) }}
+                  </small>
+                  <button
+                    v-if="availableHistory(entry)"
+                    type="button"
+                    class="pf-link-btn"
+                    :data-resume-video="entry.video_id"
+                    @click="openWorkbench(entry)"
+                  >{{ resumeMs(entry) ? '继续学习' : '从头播放' }}</button>
+                </div>
+              </li>
+            </ul>
+            <button
+              v-if="historyItems.length > 5"
+              type="button"
+              class="btn btn-ghost btn-sm bili-history-more"
+              @click="showAllHistory = !showAllHistory"
+            >
+              {{ showAllHistory ? '收起历史' : `展开全部 ${historyItems.length} 条记录` }}
+            </button>
+          </template>
         </section>
       </aside>
     </div>

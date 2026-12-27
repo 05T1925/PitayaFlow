@@ -75,7 +75,7 @@ test('CreatorStudioView manages video channel binding via PUT /community/videos/
     if (path.endsWith('/community/channels')) {
       return { ok: true, status: 200, json: async () => ({ items: [{ slug: 'backend-arch', name: '后端架构' }, { slug: 'ai-agent', name: 'AI 与 Agent' }] }) };
     }
-    if (path.includes('/community/feed')) {
+    if (path.includes('/community/my-videos')) {
       return { ok: true, status: 200, json: async () => ({ items: [{ video_id: 'v-9', title: 'Agent 评测体系', channel_slug: 'backend-arch', channel_name: '后端架构', duration_ms: 90000 }] }) };
     }
     if (path.endsWith('/community/videos/v-9/channel') && options.method === 'PUT') {
