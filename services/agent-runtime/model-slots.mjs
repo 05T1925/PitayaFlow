@@ -137,6 +137,7 @@ export function slotIdForMode(mode, scenarioId = null) {
   if (cleanMode.startsWith('timeline-report')) return 'timeline-report'
   if (cleanMode.startsWith('session-title')) return 'session-title'
   if (cleanMode.startsWith('compaction')) return 'compaction'
+  if (cleanMode.startsWith('companion')) return 'companion-chat'
   return 'interview-review'
 }
 

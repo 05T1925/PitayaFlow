@@ -169,7 +169,8 @@ public final class HybridEvidenceVerifier {
             boolean eligible = BOUNDARY_COMPLETE.equals(verdict.boundary())
                     && (STATUS_SUPPORTED.equals(verdict.status())
                             || "UNGROUNDED_NUMERIC".equals(verdict.reasonCode())
-                            || "UNGROUNDED_ENTITY".equals(verdict.reasonCode()));
+                            || "UNGROUNDED_ENTITY".equals(verdict.reasonCode())
+                            || "UNGROUNDED_CLAIM".equals(verdict.reasonCode()));
             if (!eligible) continue;
             ClaimAssertion claim = claims.get(i);
             Candidate next = new Candidate(i, verdict.claimId(), claim.segmentId().trim(), claim.assertion(), claim.quote());
@@ -255,7 +256,8 @@ public final class HybridEvidenceVerifier {
                     // L2 may never upgrade L1 UNGROUNDED_NUMERIC or UNGROUNDED_ENTITY claims to SUPPORTED;
                     // it may only keep INSUFFICIENT or downgrade to CONTRADICTED.
                     if (("UNGROUNDED_NUMERIC".equals(original.reasonCode())
-                            || "UNGROUNDED_ENTITY".equals(original.reasonCode()))
+                            || "UNGROUNDED_ENTITY".equals(original.reasonCode())
+                            || "UNGROUNDED_CLAIM".equals(original.reasonCode()))
                             && STATUS_SUPPORTED.equals(decision.status())) {
                         decision = new Decision(STATUS_INSUFFICIENT, original.reasonCode(), decision.rationale());
                     }

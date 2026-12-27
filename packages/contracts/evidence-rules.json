@@ -1,5 +1,5 @@
 {
-  "version": "evidence-rules-2",
+  "version": "evidence-rules-3",
   "allowed_source_types": ["ASR", "OCR", "ASR+OCR", "MATERIAL"],
   "forbidden_source_types": ["DANMU", "COMMENT"],
   "en_negations": [

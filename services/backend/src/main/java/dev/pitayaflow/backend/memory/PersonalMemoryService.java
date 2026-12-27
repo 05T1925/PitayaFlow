@@ -31,6 +31,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public final class PersonalMemoryService {
     public static final Set<String> CATEGORIES = Set.of("GOAL", "PREFERENCE", "WEAKNESS", "BACKGROUND");
+    public static final Set<String> PRIORITIES = Set.of("PINNED", "ON_DEMAND");
     public static final String STATUS_ACTIVE = "ACTIVE";
     public static final String STATUS_PAUSED = "PAUSED";
     public static final String STATUS_REVOKED = "REVOKED";
@@ -40,6 +41,14 @@ public final class PersonalMemoryService {
     private static final int MAX_SOURCE_KIND_LENGTH = 32;
     private static final int MAX_SOURCE_REF_LENGTH = 255;
     private static final Pattern CONTROL_CHARS = Pattern.compile("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]");
+    private static final Pattern SUGGEST_GOAL = Pattern.compile("(?:我(?:目标|正在准备|想投递|打算面|准备冲刺))([^，。！？;；]{2,48})");
+    private static final Pattern SUGGEST_PREF = Pattern.compile("(?:我(?:偏好|喜欢|希望回答|习惯用))([^，。！？;；]{2,48})");
+    private static final Pattern SUGGEST_WEAK = Pattern.compile("(?:我(?:经常在|总是忘|不太熟|薄弱点是|容易卡在))([^，。！？;；]{2,48})");
+    private static final Pattern SUGGEST_BG = Pattern.compile("(?:我有|我目前是|我做过|我主要用)([^，。！？;；]{3,48})");
+    private static final List<List<String>> POLARITY_OPPOSITES = List.of(
+            List.of("简洁", "精简", "简短", "要点", "短答"), List.of("详细", "详尽", "展开", "深入剖析", "长篇"),
+            List.of("代码实现", "源码", "手写代码"), List.of("纯原理", "只讲概念", "不看代码"),
+            List.of("java后端", "java"), List.of("go后端", "golang", "rust后端", "python算法"));
 
     public record RecalledMemory(
             String id,
@@ -59,21 +68,65 @@ public final class PersonalMemoryService {
 
     public List<Map<String, Object>> list(long ownerId, @Nullable String categoryFilter) {
         List<Map<String, Object>> rows;
+        String colsFull = "id, category, fact_key, content, source_kind, source_ref, version, status, "
+                + "COALESCE(priority, 'ON_DEMAND') AS priority, COALESCE(recall_count, 0) AS recall_count, "
+                + "last_recalled_at, expires_at, created_at, updated_at";
+        String colsLegacy = "id, category, fact_key, content, source_kind, source_ref, version, status, created_at, updated_at";
         if (categoryFilter != null && !categoryFilter.isBlank()) {
             String normalized = normalizeCategory(categoryFilter);
-            rows = db.queryForList(
-                    "SELECT id, category, fact_key, content, source_kind, source_ref, version, status, created_at, updated_at "
-                            + "FROM pf_memory_item WHERE owner_id=? AND status IN ('ACTIVE','PAUSED') AND category=? "
-                            + "ORDER BY updated_at DESC, id DESC",
-                    ownerId, normalized);
+            try {
+                rows = db.queryForList(
+                        "SELECT " + colsFull + " FROM pf_memory_item WHERE owner_id=? AND status IN ('ACTIVE','PAUSED') AND category=? "
+                                + "ORDER BY CASE WHEN priority='PINNED' THEN 0 ELSE 1 END, updated_at DESC, id DESC LIMIT 200",
+                        ownerId, normalized);
+            } catch (org.springframework.dao.DataAccessException legacySchema) {
+                rows = db.queryForList(
+                        "SELECT " + colsLegacy + " FROM pf_memory_item WHERE owner_id=? AND status IN ('ACTIVE','PAUSED') AND category=? "
+                                + "ORDER BY updated_at DESC, id DESC LIMIT 200",
+                        ownerId, normalized);
+            }
         } else {
-            rows = db.queryForList(
-                    "SELECT id, category, fact_key, content, source_kind, source_ref, version, status, created_at, updated_at "
-                            + "FROM pf_memory_item WHERE owner_id=? AND status IN ('ACTIVE','PAUSED') "
-                            + "ORDER BY updated_at DESC, id DESC",
-                    ownerId);
+            try {
+                rows = db.queryForList(
+                        "SELECT " + colsFull + " FROM pf_memory_item WHERE owner_id=? AND status IN ('ACTIVE','PAUSED') "
+                                + "ORDER BY CASE WHEN priority='PINNED' THEN 0 ELSE 1 END, updated_at DESC, id DESC LIMIT 200",
+                        ownerId);
+            } catch (org.springframework.dao.DataAccessException legacySchema) {
+                rows = db.queryForList(
+                        "SELECT " + colsLegacy + " FROM pf_memory_item WHERE owner_id=? AND status IN ('ACTIVE','PAUSED') "
+                                + "ORDER BY updated_at DESC, id DESC LIMIT 200",
+                        ownerId);
+            }
         }
         return rows.stream().map(PersonalMemoryService::toItemView).toList();
+    }
+
+    /** S14: User-level global switch controlling whether active memories may be recalled by assistant/coach flows. */
+    public boolean isMemoryEnabled(long ownerId) {
+        if (ownerId <= 0) return false;
+        try {
+            List<Map<String, Object>> rows = db.queryForList(
+                    "SELECT memory_enabled FROM pf_user WHERE id=? LIMIT 1", ownerId);
+            if (rows.isEmpty()) return true;
+            Object val = rows.getFirst().get("memory_enabled");
+            if (val == null) return true;
+            if (val instanceof Boolean b) return b;
+            if (val instanceof Number n) return n.intValue() != 0;
+            return !"0".equals(String.valueOf(val));
+        } catch (Exception ignored) {
+            return true;
+        }
+    }
+
+    public Map<String, Object> getMemorySettings(long ownerId) {
+        if (ownerId <= 0) throw ApiError.unauthorized();
+        return Map.of("owner_id", ownerId, "memory_enabled", isMemoryEnabled(ownerId));
+    }
+
+    public Map<String, Object> updateMemorySettings(long ownerId, boolean enabled) {
+        if (ownerId <= 0) throw ApiError.unauthorized();
+        db.update("UPDATE pf_user SET memory_enabled=? WHERE id=?", enabled ? 1 : 0, ownerId);
+        return Map.of("owner_id", ownerId, "memory_enabled", enabled, "updated", true);
     }
 
     public Map<String, Object> upsert(
@@ -83,11 +136,25 @@ public final class PersonalMemoryService {
             String rawContent,
             @Nullable String rawSourceKind,
             @Nullable String rawSourceRef) {
+        return upsert(ownerId, rawCategory, rawFactKey, rawContent, rawSourceKind, rawSourceRef, null, null);
+    }
+
+    public Map<String, Object> upsert(
+            long ownerId,
+            String rawCategory,
+            String rawFactKey,
+            String rawContent,
+            @Nullable String rawSourceKind,
+            @Nullable String rawSourceRef,
+            @Nullable String rawPriority,
+            @Nullable String rawExpiresAt) {
         String category = normalizeCategory(rawCategory);
         String factKey = validateFactKey(rawFactKey);
         String content = validateContent(rawContent);
         String sourceKind = validateSourceKind(rawSourceKind);
         String sourceRef = validateSourceRef(rawSourceRef);
+        String priority = normalizePriority(rawPriority);
+        java.sql.Timestamp expiresAt = parseOptionalExpiry(rawExpiresAt);
 
         Map<String, Object> saved = transaction.execute(status -> {
             List<Map<String, Object>> existing = db.queryForList(
@@ -96,12 +163,29 @@ public final class PersonalMemoryService {
                     ownerId, factKey);
             if (existing.isEmpty()) {
                 String id = UUID.randomUUID().toString();
-                db.update(
-                        "INSERT INTO pf_memory_item(id, owner_id, category, fact_key, content, source_kind, source_ref, version, status) "
-                                + "VALUES(?,?,?,?,?,?,?,1,'ACTIVE')",
-                        id, ownerId, category, factKey, content, sourceKind, sourceRef);
+                if ("ON_DEMAND".equals(priority) && expiresAt == null) {
+                    db.update(
+                            "INSERT INTO pf_memory_item(id, owner_id, category, fact_key, content, source_kind, source_ref, version, status) "
+                                    + "VALUES(?,?,?,?,?,?,?,1,'ACTIVE')",
+                            id, ownerId, category, factKey, content, sourceKind, sourceRef);
+                } else {
+                    try {
+                        db.update(
+                                "INSERT INTO pf_memory_item(id, owner_id, category, fact_key, content, source_kind, source_ref, version, status, priority, expires_at) "
+                                        + "VALUES(?,?,?,?,?,?,?,1,'ACTIVE',?,?)",
+                                id, ownerId, category, factKey, content, sourceKind, sourceRef, priority, expiresAt);
+                    } catch (org.springframework.dao.DataAccessException legacySchema) {
+                        db.update(
+                                "INSERT INTO pf_memory_item(id, owner_id, category, fact_key, content, source_kind, source_ref, version, status) "
+                                        + "VALUES(?,?,?,?,?,?,?,1,'ACTIVE')",
+                                id, ownerId, category, factKey, content, sourceKind, sourceRef);
+                    }
+                }
                 recordAudit(id, ownerId, "CREATED", null, 1L, null, STATUS_ACTIVE);
-                return buildMutationResult(id, category, factKey, content, sourceKind, sourceRef, 1L, STATUS_ACTIVE, true);
+                Map<String, Object> res = buildMutationResult(id, category, factKey, content, sourceKind, sourceRef, 1L, STATUS_ACTIVE, true);
+                res.put("priority", priority);
+                if (expiresAt != null) res.put("expires_at", expiresAt.toInstant().toString());
+                return res;
             }
 
             Map<String, Object> current = existing.getFirst();
@@ -109,12 +193,22 @@ public final class PersonalMemoryService {
             long prevVersion = ((Number) current.get("version")).longValue();
             String prevStatus = String.valueOf(current.get("status"));
             long nextVersion = prevVersion + 1;
-            db.update(
-                    "UPDATE pf_memory_item SET category=?, content=?, source_kind=?, source_ref=?, version=?, status='ACTIVE', "
-                            + "updated_at=CURRENT_TIMESTAMP(3) WHERE id=? AND owner_id=?",
-                    category, content, sourceKind, sourceRef, nextVersion, id, ownerId);
+            try {
+                db.update(
+                        "UPDATE pf_memory_item SET category=?, content=?, source_kind=?, source_ref=?, version=?, status='ACTIVE', "
+                                + "priority=?, expires_at=?, updated_at=CURRENT_TIMESTAMP(3) WHERE id=? AND owner_id=?",
+                        category, content, sourceKind, sourceRef, nextVersion, priority, expiresAt, id, ownerId);
+            } catch (org.springframework.dao.DataAccessException legacySchema) {
+                db.update(
+                        "UPDATE pf_memory_item SET category=?, content=?, source_kind=?, source_ref=?, version=?, status='ACTIVE', "
+                                + "updated_at=CURRENT_TIMESTAMP(3) WHERE id=? AND owner_id=?",
+                        category, content, sourceKind, sourceRef, nextVersion, id, ownerId);
+            }
             recordAudit(id, ownerId, "UPGRADED", prevVersion, nextVersion, prevStatus, STATUS_ACTIVE);
-            return buildMutationResult(id, category, factKey, content, sourceKind, sourceRef, nextVersion, STATUS_ACTIVE, false);
+            Map<String, Object> res = buildMutationResult(id, category, factKey, content, sourceKind, sourceRef, nextVersion, STATUS_ACTIVE, false);
+            res.put("priority", priority);
+            if (expiresAt != null) res.put("expires_at", expiresAt.toInstant().toString());
+            return res;
         });
         return Objects.requireNonNull(saved, "upsert transaction returned null");
     }
@@ -189,23 +283,41 @@ public final class PersonalMemoryService {
     }
 
     /**
-     * Single-query host-guarded memory recall: fetches owner-scoped ACTIVE rows once, scores
-     * lexical relevance (with single-character CJK preservation and recency tie-break), enforces
-     * byte budget, and asynchronously bumps recall_count/last_recalled_at without blocking hot reads.
+     * S14: Host-guarded memory recall honoring user-level {@code memory_enabled} switch, expiry bounds,
+     * PINNED core preference guaranteed injection, and lexical relevance threshold for ON_DEMAND memories.
      */
     public List<RecalledMemory> recallActiveByQuery(long ownerId, @Nullable String query, int maxBytes) {
+        return recallActiveByQuery(ownerId, query, maxBytes, false);
+    }
+
+    public List<RecalledMemory> recallActiveByQuery(long ownerId, @Nullable String query, int maxBytes, boolean includeAllWhenExplicit) {
         if (ownerId <= 0 || maxBytes <= 0) return List.of();
-        List<Map<String, Object>> rows = db.queryForList(
-                "SELECT id, category, fact_key, content, version, source_kind, source_ref FROM pf_memory_item "
-                        + "WHERE owner_id=? AND status='ACTIVE' ORDER BY updated_at DESC, id DESC LIMIT 96",
-                ownerId);
+        if (!isMemoryEnabled(ownerId)) {
+            return List.of();
+        }
+        List<Map<String, Object>> rows;
+        try {
+            rows = db.queryForList(
+                    "SELECT id, category, fact_key, content, version, source_kind, source_ref, COALESCE(priority, 'ON_DEMAND') AS priority "
+                            + "FROM pf_memory_item WHERE owner_id=? AND status='ACTIVE' "
+                            + "AND (expires_at IS NULL OR expires_at > NOW(3)) "
+                            + "ORDER BY CASE WHEN priority='PINNED' THEN 0 ELSE 1 END, updated_at DESC, id DESC LIMIT 96",
+                    ownerId);
+        } catch (org.springframework.dao.DataAccessException legacySchema) {
+            rows = db.queryForList(
+                    "SELECT id, category, fact_key, content, version, source_kind, source_ref FROM pf_memory_item "
+                            + "WHERE owner_id=? AND status='ACTIVE' ORDER BY updated_at DESC, id DESC LIMIT 96",
+                    ownerId);
+        }
         if (rows.isEmpty()) return List.of();
         Set<String> queryGrams = lexicalGrams(query);
-        record CandidateRow(Map<String, Object> row, int hits, int order) {}
+        boolean hasSubstantiveQuery = !includeAllWhenExplicit && queryGrams.size() >= 2;
+        record CandidateRow(Map<String, Object> row, boolean pinned, int hits, int order) {}
         List<CandidateRow> scored = new ArrayList<>(rows.size());
         for (int i = 0; i < rows.size(); i++) {
             Map<String, Object> row = rows.get(i);
             if (row.get("id") == null || !(row.get("version") instanceof Number)) continue;
+            boolean pinned = "PINNED".equalsIgnoreCase(String.valueOf(row.getOrDefault("priority", "ON_DEMAND")));
             String combined = (row.get("fact_key") == null ? "" : String.valueOf(row.get("fact_key"))) + " "
                     + (row.get("content") == null ? "" : String.valueOf(row.get("content")));
             int hits = 0;
@@ -215,9 +327,15 @@ public final class PersonalMemoryService {
                     if (lower.contains(gram)) hits++;
                 }
             }
-            scored.add(new CandidateRow(row, hits, i));
+            // Filter zero-hit ON_DEMAND noise when a concrete query is present unless nothing else matches.
+            if (hasSubstantiveQuery && !pinned && hits == 0) {
+                continue;
+            }
+            scored.add(new CandidateRow(row, pinned, hits, i));
         }
         scored.sort((a, b) -> {
+            int pCmp = Boolean.compare(b.pinned(), a.pinned());
+            if (pCmp != 0) return pCmp;
             int cmp = Integer.compare(b.hits(), a.hits());
             return cmp != 0 ? cmp : Integer.compare(a.order(), b.order());
         });
@@ -324,8 +442,7 @@ public final class PersonalMemoryService {
             if (category.equalsIgnoreCase(exCat) && !newGrams.isEmpty()) {
                 Set<String> exGrams = lexicalGrams(exContent);
                 long overlap = newGrams.stream().filter(exGrams::contains).count();
-                boolean oppositePref = (content.contains("简洁") && exContent.contains("详细"))
-                        || (content.contains("详细") && exContent.contains("简洁"));
+                boolean oppositePref = hasPolarityConflict(content, exContent);
                 if (oppositePref || (exGrams.size() >= 3 && overlap * 2 >= Math.min(newGrams.size(), exGrams.size()))) {
                     Map<String, Object> c = new LinkedHashMap<>();
                     c.put("memory_id", row.get("id"));
@@ -356,12 +473,12 @@ public final class PersonalMemoryService {
             return List.of();
         }
         List<Map<String, Object>> suggestions = new ArrayList<>();
-        record Rule(String category, String keyPrefix, java.util.regex.Pattern pattern) {}
+        record Rule(String category, String keyPrefix, Pattern pattern) {}
         List<Rule> rules = List.of(
-                new Rule("GOAL", "target_goal", java.util.regex.Pattern.compile("(?:我(?:目标|正在准备|想投递|打算面|准备冲刺))([^，。！？;；]{2,48})")),
-                new Rule("PREFERENCE", "answer_preference", java.util.regex.Pattern.compile("(?:我(?:偏好|喜欢|希望回答|习惯用))([^，。！？;；]{2,48})")),
-                new Rule("WEAKNESS", "known_weakness", java.util.regex.Pattern.compile("(?:我(?:经常在|总是忘|不太熟|薄弱点是|容易卡在))([^，。！？;；]{2,48})")),
-                new Rule("BACKGROUND", "personal_background", java.util.regex.Pattern.compile("(?:我有|我目前是|我做过|我主要用)([^，。！？;；]{3,48})"))
+                new Rule("GOAL", "target_goal", SUGGEST_GOAL),
+                new Rule("PREFERENCE", "answer_preference", SUGGEST_PREF),
+                new Rule("WEAKNESS", "known_weakness", SUGGEST_WEAK),
+                new Rule("BACKGROUND", "personal_background", SUGGEST_BG)
         );
         for (Rule rule : rules) {
             java.util.regex.Matcher m = rule.pattern().matcher(text);
@@ -384,6 +501,102 @@ public final class PersonalMemoryService {
             }
         }
         return suggestions;
+    }
+
+    /**
+     * S14: Read-only weakness-to-memory suggestions mined from the caller's latest interview review reports.
+     * Strictly requires explicit user confirmation before writing to {@code pf_memory_item}.
+     */
+    public Map<String, Object> suggestionsFromWeakness(long ownerId) {
+        if (ownerId <= 0) throw ApiError.unauthorized();
+        Map<String, Integer> gapCounts = new LinkedHashMap<>();
+        try {
+            List<Map<String, Object>> rows = db.queryForList(
+                    "SELECT r.report_json FROM pf_review_result r "
+                            + "JOIN pf_job j ON j.id = r.job_id "
+                            + "WHERE j.owner_id = ? ORDER BY r.created_at DESC LIMIT 10",
+                    ownerId);
+            com.fasterxml.jackson.databind.ObjectMapper localMapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            for (Map<String, Object> r : rows) {
+                Object raw = r.get("report_json");
+                if (raw == null) continue;
+                var root = localMapper.readTree(String.valueOf(raw));
+                var questions = root.path("questions");
+                if (!questions.isArray()) continue;
+                for (var q : questions) {
+                    var gaps = q.path("gaps");
+                    if (gaps.isArray()) {
+                        for (var g : gaps) {
+                            String txt = g.asText("").trim();
+                            if (txt.length() >= 4 && txt.length() <= 160) {
+                                gapCounts.merge(txt, 1, Integer::sum);
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // Best-effort read-only mining.
+        }
+        List<Map<String, Object>> suggestions = new ArrayList<>();
+        List<Map.Entry<String, Integer>> top = gapCounts.entrySet().stream()
+                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
+                .limit(5)
+                .toList();
+        for (Map.Entry<String, Integer> entry : top) {
+            String gap = entry.getKey();
+            String factKey = "review_weakness_" + Integer.toHexString(gap.hashCode() & 0xffff);
+            Map<String, Object> conflict = checkConflicts(ownerId, "WEAKNESS", factKey, gap);
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("category", "WEAKNESS");
+            item.put("fact_key", factKey);
+            item.put("content", gap);
+            item.put("occurrences", entry.getValue());
+            item.put("source_kind", "REVIEW_MINED");
+            item.put("requires_user_confirmation", true);
+            item.put("conflicts", conflict.get("conflicts"));
+            suggestions.add(item);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("count", suggestions.size());
+        out.put("items", suggestions);
+        return out;
+    }
+
+    private static boolean hasPolarityConflict(String a, String b) {
+        String la = a.toLowerCase(Locale.ROOT);
+        String lb = b.toLowerCase(Locale.ROOT);
+        for (int i = 0; i + 1 < POLARITY_OPPOSITES.size(); i += 2) {
+            List<String> left = POLARITY_OPPOSITES.get(i);
+            List<String> right = POLARITY_OPPOSITES.get(i + 1);
+            boolean aLeft = left.stream().anyMatch(la::contains);
+            boolean aRight = right.stream().anyMatch(la::contains);
+            boolean bLeft = left.stream().anyMatch(lb::contains);
+            boolean bRight = right.stream().anyMatch(lb::contains);
+            if ((aLeft && bRight) || (aRight && bLeft)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String normalizePriority(@Nullable String raw) {
+        if (raw == null || raw.isBlank()) return "ON_DEMAND";
+        String norm = raw.trim().toUpperCase(Locale.ROOT);
+        if (!PRIORITIES.contains(norm)) {
+            throw ApiError.bad("priority must be PINNED or ON_DEMAND");
+        }
+        return norm;
+    }
+
+    @Nullable
+    private static java.sql.Timestamp parseOptionalExpiry(@Nullable String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return java.sql.Timestamp.from(java.time.Instant.parse(raw.trim()));
+        } catch (Exception bad) {
+            throw ApiError.bad("expires_at must be an ISO-8601 instant");
+        }
     }
 
     private static Set<String> lexicalGrams(@Nullable String text) {
@@ -558,6 +771,10 @@ public final class PersonalMemoryService {
         if (row.get("source_ref") != null) view.put("source_ref", row.get("source_ref"));
         view.put("version", ((Number) row.get("version")).longValue());
         view.put("status", row.get("status"));
+        view.put("priority", row.get("priority") == null ? "ON_DEMAND" : String.valueOf(row.get("priority")));
+        view.put("recall_count", row.get("recall_count") instanceof Number n ? n.longValue() : 0L);
+        if (row.get("last_recalled_at") != null) view.put("last_recalled_at", UtcTimestamps.format(row.get("last_recalled_at")));
+        if (row.get("expires_at") != null) view.put("expires_at", UtcTimestamps.format(row.get("expires_at")));
         if (row.get("created_at") != null) view.put("created_at", UtcTimestamps.format(row.get("created_at")));
         if (row.get("updated_at") != null) view.put("updated_at", UtcTimestamps.format(row.get("updated_at")));
         return view;

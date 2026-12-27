@@ -44,6 +44,19 @@ public final class TraceStudioController {
         return traces.health(owner(req));
     }
 
+    @GetMapping("/analytics")
+    public Map<String, Object> analytics(HttpServletRequest req) {
+        return traces.analytics(owner(req));
+    }
+
+    @GetMapping("/compare")
+    public Map<String, Object> compare(
+            @org.springframework.web.bind.annotation.RequestParam("a") String attemptA,
+            @org.springframework.web.bind.annotation.RequestParam("b") String attemptB,
+            HttpServletRequest req) throws Exception {
+        return traces.compare(owner(req), attemptA, attemptB);
+    }
+
     @GetMapping("/{attemptId}")
     public Map<String, Object> detail(@PathVariable String attemptId, HttpServletRequest req) throws Exception {
         return traces.getDetail(owner(req), attemptId);

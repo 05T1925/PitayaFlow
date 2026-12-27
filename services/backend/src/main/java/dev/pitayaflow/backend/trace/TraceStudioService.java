@@ -77,14 +77,26 @@ public final class TraceStudioService {
     private final ObjectMapper mapper;
     @Nullable
     private final AttemptTraceService attemptTraces;
+    @Nullable
+    private final org.springframework.data.redis.core.StringRedisTemplate redis;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public TraceStudioService(
+            JdbcTemplate db,
+            ObjectMapper mapper,
+            @Nullable AttemptTraceService attemptTraces,
+            @Nullable org.springframework.data.redis.core.StringRedisTemplate redis) {
+        this.db = db;
+        this.mapper = mapper;
+        this.attemptTraces = attemptTraces;
+        this.redis = redis;
+    }
 
     public TraceStudioService(
             JdbcTemplate db,
             ObjectMapper mapper,
             @Nullable AttemptTraceService attemptTraces) {
-        this.db = db;
-        this.mapper = mapper;
-        this.attemptTraces = attemptTraces;
+        this(db, mapper, attemptTraces, null);
     }
 
     /** Persist sanitized numeric metrics for an attempt (zero raw text). */
@@ -275,7 +287,9 @@ public final class TraceStudioService {
                 }
             });
 
-    /** Pre-warm the owner-scoped immutable trace cache right as an inline run completes while MinIO persists asynchronously. */
+    private static final String REDIS_INLINE_TRACE_PREFIX = "pf:trace:inline:";
+
+    /** Pre-warm owner-scoped local + Redis (60s) trace cache right as an inline run completes while MinIO persists asynchronously. */
     public void cacheInlineSpans(long ownerId, String attemptId, String scenario, List<Map<String, Object>> spans) {
         if (ownerId <= 0 || attemptId == null || attemptId.isBlank() || spans == null || spans.isEmpty()) {
             return;
@@ -292,9 +306,51 @@ public final class TraceStudioService {
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("meta", meta);
             payload.put("spans", spanNodes);
-            immutableTraceCache.put(ownerId + ":" + attemptId.trim(), payload);
+            String key = ownerId + ":" + attemptId.trim();
+            immutableTraceCache.put(key, payload);
+            if (redis != null) {
+                try {
+                    redis.opsForValue().set(
+                            REDIS_INLINE_TRACE_PREFIX + key,
+                            mapper.writeValueAsString(payload),
+                            java.time.Duration.ofSeconds(60));
+                } catch (Exception ignored) {
+                    // Best-effort multi-instance Redis bridge.
+                }
+            }
         } catch (Exception ignored) {
             // Cache pre-warm is best-effort; MinIO remains the durable backing store.
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    @Nullable
+    private Map<String, Object> readInlineTraceFromRedis(String cacheKey) {
+        if (redis == null) {
+            return null;
+        }
+        try {
+            String raw = redis.opsForValue().get(REDIS_INLINE_TRACE_PREFIX + cacheKey);
+            if (raw == null || raw.isBlank()) {
+                return null;
+            }
+            JsonNode tree = mapper.readTree(raw);
+            JsonNode metaNode = tree.path("meta");
+            JsonNode spansNode = tree.path("spans");
+            if (!spansNode.isArray()) {
+                return null;
+            }
+            Map<String, Object> meta = mapper.convertValue(metaNode, Map.class);
+            List<JsonNode> spans = new ArrayList<>(spansNode.size());
+            for (JsonNode n : spansNode) {
+                spans.add(n);
+            }
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("meta", meta == null ? Map.of() : meta);
+            payload.put("spans", spans);
+            return payload;
+        } catch (Exception ignored) {
+            return null;
         }
     }
 
@@ -337,6 +393,12 @@ public final class TraceStudioService {
         String cacheKey = ownerId + ":" + cleanAttemptId;
         Map<String, Object> tracePayload = immutableTraceCache.get(cacheKey);
         if (tracePayload == null) {
+            tracePayload = readInlineTraceFromRedis(cacheKey);
+            if (tracePayload != null) {
+                immutableTraceCache.put(cacheKey, tracePayload);
+            }
+        }
+        if (tracePayload == null) {
             boolean skipTraceLookup = metricsRow != null
                     && metricsRow.containsKey("trace_object_key")
                     && metricsRow.get("trace_object_key") == null
@@ -372,15 +434,22 @@ public final class TraceStudioService {
 
         Map<String, Object> dag = buildExecutionDag(spans);
         int errorCount = intOrZero(dag.get("error_count"));
-        String status = deriveStatus(metricsRow == null ? null : metricsRow.get("job_status"), errorCount);
+        int blockedCount = intOrZero(dag.get("blocked_count"));
+        String status = deriveStatus(metricsRow == null ? null : metricsRow.get("job_status"), errorCount, blockedCount);
+
+        Long modelDurationMs = sumModelSpanMs(spans);
+        Long modelDecodeMs = (modelDurationMs != null && ttftMs != null && modelDurationMs >= ttftMs)
+                ? Long.valueOf(Math.max(0L, modelDurationMs - ttftMs))
+                : generationMs;
 
         Map<String, Object> latency = new LinkedHashMap<>();
         latency.put("ttft_ms", ttftMs);
         latency.put("generation_ms", generationMs);
+        latency.put("model_decode_ms", modelDecodeMs);
         latency.put("total_ms", totalMs);
         latency.put("ttft_ratio", ttftRatio);
-        Double decodeTps = (outputTokens != null && outputTokens > 0 && generationMs != null && generationMs > 0)
-                ? round2((outputTokens * 1000.0) / generationMs)
+        Double decodeTps = (outputTokens != null && outputTokens > 0 && modelDecodeMs != null && modelDecodeMs > 0)
+                ? round2((outputTokens * 1000.0) / modelDecodeMs)
                 : null;
         latency.put("decode_tokens_per_sec", decodeTps);
 
@@ -674,6 +743,10 @@ public final class TraceStudioService {
         int modelCount = 0;
         int toolCount = 0;
         int errorCount = 0;
+        int blockedCount = 0;
+        String bottleneckNodeId = null;
+        long bottleneckMs = -1L;
+        long sumDurationMs = 0L;
 
         for (int index = 0; index < spans.size(); index++) {
             JsonNode span = spans.get(index);
@@ -687,6 +760,17 @@ public final class TraceStudioService {
             if ("model".equals(type)) modelCount++;
             if ("tool".equals(type)) toolCount++;
             if ("error".equals(status)) errorCount++;
+            if ("blocked".equals(status)) blockedCount++;
+
+            long dur = span.has("duration_ms") && span.path("duration_ms").isNumber()
+                    ? Math.max(0L, span.path("duration_ms").asLong()) : 0L;
+            if (!"turn".equals(type)) {
+                sumDurationMs += dur;
+                if (dur > bottleneckMs && !"skipped".equals(status)) {
+                    bottleneckMs = dur;
+                    bottleneckNodeId = nodeId;
+                }
+            }
 
             String parentId;
             String relation;
@@ -738,6 +822,17 @@ public final class TraceStudioService {
             lastNodeId = nodeId;
         }
 
+        List<String> criticalPath = new ArrayList<>();
+        for (Map<String, Object> n : nodes) {
+            String st = String.valueOf(n.get("status"));
+            long dur = n.get("duration_ms") instanceof Number num ? num.longValue() : 0L;
+            boolean isBottleneck = bottleneckNodeId != null && bottleneckNodeId.equals(n.get("node_id"));
+            n.put("is_bottleneck", isBottleneck);
+            if (!"skipped".equals(st) && (isBottleneck || "error".equals(st) || "blocked".equals(st)
+                    || (sumDurationMs > 0 && dur * 4 >= sumDurationMs))) {
+                criticalPath.add(String.valueOf(n.get("node_id")));
+            }
+        }
         Map<String, Object> dag = new LinkedHashMap<>();
         dag.put("nodes", nodes);
         dag.put("edges", edges);
@@ -745,7 +840,149 @@ public final class TraceStudioService {
         dag.put("model_count", modelCount);
         dag.put("tool_count", toolCount);
         dag.put("error_count", errorCount);
+        dag.put("blocked_count", blockedCount);
+        dag.put("bottleneck_node_id", bottleneckNodeId);
+        dag.put("bottleneck_ms", bottleneckMs >= 0 ? bottleneckMs : null);
+        dag.put("bottleneck_share_pct", (bottleneckMs > 0 && sumDurationMs > 0)
+                ? round2((bottleneckMs * 100.0) / sumDurationMs) : null);
+        dag.put("critical_path_node_ids", criticalPath);
         return dag;
+    }
+
+    @Nullable
+    private static Long sumModelSpanMs(List<JsonNode> spans) {
+        long sum = 0L;
+        boolean found = false;
+        for (JsonNode span : spans) {
+            if ("model".equals(span.path("type").asText("")) && "ok".equals(span.path("status").asText(""))
+                    && span.path("duration_ms").isNumber()) {
+                found = true;
+                sum += Math.max(0L, span.path("duration_ms").asLong());
+            }
+        }
+        return found ? sum : null;
+    }
+
+    /** S14: Owner-scoped Trace Analytics aggregating recent runs by scenario with P50/P95 latency & error rates. */
+    public Map<String, Object> analytics(long ownerId) {
+        List<Map<String, Object>> recent = listRecent(ownerId);
+        Map<String, List<Long>> durationsByScenario = new LinkedHashMap<>();
+        Map<String, Integer> countsByScenario = new LinkedHashMap<>();
+        Map<String, Integer> errorsByScenario = new LinkedHashMap<>();
+        List<Long> allDurations = new ArrayList<>(recent.size());
+        long totalTokens = 0L;
+        int succeeded = 0;
+        int failed = 0;
+        int blocked = 0;
+        double prefixSum = 0.0;
+        int prefixCount = 0;
+
+        for (Map<String, Object> item : recent) {
+            String scenario = String.valueOf(item.getOrDefault("scenario", "UNKNOWN"));
+            long dur = longOrZero(item.get("total_ms"));
+            String st = String.valueOf(item.getOrDefault("status", "SUCCEEDED"));
+            allDurations.add(dur);
+            durationsByScenario.computeIfAbsent(scenario, k -> new ArrayList<>()).add(dur);
+            countsByScenario.merge(scenario, 1, Integer::sum);
+            if ("FAILED".equals(st)) {
+                failed++;
+                errorsByScenario.merge(scenario, 1, Integer::sum);
+            } else if ("BLOCKED".equals(st)) {
+                blocked++;
+            } else {
+                succeeded++;
+            }
+            Integer inTok = nullableInt(item.get("input_tokens"));
+            Integer outTok = nullableInt(item.get("output_tokens"));
+            if (inTok != null) totalTokens += inTok;
+            if (outTok != null) totalTokens += outTok;
+            if (item.get("prefix_hit_ratio") instanceof Number r) {
+                prefixSum += r.doubleValue();
+                prefixCount++;
+            }
+        }
+
+        List<Map<String, Object>> byScenario = new ArrayList<>();
+        for (Map.Entry<String, List<Long>> e : durationsByScenario.entrySet()) {
+            List<Long> vals = new ArrayList<>(e.getValue());
+            java.util.Collections.sort(vals);
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("scenario", e.getKey());
+            row.put("runs", countsByScenario.getOrDefault(e.getKey(), 0));
+            row.put("error_runs", errorsByScenario.getOrDefault(e.getKey(), 0));
+            row.put("p50_ms", percentileMs(vals, 0.50));
+            row.put("p95_ms", percentileMs(vals, 0.95));
+            byScenario.add(row);
+        }
+        java.util.Collections.sort(allDurations);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("sample_count", recent.size());
+        out.put("succeeded_count", succeeded);
+        out.put("failed_count", failed);
+        out.put("blocked_count", blocked);
+        out.put("p50_ms", percentileMs(allDurations, 0.50));
+        out.put("p95_ms", percentileMs(allDurations, 0.95));
+        out.put("total_reported_tokens", totalTokens);
+        out.put("avg_prefix_hit_ratio", prefixCount > 0 ? round4(prefixSum / prefixCount) : null);
+        out.put("by_scenario", byScenario);
+        return out;
+    }
+
+    /** S14: Strict dual-owner-verified Before/After trace diff for comparing two attempts side-by-side. */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> compare(long ownerId, String attemptIdA, String attemptIdB) throws Exception {
+        if (attemptIdA == null || attemptIdA.isBlank() || attemptIdB == null || attemptIdB.isBlank()) {
+            throw ApiError.bad("both attempt a and b are required");
+        }
+        Map<String, Object> a = getDetail(ownerId, attemptIdA);
+        Map<String, Object> b = getDetail(ownerId, attemptIdB);
+        Map<String, Object> latA = (Map<String, Object>) a.get("latency");
+        Map<String, Object> latB = (Map<String, Object>) b.get("latency");
+        long totalA = longOrZero(latA.get("total_ms"));
+        long totalB = longOrZero(latB.get("total_ms"));
+        Long ttftA = nullableLong(latA.get("ttft_ms"));
+        Long ttftB = nullableLong(latB.get("ttft_ms"));
+        Map<String, Object> tokA = (Map<String, Object>) a.get("tokens");
+        Map<String, Object> tokB = (Map<String, Object>) b.get("tokens");
+        Integer totalTokA = nullableInt(tokA.get("total_tokens"));
+        Integer totalTokB = nullableInt(tokB.get("total_tokens"));
+
+        Map<String, Object> stageA = (Map<String, Object>) a.get("stage_breakdown");
+        Map<String, Object> stageB = (Map<String, Object>) b.get("stage_breakdown");
+        Map<String, Object> stageDiff = new LinkedHashMap<>();
+        for (String stage : List.of("accept", "dispatch", "claim", "model", "validate", "publish")) {
+            Long va = stageA == null ? null : nullableLong(stageA.get(stage));
+            Long vb = stageB == null ? null : nullableLong(stageB.get(stage));
+            Map<String, Object> sItem = new LinkedHashMap<>();
+            sItem.put("a_ms", va);
+            sItem.put("b_ms", vb);
+            sItem.put("delta_ms", (va != null && vb != null) ? (vb - va) : null);
+            stageDiff.put(stage, sItem);
+        }
+
+        long deltaTotal = totalB - totalA;
+        String verdict = Math.abs(deltaTotal) <= Math.max(5L, totalA / 20L)
+                ? "SIMILAR" : (deltaTotal < 0 ? "FASTER" : "SLOWER");
+        Map<String, Object> diff = new LinkedHashMap<>();
+        diff.put("total_ms_delta", deltaTotal);
+        diff.put("total_ms_pct_change", totalA > 0 ? round2((deltaTotal * 100.0) / totalA) : null);
+        diff.put("ttft_ms_delta", (ttftA != null && ttftB != null) ? (ttftB - ttftA) : null);
+        diff.put("total_tokens_delta", (totalTokA != null && totalTokB != null) ? (totalTokB - totalTokA) : null);
+        diff.put("verdict", verdict);
+        diff.put("stage_diff", stageDiff);
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("attempt_a", a);
+        out.put("attempt_b", b);
+        out.put("diff", diff);
+        return out;
+    }
+
+    @Nullable
+    private static Long percentileMs(List<Long> sorted, double p) {
+        if (sorted.isEmpty()) return null;
+        int idx = (int) Math.ceil(p * sorted.size()) - 1;
+        return sorted.get(Math.clamp(idx, 0, sorted.size() - 1));
     }
 
     private Map<String, Object> parseContextBreakdown(@Nullable String rawJson) {
@@ -832,8 +1069,15 @@ public final class TraceStudioService {
     }
 
     private static String deriveStatus(@Nullable Object jobStatus, int errorCount) {
+        return deriveStatus(jobStatus, errorCount, 0);
+    }
+
+    private static String deriveStatus(@Nullable Object jobStatus, int errorCount, int blockedCount) {
         if (jobStatus != null && !String.valueOf(jobStatus).isBlank()) {
             return String.valueOf(jobStatus);
+        }
+        if (blockedCount > 0 && errorCount == 0) {
+            return "BLOCKED";
         }
         return errorCount > 0 ? "FAILED" : "SUCCEEDED";
     }

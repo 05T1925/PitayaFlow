@@ -29,9 +29,17 @@ public final class PersonalMemoryController {
             @JsonAlias({"fact_key", "factKey"}) String factKey,
             String content,
             @JsonAlias({"source_kind", "sourceKind"}) String sourceKind,
-            @JsonAlias({"source_ref", "sourceRef"}) String sourceRef) {}
+            @JsonAlias({"source_ref", "sourceRef"}) String sourceRef,
+            @org.springframework.lang.Nullable String priority,
+            @JsonAlias({"expires_at", "expiresAt"}) @org.springframework.lang.Nullable String expiresAt) {
+        public CreateOrUpgradeRequest(String category, String factKey, String content, String sourceKind, String sourceRef) {
+            this(category, factKey, content, sourceKind, sourceRef, null, null);
+        }
+    }
 
     public record UpdateRequest(String content, String category) {}
+
+    public record MemorySettingsRequest(@JsonAlias({"memory_enabled", "memoryEnabled"}) boolean memoryEnabled) {}
 
     private final PersonalMemoryService memory;
 
@@ -51,11 +59,29 @@ public final class PersonalMemoryController {
     public Map<String, Object> list(
             @RequestParam(required = false) String category,
             HttpServletRequest req) {
-        List<Map<String, Object>> items = memory.list(owner(req), category);
+        long uid = owner(req);
+        List<Map<String, Object>> items = memory.list(uid, category);
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("count", items.size());
+        body.put("memory_enabled", memory.isMemoryEnabled(uid));
         body.put("items", items);
         return body;
+    }
+
+    @GetMapping("/settings")
+    public Map<String, Object> settings(HttpServletRequest req) {
+        return memory.getMemorySettings(owner(req));
+    }
+
+    @org.springframework.web.bind.annotation.PatchMapping("/settings")
+    public Map<String, Object> updateSettings(@RequestBody MemorySettingsRequest input, HttpServletRequest req) {
+        if (input == null) throw ApiError.bad("request body is required");
+        return memory.updateMemorySettings(owner(req), input.memoryEnabled());
+    }
+
+    @GetMapping("/suggestions/from-weakness")
+    public Map<String, Object> suggestionsFromWeakness(HttpServletRequest req) {
+        return memory.suggestionsFromWeakness(owner(req));
     }
 
     @PostMapping
@@ -66,7 +92,8 @@ public final class PersonalMemoryController {
             throw ApiError.bad("request body is required");
         }
         Map<String, Object> saved = memory.upsert(
-                owner(req), input.category(), input.factKey(), input.content(), input.sourceKind(), input.sourceRef());
+                owner(req), input.category(), input.factKey(), input.content(), input.sourceKind(), input.sourceRef(),
+                input.priority(), input.expiresAt());
         HttpStatus status = Boolean.TRUE.equals(saved.get("created")) ? HttpStatus.CREATED : HttpStatus.OK;
         return ResponseEntity.status(status).body(saved);
     }

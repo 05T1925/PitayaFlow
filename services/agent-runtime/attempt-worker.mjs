@@ -230,6 +230,7 @@ process.on('message', async message => {
       const runtimeMetrics = runtimeSession ? runtimeSession.collectRuntimeMetrics({
         events: run.events,
         taskPromptBytes: Buffer.byteLength(taskText, 'utf8'),
+        taskText,
         audit,
         startedAt,
         endedAt,
