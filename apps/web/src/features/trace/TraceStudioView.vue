@@ -1,10 +1,9 @@
 <script setup>
-import {computed, onMounted, ref} from 'vue';
+import {computed, onMounted, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
 import ContextDonut from './ContextDonut.vue';
 import {formatDateTime, formatStamp} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
-import {createDemoState} from '../demo/demoData.js';
 
 const props = defineProps({
   token: { type: String, default: '' },
@@ -42,6 +41,8 @@ const MODEL_SLOT_LABELS = {
   'timeline-report': '辅助模型 · 反馈汇总',
   'session-title': '辅助模型 · 标题摘要',
   compaction: '辅助模型 · 摘要压缩',
+  'course-notes': '辅助模型 · 课程笔记',
+  'review-follow-up': '辅助模型 · 追问教练',
   primary: '主模型 · 深度推理',
   auxiliary: '辅助模型 · 轻量低延迟',
 };
@@ -53,7 +54,11 @@ const REASONING_EFFORT_LABELS = {
   off: '关闭',
 };
 
-const demo = createDemoState();
+let demoPromise = null;
+async function loadDemoTraces() {
+  demoPromise ||= import('../demo/demoData.js').then(mod => mod.createDemoState().traces);
+  return demoPromise;
+}
 const runs = ref([]);
 const selectedAttemptId = ref('');
 const detail = ref(null);
@@ -105,7 +110,7 @@ const runtimeSlotMeta = computed(() => {
   return {
     slot,
     slotLabel: slot ? (MODEL_SLOT_LABELS[slot] || slot) : null,
-    isAuxiliary: slot ? ['comment-watch', 'timeline-report', 'session-title', 'compaction', 'auxiliary'].includes(slot) : false,
+    isAuxiliary: slot ? ['comment-watch', 'timeline-report', 'session-title', 'compaction', 'course-notes', 'review-follow-up', 'auxiliary'].includes(slot) : false,
     effort,
     effortLabel: effort ? (REASONING_EFFORT_LABELS[String(effort).toLowerCase()] || effort) : null,
     cap,
@@ -180,7 +185,7 @@ async function loadRuns() {
   errorText.value = '';
   try {
     if (props.demoMode) {
-      runs.value = demo.traces;
+      runs.value = await loadDemoTraces();
       const preferred = props.initialAttemptId || runs.value[0]?.attempt_id;
       if (preferred) await selectRun(preferred);
       return;
@@ -202,7 +207,8 @@ async function selectRun(attemptId) {
   errorText.value = '';
   try {
     if (props.demoMode) {
-      const found = demo.traces.find(item => item.attempt_id === attemptId);
+      const demoTraces = await loadDemoTraces();
+      const found = demoTraces.find(item => item.attempt_id === attemptId);
       detail.value = found?.detail || null;
     } else {
       detail.value = await apiJson(`/traces/${encodeURIComponent(attemptId)}`, { token: props.token });
@@ -238,6 +244,12 @@ async function loadHealth() {
 function refreshAll() {
   return Promise.all([loadRuns(), loadHealth()]);
 }
+
+watch(() => props.initialAttemptId, id => {
+  if (id && id !== selectedAttemptId.value) {
+    void selectRun(id);
+  }
+});
 
 onMounted(() => {
   void refreshAll();

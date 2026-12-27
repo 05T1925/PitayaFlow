@@ -3,6 +3,7 @@ import {computed,onBeforeUnmount,onMounted,ref,watch} from 'vue';
 import Icon from './Icon.vue';
 import {formatStamp} from './lib/format.js';
 import {httpError} from './lib/http-error.js';
+import {notifyUnauthorized} from './lib/apiClient.js';
 
 const props=defineProps({token:{type:String,required:true},attemptId:{type:String,required:true}});
 const emit=defineEmits(['back']);
@@ -21,6 +22,7 @@ async function load(){
     const response=await fetch(`/api/v1/attempts/${encodeURIComponent(attemptId)}/trace`,{
       headers:{Authorization:`Bearer ${props.token}`},cache:'no-store',
     });
+    if(response.status===401)notifyUnauthorized();
     if(attemptId!==props.attemptId)return;
     if(response.status===404){
       // A 404 is the documented "no trace" answer; it is not an error state and never an empty

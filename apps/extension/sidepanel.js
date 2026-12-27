@@ -14,7 +14,7 @@ import {
 } from './lib/url-parser.js';
 import { connectSseStream, isOnline } from './lib/sse-client.js';
 import { buildLearningCardPayload, extractTimedCitations, formatCourseNoteSummary } from './lib/study-client.js';
-import { readVideoContext, seekVideoInTab, listNotes, saveNote } from './lib/video-companion.js';
+import { deleteNote, listNotes, normalizePageUrl, readVideoContext, saveNote, seekVideoInTab } from './lib/video-companion.js';
 
 const STORAGE_KEY = 'pf_extension_state_v1';
 const DEFAULT_SERVER_ORIGIN = 'http://127.0.0.1:18080';
@@ -661,14 +661,27 @@ function renderCompanionNotes() {
     button.type = 'button'; button.className = 'pf-btn pf-btn-ghost';
     button.textContent = formatSeconds(note.seconds);
     button.addEventListener('click', async () => {
+      const targetPageUrl = note.pageUrl || state.videoContext?.url || '';
       const active = await chrome.runtime.sendMessage({type: 'PF_GET_ACTIVE_TAB'}).catch(() => null);
       const tabId = active?.tabId ?? state.activeTabId;
-      if (tabId !== null && await seekVideoInTab(tabId, note.seconds)) return;
-      try {
-        await jumpToTimestamp(state.videoContext?.url, note.seconds);
-      } catch {
-        showBanner('未能直接定位到当前标签页的视频，请切回对应视频页后重试', 'warn');
+      let samePage = false;
+      if (active?.url && targetPageUrl) {
+        try { samePage = normalizePageUrl(active.url) === normalizePageUrl(targetPageUrl); } catch { samePage = false; }
       }
+      if (samePage && tabId !== null && await seekVideoInTab(tabId, note.seconds)) {
+        showBanner(`已定位当前视频至 ${formatSeconds(note.seconds)}`, 'ok');
+        return;
+      }
+      if (targetPageUrl && /^https?:\/\//i.test(targetPageUrl)) {
+        if (chrome?.tabs?.create) {
+          await chrome.tabs.create({ url: targetPageUrl, active: true }).catch(() => null);
+        } else {
+          window.open(targetPageUrl, '_blank', 'noopener,noreferrer');
+        }
+        showBanner(`已打开原视频页面（请定位至 ${formatSeconds(note.seconds)}）`, 'info');
+        return;
+      }
+      showBanner('未能直接定位到对应视频页，请切回视频页后重试', 'warn');
     });
     const text = document.createElement('span'); text.textContent = note.text;
     item.append(button, text);
@@ -680,6 +693,16 @@ function renderCompanionNotes() {
       });
       item.appendChild(sync);
     }
+    const del = document.createElement('button');
+    del.type = 'button'; del.className = 'pf-btn pf-btn-ghost'; del.textContent = '删除';
+    del.addEventListener('click', async () => {
+      const pageUrl = note.pageUrl || state.videoContext?.url;
+      if (!pageUrl) return;
+      state.companionNotes = await deleteNote(pageUrl, note.createdAt);
+      renderCompanionNotes();
+      showBanner('已删除伴随笔记', 'ok');
+    });
+    item.appendChild(del);
     els.companionList.appendChild(item);
   }
 }
@@ -914,6 +937,17 @@ async function init() {
     updateNetworkBadge();
     stopTaskPolling();
   });
+  window.addEventListener('pagehide', () => {
+    stopSseStream();
+    stopTaskPolling();
+  });
+  if (globalThis.chrome?.runtime?.onMessage?.addListener) {
+    chrome.runtime.onMessage.addListener(message => {
+      if (message?.type === 'PF_TAB_CHANGED') {
+        void refreshVideoCompanion().catch(() => {});
+      }
+    });
+  }
 
   if (state.token) {
     void refreshActiveTasks({ silent: true });

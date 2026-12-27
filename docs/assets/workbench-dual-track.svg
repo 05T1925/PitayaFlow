@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 640" width="1120" height="640" role="img" aria-label="PitayaFlow Dual-Track Workbench Preview">
+  <rect width="1120" height="640" rx="18" fill="#F8F5F0"/>
+  <!-- Top Bar -->
+  <rect x="0" y="0" width="1120" height="54" rx="18" fill="#FFFFFF"/>
+  <rect x="0" y="36" width="1120" height="18" fill="#FFFFFF"/>
+  <line x1="0" y1="54" x2="1120" y2="54" stroke="#E8DFD5"/>
+  <rect x="24" y="15" width="28" height="24" rx="6" fill="#D94B2B"/>
+  <text x="31" y="31" font-family="system-ui,sans-serif" font-size="12" font-weight="800" fill="#FFF">PF</text>
+  <text x="62" y="32" font-family="system-ui,sans-serif" font-size="15" font-weight="700" fill="#1F1A17">PitayaFlow</text>
+  <rect x="170" y="14" width="92" height="26" rx="13" fill="#FDF0EB"/>
+  <text x="184" y="31" font-family="system-ui,sans-serif" font-size="12" font-weight="600" fill="#C94122">双栏工作台</text>
+  <text x="282" y="31" font-family="system-ui,sans-serif" font-size="12" fill="#6E6359">学习社区</text>
+  <text x="356" y="31" font-family="system-ui,sans-serif" font-size="12" fill="#6E6359">评论值守</text>
+  <text x="430" y="31" font-family="system-ui,sans-serif" font-size="12" fill="#6E6359">Trace Studio</text>
+  <rect x="920" y="14" width="176" height="26" rx="13" fill="#EFF6F4" stroke="#B7DDD4"/>
+  <text x="938" y="31" font-family="system-ui,sans-serif" font-size="11.5" font-weight="600" fill="#215B50">合成样本 ?demo=1 体验</text>
+
+  <!-- Left Pane: Audio Stage + Timeline -->
+  <rect x="24" y="74" width="440" height="542" rx="14" fill="#FFFFFF" stroke="#E5DDD3"/>
+  <rect x="40" y="90" width="408" height="214" rx="12" fill="#1E1A17"/>
+  <rect x="56" y="106" width="66" height="22" rx="11" fill="#D94B2B"/>
+  <text x="67" y="121" font-family="system-ui,sans-serif" font-size="11" font-weight="600" fill="#FFF">面试原声</text>
+  <text x="342" y="121" font-family="monospace" font-size="12" fill="#DFD5CA">00:30 / 12:00</text>
+  <text x="56" y="154" font-family="system-ui,sans-serif" font-size="15.5" font-weight="700" fill="#FAF8F5">高并发分布式缓存与存储二面（合成样本）</text>
+  <text x="56" y="176" font-family="system-ui,sans-serif" font-size="11.5" fill="#B8ACA0">原始录音为唯一发言依据 · 点击任意时间戳即时回听</text>
+  <!-- Waveform bars -->
+  <g fill="#E56F4B">
+    <rect x="56" y="232" width="6" height="30" rx="3"/><rect x="68" y="218" width="6" height="44" rx="3"/>
+    <rect x="80" y="206" width="6" height="56" rx="3"/><rect x="92" y="224" width="6" height="38" rx="3"/>
+    <rect x="104" y="198" width="6" height="64" rx="3"/><rect x="116" y="212" width="6" height="50" rx="3"/>
+    <rect x="128" y="228" width="6" height="34" rx="3"/><rect x="140" y="204" width="6" height="58" rx="3"/>
+  </g>
+  <g fill="#4F453E">
+    <rect x="152" y="216" width="6" height="46" rx="3"/><rect x="164" y="226" width="6" height="36" rx="3"/>
+    <rect x="176" y="202" width="6" height="60" rx="3"/><rect x="188" y="220" width="6" height="42" rx="3"/>
+    <rect x="200" y="210" width="6" height="52" rx="3"/><rect x="212" y="230" width="6" height="32" rx="3"/>
+    <rect x="224" y="208" width="6" height="54" rx="3"/><rect x="236" y="222" width="6" height="40" rx="3"/>
+    <rect x="248" y="200" width="6" height="62" rx="3"/><rect x="260" y="218" width="6" height="44" rx="3"/>
+    <rect x="272" y="228" width="6" height="34" rx="3"/><rect x="284" y="212" width="6" height="50" rx="3"/>
+    <rect x="296" y="206" width="6" height="56" rx="3"/><rect x="308" y="222" width="6" height="40" rx="3"/>
+    <rect x="320" y="214" width="6" height="48" rx="3"/><rect x="332" y="226" width="6" height="36" rx="3"/>
+    <rect x="344" y="204" width="6" height="58" rx="3"/><rect x="356" y="220" width="6" height="42" rx="3"/>
+    <rect x="368" y="210" width="6" height="52" rx="3"/><rect x="380" y="228" width="6" height="34" rx="3"/>
+    <rect x="392" y="216" width="6" height="46" rx="3"/><rect x="404" y="224" width="6" height="38" rx="3"/>
+  </g>
+  <!-- Timeline Chapters -->
+  <text x="42" y="334" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#1F1A17">逐题时间轴章节（轨 A 确定性五态）</text>
+  <rect x="40" y="346" width="408" height="46" rx="8" fill="#FDF3EE" stroke="#EABBA7"/>
+  <text x="54" y="366" font-family="system-ui,sans-serif" font-size="12" font-weight="700" fill="#1F1A17">00:12 · Q1 缓存雪崩与多级熔断方案</text>
+  <rect x="368" y="354" width="68" height="22" rx="11" fill="#E6F4EE"/><text x="384" y="369" font-family="system-ui,sans-serif" font-size="11" font-weight="600" fill="#1E6B52">有作答</text>
+  <text x="54" y="384" font-family="system-ui,sans-serif" font-size="11" fill="#6E6359">L1 本地缓存 + Redis 随机 TTL · 12000 QPS / P99 18ms</text>
+
+  <rect x="40" y="400" width="408" height="46" rx="8" fill="#FAF8F5" stroke="#E6DDD3"/>
+  <text x="54" y="420" font-family="system-ui,sans-serif" font-size="12" font-weight="600" fill="#1F1A17">02:42 · Q2 热 Key 实时探测与分片策略</text>
+  <rect x="362" y="408" width="74" height="22" rx="11" fill="#FDF4E3"/><text x="374" y="423" font-family="system-ui,sans-serif" font-size="11" font-weight="600" fill="#9A5B13">回答过短</text>
+  <text x="54" y="438" font-family="system-ui,sans-serif" font-size="11" fill="#6E6359">仅提未来规划，未说明本地副本陈旧窗口收敛方案</text>
+
+  <rect x="40" y="454" width="408" height="46" rx="8" fill="#FAF8F5" stroke="#E6DDD3"/>
+  <text x="54" y="474" font-family="system-ui,sans-serif" font-size="12" font-weight="600" fill="#1F1A17">04:50 · Q3 主从异步复制脑裂与丢数据</text>
+  <rect x="368" y="462" width="68" height="22" rx="11" fill="#FDECEB"/><text x="384" y="477" font-family="system-ui,sans-serif" font-size="11" font-weight="600" fill="#B42318">未作答</text>
+  <text x="54" y="492" font-family="system-ui,sans-serif" font-size="11" fill="#6E6359">缺少 min-replicas-to-write 与 fencing token 说明</text>
+
+  <rect x="40" y="508" width="408" height="46" rx="8" fill="#FAF8F5" stroke="#E6DDD3"/>
+  <text x="54" y="528" font-family="system-ui,sans-serif" font-size="12" font-weight="600" fill="#1F1A17">07:00 · Q4 风控阈值 · 09:12 · Q5 Outbox 退票</text>
+  <rect x="304" y="516" width="62" height="22" rx="11" fill="#F1EFEA"/><text x="315" y="531" font-family="system-ui,sans-serif" font-size="10.5" fill="#5A5047">未接触</text>
+  <rect x="372" y="516" width="64" height="22" rx="11" fill="#EEF2FA"/><text x="384" y="531" font-family="system-ui,sans-serif" font-size="10.5" fill="#324B76">待确认</text>
+  <text x="54" y="546" font-family="system-ui,sans-serif" font-size="11" fill="#6E6359">UNKNOWN 说话人自动降级为待确认，绝不编造归属</text>
+
+  <rect x="40" y="564" width="408" height="36" rx="8" fill="#F4EFE9"/>
+  <text x="54" y="587" font-family="system-ui,sans-serif" font-size="11.5" fill="#5A5047">▶ 模拟播放 · 倍速 1.0x · 关联 2 节课程补缺切片 + 1 份背景材料摘录</text>
+
+  <!-- Right Pane: Dual-Track Review Card -->
+  <rect x="484" y="74" width="612" height="542" rx="14" fill="#FFFFFF" stroke="#E5DDD3"/>
+  <!-- Tabs -->
+  <rect x="502" y="90" width="114" height="32" rx="8" fill="#1F1A17"/>
+  <text x="524" y="111" font-family="system-ui,sans-serif" font-size="12" font-weight="600" fill="#FFF">结构化报告</text>
+  <rect x="626" y="90" width="96" height="32" rx="8" fill="#F5F0EA"/>
+  <text x="646" y="111" font-family="system-ui,sans-serif" font-size="12" fill="#5A5047">证据核验</text>
+  <rect x="732" y="90" width="96" height="32" rx="8" fill="#F5F0EA"/>
+  <text x="752" y="111" font-family="system-ui,sans-serif" font-size="12" fill="#5A5047">上传导入</text>
+
+  <!-- Question Card -->
+  <rect x="502" y="136" width="576" height="462" rx="12" fill="#FCFBF9" stroke="#E5DDD3"/>
+  <rect x="518" y="152" width="34" height="24" rx="6" fill="#1F1A17"/>
+  <text x="526" y="168" font-family="monospace" font-size="12" font-weight="700" fill="#FFF">Q1</text>
+  <text x="562" y="169" font-family="system-ui,sans-serif" font-size="14.5" font-weight="700" fill="#1F1A17">缓存雪崩与多级熔断兜底</text>
+  <rect x="850" y="152" width="76" height="24" rx="12" fill="#E6F4EE"/>
+  <text x="866" y="168" font-family="system-ui,sans-serif" font-size="11" font-weight="600" fill="#1E6B52">轨A 有作答</text>
+  <rect x="936" y="152" width="126" height="24" rx="12" fill="#FDF0EB"/>
+  <text x="954" y="168" font-family="monospace" font-size="11.5" font-weight="600" fill="#C94122">▶ 00:30 回听</text>
+
+  <!-- Grounded Quote -->
+  <rect x="518" y="188" width="544" height="58" rx="8" fill="#F5F1EB"/>
+  <rect x="518" y="188" width="4" height="58" rx="2" fill="#D94B2B"/>
+  <text x="534" y="210" font-family="system-ui,sans-serif" font-size="11.5" fill="#463E38">「我们在网关后做了两级缓存，L1 本地缓存 30 秒，Redis 集群加 15% 随机过期抖动。</text>
+  <text x="534" y="230" font-family="system-ui,sans-serif" font-size="11.5" fill="#463E38">重建时采用分布式互斥锁，峰值 12000 QPS 下 P99 延迟稳定在 18ms，并配只读快照降级。」</text>
+
+  <!-- Track A Covered vs Gaps -->
+  <rect x="518" y="258" width="264" height="92" rx="8" fill="#F0F8F4" stroke="#C5E3D6"/>
+  <text x="532" y="278" font-family="system-ui,sans-serif" font-size="12" font-weight="700" fill="#1E6B52">轨 A · 已覆盖要点（绑定 seg-02）</text>
+  <text x="532" y="298" font-family="system-ui,sans-serif" font-size="11" fill="#3D4C45">• L1 30s + Redis 15% 随机抖动 [00:30]</text>
+  <text x="532" y="316" font-family="system-ui,sans-serif" font-size="11" fill="#3D4C45">• 分布式互斥锁防击穿 + 只读快照降级</text>
+  <text x="532" y="334" font-family="system-ui,sans-serif" font-size="11" fill="#3D4C45">• 量化基线：12000 QPS / P99 18ms</text>
+
+  <rect x="794" y="258" width="268" height="92" rx="8" fill="#FEF7EE" stroke="#F0D4AE"/>
+  <text x="808" y="278" font-family="system-ui,sans-serif" font-size="12" font-weight="700" fill="#9A5B13">轨 A · 待核对缺口</text>
+  <text x="808" y="298" font-family="system-ui,sans-serif" font-size="11" fill="#5A4A36">• 缺少 Watchdog 锁续期与超时保护边界</text>
+  <text x="808" y="316" font-family="system-ui,sans-serif" font-size="11" fill="#5A4A36">• 未对比逻辑过期异步刷新 vs 互斥阻塞</text>
+  <text x="808" y="334" font-family="system-ui,sans-serif" font-size="11" fill="#9A5B13">→ 已关联课程切片：分布式缓存容灾 04:12</text>
+
+  <!-- Track B AI Diagnosis -->
+  <rect x="518" y="362" width="544" height="122" rx="10" fill="#F4F6FB" stroke="#C7D3EB"/>
+  <text x="534" y="384" font-family="system-ui,sans-serif" font-size="12.5" font-weight="700" fill="#284170">轨 B · AI 质量诊断（非客观事实评分）</text>
+  <rect x="774" y="368" width="98" height="22" rx="11" fill="#284170"/><text x="784" y="383" font-family="monospace" font-size="10.5" fill="#FFF">AI_SUGGESTION</text>
+  <rect x="880" y="368" width="52" height="22" rx="11" fill="#E6F4EE"/><text x="893" y="383" font-family="system-ui,sans-serif" font-size="10.5" font-weight="600" fill="#1E6B52">切题</text>
+  <rect x="940" y="368" width="52" height="22" rx="11" fill="#E6F4EE"/><text x="953" y="383" font-family="system-ui,sans-serif" font-size="10.5" font-weight="600" fill="#1E6B52">扎实</text>
+  <text x="534" y="408" font-family="system-ui,sans-serif" font-size="11.5" fill="#3B485E">考察意图：高并发大促场景下多级缓存雪崩防护、互斥重建与降级容灾落地能力</text>
+  <text x="534" y="428" font-family="system-ui,sans-serif" font-size="11.5" fill="#3B485E">技术风险：互斥锁遇下游 DB 慢查询抖动时，未说明 Watchdog 续期与快速失败阈值</text>
+  <text x="534" y="448" font-family="system-ui,sans-serif" font-size="11.5" fill="#3B485E">STAR 缺口：Result 已量化 QPS/P99，建议补充混沌演练降级切换耗时</text>
+  <text x="534" y="470" font-family="system-ui,sans-serif" font-size="10.5" fill="#6F7B90">免责说明：AI 诊断建议仅供参考，不改变轨 A 确定性状态，不代表客观事实或评分。</text>
+
+  <!-- Track B Practice + Follow-up -->
+  <rect x="518" y="496" width="544" height="86" rx="10" fill="#FFFFFF" stroke="#E5DDD3"/>
+  <text x="534" y="518" font-family="system-ui,sans-serif" font-size="12" font-weight="700" fill="#1F1A17">轨 B · 多轮追问教练（1/4 轮） &amp; 零打分原回答对照</text>
+  <text x="534" y="538" font-family="system-ui,sans-serif" font-size="11.5" fill="#5A5047">追问：如果重建缓存的下游 DB 偶发抖动 3 秒，互斥锁等待队列堆积如何保护工作线程？</text>
+  <rect x="534" y="548" width="406" height="24" rx="6" fill="#F8F5F0" stroke="#DDD2C5"/>
+  <text x="544" y="564" font-family="system-ui,sans-serif" font-size="11" fill="#8C8074">输入新版口述草稿或追问应答，自动检测缺口覆盖与未验证新数字…</text>
+  <rect x="950" y="548" width="96" height="24" rx="6" fill="#D94B2B"/>
+  <text x="964" y="564" font-family="system-ui,sans-serif" font-size="11" font-weight="600" fill="#FFF">发送追问演练</text>
+</svg>

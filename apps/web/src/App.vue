@@ -528,7 +528,7 @@ async function syncRoute(target=route.value){
     return;
   }
   if(!token.value){
-    if(target.name!=='login'){pendingRoute=target.name==='session'?target:null;await go({name:'login'},{replace:true});}
+    if(target.name!=='login'){pendingRoute={name:target.name,params:{...(target.params||{})},query:{...(query.value||{})}};await go({name:'login'},{replace:true});}
     void loadAuthConfig();
     return;
   }

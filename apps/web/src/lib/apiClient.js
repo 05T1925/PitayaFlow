@@ -3,6 +3,7 @@ import {HttpError, httpError} from './http-error.js';
 let unauthorizedHandler = null;
 export {HttpError};
 export function onUnauthorized(handler) { unauthorizedHandler = typeof handler === 'function' ? handler : null; return () => { unauthorizedHandler = null; }; }
+export function notifyUnauthorized() { unauthorizedHandler?.(); }
 export async function apiRequest(path, {token = '', method = 'GET', body, headers = {}, signal} = {}) {
   const requestHeaders = new Headers(headers);
   if (token) requestHeaders.set('Authorization', `Bearer ${token}`);

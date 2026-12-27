@@ -1,0 +1,60 @@
+name: pages
+
+# Publishes the static no-login ?demo=1 interactive workbench preview to GitHub Pages.
+# 100% synthetic demo data — zero backend credentials, zero private media, zero paid calls.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/web/**'
+      - 'packages/contracts/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Build static demo bundle for GitHub Pages
+        run: |
+          npx vite build --config apps/web/vite.config.js --base=/PitayaFlow/
+          cp dist/web/index.html dist/web/404.html
+          cat > dist/web/demo.html <<'HTML'
+          <!doctype html>
+          <html lang="zh-CN">
+          <head>
+            <meta charset="utf-8" />
+            <meta http-equiv="refresh" content="0; url=/PitayaFlow/workbench?demo=1" />
+            <title>PitayaFlow Demo</title>
+          </head>
+          <body><a href="/PitayaFlow/workbench?demo=1">打开 PitayaFlow 免登录交互工作台</a></body>
+          </html>
+          HTML
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -12,6 +12,7 @@ import {computed,onBeforeUnmount,ref} from 'vue';
 import {formatStamp} from './lib/format.js';
 import {originLabel} from './lib/narration.js';
 import {MAX_QUESTION_CHARS,QA_POLL_MS,VERDICTS,followUpBlocker,isActiveQaJob,pollDelay,qaFailureText,qaKey,qaRefusalText,selfHealing} from './lib/video-qa.js';
+import {notifyUnauthorized} from './lib/apiClient.js';
 
 const props=defineProps({token:{type:String,default:''},video:{type:Object,required:true},
   // First poll delay; tests shorten it.
@@ -26,6 +27,7 @@ onBeforeUnmount(()=>{alive=false;seq++;});
 async function call(path,options={}){
   const headers=new Headers(options.headers||{});headers.set('Authorization',`Bearer ${props.token}`);
   const response=await fetch(path,{...options,headers,cache:'no-store'});
+  if(response.status===401)notifyUnauthorized();
   if(!response.ok){
     let code=null;try{code=(await response.json())?.code??null;}catch{/* the body only explains the refusal */}
     const failure=new Error(`问答请求 ${response.status}`);failure.status=response.status;failure.code=code;throw failure;

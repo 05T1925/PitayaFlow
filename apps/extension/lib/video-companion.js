@@ -7,11 +7,37 @@ export function normalizePageUrl(rawUrl) {
   return url.toString();
 }
 
+export function pickPrimaryVideoDescriptor(candidates) {
+  if (!Array.isArray(candidates) || !candidates.length) return null;
+  const playing = candidates.find(item => item && item.playing && item.area > 0);
+  if (playing) return playing;
+  const visible = candidates.filter(item => item && item.area > 0).sort((a, b) => b.area - a.area);
+  return visible[0] || candidates[0];
+}
+
 export async function readVideoContext(tabId) {
   if (!Number.isInteger(tabId)) throw new TypeError('tabId must be an integer');
   const result = await chrome.scripting.executeScript({target: {tabId}, func: () => {
-    const video = document.querySelector('video');
-    return {currentTime: video ? Number(video.currentTime || 0) : 0, title: document.title, url: location.href, hasVideo: Boolean(video)};
+    const videos = Array.from(document.querySelectorAll('video'));
+    const ranked = videos.map((video, index) => {
+      const rect = video.getBoundingClientRect();
+      return {
+        index,
+        video,
+        playing: !video.paused && !video.ended && video.readyState > 1,
+        area: Math.max(0, rect.width) * Math.max(0, rect.height),
+      };
+    });
+    const chosen = ranked.find(v => v.playing && v.area > 0)
+      || ranked.filter(v => v.area > 0).sort((a, b) => b.area - a.area)[0]
+      || ranked[0];
+    const video = chosen ? chosen.video : null;
+    return {
+      currentTime: video ? Number(video.currentTime || 0) : 0,
+      title: document.title,
+      url: location.href,
+      hasVideo: Boolean(video),
+    };
   }});
   return result?.[0]?.result || {currentTime: 0, title: '', url: '', hasVideo: false};
 }
@@ -19,9 +45,21 @@ export async function readVideoContext(tabId) {
 export async function seekVideoInTab(tabId, seconds) {
   if (!Number.isInteger(tabId) || !Number.isFinite(seconds) || seconds < 0) throw new RangeError('invalid video seek');
   const result = await chrome.scripting.executeScript({target: {tabId}, args: [seconds], func: value => {
-    const video = document.querySelector('video');
-    if (!video) return false;
-    video.currentTime = value;
+    const videos = Array.from(document.querySelectorAll('video'));
+    if (!videos.length) return false;
+    const ranked = videos.map(video => {
+      const rect = video.getBoundingClientRect();
+      return {
+        video,
+        playing: !video.paused && !video.ended && video.readyState > 1,
+        area: Math.max(0, rect.width) * Math.max(0, rect.height),
+      };
+    });
+    const chosen = ranked.find(v => v.playing && v.area > 0)
+      || ranked.filter(v => v.area > 0).sort((a, b) => b.area - a.area)[0]
+      || ranked[0];
+    if (!chosen?.video) return false;
+    chosen.video.currentTime = value;
     return true;
   }});
   return result?.[0]?.result === true;
@@ -42,10 +80,26 @@ export async function saveNote(pageUrl, seconds, text, courseId = '') {
   if (!Number.isFinite(seconds) || seconds < 0 || !String(text || '').trim()) throw new TypeError('note text and timestamp are required');
   const key = normalizePageUrl(pageUrl);
   const notes = await readNotes();
-  const entry = {seconds: Math.floor(seconds), text: String(text).trim().slice(0, 2000), courseId: String(courseId || '').trim(), createdAt: new Date().toISOString()};
+  const entry = {
+    seconds: Math.floor(seconds),
+    text: String(text).trim().slice(0, 2000),
+    courseId: String(courseId || '').trim(),
+    pageUrl: key,
+    createdAt: new Date().toISOString(),
+  };
   notes[key] = [...(Array.isArray(notes[key]) ? notes[key] : []), entry].slice(-200);
   await chrome.storage.local.set({[NOTES_KEY]: notes});
   return entry;
+}
+
+export async function deleteNote(pageUrl, createdAt) {
+  const key = normalizePageUrl(pageUrl);
+  const notes = await readNotes();
+  const current = Array.isArray(notes[key]) ? notes[key] : [];
+  const next = current.filter(item => item.createdAt !== createdAt);
+  notes[key] = next;
+  await chrome.storage.local.set({[NOTES_KEY]: notes});
+  return next;
 }
 
 export {NOTES_KEY};

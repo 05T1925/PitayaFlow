@@ -9,7 +9,7 @@ const props = defineProps({
   source: { type: Object, required: true },
   token: { type: String, default: '' },
 });
-const emit = defineEmits(['seek', 'retry', 'open-interview']);
+const emit = defineEmits(['seek', 'retry', 'open-interview', 'open-course']);
 
 const query = ref('');
 const cardsPanel = ref(null);
@@ -44,9 +44,20 @@ function findText(question) {
         <CourseNotesPanel :video="source.rawRef" :token="token" @seek="$emit('seek', $event)"
           @card-created="cardsPanel?.refresh()" />
         <LearningCards ref="cardsPanel" :video="source.rawRef" :token="token" :segments="source.segments"
-          @seek="$emit('seek', $event)" @open-interview="emit('open-interview', $event)" />
+          @seek="$emit('seek', $event)" @open-interview="emit('open-interview', $event)" @open-course="emit('open-course', $event)" />
       </template>
-      <p v-else class="muted">体验模式可以搜索合成片段。登录后可向视频提问、生成分章课程笔记并回看引用。</p>
+      <section v-else class="panel pf-demo-notes" data-demo-course-notes>
+        <h4>合成课程分章笔记预览（可点击时间码回跳）</h4>
+        <p class="muted">体验模式展示分章要点与时间戳引用；登录后可调用真实证据问答、分章重算并沉淀私有学习卡。</p>
+        <ul v-if="source.chapters?.length" class="pf-plain-list">
+          <li v-for="ch in source.chapters.slice(0, 4)" :key="ch.id">
+            <button type="button" class="quote-btn compact" @click="$emit('seek', ch.start_ms)">
+              {{ formatStamp(ch.start_ms) }} · {{ ch.title }}
+            </button>
+            <span class="muted"> — {{ ch.summary }}</span>
+          </li>
+        </ul>
+      </section>
       <label class="field">
         搜索讲解 · {{ matches.length }} 段
         <input ref="search" v-model="query" type="search" placeholder="输入原文关键词" />

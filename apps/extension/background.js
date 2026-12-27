@@ -90,6 +90,20 @@ async function seekVideoTab(payload) {
   }
 }
 
+if (chrome?.tabs?.onActivated) {
+  chrome.tabs.onActivated.addListener(info => {
+    chrome.runtime.sendMessage({ type: 'PF_TAB_CHANGED', tabId: info?.tabId ?? null }).catch(() => {});
+  });
+}
+
+if (chrome?.tabs?.onUpdated) {
+  chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+    if (changeInfo?.status === 'complete' || changeInfo?.url) {
+      chrome.runtime.sendMessage({ type: 'PF_TAB_CHANGED', tabId, url: changeInfo.url || '' }).catch(() => {});
+    }
+  });
+}
+
 if (chrome?.runtime?.onMessage) {
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     const type = message?.type;
