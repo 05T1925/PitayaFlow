@@ -77,6 +77,32 @@ QUANTITY_PATTERN = re.compile(
 CHINESE_QUANTITY_PATTERN = re.compile(
     r"([零一二两三四五六七八九十百千万]+)\s*(毫秒|秒|分钟|小时|百分比|%|次|个|条|台|节点|人|倍|核|天|周|月|年|位)"
 )
+CHINESE_LARGE_PATTERN = re.compile(
+    r"([零一二两三四五六七八九十百]+[万亿])(?!(?:毫秒|秒|分钟|小时|百分比|%|次|个|条|台|节点|人|倍|核|天|周|月|年|位))"
+)
+VERSION_PREFIX_PATTERN = re.compile(r"(?:^|[^A-Za-z0-9])(?:[A-Za-z][A-Za-z0-9_+-]*(?:[\s/]|v))$", re.IGNORECASE)
+TWO_WING_SPLIT_PATTERN = re.compile(r"(?:[，,]\s*而(?!是)|\b(?:whereas|while)\b)", re.IGNORECASE)
+TECH_ENTITY_PATTERN = re.compile(r"(?:[A-Z]{2,}[A-Za-z0-9_+-]*|[A-Z][a-z]+[A-Z][A-Za-z0-9]*|\b[A-Z][a-z]{2,}\b)")
+ASCII_WORD_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9_+-]{1,31}")
+CJK_RUN_PATTERN = re.compile(r"[\u4e00-\u9fff]+")
+COMMON_UNITS_AND_STARTERS = frozenset({
+    "ms", "kb", "mb", "gb", "tb", "qps", "tps", "rps", "ops", "http", "https", "api", "url",
+    "cpu", "ram", "sql", "select", "insert", "update", "delete", "io", "id", "ip", "ok", "v1", "v2",
+    "the", "this", "that", "these", "those", "when", "after", "before", "during", "while", "since",
+    "only", "each", "every", "both", "most", "some", "many", "more", "less", "all", "any", "for",
+    "with", "from", "into", "over", "under", "using", "based", "given", "note", "audit", "system",
+    "service", "server", "client", "cache", "database", "query", "index", "order", "payment",
+    "user", "team", "pipeline", "gateway", "cluster", "candidate", "interview", "course", "leveled",
+    "regular", "local", "global", "batch", "async", "sync", "read", "write", "data", "log", "logs",
+    "error", "errors", "table", "tables", "node", "nodes", "task", "tasks", "worker", "workers",
+})
+STOP_CONTENT_TOKENS = frozenset({
+    "the", "and", "for", "with", "from", "this", "that", "into", "over", "when", "then", "also",
+    "only", "each", "every", "are", "was", "were", "has", "have", "had", "not", "but", "can", "will",
+    "系统", "通过", "使用", "采用", "进行", "可以", "能够", "已经", "同时", "并且", "而且", "以及",
+    "或者", "其中", "主要", "负责", "完成", "支持", "实现", "处理", "提升", "降低", "需要", "如果",
+    "因为", "所以", "但是", "没有", "不是", "不会", "不能", "我们", "他们", "候选", "选人", "团队",
+})
 GENERIC_CLASSIFIERS = frozenset({"个", "次", "条", "台", "倍", "位"})
 FOLLOWING_CJK_HEAD = re.compile(r"^\s*([\u4e00-\u9fff]{2})")
 
@@ -203,8 +229,17 @@ def classifier_dimension(norm_unit: str, text: str, unit_end: int) -> str:
     return f"UNIT_{norm_unit}"
 
 
-def extract_quantities(text: str) -> list[tuple[float, str, str]]:
-    quantities: list[tuple[float, str, str]] = []
+@dataclass(frozen=True)
+class MeasuredQuantity:
+    canonical_value: float
+    dimension: str
+    raw_text: str
+    start: int
+    end: int
+
+
+def extract_quantities(text: str) -> list[MeasuredQuantity]:
+    quantities: list[MeasuredQuantity] = []
     for match in QUANTITY_PATTERN.finditer(text):
         number = float(match.group(1))
         mult = match.group(2)
@@ -243,11 +278,18 @@ def extract_quantities(text: str) -> list[tuple[float, str, str]]:
         elif norm_unit in ("%", "百分比"):
             dimension = "PERCENT"
         elif norm_unit == "":
+            # Skip software/protocol version bare numbers such as "MySQL 8.4", "Java 21", "HTTP/2"
+            prefix = text[:match.start()]
+            if VERSION_PREFIX_PATTERN.search(prefix):
+                continue
             dimension = "BARE"
         else:
             dimension = classifier_dimension(norm_unit, text, match.end())
-        quantities.append((canonical, dimension, match.group(0)))
+        quantities.append(MeasuredQuantity(canonical, dimension, match.group(0), match.start(), match.end()))
     for zh_match in CHINESE_QUANTITY_PATTERN.finditer(text):
+        # Skip Chinese ordinal numbers ("第一次", "第二个")
+        if zh_match.start() > 0 and text[zh_match.start() - 1] == "第":
+            continue
         number = parse_chinese_number(zh_match.group(1))
         if number <= 0:
             continue
@@ -268,7 +310,16 @@ def extract_quantities(text: str) -> list[tuple[float, str, str]]:
             dimension = "PERCENT"
         else:
             dimension = classifier_dimension(norm_unit, text, zh_match.end())
-        quantities.append((canonical, dimension, zh_match.group(0)))
+        quantities.append(MeasuredQuantity(canonical, dimension, zh_match.group(0), zh_match.start(), zh_match.end()))
+    for large_match in CHINESE_LARGE_PATTERN.finditer(text):
+        if large_match.start() > 0 and text[large_match.start() - 1] == "第":
+            continue
+        number = parse_chinese_number(large_match.group(1))
+        if number <= 0:
+            continue
+        quantities.append(
+            MeasuredQuantity(number, "CHINESE_LARGE", large_match.group(0), large_match.start(), large_match.end())
+        )
     return quantities
 
 
@@ -276,7 +327,7 @@ def parse_chinese_number(raw: str) -> float:
     if not raw:
         return -1.0
     digits = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
-    units = {"十": 10, "百": 100, "千": 1_000, "万": 10_000}
+    units = {"十": 10, "百": 100, "千": 1_000, "万": 10_000, "亿": 100_000_000}
     total = 0
     section = 0
     current = 0
@@ -287,9 +338,9 @@ def parse_chinese_number(raw: str) -> float:
         unit = units.get(ch, 0)
         if unit == 0:
             return -1.0
-        if unit == 10_000:
+        if unit in (10_000, 100_000_000):
             section = (section + current) or 1
-            total += section * 10_000
+            total += section * unit
             section = 0
             current = 0
         else:
@@ -306,24 +357,141 @@ def approximately_equal(a: float, b: float) -> bool:
     return abs(a - b) <= scale * 1e-6
 
 
+def extract_content_tokens(text: str) -> set[str]:
+    tokens: set[str] = set()
+    if not text:
+        return tokens
+    for m in ASCII_WORD_PATTERN.finditer(text):
+        w = m.group(0).lower()
+        if w not in STOP_CONTENT_TOKENS and not w.isdigit():
+            tokens.add(w)
+    for m in CJK_RUN_PATTERN.finditer(text):
+        run = m.group(0)
+        if len(run) == 2 and run not in STOP_CONTENT_TOKENS:
+            tokens.add(run)
+        else:
+            for i in range(len(run) - 1):
+                bg = run[i:i + 2]
+                if bg not in STOP_CONTENT_TOKENS:
+                    tokens.add(bg)
+    return tokens
+
+
+def extract_ascii_initialisms(text: str) -> set[str]:
+    words = [m.group(0) for m in ASCII_WORD_PATTERN.finditer(text or "")]
+    acronyms: set[str] = set()
+    for i in range(len(words)):
+        acc = words[i][0].lower()
+        for j in range(i + 1, min(len(words), i + 5)):
+            acc += words[j][0].lower()
+            acronyms.add(acc)
+    return acronyms
+
+
+def sentence_content_overlap(evidence: str, assertion: str) -> float:
+    claim_tokens = extract_content_tokens(assertion)
+    if not claim_tokens:
+        return 1.0
+    ev_tokens = extract_content_tokens(evidence)
+    ev_acronyms = extract_ascii_initialisms(evidence)
+    cl_acronyms = extract_ascii_initialisms(assertion)
+    matched = 0
+    for tok in claim_tokens:
+        if tok in ev_tokens or tok in ev_acronyms or (len(tok) >= 2 and tok in cl_acronyms and any(t == tok for t in ev_tokens)):
+            matched += 1
+        elif tok.isascii() and any(
+            (len(ev) >= 3 and (tok in ev or ev in tok)) for ev in ev_tokens if ev.isascii()
+        ):
+            matched += 1
+    return matched / len(claim_tokens)
+
+
+def is_quantity_context_anchored(evidence: str, sq: MeasuredQuantity, assertion: str, cq: MeasuredQuantity) -> bool:
+    if cq.dimension == "BARE" or len(extract_content_tokens(assertion)) <= 4:
+        return True
+    src_win = evidence[max(0, sq.start - 14):min(len(evidence), sq.end + 14)]
+    cl_win = assertion[max(0, cq.start - 14):min(len(assertion), cq.end + 14)]
+    src_tokens = extract_content_tokens(src_win)
+    cl_tokens = extract_content_tokens(cl_win)
+    if src_tokens & cl_tokens:
+        return True
+    return sentence_content_overlap(evidence, assertion) >= 0.45
+
+
 def has_numeric_mismatch(evidence: str, assertion: str) -> bool:
     src = extract_quantities(evidence)
     claim = extract_quantities(assertion)
     if not src or not claim:
         return False
-    for c_val, c_dim, _ in claim:
-        same_dim = [s_val for s_val, s_dim, _ in src if s_dim == c_dim]
-        if same_dim and not any(approximately_equal(s_val, c_val) for s_val in same_dim):
-            return True
+    for cq in claim:
+        same_dim = [sq for sq in src if sq.dimension == cq.dimension]
+        if same_dim and not any(approximately_equal(sq.canonical_value, cq.canonical_value) for sq in same_dim):
+            if any(is_quantity_context_anchored(evidence, sq, assertion, cq) for sq in same_dim):
+                return True
     return False
 
 
 def has_ungrounded_numeric(evidence: str, assertion: str) -> bool:
     source = extract_quantities(evidence)
-    return any(
-        dimension != "BARE" and not any(source_dimension == dimension for _, source_dimension, _ in source)
-        for _, dimension, _ in extract_quantities(assertion)
-    )
+    for cq in extract_quantities(assertion):
+        if cq.dimension == "BARE":
+            continue
+        same_dim = [sq for sq in source if sq.dimension == cq.dimension]
+        if not same_dim:
+            return True
+        if not any(approximately_equal(sq.canonical_value, cq.canonical_value) for sq in same_dim):
+            if not any(is_quantity_context_anchored(evidence, sq, assertion, cq) for sq in same_dim):
+                return True
+    return False
+
+
+def route_two_wing_evidence(evidence: str, assertion: str) -> str:
+    """Routes single-subject assertions to their matching wing in two-subject contrast sentences."""
+    if TWO_WING_SPLIT_PATTERN.search(assertion):
+        return evidence
+    m = TWO_WING_SPLIT_PATTERN.search(evidence)
+    if not m:
+        return evidence
+    left = evidence[:m.start()].strip()
+    right = evidence[m.end():].strip()
+    if not left or not right:
+        return evidence
+    left_head = left[:28]
+    right_head = right[:28]
+    left_tokens = extract_content_tokens(left_head) | extract_ascii_initialisms(left_head)
+    right_tokens = extract_content_tokens(right_head) | extract_ascii_initialisms(right_head)
+    left_only = left_tokens - right_tokens
+    right_only = right_tokens - left_tokens
+    claim_tokens = extract_content_tokens(assertion) | extract_ascii_initialisms(assertion)
+    left_hits = {t for t in (left_only & claim_tokens) if t.isascii() and len(t) >= 2}
+    right_hits = {t for t in (right_only & claim_tokens) if t.isascii() and len(t) >= 2}
+    if left_hits and not right_hits:
+        return left
+    if right_hits and not left_hits:
+        return right
+    return evidence
+
+
+def has_ungrounded_tech_entity(evidence: str, assertion: str) -> bool:
+    claim_tokens = extract_content_tokens(assertion)
+    if len(claim_tokens) < 8:
+        return False
+    if sentence_content_overlap(evidence, assertion) >= 0.36:
+        return False
+    ev_lower = evidence.lower()
+    ev_acronyms = extract_ascii_initialisms(evidence)
+    for m in TECH_ENTITY_PATTERN.finditer(assertion):
+        ent = m.group(0)
+        low = ent.lower()
+        if low in COMMON_UNITS_AND_STARTERS:
+            continue
+        if low in ev_lower or low in ev_acronyms:
+            continue
+        # Ignore plain English sentence-start Title-case words (index == 0 and not all-caps / camelCase)
+        if m.start() == 0 and ent[0].isupper() and ent[1:].islower():
+            continue
+        return True
+    return False
 
 
 def contrast_parts(text: str) -> tuple[str, str] | None:
@@ -363,7 +531,8 @@ def select_relevant_contrast_part(parts: tuple[str, str], assertion: str) -> str
 
 
 def has_polarity_reversal(evidence: str, assertion: str) -> bool:
-    evidence_parts = contrast_parts(evidence)
+    routed = route_two_wing_evidence(evidence, assertion)
+    evidence_parts = contrast_parts(routed)
     assertion_parts = contrast_parts(assertion)
     if evidence_parts and assertion_parts:
         return (
@@ -373,7 +542,20 @@ def has_polarity_reversal(evidence: str, assertion: str) -> bool:
     if evidence_parts:
         selected = select_relevant_contrast_part(evidence_parts, assertion)
         return has_negation(selected) != has_negation(assertion)
-    return has_negation(evidence) != has_negation(assertion)
+    ev_neg = has_negation(routed)
+    cl_neg = has_negation(assertion)
+    if ev_neg and not cl_neg:
+        clauses = [c.strip() for c in re.split(r"[，,]", routed) if c.strip()]
+        if len(clauses) >= 2:
+            pos_clauses = [c for c in clauses if not has_negation(c)]
+            neg_clauses = [c for c in clauses if has_negation(c)]
+            if pos_clauses and neg_clauses:
+                claim_toks = extract_content_tokens(assertion)
+                pos_overlap = any(bool(claim_toks & extract_content_tokens(c)) for c in pos_clauses)
+                neg_overlap = any(bool(claim_toks & extract_content_tokens(c)) for c in neg_clauses)
+                if pos_overlap and not neg_overlap:
+                    return False
+    return ev_neg != cl_neg
 
 
 def is_ascii_token(token: str) -> bool:
@@ -417,8 +599,9 @@ def detect_side_mask(text: str, left_tokens: tuple[str, ...], right_tokens: tupl
 
 
 def has_antonym_conflict(evidence: str, assertion: str) -> bool:
+    routed = route_two_wing_evidence(evidence, assertion)
     for _, left_tokens, right_tokens in ANTONYM_PAIRS:
-        src_side = detect_side_mask(evidence, left_tokens, right_tokens)
+        src_side = detect_side_mask(routed, left_tokens, right_tokens)
         claim_side = detect_side_mask(assertion, left_tokens, right_tokens)
         if (src_side == 1 and claim_side == 2) or (src_side == 2 and claim_side == 1):
             return True
@@ -459,18 +642,20 @@ def verify_claim(
     evidence_sentence = segment_text[sentence_start:sentence_end].strip()
     clean_assertion = assertion.strip()
 
-    if is_conditional_or_question(evidence_sentence) and not is_conditional_or_question(clean_assertion):
-        return Verdict(STATUS_CONTRADICTED, "CONDITIONAL_TO_FACT", boundary, start_ms, norm_source)
     if has_numeric_mismatch(evidence_sentence, clean_assertion):
         return Verdict(STATUS_CONTRADICTED, "NUMERIC_MISMATCH", boundary, start_ms, norm_source)
     if has_antonym_conflict(evidence_sentence, clean_assertion):
         return Verdict(STATUS_CONTRADICTED, "ANTONYM_CONFLICT", boundary, start_ms, norm_source)
     if complete_boundary and has_ungrounded_numeric(evidence_sentence, clean_assertion):
         return Verdict(STATUS_INSUFFICIENT, "UNGROUNDED_NUMERIC", boundary, start_ms, norm_source)
+    if is_conditional_or_question(evidence_sentence) and not is_conditional_or_question(clean_assertion):
+        return Verdict(STATUS_CONTRADICTED, "CONDITIONAL_TO_FACT", boundary, start_ms, norm_source)
     if has_polarity_reversal(evidence_sentence, clean_assertion):
         return Verdict(STATUS_CONTRADICTED, "POLARITY_REVERSAL", boundary, start_ms, norm_source)
     if not complete_boundary:
         return Verdict(STATUS_INSUFFICIENT, "PARTIAL_BOUNDARY", BOUNDARY_PARTIAL, start_ms, norm_source)
+    if has_ungrounded_tech_entity(evidence_sentence, clean_assertion):
+        return Verdict(STATUS_INSUFFICIENT, "UNGROUNDED_ENTITY", boundary, start_ms, norm_source)
 
     norm_model = model_verdict.strip().upper() if model_verdict else ""
     if norm_model == STATUS_CONTRADICTED:
@@ -748,7 +933,8 @@ def run_semantic_mode(
         )
         baseline_pairs.append((gold, verdict.status))
         l2_eligible = verdict.boundary == BOUNDARY_COMPLETE and (
-            verdict.status == STATUS_SUPPORTED or verdict.reason_code == "UNGROUNDED_NUMERIC"
+            verdict.status == STATUS_SUPPORTED
+            or verdict.reason_code in ("UNGROUNDED_NUMERIC", "UNGROUNDED_ENTITY")
         )
         if predictions_path and l2_eligible:
             prediction = predictions.get(sid)

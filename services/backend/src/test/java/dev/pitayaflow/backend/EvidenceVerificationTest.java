@@ -256,7 +256,7 @@ class EvidenceVerificationTest {
     @Test
     void loadsEvidenceRulesFromSharedContractAndSupportsBuiltinFallback() {
         assertTrue(verifier.isLoadedFromContract(), "verifier must load rules from packages/contracts/evidence-rules.json");
-        assertEquals("evidence-rules-1", verifier.rulesVersion());
+        assertEquals("evidence-rules-2", verifier.rulesVersion());
 
         EvidenceVerificationService fallback = new EvidenceVerificationService(
                 new ObjectMapper(), Path.of("/nonexistent/evidence-rules.json"));

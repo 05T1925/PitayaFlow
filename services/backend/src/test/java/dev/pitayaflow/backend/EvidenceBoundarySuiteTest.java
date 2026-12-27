@@ -184,4 +184,31 @@ class EvidenceBoundarySuiteTest {
             assertEquals(expectedTriplet, entry.getValue(), "group " + entry.getKey() + " must cover all 3 labels");
         }
     }
+
+    @Test
+    void semanticHoldoutV2ReachesTierAPlusParityInJava() throws IOException {
+        Path tsvPath = resolveEvalFile("semantic-holdout-v2.tsv");
+        List<String> lines = Files.readAllLines(tsvPath, StandardCharsets.UTF_8);
+        List<SourceSegment> segments = new ArrayList<>();
+        List<ClaimAssertion> claims = new ArrayList<>();
+        List<String> gold = new ArrayList<>();
+        for (int i = 1; i < lines.size(); i++) {
+            String line = lines.get(i);
+            if (line.isBlank()) continue;
+            String[] cols = line.split("\t", -1);
+            String sid = cols[0];
+            segments.add(new SourceSegment(sid, cols[3], cols[6], Long.parseLong(cols[4]), Long.parseLong(cols[5])));
+            claims.add(new ClaimAssertion(sid, sid, cols[7], cols[8], null));
+            gold.add(cols[9]);
+        }
+        assertEquals(120, gold.size());
+        VerificationReport report = verifier.verifyClaims(segments, claims);
+        int correct = 0;
+        for (int i = 0; i < gold.size(); i++) {
+            if (gold.get(i).equals(report.verdicts().get(i).status())) {
+                correct++;
+            }
+        }
+        assertEquals(115, correct, "Java L1 engine must match Python Tier A+ accuracy (115/120 = 95.83%)");
+    }
 }
