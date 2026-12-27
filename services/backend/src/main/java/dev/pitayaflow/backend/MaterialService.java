@@ -7,11 +7,9 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.HexFormat;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -60,14 +58,21 @@ final class MaterialService {
     }
     Map<String,Object> revise(long owner,String id,long expected,byte[] bytes,String source){
         if(bytes==null||bytes.length==0||bytes.length>MAX_BYTES)throw ApiError.bad("MATERIAL_INPUT_INVALID");
+        var probeRows=db.queryForList("SELECT kind,current_revision FROM pf_material WHERE id=? AND owner_id=? AND status='ACTIVE'",id,owner);
+        if(probeRows.size()!=1)throw ApiError.missing();
+        long seenRev=((Number)probeRows.getFirst().get("current_revision")).longValue();
+        if(seenRev!=expected)throw ApiError.conflict("MATERIAL_REVISION_CONFLICT");
+        String kind=(String)probeRows.getFirst().get("kind");
+        // Extract outside DB lock so slow PDF/DOCX parsing never holds row locks.
+        String text=extract(kind,bytes);
+        if(text.isBlank()||text.length()>MAX_TEXT)throw ApiError.bad("MATERIAL_EMPTY_OR_LARGE");
+        String origSha=sha(bytes), textSha=sha(text);
         return tx.execute(state->{
             var rows=db.queryForList("SELECT kind,current_revision FROM pf_material WHERE id=? AND owner_id=? AND status='ACTIVE' FOR UPDATE",id,owner);
             if(rows.size()!=1)throw ApiError.missing();long old=((Number)rows.getFirst().get("current_revision")).longValue();
             if(old!=expected)throw ApiError.conflict("MATERIAL_REVISION_CONFLICT");
-            String text=extract((String)rows.getFirst().get("kind"),bytes);
-            if(text.isBlank()||text.length()>MAX_TEXT)throw ApiError.bad("MATERIAL_EMPTY_OR_LARGE");
             db.update("INSERT INTO pf_material_revision(material_id,revision,source_name,original_sha256,extracted_sha256,original_bytes,extracted_text) VALUES(?,?,?,?,?,?,?)",
-                    id,old+1,source,sha(bytes),sha(text),bytes,text);
+                    id,old+1,source,origSha,textSha,bytes,text);
             db.update("UPDATE pf_material SET current_revision=? WHERE id=?",old+1,id);
             return Map.of("material_id",id,"revision",old+1,"status","ACTIVE");
         });
@@ -78,12 +83,15 @@ final class MaterialService {
         db.update("UPDATE pf_material_revision SET original_bytes=NULL,extracted_text=NULL WHERE material_id=?",id);
     });}
     Selection selection(long owner,String mediaId,boolean lock){
-        if(db.queryForObject("SELECT COUNT(*) FROM pf_media WHERE id=? AND owner_id=? AND status='ACTIVE'",Integer.class,mediaId,owner)!=1)
+        if(db.queryForObject("SELECT COUNT(*) FROM pf_media WHERE id=? AND owner_id=? AND status='ACTIVE'",Integer.class,mediaId,owner)!=1) {
             throw ApiError.missing();
+        }
         String sql="SELECT revision,materials_json FROM pf_review_selection WHERE media_id=? AND owner_id=?"+(lock?" FOR UPDATE":"");
         var rows=db.queryForList(sql,mediaId,owner);if(rows.isEmpty())return new Selection(0,List.of());
-        try {List<Map<String,Object>> items=new ArrayList<>();for(JsonNode item:mapper.readTree((String)rows.getFirst().get("materials_json")))
-            items.add(Map.of("material_id",item.path("material_id").asText(),"revision",item.path("revision").asLong(),"sha256",item.path("sha256").asText()));
+        try {List<Map<String,Object>> items=new ArrayList<>();
+            for(JsonNode item:mapper.readTree((String)rows.getFirst().get("materials_json"))) {
+                items.add(Map.of("material_id",item.path("material_id").asText(),"revision",item.path("revision").asLong(),"sha256",item.path("sha256").asText()));
+            }
             return new Selection(((Number)rows.getFirst().get("revision")).longValue(),items);
         }catch(Exception e){throw new IllegalStateException("stored material selection invalid",e);}
     }
@@ -131,12 +139,14 @@ final class MaterialService {
     static String extract(String kind,byte[] bytes){
         if(List.of("PASTE","TXT","MD").contains(kind))return plain(bytes);
         if(!PARSE_SLOTS.tryAcquire())throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE,"MATERIAL_PARSE_BUSY");
+        var released=new java.util.concurrent.atomic.AtomicBoolean(false);
+        Runnable releaseOnce=()->{if(released.compareAndSet(false,true))PARSE_SLOTS.release();};
         try{
             var executor=Executors.newSingleThreadExecutor(task->{Thread t=new Thread(task,"pf-material-parse");t.setDaemon(true);return t;});
             try{return executor.submit(()->{try{return kind.equals("PDF")?pdf(bytes):docx(bytes);}
-                finally{PARSE_SLOTS.release();}}).get(8,TimeUnit.SECONDS);}
-            finally{executor.shutdownNow();}
-        }catch(Exception e){throw ApiError.bad("MATERIAL_PARSE_OR_TIMEOUT");}
+                finally{releaseOnce.run();}}).get(8,TimeUnit.SECONDS);}
+            finally{executor.shutdownNow();releaseOnce.run();}
+        }catch(Exception e){releaseOnce.run();throw ApiError.bad("MATERIAL_PARSE_OR_TIMEOUT");}
     }
     private static String plain(byte[] bytes){
         try{String text=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
@@ -147,15 +157,19 @@ final class MaterialService {
     }
     private static String pdf(byte[] bytes) throws Exception {
         String raw=new String(bytes,StandardCharsets.ISO_8859_1);
-        if(!raw.startsWith("%PDF-")||raw.matches("(?s).*(/URI|/JavaScript|/Launch|/EmbeddedFiles|/OpenAction|/AA|/Filespec|/XFA).*"))
+        if(!raw.startsWith("%PDF-")||raw.matches("(?s).*(/URI|/JavaScript|/Launch|/EmbeddedFiles|/OpenAction|/AA|/Filespec|/XFA).*")) {
             throw new IllegalArgumentException("MATERIAL_PDF_ACTIVE_CONTENT");
+        }
         try(var doc=Loader.loadPDF(bytes)){
-            if(doc.isEncrypted()||doc.getNumberOfPages()<1||doc.getNumberOfPages()>20||doc.getDocumentCatalog().getOpenAction()!=null)
+            if(doc.isEncrypted()||doc.getNumberOfPages()<1||doc.getNumberOfPages()>20||doc.getDocumentCatalog().getOpenAction()!=null) {
                 throw new IllegalArgumentException("MATERIAL_PDF_UNSUPPORTED");
+            }
             Set<COSBase> seen=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-            for(var key:doc.getDocument().getXrefTable().keySet())
-                if(unsafePdf(doc.getDocument().getObjectFromPool(key),seen,0))
-                throw new IllegalArgumentException("MATERIAL_PDF_ACTIVE_CONTENT");
+            for(var key:doc.getDocument().getXrefTable().keySet()) {
+                if(unsafePdf(doc.getDocument().getObjectFromPool(key),seen,0)) {
+                    throw new IllegalArgumentException("MATERIAL_PDF_ACTIVE_CONTENT");
+                }
+            }
             String text=new PDFTextStripper().getText(doc).trim();
             if(text.isBlank())throw new IllegalArgumentException("MATERIAL_PDF_IMAGE_ONLY");return text;
         }
@@ -164,7 +178,7 @@ final class MaterialService {
         if(node==null)return false;if(depth>40||seen.size()>20_000)return true;
         if(!seen.add(node))return false;
         if(node instanceof COSObject object)return unsafePdf(object.getObject(),seen,depth+1);
-        if(node instanceof COSArray array){for(COSBase item:array)if(unsafePdf(item,seen,depth+1))return true;}
+        if(node instanceof COSArray array){for(COSBase item:array){if(unsafePdf(item,seen,depth+1)){return true;}}}
         if(node instanceof COSDictionary dict){for(var key:dict.keySet()){
             if(Set.of("URI","JavaScript","JS","Launch","EmbeddedFiles","OpenAction","AA","Filespec","XFA").contains(key.getName()))return true;
             if(unsafePdf(dict.getDictionaryObject(key),seen,depth+1))return true;
@@ -174,15 +188,18 @@ final class MaterialService {
     private static String docx(byte[] bytes) throws Exception {
         byte[] document=null;int count=0;long total=0;
         try(var zip=new ZipInputStream(new ByteArrayInputStream(bytes))){for(ZipEntry entry;(entry=zip.getNextEntry())!=null;){
-            if(++count>100||entry.getName().contains("..")||entry.getName().startsWith("/")||entry.getName().contains("\\"))
+            if(++count>100||entry.getName().contains("..")||entry.getName().startsWith("/")||entry.getName().contains("\\")) {
                 throw new IllegalArgumentException("MATERIAL_DOCX_STRUCTURE");
+            }
             String name=entry.getName().toLowerCase(java.util.Locale.ROOT);
-            if(name.contains("vba")||name.contains("embedding")||name.contains("activex")||name.contains("oleobject"))
+            if(name.contains("vba")||name.contains("embedding")||name.contains("activex")||name.contains("oleobject")) {
                 throw new IllegalArgumentException("MATERIAL_DOCX_ACTIVE_CONTENT");
+            }
             byte[] part=zip.readNBytes(MAX_BYTES+1);total+=part.length;
             if(part.length>MAX_BYTES||total>4L*MAX_BYTES)throw new IllegalArgumentException("MATERIAL_DOCX_EXPANSION");
-            if(name.endsWith(".rels")&&new String(part,StandardCharsets.UTF_8).matches("(?is).*targetmode\\s*=\\s*['\"]external['\"].*"))
+            if(name.endsWith(".rels")&&new String(part,StandardCharsets.UTF_8).matches("(?is).*targetmode\\s*=\\s*['\"]external['\"].*")) {
                 throw new IllegalArgumentException("MATERIAL_DOCX_EXTERNAL_LINK");
+            }
             if(name.equals("word/document.xml"))document=part;
         }}
         if(document==null)throw new IllegalArgumentException("MATERIAL_DOCX_STRUCTURE");

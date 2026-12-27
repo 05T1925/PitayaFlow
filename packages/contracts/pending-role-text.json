@@ -1,0 +1,8 @@
+{
+  "note": "PF-MR2-07（主审裁定 2026-11-19）：报告如何标出“说话人待确认”的句段。服务端回填引用时写 role（QuestionReviewService.normalizeRefs，唯一计算点）；页面（apps/web/src/lib/ref-roles.js）与导出（RefRoleText.java）都只读报告里的 role 与 status，文案只在这里写一处。待确认句段不删除、不移出原回答，只做标记；待确认题的建议不清空，只在练习卡／文字新版回答前加 advice_notice。",
+  "pending_role": "UNKNOWN",
+  "role_marked_from_schema": 8,
+  "ref_marker": "说话人待确认",
+  "legacy_notice": "本题含说话人待确认的句段；旧版本报告未逐段标出",
+  "advice_notice": "本题含说话人待确认的句段：下面的建议可能用到了不是你说的内容，使用前核对。"
+}

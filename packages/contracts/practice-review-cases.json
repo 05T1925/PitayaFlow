@@ -1,0 +1,53 @@
+{
+  "note": "PF-PRACTICE-01 synthetic two-question contract. Expectations are hand-written. No real recording, ASR, provider, or semantic paraphrase-detection claim.",
+  "kinds": {"variant": "变体", "counterfactual": "反事实", "failure": "故障", "evidence": "证据", "compression": "压缩"},
+  "segments": [
+    {"id": "seg-q1", "start_ms": 0, "end_ms": 900, "text": "如何设计一个具备幂等与故障恢复能力的任务系统？", "role": "INTERVIEWER"},
+    {"id": "seg-a1", "start_ms": 1000, "end_ms": 1900, "text": "先记录幂等键并通过唯一约束拒绝重复写入。", "role": "ME"},
+    {"id": "seg-q2", "start_ms": 2000, "end_ms": 2900, "text": "锁？", "role": "INTERVIEWER"},
+    {"id": "seg-a2", "start_ms": 3000, "end_ms": 3900, "text": "我会检查锁等待和持有时间。", "role": "ME"}
+  ],
+  "groups": [
+    {"id": "q-1", "question_ids": ["seg-q1"], "answer_ids": ["seg-a1"]},
+    {"id": "q-2", "question_ids": ["seg-q2"], "answer_ids": ["seg-a2"]}
+  ],
+  "draft": {
+    "source_id": "practice-source", "source_revision": 1, "outline_revision": 1,
+    "questions": [
+      {
+        "id": "q-1", "question_refs": [{"segment_id": "seg-q1"}], "answer_refs": [{"segment_id": "seg-a1"}],
+        "covered_points": [], "gaps": ["故障处理细节待核查", "结果证据尚未核对"], "advice": "核对原话后准备文字稿", "reason": "合成练习",
+        "material_background": [], "revised_answer": "",
+        "practice_card": {
+          "practice_kind": "variant", "not_repeat_of": "seg-q1",
+          "goal": "解释约束失效时的处理", "evidence_gap": "故障处理细节待核查",
+          "next_step": "写下可核实的处理步骤", "to_verify": ["方案可行性"],
+          "practice_targets": [0, 1], "follow_up": "如果唯一约束暂时不可用，如何防止重复提交？", "follow_up_deeper": "如果唯一约束本身失效，先用哪条证据确认重复写入？", "reference_answer": "先明确失效条件，再说明可验证的处理步骤。"
+        }
+      },
+      {
+        "id": "q-2", "question_refs": [{"segment_id": "seg-q2"}], "answer_refs": [{"segment_id": "seg-a2"}],
+        "covered_points": [], "gaps": ["诊断证据待核查"], "advice": "整理排查步骤", "reason": "合成练习",
+        "material_background": [], "revised_answer": "",
+        "practice_card": {
+          "practice_kind": "failure", "not_repeat_of": "seg-q2",
+          "goal": "准备锁竞争排查", "evidence_gap": "诊断证据待核查", "next_step": "写下诊断依据", "to_verify": [],
+          "practice_targets": [0], "follow_up": "锁竞争导致延迟时如何定位持有者？", "follow_up_deeper": "如果找不到持有者，先核查哪个等待环节？", "reference_answer": "先收集等待关系，再核查持有者。"
+        }
+      }
+    ],
+    "unassigned_refs": []
+  },
+  "cases": [
+    {"name": "valid_variant_and_short_question", "patch": {}, "structurally_valid": true, "reason": null},
+    {"name": "punctuation_repeat", "model_question_text": "模型伪造的原问题文字不可信", "patch": {"follow_up": " 如何设计一个具备幂等与故障恢复能力的任务系统?! "}, "structurally_valid": true, "reason": "PRACTICE_REPEATS_QUESTION"},
+    {"name": "long_containment", "patch": {"follow_up": "请再次回答：如何设计一个具备幂等与故障恢复能力的任务系统？"}, "structurally_valid": true, "reason": "PRACTICE_REPEATS_QUESTION"},
+    {"name": "unicode_normalization", "question_text": "ＡＰＩ？", "patch": {"follow_up": "api?", "not_repeat_of": "seg-q1"}, "structurally_valid": true, "reason": "PRACTICE_REPEATS_QUESTION"},
+    {"name": "long_technical_term_not_a_repeated_question", "question_text": "CompletableFuture？", "patch": {"follow_up": "CompletableFuture 超时后如何处理未完成任务？"}, "structurally_valid": true, "reason": null},
+    {"name": "wrong_question_pointer", "patch": {"not_repeat_of": "seg-q2"}, "structurally_valid": true, "reason": "PRACTICE_SOURCE_MISMATCH"},
+    {"name": "unknown_pointer", "patch": {"not_repeat_of": "seg-absent"}, "structurally_valid": true, "reason": "PRACTICE_SOURCE_MISMATCH"},
+    {"name": "invalid_kind", "patch": {"practice_kind": "score"}, "structurally_valid": false, "reason": null},
+    {"name": "missing_kind", "patch": {}, "omit": ["practice_kind"], "structurally_valid": false, "reason": null},
+    {"name": "missing_pointer", "patch": {}, "omit": ["not_repeat_of"], "structurally_valid": false, "reason": null}
+  ]
+}

@@ -37,8 +37,16 @@ final class Probe {
             "-of","json"));
         if(faultStreamPackets)command.add("-show_packets");
         command.add(path.toString());
-        Process process = new ProcessBuilder(command)
-                .redirectErrorStream(true).start();
+        Process process = MediaProcessEnv.applyMinimal(new ProcessBuilder(command)
+                .redirectErrorStream(true)).start();
+        var outputHolder = new java.util.concurrent.atomic.AtomicReference<byte[]>(new byte[0]);
+        Thread reader = Thread.ofVirtual().start(() -> {
+            try (var in = process.getInputStream()) {
+                outputHolder.set(in.readNBytes(65_537));
+            } catch (IOException ignored) {
+                // exit code check handles truncated output
+            }
+        });
         try {
             long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis);
             while (process.isAlive()) {
@@ -47,7 +55,8 @@ final class Probe {
                 if (remaining <= 0) { terminate(process); throw ApiError.bad("probe timeout"); }
                 process.waitFor(Math.min(250, Math.max(1, TimeUnit.NANOSECONDS.toMillis(remaining))), TimeUnit.MILLISECONDS);
             }
-            byte[] output = process.getInputStream().readNBytes(65_537);
+            reader.join(2000);
+            byte[] output = outputHolder.get();
             if (process.exitValue() != 0 || output.length > 65_536) throw ApiError.bad("unsupported media");
             JsonNode root = mapper.readTree(output);
             String format = root.path("format").path("format_name").asText("");
@@ -60,7 +69,7 @@ final class Probe {
             if (audioCount==0) throw ApiError.bad("audio track required");
             String kind;
             if (format.contains("wav")) kind = "WAV";
-            else if (format.contains("mp4") || format.contains("mov")) kind = "MP4";
+            else if (format.contains("mp4") || format.contains("mov")) {kind = "MP4";}
             else throw ApiError.bad("unsupported media");
             double duration = root.path("format").path("duration").asDouble(-1);
             if (!Double.isFinite(duration) || duration <= 0 || duration > 3600) throw ApiError.bad("invalid duration");
@@ -79,7 +88,8 @@ final class Probe {
         while (System.nanoTime()<until && (process.isAlive() || descendants.stream().anyMatch(ProcessHandle::isAlive))) {
             process.waitFor(20,TimeUnit.MILLISECONDS);
         }
-        if (process.isAlive() || descendants.stream().anyMatch(ProcessHandle::isAlive))
+        if (process.isAlive() || descendants.stream().anyMatch(ProcessHandle::isAlive)) {
             throw new IllegalStateException("probe process did not stop");
+        }
     }
 }

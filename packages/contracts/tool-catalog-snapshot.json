@@ -1,0 +1,51 @@
+{
+  "version": "tool-catalog-v1",
+  "generatedFrom": {
+    "registry": "packages/contracts/scenarios.json",
+    "registrySha256": "1dcdcf78a65ba60bda905af383848eebb187c571e1ae6a3f750c887c42b9d610",
+    "plugin": "packages/dsh-tools/pf-tools.mjs",
+    "pluginSha256": "5f57ac1b8a85d09c50e7622a584903a3185da6adec7e171f4cfb39df826d87cc",
+    "declarations": "packages/dsh-tools/tool-declarations.json",
+    "declarationsSha256": "621cbfd2143489ecec56705b55d361ab94101a042505bba9fc8e26f6b6c3808a"
+  },
+  "skills": {
+    "synthetic": {
+      "tools": [
+        "read_synthetic_transcript"
+      ]
+    },
+    "review": {
+      "tools": [
+        "read_review_transcript"
+      ]
+    },
+    "video-qa": {
+      "tools": [
+        "read_video_units"
+      ]
+    }
+  },
+  "tools": [
+    {
+      "name": "read_review_transcript",
+      "exposure": "SKILL",
+      "declaredBy": [
+        "review"
+      ]
+    },
+    {
+      "name": "read_synthetic_transcript",
+      "exposure": "GENERAL",
+      "declaredBy": [
+        "synthetic"
+      ]
+    },
+    {
+      "name": "read_video_units",
+      "exposure": "SKILL",
+      "declaredBy": [
+        "video-qa"
+      ]
+    }
+  ]
+}

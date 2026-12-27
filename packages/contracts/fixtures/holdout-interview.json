@@ -1,0 +1,742 @@
+{
+  "notice": "合成 hold-out 夹具（synthetic-holdout）：为检验派生状态是否泛化而编写，话题与负例夹具不同，对话为项目自编，不代表任何真实候选人或真实面试效果。",
+  "synthetic": true,
+  "scale": "synthetic-holdout",
+  "source_id": "holdout-fixture-source",
+  "revision": 1,
+  "speaker_revision": 1,
+  "duration_ms": 687810,
+  "segment_count": 63,
+  "duration_minutes": 11,
+  "segments": [
+    {
+      "id": "hold-0001",
+      "start_ms": 0,
+      "end_ms": 28380,
+      "text": "第 1 个问题。先聊数据库。你们主从延迟一般控制在多少？如果从库延迟涨到十几秒，读写分离的业务会看到什么现象，你们怎么定位是哪一段慢？我想听你实际处理过的例子，不用讲原理。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0002",
+      "start_ms": 28640,
+      "end_ms": 38870,
+      "text": "那如果现在是业务方报“数据不对”，你怎么确认是不是延迟导致的？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0003",
+      "start_ms": 39130,
+      "end_ms": 61900,
+      "text": "第 2 个问题。全链路压测你们做过吗？压测流量怎么和真实流量隔离，影子表怎么建，压完怎么清理？如果没做过完整方案，说说你参与过的部分也行。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0004",
+      "start_ms": 62160,
+      "end_ms": 63360,
+      "text": "嗯。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0005",
+      "start_ms": 63620,
+      "end_ms": 69230,
+      "text": "那压测报告里你们一般看哪几个指标？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0006",
+      "start_ms": 69490,
+      "end_ms": 71140,
+      "text": "就那些吧。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0007",
+      "start_ms": 71400,
+      "end_ms": 94500,
+      "text": "第 3 个问题。你们的权限模型是怎么设计的？RBAC 还是 ABAC，数据权限和功能权限怎么分开？有没有遇到过越权访问的问题，后来怎么补的？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0008",
+      "start_ms": 94760,
+      "end_ms": 101690,
+      "text": "权限这块我没负责过，一直是基础架构组在做。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0009",
+      "start_ms": 101950,
+      "end_ms": 110200,
+      "text": "我们业务侧只是调用他们的接口，具体模型我不太清楚。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0010",
+      "start_ms": 110460,
+      "end_ms": 117720,
+      "text": "越权的问题我印象里有过，但处理不是我参与的。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0011",
+      "start_ms": 117980,
+      "end_ms": 123590,
+      "text": "我平时主要关注自己模块的功能开发。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0012",
+      "start_ms": 123850,
+      "end_ms": 130780,
+      "text": "那你至少知道你们用的是角色还是策略配置吧？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0013",
+      "start_ms": 131040,
+      "end_ms": 135000,
+      "text": "记不太清了，应该是角色。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0014",
+      "start_ms": 135260,
+      "end_ms": 154400,
+      "text": "第 4 个问题。线上发布出问题怎么回滚？回滚的判断标准是谁定的，回滚一次大概要多久？有没有回滚不了只能往前修的情况？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0015",
+      "start_ms": 154660,
+      "end_ms": 161260,
+      "text": "发布流程是运维在管，我只负责提合并请求。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0016",
+      "start_ms": 161520,
+      "end_ms": 167460,
+      "text": "回滚我没实际操作过，都是跟着流程走。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0017",
+      "start_ms": 167720,
+      "end_ms": 172340,
+      "text": "具体多久我说不好，没统计过。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0018",
+      "start_ms": 172600,
+      "end_ms": 178870,
+      "text": "那发布窗口和灰度比例你们业务方参与吗？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0019",
+      "start_ms": 179130,
+      "end_ms": 182430,
+      "text": "不太了解，没参与过。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0020",
+      "start_ms": 182690,
+      "end_ms": 199850,
+      "text": "第 5 个问题。支付类接口的幂等你们怎么做？幂等键放在哪一层，重复请求怎么识别，超时重试会不会重复扣款？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0021",
+      "start_ms": 200110,
+      "end_ms": 205720,
+      "text": "支付我没做过，我们项目不涉及资金。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0022",
+      "start_ms": 205980,
+      "end_ms": 211260,
+      "text": "幂等这块我只听说过，没实际写过。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0023",
+      "start_ms": 211520,
+      "end_ms": 219110,
+      "text": "如果要做的话可能会加唯一索引吧，具体没落地过。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0024",
+      "start_ms": 219370,
+      "end_ms": 223000,
+      "text": "这块确实没有实战经验。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0025",
+      "start_ms": 223260,
+      "end_ms": 229200,
+      "text": "那非资金的接口你们总得防重复提交吧？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0026",
+      "start_ms": 229460,
+      "end_ms": 234740,
+      "text": "前端会禁用按钮，后端没特别处理。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0027",
+      "start_ms": 235000,
+      "end_ms": 252160,
+      "text": "第 6 个问题。日志和监控的成本你们怎么控？哪些留全量、哪些采样，保留多久？有没有算过一个月大概多少钱？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0028",
+      "start_ms": 252420,
+      "end_ms": 256380,
+      "text": "就是按需打的，没细算过。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0029",
+      "start_ms": 256640,
+      "end_ms": 259610,
+      "text": "保留多久我不清楚。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0030",
+      "start_ms": 259870,
+      "end_ms": 264820,
+      "text": "那有没有因为日志太多出过问题？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0031",
+      "start_ms": 265080,
+      "end_ms": 268050,
+      "text": "好像磁盘满过一次。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0032",
+      "start_ms": 268310,
+      "end_ms": 282500,
+      "text": "第 7 个问题。移动端适配你们怎么做？是自己写响应式还是用组件库，遇到过哪些机型问题？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0033",
+      "start_ms": 282760,
+      "end_ms": 286060,
+      "text": "用组件库，基本能用。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0034",
+      "start_ms": 286320,
+      "end_ms": 289620,
+      "text": "机型问题不太记得了。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0035",
+      "start_ms": 289880,
+      "end_ms": 293510,
+      "text": "那有没有做过真机测试？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0036",
+      "start_ms": 293770,
+      "end_ms": 295420,
+      "text": "测过几台。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0037",
+      "start_ms": 295680,
+      "end_ms": 311520,
+      "text": "第 8 个问题。搜索的排序你们怎么做的？召回和排序是分开的吗，有没有做过相关性调优或者 A/B？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0038",
+      "start_ms": 311780,
+      "end_ms": 318710,
+      "text": "我上一个项目做的是支付对账，这块我比较熟。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0039",
+      "start_ms": 318970,
+      "end_ms": 337450,
+      "text": "我们每天凌晨跑一次全量对账，把渠道流水和本地订单按订单号 join，差异分成金额不一致、状态不一致、单边账三类。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0040",
+      "start_ms": 337710,
+      "end_ms": 352890,
+      "text": "金额不一致会先自动冲正，冲正失败进人工工单；状态不一致一般是回调丢失，我们会主动查一次渠道。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0041",
+      "start_ms": 353150,
+      "end_ms": 365690,
+      "text": "单边账最麻烦，需要按时间窗口重跑，最多重跑三次，还不行就挂起等渠道日终文件。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0042",
+      "start_ms": 365950,
+      "end_ms": 379150,
+      "text": "对账任务的耗时从四十分钟优化到九分钟，主要是把逐条查询改成了分批拉取加内存比对。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0043",
+      "start_ms": 379410,
+      "end_ms": 391950,
+      "text": "这套东西跑了两年，每天处理大概三百万笔，准确率我们内部统计是 99.98%。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0044",
+      "start_ms": 392210,
+      "end_ms": 398480,
+      "text": "我问的是搜索排序，你这边有相关经验吗？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0045",
+      "start_ms": 398740,
+      "end_ms": 404350,
+      "text": "搜索我接触不多，主要还是对账这块。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0046",
+      "start_ms": 404610,
+      "end_ms": 420450,
+      "text": "第 9 个问题。你们做过故障演练吗？演练场景怎么选，怎么保证不影响真实用户，演练之后有什么产出？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0047",
+      "start_ms": 420710,
+      "end_ms": 429620,
+      "text": "做过，我们叫混沌演练，一个季度一次，由稳定性小组牵头。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0048",
+      "start_ms": 429880,
+      "end_ms": 447700,
+      "text": "场景是从过去半年的故障复盘里挑的，优先选“发生过且影响面大”的，比如缓存集群挂一个分片、消息积压、下游超时。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0049",
+      "start_ms": 447960,
+      "end_ms": 469080,
+      "text": "不影响真实用户靠三点：演练只在一个灰度单元做，入口打了演练标，所有写操作走影子库；监控上给演练流量单独建看板，避免污染真实告警。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0050",
+      "start_ms": 469340,
+      "end_ms": 486830,
+      "text": "每次演练前会写一张卡，列清楚注入方式、预期现象、回滚手段和负责人，注入工具是自研的，只允许在灰度单元执行。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0051",
+      "start_ms": 487090,
+      "end_ms": 518440,
+      "text": "产出有三样：一是演练报告，记录实际现象和预期的差异；二是补齐的告警和预案，上次发现缓存分片挂掉后降级开关没覆盖，演练后补上了；三是把可自动化的部分写进了故障自愈，现在缓存分片故障能自动摘除。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0052",
+      "start_ms": 518700,
+      "end_ms": 533550,
+      "text": "最近一次演练暴露的问题是值班同学不知道预案放在哪，后来我们把预案链接直接挂到了告警消息里。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0053",
+      "start_ms": 533810,
+      "end_ms": 538760,
+      "text": "演练有没有失手影响过真实用户？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0054",
+      "start_ms": 539020,
+      "end_ms": 549910,
+      "text": "有过一次，注入范围配错了，影响了大概两百个请求，后来加了二次确认。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0055",
+      "start_ms": 550170,
+      "end_ms": 566010,
+      "text": "第 10 个问题。代码评审你们怎么做的？评什么、谁评、多久一次，有没有遇到过评审流于形式的情况？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0056",
+      "start_ms": 566270,
+      "end_ms": 580460,
+      "text": "我们要求每个合并请求至少一个同组同学 approve，核心链路要有 owner 复核。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0057",
+      "start_ms": 580720,
+      "end_ms": 597220,
+      "text": "评审清单是固定的：接口兼容性、异常处理、SQL 有没有走索引、日志会不会打印敏感信息、有没有补测试。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0058",
+      "start_ms": 597480,
+      "end_ms": 621570,
+      "text": "流于形式的情况有过，尤其是赶版本的时候，后来做了两件事：一是把清单做成模板，提交时必须逐项勾选；二是每周抽五个合并请求做复盘，看有没有漏掉的问题。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0059",
+      "start_ms": 621830,
+      "end_ms": 637340,
+      "text": "我自己的习惯是先看测试，测试写得清楚的基本逻辑不会太差；再看错误分支，很多问题都在异常路径上。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0060",
+      "start_ms": 637600,
+      "end_ms": 652780,
+      "text": "评审意见我们要求写清楚“为什么”，不接受只写“改一下”，不然作者不知道怎么改，也学不到东西。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0061",
+      "start_ms": 653040,
+      "end_ms": 665250,
+      "text": "平均一个合并请求的首次响应时间大概两小时，大的改动会约个十分钟当面过一遍。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0062",
+      "start_ms": 665510,
+      "end_ms": 671120,
+      "text": "如果作者和评审人意见不一致怎么办？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "hold-0063",
+      "start_ms": 671380,
+      "end_ms": 687550,
+      "text": "一般找第三个人，或者拉到群里讨论；实在定不下来就按 owner 的意见，但会把分歧记在合并请求里。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    }
+  ],
+  "questions": [
+    {
+      "index": 1,
+      "topic": "主从延迟",
+      "expected_status": "not_answered",
+      "start_ms": 0,
+      "end_ms": 38870,
+      "first_segment_id": "hold-0001",
+      "segments": 2
+    },
+    {
+      "index": 2,
+      "topic": "全链路压测",
+      "expected_status": "not_answered",
+      "start_ms": 39130,
+      "end_ms": 71140,
+      "first_segment_id": "hold-0003",
+      "segments": 4
+    },
+    {
+      "index": 3,
+      "topic": "权限模型",
+      "expected_status": "admission",
+      "start_ms": 71400,
+      "end_ms": 135000,
+      "first_segment_id": "hold-0007",
+      "segments": 7
+    },
+    {
+      "index": 4,
+      "topic": "发布回滚",
+      "expected_status": "admission",
+      "start_ms": 135260,
+      "end_ms": 182430,
+      "first_segment_id": "hold-0014",
+      "segments": 6
+    },
+    {
+      "index": 5,
+      "topic": "接口幂等",
+      "expected_status": "admission",
+      "start_ms": 182690,
+      "end_ms": 234740,
+      "first_segment_id": "hold-0020",
+      "segments": 7
+    },
+    {
+      "index": 6,
+      "topic": "日志成本",
+      "expected_status": "thin",
+      "start_ms": 235000,
+      "end_ms": 268050,
+      "first_segment_id": "hold-0027",
+      "segments": 5
+    },
+    {
+      "index": 7,
+      "topic": "移动端适配",
+      "expected_status": "thin",
+      "start_ms": 268310,
+      "end_ms": 295420,
+      "first_segment_id": "hold-0032",
+      "segments": 5
+    },
+    {
+      "index": 8,
+      "topic": "搜索排序",
+      "expected_status": "off_topic",
+      "start_ms": 295680,
+      "end_ms": 404350,
+      "first_segment_id": "hold-0037",
+      "segments": 9
+    },
+    {
+      "index": 9,
+      "topic": "故障演练",
+      "expected_status": "answered",
+      "start_ms": 404610,
+      "end_ms": 549910,
+      "first_segment_id": "hold-0046",
+      "segments": 9
+    },
+    {
+      "index": 10,
+      "topic": "代码评审",
+      "expected_status": "answered",
+      "start_ms": 550170,
+      "end_ms": 687550,
+      "first_segment_id": "hold-0055",
+      "segments": 9
+    }
+  ],
+  "does_not_prove": [
+    "不代表真实语音识别效果",
+    "对话为项目自编，不是真实面试",
+    "不证明模型质量或产品可用",
+    "只检验派生状态是否泛化，不证明答得好不好",
+    "答偏题只写了一类（答了另一个项目），不代表全部答偏形态"
+  ]
+}

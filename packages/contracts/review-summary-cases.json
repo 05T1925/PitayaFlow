@@ -1,0 +1,173 @@
+{
+  "note": "PF-SUMMARY-01: 唯一实现是 ReviewSummary；本文件是它的手写期望，不是第二个实现。期望中的 Q 编号为 1 基原题号；API summary 下标为 0 基。核对题与文字准备题分开，缺口数不是质量分。",
+  "cases": [
+    {
+      "name": "all_too_brief_with_varying_gaps",
+      "questions": [
+        {"status": "too_brief", "gaps": 0, "covered_points": 1},
+        {"status": "too_brief", "gaps": 1, "covered_points": 1},
+        {"status": "too_brief", "gaps": 3, "covered_points": 0},
+        {"status": "too_brief", "gaps": 2, "covered_points": 2},
+        {"status": "too_brief", "gaps": 0, "covered_points": 3}
+      ],
+      "expected": {
+        "distribution": "5 题：过短 5",
+        "conclusion": "5 题里 5 题过短；文字准备优先 Q3、Q4、Q2（共 5 题可准备）。",
+        "coverage": "已覆盖 4 题 · 存在缺口 3 题",
+        "verification": [],
+        "preparation_top": [3, 4, 2]
+      }
+    },
+    {
+      "name": "mixed_states",
+      "questions": [
+        {"status": "no_answer", "gaps": 0, "covered_points": 0},
+        {"status": "answered", "gaps": 0, "covered_points": 2},
+        {"status": "no_answer", "gaps": 0, "covered_points": 0},
+        {"status": "uncertain", "gaps": 0, "covered_points": 1},
+        {"status": "too_brief", "gaps": 0, "covered_points": 1}
+      ],
+      "expected": {
+        "distribution": "5 题：未作答 2 · 待确认 1 · 过短 1 · 有作答 1",
+        "conclusion": "5 题里 2 题未作答、1 题待确认、1 题过短、1 题有作答；先核对 1 题的原文、角色与题目边界；文字准备优先 Q1、Q3、Q5（共 4 题可准备）。",
+        "coverage": "已覆盖 3 题 · 存在缺口 0 题",
+        "verification": [4],
+        "preparation_top": [1, 3, 5]
+      }
+    },
+    {
+      "name": "every_question_answered",
+      "questions": [
+        {"status": "answered", "gaps": 1, "covered_points": 1},
+        {"status": "answered", "gaps": 0, "covered_points": 1},
+        {"status": "answered", "gaps": 2, "covered_points": 1},
+        {"status": "answered", "gaps": 0, "covered_points": 1}
+      ],
+      "expected": {
+        "distribution": "4 题：有作答 4",
+        "conclusion": "全部题目都有作答，不代表全部答对；可按缺口与准备建议写文字准备稿；文字准备优先 Q3、Q1、Q2（共 4 题可准备）。",
+        "coverage": "已覆盖 4 题 · 存在缺口 2 题",
+        "verification": [],
+        "preparation_top": [3, 1, 2]
+      }
+    },
+    {
+      "name": "no_question_answered",
+      "questions": [
+        {"status": "no_answer", "gaps": 0, "covered_points": 0},
+        {"status": "no_answer", "gaps": 0, "covered_points": 0},
+        {"status": "no_answer", "gaps": 0, "covered_points": 0}
+      ],
+      "expected": {
+        "distribution": "3 题：未作答 3",
+        "conclusion": "全部题目在录音里都没有作答；先核对题目边界与发言角色，确认确无作答后可写文字准备稿；文字准备优先 Q1、Q2、Q3。",
+        "coverage": "已覆盖 0 题 · 存在缺口 0 题",
+        "verification": [],
+        "preparation_top": [1, 2, 3]
+      }
+    },
+    {
+      "name": "no_questions",
+      "questions": [],
+      "expected": {
+        "distribution": "还没有可评价的题目",
+        "conclusion": "这份报告没有可评价的题目；先确认题目边界是否覆盖了录音，再重新生成。",
+        "coverage": "已覆盖 0 题 · 存在缺口 0 题",
+        "verification": [],
+        "preparation_top": []
+      }
+    },
+    {
+      "name": "single_declined",
+      "questions": [
+        {"status": "declined", "gaps": 0, "covered_points": 0}
+      ],
+      "expected": {
+        "distribution": "1 题：未接触 1",
+        "conclusion": "1 题里 1 题未接触；文字准备优先 Q1。未接触题请如实说明经历并准备相关知识，不编造经历。",
+        "coverage": "已覆盖 0 题 · 存在缺口 0 题",
+        "verification": [],
+        "preparation_top": [1]
+      }
+    },
+    {
+      "name": "two_declined_one_answered",
+      "questions": [
+        {"status": "declined", "gaps": 0, "covered_points": 0},
+        {"status": "declined", "gaps": 0, "covered_points": 0},
+        {"status": "answered", "gaps": 1, "covered_points": 2}
+      ],
+      "expected": {
+        "distribution": "3 题：未接触 2 · 有作答 1",
+        "conclusion": "3 题里 2 题未接触、1 题有作答；文字准备优先 Q1、Q2、Q3。未接触题请如实说明经历并准备相关知识，不编造经历。",
+        "coverage": "已覆盖 1 题 · 存在缺口 1 题",
+        "verification": [],
+        "preparation_top": [1, 2, 3]
+      }
+    },
+    {
+      "name": "mixed_five_states",
+      "questions": [
+        {"status": "uncertain", "gaps": 9, "covered_points": 0},
+        {"status": "answered", "gaps": 8, "covered_points": 0},
+        {"status": "declined", "gaps": 0, "covered_points": 0},
+        {"status": "no_answer", "gaps": 1, "covered_points": 0},
+        {"status": "too_brief", "gaps": 1, "covered_points": 1}
+      ],
+      "expected": {
+        "distribution": "5 题：未作答 1 · 待确认 1 · 未接触 1 · 过短 1 · 有作答 1",
+        "conclusion": "5 题里 1 题未作答、1 题待确认、1 题未接触、1 题过短、1 题有作答；先核对 1 题的原文、角色与题目边界；文字准备优先 Q4、Q5、Q3（共 4 题可准备）。未接触题请如实说明经历并准备相关知识，不编造经历。",
+        "coverage": "已覆盖 1 题 · 存在缺口 4 题",
+        "verification": [1],
+        "preparation_top": [4, 5, 3]
+      }
+    },
+    {
+      "name": "all_uncertain",
+      "questions": [
+        {"status": "uncertain", "gaps": 3, "covered_points": 0},
+        {"status": "uncertain", "gaps": 1, "covered_points": 1}
+      ],
+      "expected": {
+        "distribution": "2 题：待确认 2",
+        "conclusion": "全部题目需先核对原文、角色与题目边界；暂无可推荐的文字准备题。",
+        "coverage": "已覆盖 1 题 · 存在缺口 2 题",
+        "verification": [1, 2],
+        "preparation_top": []
+      }
+    },
+    {
+      "name": "unknown_missing_and_legacy",
+      "questions": [
+        {"status": "reviewed", "gaps": 3, "covered_points": 0},
+        {"gaps": 0, "covered_points": 0},
+        {"status": "toString", "gaps": 0, "covered_points": 0},
+        {"status": "cannot_evaluate", "gaps": 1, "covered_points": 0},
+        {"status": "answered", "gaps": 0, "covered_points": 1}
+      ],
+      "expected": {
+        "distribution": "5 题：待确认 4 · 有作答 1",
+        "conclusion": "5 题里 4 题待确认、1 题有作答；先核对 4 题的原文、角色与题目边界；文字准备优先 Q5。",
+        "coverage": "已覆盖 1 题 · 存在缺口 2 题",
+        "verification": [1, 2, 3, 4],
+        "preparation_top": [5]
+      }
+    },
+    {
+      "name": "tied_weights_keep_original_order",
+      "questions": [
+        {"status": "too_brief", "gaps": 1, "covered_points": 1},
+        {"status": "no_answer", "gaps": 1, "covered_points": 1},
+        {"status": "declined", "gaps": 1, "covered_points": 1},
+        {"status": "too_brief", "gaps": 1, "covered_points": 1}
+      ],
+      "expected": {
+        "distribution": "4 题：未作答 1 · 未接触 1 · 过短 2",
+        "conclusion": "4 题里 1 题未作答、1 题未接触、2 题过短；文字准备优先 Q1、Q2、Q3（共 4 题可准备）。未接触题请如实说明经历并准备相关知识，不编造经历。",
+        "coverage": "已覆盖 4 题 · 存在缺口 4 题",
+        "verification": [],
+        "preparation_top": [1, 2, 3]
+      }
+    }
+  ]
+}

@@ -1,0 +1,144 @@
+{
+  "source_id" : "practice-source",
+  "source_revision" : 1,
+  "source_sha256" : "synthetic",
+  "speaker_revision" : 1,
+  "outline_revision" : 1,
+  "outline_sha256" : "outline",
+  "report_schema" : 4,
+  "rule_version" : "question-review-4",
+  "model_version" : "pf-scripted-s2-3",
+  "tool_version" : "read-review-transcript-3",
+  "synthetic_model" : true,
+  "status_source" : "server_rule",
+  "provider_observed" : "pf-scripted",
+  "model_observed" : "pf-scripted",
+  "model_calls" : 1,
+  "disclosure" : "本报告来自合成夹具：不代表真实语音识别效果；对话为项目自编，不是真实面试；不证明模型质量或产品可用。",
+  "materials_selected" : 0,
+  "selection_revision" : 0,
+  "refs_dropped" : 0,
+  "points_dropped" : 0,
+  "uncovered_segments" : 0,
+  "degradations" : [ {
+    "question_id" : "q-1",
+    "status" : "too_brief",
+    "dropped_question_refs" : 0,
+    "dropped_answer_refs" : 0,
+    "dropped_points" : 0,
+    "reasons" : [ "PRACTICE_REPEATS_QUESTION" ]
+  } ],
+  "materials" : [ ],
+  "practice_input" : [ ],
+  "generated_at" : "2026-11-13T06:49:09.461871Z",
+  "questions" : [ {
+    "id" : "q-1",
+    "question_refs" : [ {
+      "segment_id" : "seg-q1",
+      "start_ms" : 0,
+      "end_ms" : 900,
+      "text" : "如何设计一个具备幂等与故障恢复能力的任务系统？"
+    } ],
+    "answer_refs" : [ {
+      "segment_id" : "seg-a1",
+      "start_ms" : 1000,
+      "end_ms" : 1900,
+      "text" : "先记录幂等键并通过唯一约束拒绝重复写入。"
+    } ],
+    "covered_points" : [ ],
+    "gaps" : [ ],
+    "advice" : "核对原话后准备文字稿",
+    "reason" : "合成练习",
+    "material_background" : [ ],
+    "revised_answer" : "",
+    "practice_card" : {
+      "practice_kind" : "variant",
+      "not_repeat_of" : "seg-q1",
+      "goal" : "核对原问题后准备文字稿",
+      "evidence_gap" : "追问重复原问题，练习建议已降级",
+      "next_step" : "先核对题目来源，再基于可核实内容准备",
+      "to_verify" : [ ],
+      "follow_up" : "练习建议已降级，请先核对原问题与来源。",
+      "reference_answer" : "暂无可用参考表达，技术事实仍待核查。"
+    },
+    "status" : "too_brief",
+    "spoken_quote" : [ {
+      "segment_id" : "seg-a1",
+      "start_ms" : 1000,
+      "end_ms" : 1900,
+      "text" : "先记录幂等键并通过唯一约束拒绝重复写入。",
+      "source_kind" : "spoken_quote"
+    } ],
+    "revised_answer_status" : "needs_verification",
+    "practice_suggestion" : {
+      "source_kind" : "practice_suggestion",
+      "card" : {
+        "practice_kind" : "variant",
+        "not_repeat_of" : "seg-q1",
+        "goal" : "核对原问题后准备文字稿",
+        "evidence_gap" : "追问重复原问题，练习建议已降级",
+        "next_step" : "先核对题目来源，再基于可核实内容准备",
+        "to_verify" : [ ],
+        "follow_up" : "练习建议已降级，请先核对原问题与来源。",
+        "reference_answer" : "暂无可用参考表达，技术事实仍待核查。"
+      },
+      "revised_answer" : "",
+      "verification_status" : "needs_verification"
+    }
+  }, {
+    "id" : "q-2",
+    "question_refs" : [ {
+      "segment_id" : "seg-q2",
+      "start_ms" : 2000,
+      "end_ms" : 2900,
+      "text" : "锁？"
+    } ],
+    "answer_refs" : [ {
+      "segment_id" : "seg-a2",
+      "start_ms" : 3000,
+      "end_ms" : 3900,
+      "text" : "我会检查锁等待和持有时间。"
+    } ],
+    "covered_points" : [ ],
+    "gaps" : [ ],
+    "advice" : "整理排查步骤",
+    "reason" : "合成练习",
+    "material_background" : [ ],
+    "revised_answer" : "",
+    "practice_card" : {
+      "practice_kind" : "failure",
+      "not_repeat_of" : "seg-q2",
+      "goal" : "准备锁竞争排查",
+      "evidence_gap" : "诊断证据待核查",
+      "next_step" : "写下诊断依据",
+      "to_verify" : [ ],
+      "follow_up" : "锁竞争导致延迟时如何定位持有者？",
+      "reference_answer" : "先收集等待关系，再核查持有者。"
+    },
+    "status" : "too_brief",
+    "spoken_quote" : [ {
+      "segment_id" : "seg-a2",
+      "start_ms" : 3000,
+      "end_ms" : 3900,
+      "text" : "我会检查锁等待和持有时间。",
+      "source_kind" : "spoken_quote"
+    } ],
+    "revised_answer_status" : "needs_verification",
+    "practice_suggestion" : {
+      "source_kind" : "practice_suggestion",
+      "card" : {
+        "practice_kind" : "failure",
+        "not_repeat_of" : "seg-q2",
+        "goal" : "准备锁竞争排查",
+        "evidence_gap" : "诊断证据待核查",
+        "next_step" : "写下诊断依据",
+        "to_verify" : [ ],
+        "follow_up" : "锁竞争导致延迟时如何定位持有者？",
+        "reference_answer" : "先收集等待关系，再核查持有者。"
+      },
+      "revised_answer" : "",
+      "verification_status" : "needs_verification"
+    }
+  } ],
+  "unassigned_refs" : [ ]
+}

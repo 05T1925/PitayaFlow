@@ -3,8 +3,18 @@ server:
   tomcat:
     max-swallow-size: -1
 spring:
+  task:
+    scheduling:
+      pool:
+        size: 6
+      thread-name-prefix: pf-sched-
   datasource:
-    url: ${PF_DB_URL:jdbc:mysql://127.0.0.1:33761/pitayaflow?useSSL=false&allowPublicKeyRetrieval=true}
+    # PF-REPORT-01 A: connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true pins both the
+    # driver and the MySQL session to UTC. Without them a UTC server plus a +08:00 JVM makes every
+    # TIMESTAMP read back eight hours early ("已用 28801 秒"). DbClock.requireUtcSession refuses to
+    # start the app if a connection string forgets them; keep this URL and PF_DB_URL in
+    # scripts/runtime.ps1, scripts/dev and the CI workflows in sync.
+    url: ${PF_DB_URL:jdbc:mysql://127.0.0.1:33761/pitayaflow?useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}
     username: ${PF_DB_USER:pf_s1}
     password: ${PF_DB_PASSWORD}
   data:
@@ -30,6 +40,11 @@ management:
         include: health
 pf:
   role: ${PF_ROLE:api}
+  mq:
+    enabled: ${PF_MQ_ENABLED:true}
+  auth:
+    registration-mode: ${PF_AUTH_REGISTRATION_MODE:OPEN}
+    trust-forwarded-headers: ${PF_AUTH_TRUST_FORWARDED_HEADERS:false}
   shutdown-file: ${PF_SHUTDOWN_FILE:}
   bootstrap-token: ${PF_BOOTSTRAP_TOKEN:}
   minio:
@@ -42,22 +57,64 @@ pf:
     timeout-seconds: 12
     fault-stream-packets: ${PF_PROBE_FAULT_STREAM_PACKETS:false}
   agent:
+    direct-feed-enabled: ${PF_AGENT_DIRECT_FEED_ENABLED:false}
+    direct-feed-timeout-ms: ${PF_AGENT_DIRECT_FEED_TIMEOUT_MS:120000}
     contracts-dir: ${PF_CONTRACTS_DIR:packages/contracts}
     dsh-source: ${PF_DSH_SOURCE:}
     node: ${PF_NODE:node}
+    # PF-REPORT-01 C: agent jobs post their result here. Review jobs do NOT read it — a review
+    # always talks to its own process port (QuestionReviewService.reviewBridgeUrl) because the
+    # served-page set lives in memory. Do not point this at another role to "fix" a review.
     bridge-url: ${PF_AGENT_BRIDGE_URL:http://127.0.0.1:18080}
     scenario: ${PF_AGENT_SCENARIO:success}
     result-hold-ms: ${PF_AGENT_RESULT_HOLD_MS:0}
   review:
     scripted-enabled: ${PF_REVIEW_SCRIPTED_ENABLED:false}
+    # PF-LOOP-01 B: "review-live" runs the real provider through the same grant/落库 chain.
+    mode: ${PF_REVIEW_MODE:review}
     scenario: ${PF_REVIEW_SCENARIO:success}
     result-hold-ms: ${PF_REVIEW_RESULT_HOLD_MS:0}
+  # PF-LV-13: learner questions about a published video (scenario video-qa in packages/contracts/scenarios.json).
+  # The scripted model is allowed where the review's is, unless set separately.
+  video-qa:
+    mode: ${PF_VIDEO_QA_MODE:video-qa}
+    scenario: ${PF_VIDEO_QA_SCENARIO:success}
+    scripted-enabled: ${PF_VIDEO_QA_SCRIPTED_ENABLED:${PF_REVIEW_SCRIPTED_ENABLED:false}}
+    deadline-seconds: ${PF_VIDEO_QA_DEADLINE_SECONDS:180}
+    char-budget: ${PF_VIDEO_QA_CHAR_BUDGET:24000}
+    # Candidate window: top K question hits, each widened by w narration neighbours (LV-02 WIN).
+    top-hits: ${PF_VIDEO_QA_TOP_HITS:5}
+    neighbours: ${PF_VIDEO_QA_NEIGHBOURS:3}
+    hybrid-retrieval-enabled: ${PF_VIDEO_QA_HYBRID_RETRIEVAL_ENABLED:false}
   asr:
     endpoint: ${PF_ASR_ENDPOINT:}
     api-key: ${PF_ASR_API_KEY:}
     model: ${PF_ASR_MODEL:nova-3}
     language: ${PF_ASR_LANGUAGE:multi}
     language-hints: ${PF_ASR_LANGUAGE_HINTS:zh,en}
-    multichannel: ${PF_ASR_MULTICHANNEL:true}
+    multichannel: ${PF_ASR_MULTICHANNEL:false}
     allow-local-fixture: ${PF_ASR_ALLOW_LOCAL_FIXTURE:false}
     ffmpeg: ${PF_FFMPEG:ffmpeg}
+  embedding:
+    base-url: ${PF_EMBED_BASE_URL:}
+    api-key: ${PF_EMBED_API_KEY:}
+    model: ${PF_EMBED_MODEL:BAAI/bge-m3}
+    timeout-ms: ${PF_EMBED_TIMEOUT_MS:10000}
+  evidence:
+    hybrid-verifier-enabled: ${PF_EVIDENCE_HYBRID_VERIFIER_ENABLED:false}
+  notes:
+    model-mode-enabled: ${PF_NOTES_MODEL_MODE_ENABLED:false}
+    model:
+      base-url: ${PF_NOTES_MODEL_BASE_URL:${PF_WATCH_MODEL_BASE_URL:${PF_AGENT_MODEL_BASE_URL:}}}
+      api-key: ${PF_NOTES_MODEL_API_KEY:${PF_WATCH_MODEL_API_KEY:${PF_AGENT_MODEL_API_KEY:}}}
+      name: ${PF_NOTES_MODEL_NAME:${PF_WATCH_MODEL_NAME:${PF_AGENT_MODEL_NAME:deepseek-flash}}}
+      timeout-ms: ${PF_NOTES_MODEL_TIMEOUT_MS:12000}
+  watch:
+    model:
+      base-url: ${PF_WATCH_MODEL_BASE_URL:${PF_AGENT_MODEL_BASE_URL:}}
+      api-key: ${PF_WATCH_MODEL_API_KEY:${PF_AGENT_MODEL_API_KEY:}}
+      name: ${PF_WATCH_MODEL_NAME:${PF_AGENT_MODEL_NAME:deepseek-flash}}
+      timeout-ms: ${PF_WATCH_MODEL_TIMEOUT_MS:8000}
+  byok:
+    master-key: ${PF_BYOK_MASTER_KEY:}
+    allow-loopback: ${PF_BYOK_ALLOW_LOOPBACK:false}

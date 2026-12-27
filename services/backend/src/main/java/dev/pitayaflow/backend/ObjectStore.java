@@ -1,13 +1,12 @@
 package dev.pitayaflow.backend;
 
-// Adapted from LinkVideo f5451c4, server/utils/MinioUtils.java (MIT, Copyright 2026 Majst): private bucket operations only.
+// Private object-storage bucket operations only.
 
 import io.minio.*;
 import io.minio.messages.Item;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
@@ -16,7 +15,7 @@ import okhttp3.OkHttpClient;
 import java.time.Duration;
 
 @Component
-final class ObjectStore {
+public final class ObjectStore {
     private final MinioClient minio;
     private final String bucket;
     ObjectStore(@Value("${pf.minio.endpoint}") String endpoint, @Value("${pf.minio.access-key}") String access,
@@ -26,7 +25,7 @@ final class ObjectStore {
                 .callTimeout(Duration.ofSeconds(30)).build();
         this.minio = MinioClient.builder().endpoint(endpoint).credentials(access, secret).httpClient(bounded).build(); this.bucket = bucket;
     }
-    void put(String key, Path path) throws Exception {
+    public void put(String key, Path path) throws Exception {
         ensureBucket();
         try (InputStream input = Files.newInputStream(path)) {
             minio.putObject(PutObjectArgs.builder().bucket(bucket).object(key).stream(input, Files.size(path), -1)
@@ -51,7 +50,8 @@ final class ObjectStore {
     InputStream openRange(String key,long offset,long length) throws Exception {
         return minio.getObject(GetObjectArgs.builder().bucket(bucket).object(key).offset(offset).length(length).build());
     }
-    void remove(String key) throws Exception { minio.removeObject(RemoveObjectArgs.builder().bucket(bucket).object(key).build()); }
+    public void remove(String key) throws Exception { minio.removeObject(RemoveObjectArgs.builder().bucket(bucket).object(key).build()); }
+    public void delete(String key) throws Exception { remove(key); }
     List<String> keys() throws Exception {
         List<String> result = new ArrayList<>();
         for (var item : minio.listObjects(ListObjectsArgs.builder().bucket(bucket).prefix("media/").build())) {

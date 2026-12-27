@@ -21,13 +21,19 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutionException;
 import java.util.function.BooleanSupplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import dev.pitayaflow.backend.credentials.OutboundHttpGateway;
+import dev.pitayaflow.backend.credentials.OutboundUrlGuard;
 
 /** Administrator configured prerecorded Deepgram v1 adapter; no user supplied URL or paid default. */
 @Component
 final class DeepgramAsr {
+    private static final Logger log=LoggerFactory.getLogger(DeepgramAsr.class);
+    static final long MAX_ASR_MILLIS=2_400_000;
     record Segment(String id,long startMs,long endMs,String text,String speakerId,int track,Double confidence) {}
     record Result(List<Segment> segments,String raw,String provider,String model,String parameters) {}
     static final class Failure extends Exception {
@@ -36,6 +42,7 @@ final class DeepgramAsr {
     }
     private final ObjectMapper mapper;
     private final HttpClient client;
+    private final OutboundHttpGateway outbound;
     private final String endpoint,key,model,language,hints;
     private final boolean localFixture,multichannel;
     @Autowired DeepgramAsr(ObjectMapper mapper,@Value("${pf.asr.endpoint:}") String endpoint,
@@ -43,13 +50,20 @@ final class DeepgramAsr {
             @Value("${pf.asr.allow-local-fixture:false}") boolean localFixture,
             @Value("${pf.asr.language:multi}") String language,
             @Value("${pf.asr.language-hints:zh,en}") String hints,
-            @Value("${pf.asr.multichannel:true}") boolean multichannel) {
+            @Value("${pf.asr.multichannel:false}") boolean multichannel,
+            OutboundHttpGateway outboundGateway) {
         this.mapper=mapper;this.endpoint=endpoint;this.key=key;this.model=model;this.localFixture=localFixture;
         this.language=language;this.hints=hints;this.multichannel=multichannel;
-        this.client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+        this.client=null;this.outbound=outboundGateway;
     }
     DeepgramAsr(ObjectMapper mapper,String endpoint,String key,String model,boolean localFixture){
-        this(mapper,endpoint,key,model,localFixture,"multi","zh,en",true);
+        this(mapper,endpoint,key,model,localFixture,"multi","zh,en",false);
+    }
+    DeepgramAsr(ObjectMapper mapper,String endpoint,String key,String model,boolean localFixture,String language,String hints,boolean multichannel) {
+        this.mapper=mapper;this.endpoint=endpoint;this.key=key;this.model=model;this.localFixture=localFixture;
+        this.language=language;this.hints=hints;this.multichannel=multichannel;
+        this.client=OutboundHttpGateway.newClient(Duration.ofSeconds(5));
+        this.outbound=new OutboundHttpGateway(new OutboundUrlGuard(localFixture),this.client);
     }
     boolean configured() { return !endpoint.isBlank() && !key.isBlank() && !model.isBlank(); }
     String configVersion() {
@@ -63,10 +77,12 @@ final class DeepgramAsr {
         URI base;
         try {base=URI.create(endpoint);}catch(Exception error){throw new Failure("ASR_CONFIG_INVALID");}
         boolean loopback="127.0.0.1".equals(base.getHost()) || "localhost".equals(base.getHost());
-        if(!"https".equals(base.getScheme()) && !(localFixture && loopback && "http".equals(base.getScheme())))
+        if(!"https".equals(base.getScheme()) && !(localFixture && loopback && "http".equals(base.getScheme()))) {
             throw new Failure("ASR_CONFIG_INVALID");
-        if(base.getUserInfo()!=null || base.getFragment()!=null || base.getQuery()!=null || !"/v1/listen".equals(base.getPath()))
+        }
+        if(base.getUserInfo()!=null || base.getFragment()!=null || base.getQuery()!=null || !"/v1/listen".equals(base.getPath())) {
             throw new Failure("ASR_CONFIG_INVALID");
+        }
         var supported=List.of("zh","zh-CN","zh-Hans","zh-HK","zh-TW","zh-Hant","en","en-US","en-GB");
         if(!"nova-3".equals(model)&&!"nova-3-general".equals(model))throw new Failure("ASR_MODEL_UNSUPPORTED");
         if(!"multi".equals(language)&&!supported.contains(language))throw new Failure("ASR_LANGUAGE_UNSUPPORTED");
@@ -84,8 +100,16 @@ final class DeepgramAsr {
     }
     void validateConfig() throws Failure {uri();}
     Result transcribe(Path wav,Duration budget,BooleanSupplier cancelled,long mediaDurationMs) throws Exception {
+        return transcribe(wav,budget,cancelled,mediaDurationMs,false);
+    }
+    /**
+     * PF-LV-10: {@code allowNoSpeech} lets a caller accept an explicit empty utterance list as "no speech"
+     * (a silent lecture is a valid outcome for a public video). The interview path keeps it false, so an
+     * empty list is still ASR_UNTIMED there. A response with no utterance list is untimed either way.
+     */
+    Result transcribe(Path wav,Duration budget,BooleanSupplier cancelled,long mediaDurationMs,boolean allowNoSpeech) throws Exception {
         URI url=uri();
-        if(mediaDurationMs<=0 || mediaDurationMs>900_000) throw new Failure("ASR_DURATION_LIMIT");
+        if(mediaDurationMs<=0 || mediaDurationMs>MAX_ASR_MILLIS) throw new Failure("ASR_DURATION_LIMIT");
         long until=System.nanoTime()+budget.toNanos();
         for(int attempt=0;attempt<3;attempt++) {
             if(cancelled.getAsBoolean()) throw new Failure("ASR_CANCELLED");
@@ -93,7 +117,7 @@ final class DeepgramAsr {
             HttpRequest request=HttpRequest.newBuilder(url).timeout(Duration.ofNanos(left))
                 .header("Authorization","Token "+key).header("Content-Type","audio/wav")
                 .POST(HttpRequest.BodyPublishers.ofFile(wav)).build();
-            var future=client.sendAsync(request,HttpResponse.BodyHandlers.ofInputStream());
+            var future=outbound.sendAsync(request,HttpResponse.BodyHandlers.ofInputStream(),Duration.ofNanos(left));
             HttpResponse<InputStream> response;
             try {
                 while(true) {
@@ -103,8 +127,9 @@ final class DeepgramAsr {
                     catch(TimeoutException wait){/* Poll the durable claim while HTTP is in flight. */}
                 }
             } catch(Exception error) {future.cancel(true);if(error instanceof Failure failure)throw failure;
-                if(error instanceof java.util.concurrent.ExecutionException execution && execution.getCause() instanceof java.net.http.HttpTimeoutException)
+                if(error instanceof java.util.concurrent.ExecutionException execution && execution.getCause() instanceof java.net.http.HttpTimeoutException) {
                     throw new Failure("ASR_TIMEOUT");
+                }
                 throw new Failure("ASR_NETWORK");}
             int status=response.statusCode();
             if(status==429 || status>=500) {
@@ -115,7 +140,7 @@ final class DeepgramAsr {
             }
             if(status>=400){response.body().close();throw new Failure("ASR_REJECTED_"+status);}
             if(status!=200){response.body().close();throw new Failure("ASR_HTTP_"+status);}
-            return parse(readBounded(response.body(),until,cancelled),mediaDurationMs);
+            return parse(readBounded(response.body(),until,cancelled),mediaDurationMs,allowNoSpeech);
         }
         throw new Failure("ASR_RETRY_EXHAUSTED");
     }
@@ -130,7 +155,11 @@ final class DeepgramAsr {
                 catch(TimeoutException waiting){/* Poll the claim and deadline during response streaming. */}
                 catch(ExecutionException error){if(error.getCause() instanceof Exception cause)throw cause;throw new Failure("ASR_NETWORK");}
             }
-        }finally{try{input.close();}catch(Exception ignored){}work.cancel(true);reader.shutdownNow();}
+        }finally{
+            try{input.close();}
+            catch(Exception closeError){log.debug("asr_input_close_skipped type={}",closeError.getClass().getSimpleName());}
+            work.cancel(true);reader.shutdownNow();
+        }
     }
     private static String readLimited(InputStream input,long until,BooleanSupplier cancelled) throws Exception {
         try(input;var output=new ByteArrayOutputStream()){
@@ -144,12 +173,13 @@ final class DeepgramAsr {
             return output.toString(StandardCharsets.UTF_8);
         }
     }
-    Result parse(String raw,long mediaDurationMs) throws Failure {
+    Result parse(String raw,long mediaDurationMs) throws Failure {return parse(raw,mediaDurationMs,false);}
+    Result parse(String raw,long mediaDurationMs,boolean allowNoSpeech) throws Failure {
         if(raw==null || raw.length()>8_000_000)throw new Failure("ASR_RESPONSE_SIZE");
         JsonNode root;
         try{root=mapper.readTree(raw);}catch(Exception error){throw new Failure("ASR_MALFORMED");}
         JsonNode utterances=root.path("results").path("utterances");
-        if(!utterances.isArray() || utterances.isEmpty())throw new Failure("ASR_UNTIMED");
+        if(!utterances.isArray() || (utterances.isEmpty() && !allowNoSpeech))throw new Failure("ASR_UNTIMED");
         if(utterances.size()>20_000)throw new Failure("ASR_RESPONSE_SIZE");
         List<Segment> segments=new ArrayList<>();int index=0;
         for(JsonNode item:utterances) {

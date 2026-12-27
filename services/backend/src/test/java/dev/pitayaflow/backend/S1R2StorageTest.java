@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -38,7 +39,7 @@ class S1R2StorageTest {
     static final java.util.List<String> objectKeys=new java.util.ArrayList<>();
     static final java.util.List<String> sourceIds=new java.util.ArrayList<>();
     @BeforeAll static void setup() {
-        var source=new DriverManagerDataSource(System.getenv().getOrDefault("PF_DB_URL","jdbc:mysql://127.0.0.1:33761/pitayaflow?useSSL=false&allowPublicKeyRetrieval=true"),"pf_s1",System.getenv("PF_DB_PASSWORD"));
+        var source=new DriverManagerDataSource(System.getenv().getOrDefault("PF_DB_URL","jdbc:mysql://127.0.0.1:33761/pitayaflow?useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true"),"pf_s1",System.getenv("PF_DB_PASSWORD"));
         Flyway.configure().dataSource(source).load().migrate();
         db=new JdbcTemplate(source); tx=new TransactionTemplate(new DataSourceTransactionManager(source));
         store=new ObjectStore(System.getenv().getOrDefault("PF_MINIO_ENDPOINT","http://127.0.0.1:19001"),System.getenv("PF_MINIO_ACCESS_KEY"),System.getenv("PF_MINIO_SECRET_KEY"),System.getenv().getOrDefault("PF_MINIO_BUCKET","pf-s1-private"));
@@ -66,6 +67,7 @@ class S1R2StorageTest {
     static String job(String media) {
         String id=UUID.randomUUID().toString();jobIds.add(id);
         db.update("INSERT INTO pf_job(id,owner_id,media_id,media_version,operation,idempotency_key,request_digest,status,deadline_at) VALUES(?,?,?,1,'PROBE',?,?,'QUEUED',DATE_ADD(NOW(3),INTERVAL 120 SECOND))",id,owner,media,UUID.randomUUID().toString(),"0".repeat(64));
+        new PolicySnapshots(db,new ObjectMapper(),"../../packages/contracts").record(id);
         return id;
     }
     static MediaService service(ObjectStore objectStore, TransactionTemplate transaction, java.util.function.Function<MediaService.Media,Map<String,Object>> response) throws Exception {
@@ -180,7 +182,7 @@ class S1R2StorageTest {
     }
     @Test void v1RowsSurviveRealMigrationAndFollowCurrentReaperRules() throws Exception {
         String schema="pf_legacy_"+UUID.randomUUID().toString().replace("-","").substring(0,12);
-        String base=System.getenv().getOrDefault("PF_DB_URL","jdbc:mysql://127.0.0.1:33761/pitayaflow?useSSL=false&allowPublicKeyRetrieval=true");
+        String base=System.getenv().getOrDefault("PF_DB_URL","jdbc:mysql://127.0.0.1:33761/pitayaflow?useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true");
         String rootUrl=base.replaceFirst("/pitayaflow\\?","/?");
         var admin=new JdbcTemplate(new DriverManagerDataSource(rootUrl,"root",System.getenv("PF_DB_ROOT_PASSWORD")));
         String orphan="media/"+UUID.randomUUID(),referenced="media/"+UUID.randomUUID();
@@ -244,7 +246,7 @@ class S1R2StorageTest {
         assertNotNull(sources.version(owner,sourceId,1));
         assertThrows(ApiError.class,()->sources.version(owner+1,sourceId,1));
         String id=job(mediaId);db.update("UPDATE pf_job SET status='SUCCEEDED',result_json=? WHERE id=?","{\"synthetic\":true}",id);
-        var jobs=new JobService(db,tx,null,null,null,mapper,null,null,null,null,null);
+        var jobs=new JobService(db,tx,null,null,null,mapper,null,null,null,null,null,new PolicySnapshots(db,new ObjectMapper(),"../../packages/contracts"));
         assertTrue(jobs.view(id,owner).containsKey("result"));
         db.update("UPDATE pf_media SET status='DELETING' WHERE id=?",mediaId);
         assertThrows(ApiError.class,()->sources.version(owner,sourceId,1));
@@ -289,7 +291,7 @@ class S1R2StorageTest {
         assertEquals(source.get("source_sha256"),sourceService.version(owner,sourceId,1).sha256());
         assertThrows(ApiError.class,()->sourceService.version(owner+1,sourceId,1));
         var protocol=new AgentProtocol(mapper,"../../packages/contracts");var lease=new JobLease(db);
-        var agent=new AgentService(db,tx,sourceService,lease,mapper,protocol,"unused","node","http://127.0.0.1:18080","../../packages/contracts","success",0);
+        var agent=new AgentService(db,tx,sourceService,lease,mapper,protocol,"unused","node","http://127.0.0.1:18080","../../packages/contracts","success",0,new PolicySnapshots(db,new ObjectMapper(),"../../packages/contracts"),null);
         var accepted=agent.accept(owner,mediaId,sourceId,UUID.randomUUID().toString());String id=(String)accepted.get("task_id");jobIds.add(id);
         var claim=lease.claim(id);assertNotNull(claim);String attempt=UUID.randomUUID().toString(),run=UUID.randomUUID().toString();
         String token=UUID.randomUUID().toString()+UUID.randomUUID().toString();

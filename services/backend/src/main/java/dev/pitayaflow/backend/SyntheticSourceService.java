@@ -86,8 +86,9 @@ final class SyntheticSourceService {
     }
     void ready(String attempt,String token,String caseId,String ownerId) {
         authorized(attempt,token,caseId,ownerId);
-        try {if(db.update("UPDATE pf_agent_grant SET state='READY' WHERE attempt_id=? AND token_sha256=? AND state='ACTIVE'",attempt,sha(token))!=1)
-            throw ApiError.conflict("attempt already returned");}
+        try {if(db.update("UPDATE pf_agent_grant SET state='READY' WHERE attempt_id=? AND token_sha256=? AND state='ACTIVE'",attempt,sha(token))!=1) {
+            throw ApiError.conflict("attempt already returned");
+        }}
         catch(ApiError e){throw e;}catch(Exception e){throw new IllegalStateException(e);}
     }
 }

@@ -1,5 +1,5 @@
 const tokens=new Map();
-const mediaPath=/^\/api\/v1\/media\/[^/]+\/(play|download)$/;
+const mediaPath=/^\/api\/v1\/(?:media\/[^/]+\/(?:play|download)|videos\/[^/]+\/(?:play|cover))$/;
 const ownClient=client=>client?.id&&new URL(client.url).origin===self.location.origin;
 
 self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));

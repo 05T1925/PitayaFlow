@@ -19,15 +19,19 @@ function worker(){
   runInNewContext(script,{self,URL,Map,Headers,Request,Response,MessageChannel:TestChannel,setTimeout,clearTimeout,fetch:async request=>{
     requests.push(request);
     const owner=request.headers.get('Authorization')?.slice(7);
-    const media=new URL(request.url).pathname.includes('/media/a/')?'owner-a':'owner-b';
+    const media=/\/(?:media|videos)\/a\//.test(new URL(request.url).pathname)?'owner-a':'owner-b';
     return new Response('',{status:owner===media?206:404});
   }});
   const message=(id,token)=>handlers.message({source:clients.get(id),data:{type:'PF_TOKEN',token}});
-  const play=async(id,resource='a')=>{
-    let reply;handlers.fetch({clientId:id,request:new Request(`${origin}/api/v1/media/${resource}/play`,{headers:{Range:'bytes=100-199'},mode:'cors'}),respondWith:value=>{reply=value}});
+  const play=async(id,resource='a',kind='media')=>{
+    let reply;handlers.fetch({clientId:id,request:new Request(`${origin}/api/v1/${kind}/${resource}/play`,{headers:{Range:'bytes=100-199'},mode:'cors'}),respondWith:value=>{reply=value}});
     return reply;
   };
-  return {message,play,requests};
+  const request=async(id,path,headers={})=>{
+    let reply;handlers.fetch({clientId:id,request:new Request(`${origin}${path}`,{headers,mode:'cors'}),respondWith:value=>{reply=value}});
+    return reply;
+  };
+  return {message,play,request,requests};
 }
 test('media auth stays with the issuing tab and survives worker restart by client handshake',async()=>{
   const first=worker();first.message('tab-a','owner-a');first.message('tab-b','owner-b');
@@ -47,4 +51,26 @@ test('media auth stays with the issuing tab and survives worker restart by clien
   expect((await restarted.play('tab-b','b')).status).toBe(401);
   expect((await restarted.play('unknown','a')).status).toBe(401);
   expect((await restarted.play('', 'a')).status).toBe(401);
+});
+test('public video range requests receive only the issuing viewer token',async()=>{
+  const current=worker();current.message('tab-a','owner-a');current.message('tab-b','owner-b');
+  expect((await current.play('tab-a','a','videos')).status).toBe(206);
+  expect((await current.play('tab-b','a','videos')).status).toBe(404);
+  expect(current.requests[0].headers.get('Range')).toBe('bytes=100-199');
+});
+
+test('cover requests use the same tab-scoped token and fail closed without one',async()=>{
+  // The previous test rewires tab-a's handshake to return a token; restore the empty reply.
+  clients.get('tab-a').postMessage=(_message,ports)=>ports[0].postMessage({token:''});
+  const current=worker();current.message('tab-a','owner-a');current.message('tab-b','owner-b');
+  expect((await current.request('tab-a','/api/v1/videos/a/cover?sourceVersion=1')).status).toBe(206);
+  expect((await current.request('tab-b','/api/v1/videos/a/cover?sourceVersion=1')).status).toBe(404);
+  const authorisation=current.requests.at(-1).headers.get('Authorization');
+  expect(authorisation).toBe('Bearer owner-b');
+  current.message('tab-a','');
+  expect((await current.request('tab-a','/api/v1/videos/a/cover?sourceVersion=1')).status).toBe(401);
+  // Non-media paths are never intercepted: the worker must not fetch them on its own.
+  const before=current.requests.length;
+  await current.request('tab-a','/api/v1/videos/a/segments?sourceVersion=1');
+  expect(current.requests.length).toBe(before);
 });

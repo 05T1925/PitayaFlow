@@ -1,25 +1,119 @@
 package dev.pitayaflow.backend;
 
-// Adapted from LinkVideo f5451c4, server/config/AuthInterceptor.java (MIT, Copyright 2026 Majst).
+// Bearer session authentication filter; binds verified pf_user_id onto private routes.
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Set;
+import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 @Component
 final class IdentityFilter extends OncePerRequestFilter {
+    private static final Set<String> SPA_EXACT_ROUTES = Set.of(
+            "/login", "/library", "/videos", "/community", "/workbench", "/creator/watch", "/traces");
+    private static final Pattern SPA_DEEP_ROUTE = Pattern.compile("^/(sessions|runs)/[^./]+$");
+    private static final Pattern PUBLIC_COMMUNITY_GET = Pattern.compile(
+            "^/api/v1/community/(channels|feed|users/[^/]+/space|videos/[^/]+/comments|videos/[^/]+/danmu/stream)$");
+
     private final IdentityService identity;
-    IdentityFilter(IdentityService identity) { this.identity = identity; }
-    @Override protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain) throws ServletException, IOException {
+    private final ErrorCodes codes;
+    private final ObjectMapper mapper;
+
+    @Autowired
+    IdentityFilter(IdentityService identity, ErrorCodes codes, ObjectMapper mapper) {
+        this.identity = identity;
+        this.codes = codes;
+        this.mapper = mapper;
+    }
+
+    /** Status-only seam for unit tests that predate the envelope (VideoQaAccessTest); the application uses the one above. */
+    IdentityFilter(IdentityService identity) { this(identity, null, null); }
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain)
+            throws ServletException, IOException {
+        if ("OPTIONS".equalsIgnoreCase(req.getMethod())) {
+            chain.doFilter(req, res);
+            return;
+        }
         String path = req.getRequestURI();
-        if (path.equals("/") || path.equals("/index.html") || path.equals("/media-auth-sw.js") || path.startsWith("/assets/") ||
-                path.equals("/actuator/health") || path.equals("/api/v1/login") || path.equals("/api/v1/bootstrap") || path.startsWith("/internal/agent/")) { chain.doFilter(req,res); return; }
-        if (!path.startsWith("/api/v1/")) { res.sendError(404); return; }
-        try { req.setAttribute("pf_user_id", identity.resolve(req.getHeader("Authorization"))); chain.doFilter(req,res); }
-        catch (ApiError e) { res.sendError(e.getStatusCode().value(), e.getReason()); }
+        if (path.equals("/") || path.equals("/index.html") || path.equals("/media-auth-sw.js") || path.startsWith("/assets/")
+                || path.equals("/actuator/health") || path.equals("/api/v1/login") || path.equals("/api/v1/bootstrap")
+                || ("GET".equalsIgnoreCase(req.getMethod()) && path.equals("/api/v1/auth/config"))
+                || ("POST".equalsIgnoreCase(req.getMethod()) && path.equals("/api/v1/auth/register"))
+                || path.startsWith("/internal/agent/")) {
+            chain.doFilter(req, res);
+            return;
+        }
+        if (!path.startsWith("/api/v1/")) {
+            if ("GET".equalsIgnoreCase(req.getMethod()) && isSpaHistoryPath(path)) {
+                req.getRequestDispatcher("/index.html").forward(req, res);
+                return;
+            }
+            res.sendError(404);
+            return;
+        }
+        if (isOptionalAuthCommunityRead(req.getMethod(), path)) {
+            String authorization = req.getHeader("Authorization");
+            if (authorization == null) {
+                chain.doFilter(req, res);
+                return;
+            }
+            try {
+                req.setAttribute("pf_user_id", identity.resolve(authorization));
+                chain.doFilter(req, res);
+            } catch (ApiError e) {
+                refuse(res, e);
+            }
+            return;
+        }
+        try {
+            req.setAttribute("pf_user_id", identity.resolve(req.getHeader("Authorization")));
+            chain.doFilter(req, res);
+        } catch (ApiError e) {
+            refuse(res, e);
+        }
+    }
+
+    static boolean isOptionalAuthCommunityRead(String method, String path) {
+        return "GET".equalsIgnoreCase(method) && path != null && PUBLIC_COMMUNITY_GET.matcher(path).matches();
+    }
+
+    static boolean isSpaHistoryPath(String path) {
+        if (path == null || path.isEmpty() || path.contains(".")) {
+            return false;
+        }
+        if (path.startsWith("/api/") || path.startsWith("/internal/")
+                || path.startsWith("/actuator/") || path.startsWith("/assets/")) {
+            return false;
+        }
+        String normalized = path.length() > 1 && path.endsWith("/")
+                ? path.substring(0, path.length() - 1)
+                : path;
+        return SPA_EXACT_ROUTES.contains(normalized) || SPA_DEEP_ROUTE.matcher(normalized).matches();
+    }
+
+    /**
+     * PF-LV-M1 A5: the filter runs before the dispatcher, so the error advice never sees this refusal.
+     * Write the same {status, code, message} envelope directly instead of the container's error page.
+     */
+    private void refuse(HttpServletResponse res, ApiError e) throws IOException {
+        int status = e.getStatusCode().value();
+        if (codes == null) { res.sendError(status); return; }
+        byte[] body = mapper.writeValueAsBytes(ErrorEnvelopeAdvice.body(status, codes.resolve(status, e.getReason())));
+        res.setStatus(status);
+        res.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        res.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        res.setContentLength(body.length);
+        res.getOutputStream().write(body);
     }
 }

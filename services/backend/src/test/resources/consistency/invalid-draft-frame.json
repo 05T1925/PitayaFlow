@@ -1,0 +1,19 @@
+{
+  "validation": {
+    "usable": false,
+    "reason": "invalid_draft_structure",
+    "question_count": 2,
+    "invalid_fields": [
+      {
+        "question": 1,
+        "field": "advice",
+        "expected": "text"
+      }
+    ],
+    "outline_groups": 2,
+    "evidence_incomplete": false,
+    "parse_form": "json",
+    "model_calls": 4,
+    "tool_calls": 3
+  }
+}

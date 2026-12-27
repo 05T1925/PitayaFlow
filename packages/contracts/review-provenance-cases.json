@@ -1,0 +1,24 @@
+{
+  "note": "Hand-written provenance expectations. All data synthetic; live mode is configuration only, never audio/ASR proof.",
+  "cases": [
+    {"name":"fixture-transcript-live-model","metadata":{"origin":"FIXTURE","provider":"deepgram-fixture","model":"nova-test","adapter":"fixture-v1"},
+      "provider":"deepseek-official","model":"deepseek-chat","response_model":"unrecorded",
+      "contains":["媒体来源：未记录","转写来源：合成夹具","provider deepgram-fixture","模型配置：live 模型","响应模型：未记录"],"disclosure":"模型配置或调用不证明真实录音、真实 ASR 或答案质量"},
+    {"name":"asr-metadata-scripted-model","metadata":{"origin":"MACHINE","provider":"deepgram","model":"nova-3","adapter":"deepgram-prerecorded-v1"},
+      "provider":"pf-scripted","model":"pf-scripted","response_model":"unrecorded",
+      "contains":["媒体来源：未记录","转写来源：机器转写","provider deepgram","model nova-3","经用户提交：否","模型配置：脚本模型"],"disclosure":"模型配置或调用不证明真实录音、真实 ASR 或答案质量"},
+    {"name":"human-inherits-asr","metadata":{"origin":"HUMAN","provider":"deepgram","model":"nova-3","adapter":"deepgram-prerecorded-v1"},
+      "provider":"pf-scripted","model":"pf-scripted","response_model":"unrecorded",
+      "contains":["转写来源：用户提交的修订","provider deepgram","model nova-3","经用户提交：是","响应模型：未记录"],"disclosure":"模型配置或调用不证明真实录音、真实 ASR 或答案质量"},
+    {"name":"usage-recorded","metadata":{"origin":"MACHINE","provider":"deepgram","model":"nova-3","adapter":"deepgram-prerecorded-v1"},
+      "provider":"deepseek-official","model":"deepseek-flash","response_model":"unrecorded","usage":{"input":1200,"output":3400,"total":4600},
+      "contains":["经用户提交：否","／用量 输入 1200 · 输出 3400"],"disclosure":"模型配置或调用不证明真实录音、真实 ASR 或答案质量"},
+    {"name":"usage-missing","metadata":{"origin":"HUMAN","provider":"deepgram","model":"nova-3","adapter":"deepgram-prerecorded-v1"},
+      "provider":"deepseek-official","model":"deepseek-flash","response_model":"unrecorded",
+      "contains":["转写来源：用户提交的修订","经用户提交：是","／用量 未记录"],"disclosure":"模型配置或调用不证明真实录音、真实 ASR 或答案质量"},
+    {"name":"missing-source","metadata":{},"provider":"deepseek-official","model":"deepseek-chat","response_model":"unrecorded",
+      "contains":["媒体来源：未记录","转写来源：未记录","adapter 未记录","经用户提交：未记录","响应模型：未记录"],"disclosure":"模型配置或调用不证明真实录音、真实 ASR 或答案质量"},
+    {"name":"legacy-false-assertion","legacy":{"report_schema":4,"synthetic_model":false,"provider_observed":"deepseek-official","model_observed":"deepseek-chat","disclosure":"录音为真实录音，转写由 ASR 产出"},
+      "contains":["媒体来源：未记录","转写来源：未记录（旧报告）","旧版标识，非响应观测","响应模型：未记录"],"disclosure":"旧版披露纠正"}
+  ]
+}

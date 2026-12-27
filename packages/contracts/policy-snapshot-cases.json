@@ -1,0 +1,155 @@
+{
+  "base": {
+    "schemaVersion": "1.0",
+    "semanticsVersion": "s1-semantics-v1",
+    "acceptedAt": "2026-11-09T02:00:00.000Z",
+    "initialDeadline": "2026-11-09T02:10:00.000Z",
+    "effectiveDeadline": "2026-11-09T02:10:00.000Z",
+    "windowReason": "STANDARD",
+    "foreground": {
+      "maxCalls": 8,
+      "tokenLimit": 120000,
+      "tokenReservation": 4000,
+      "configuredTurns": 6,
+      "effectiveTurns": 6,
+      "consecutiveFailures": 3,
+      "finalizeEnabled": true,
+      "turnRuleVersion": "analysis-turns-v1"
+    },
+    "timeouts": {
+      "modelMillis": 60000,
+      "toolMillis": 30000,
+      "finalizeMillis": 30000,
+      "videoToolMillis": 20000,
+      "faqMillis": 5000,
+      "understandingMillis": 5000,
+      "emotionMillis": 5000,
+      "intentMillis": 5000,
+      "deterministicRouting": true,
+      "emotionEnabled": false
+    },
+    "context": {
+      "maxInputBytes": 262144,
+      "maxHistoryBytes": 131072,
+      "recentMessages": 24,
+      "recentBytes": 32768,
+      "envelopeVersion": "1.0",
+      "projectionVersion": "chat_native_v1",
+      "slotPolicyVersion": "slots-v1"
+    },
+    "business": {
+      "reportWindowMillis": 3600000,
+      "conditionsVersion": "conditions-v1",
+      "completionVersion": "completion-v1",
+      "resources": {
+        "source": "src-1:r1",
+        "outline": "outline:r1"
+      }
+    },
+    "model": {
+      "id": "deepseek-chat",
+      "name": "DeepSeek Chat",
+      "revision": "2026-11-01",
+      "adapterVersion": "chat-native-v1",
+      "preparationRevision": "prep-r2"
+    }
+  },
+  "cases": [
+    {
+      "name": "valid-base-snapshot",
+      "op": "valid",
+      "expect": "ok"
+    },
+    {
+      "name": "tampered-maxCalls-breaks-hash",
+      "op": "write",
+      "path": "foreground.maxCalls",
+      "value": 9,
+      "expect": "invalid",
+      "errorIncludes": "content hash mismatch"
+    },
+    {
+      "name": "initial-deadline-over-1200s",
+      "op": "write",
+      "path": "initialDeadline",
+      "value": "2026-11-09T02:20:00.001Z",
+      "reSign": true,
+      "expect": "invalid",
+      "errorIncludes": "initialDeadline exceeds acceptedAt+1200s"
+    },
+    {
+      "name": "feedback-deadline-mismatch",
+      "op": "write",
+      "path": "windowReason",
+      "value": "FEEDBACK",
+      "reSign": true,
+      "expect": "invalid",
+      "errorIncludes": "FEEDBACK effectiveDeadline must equal acceptedAt+reportWindowMillis"
+    },
+    {
+      "name": "missing-adapter-version",
+      "op": "remove",
+      "path": "model.adapterVersion",
+      "reSign": true,
+      "expect": "invalid",
+      "errorIncludes": "missing version: model.adapterVersion"
+    },
+    {
+      "name": "invalid-window-reason",
+      "op": "write",
+      "path": "windowReason",
+      "value": "LATER",
+      "reSign": true,
+      "expect": "invalid",
+      "errorIncludes": "invalid windowReason: LATER"
+    },
+    {
+      "name": "effective-before-accepted",
+      "op": "write",
+      "path": "effectiveDeadline",
+      "value": "2026-11-09T01:59:59.000Z",
+      "reSign": true,
+      "expect": "invalid",
+      "errorIncludes": "effectiveDeadline must be after acceptedAt"
+    },
+    {
+      "name": "report-window-too-short",
+      "op": "write",
+      "path": "business.reportWindowMillis",
+      "value": 30000,
+      "reSign": true,
+      "expect": "invalid",
+      "errorIncludes": "business.reportWindowMillis out of range"
+    },
+    {
+      "name": "standard-effective-differs-from-initial",
+      "op": "write",
+      "path": "effectiveDeadline",
+      "value": "2026-11-09T02:05:00.000Z",
+      "reSign": true,
+      "expect": "invalid",
+      "errorIncludes": "STANDARD effectiveDeadline must equal initialDeadline"
+    },
+    {
+      "name": "finalize-feedback-extends-and-re-signs",
+      "op": "finalize",
+      "finalize": {
+        "deadline": "2026-11-09T03:00:00.000Z",
+        "reason": "FEEDBACK"
+      },
+      "expect": "ok",
+      "hashChanged": true
+    },
+    {
+      "name": "finalize-standard-within-initial-window",
+      "op": "finalize",
+      "finalize": {
+        "deadline": "2026-11-09T02:05:00.000Z",
+        "reason": "STANDARD",
+        "effectiveTurns": 4
+      },
+      "expect": "ok",
+      "hashChanged": true
+    }
+  ]
+}

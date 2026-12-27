@@ -2,7 +2,6 @@ package dev.pitayaflow.backend;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -29,8 +28,9 @@ final class PracticeService {
                 ((Number)rows.getFirst().get("outline_revision")).longValue());
     }
     Map<String,Object> save(long owner,String mediaId,String taskId,String questionId,long expected,String text){
-        if(questionId==null||!questionId.matches("[A-Za-z0-9_-]{1,64}")||text==null||text.isBlank()||text.length()>10_000)
+        if(questionId==null||!questionId.matches("[A-Za-z0-9_-]{1,64}")||text==null||text.isBlank()||text.length()>10_000) {
             throw ApiError.bad("PRACTICE_INPUT_INVALID");
+        }
         return tx.execute(state->{
             var media=db.queryForList("SELECT id FROM pf_media WHERE id=? AND owner_id=? AND status='ACTIVE' FOR UPDATE",mediaId,owner);
             if(media.size()!=1)throw ApiError.missing();
@@ -38,16 +38,21 @@ final class PracticeService {
             if(source.size()!=1)throw ApiError.missing();
             long sr=((Number)source.getFirst().get("current_revision")).longValue(),or=((Number)source.getFirst().get("outline_revision")).longValue();
             var report=db.queryForList("SELECT j.result_json,i.source_revision,i.outline_revision,i.selection_revision,i.materials_json FROM pf_job j JOIN pf_review_input i ON i.job_id=j.id WHERE j.id=? AND j.media_id=? AND j.owner_id=? AND j.status='SUCCEEDED'",taskId,mediaId,owner);
-            if(report.size()!=1||((Number)report.getFirst().get("source_revision")).longValue()!=sr||((Number)report.getFirst().get("outline_revision")).longValue()!=or)
+            if(report.size()!=1||((Number)report.getFirst().get("source_revision")).longValue()!=sr||((Number)report.getFirst().get("outline_revision")).longValue()!=or) {
                 throw ApiError.conflict("PRACTICE_SOURCE_STALE");
+            }
             try{
                 var selected=new java.util.ArrayList<Map<String,Object>>();
-                for(JsonNode item:mapper.readTree((String)report.getFirst().get("materials_json")))
+                for(JsonNode item:mapper.readTree((String)report.getFirst().get("materials_json"))) {
                     selected.add(Map.of("material_id",item.path("material_id").asText(),"revision",item.path("revision").asLong(),"sha256",item.path("sha256").asText()));
-                if(!materials.matches(owner,mediaId,new MaterialService.Selection(((Number)report.getFirst().get("selection_revision")).longValue(),selected),true))
+                }
+                if(!materials.matches(owner,mediaId,new MaterialService.Selection(((Number)report.getFirst().get("selection_revision")).longValue(),selected),true)) {
                     throw ApiError.conflict("PRACTICE_SOURCE_STALE");
-                boolean found=false;for(JsonNode q:mapper.readTree((String)report.getFirst().get("result_json")).path("questions"))
-                    if(questionId.equals(q.path("id").asText()))found=true;
+                }
+                boolean found=false;
+                for(JsonNode q:mapper.readTree((String)report.getFirst().get("result_json")).path("questions")) {
+                    if(questionId.equals(q.path("id").asText())) {found=true;}
+                }
                 if(!found)throw ApiError.bad("PRACTICE_QUESTION_UNKNOWN");
             }catch(ApiError e){throw e;}catch(Exception e){throw new IllegalStateException(e);}
             var old=db.queryForList("SELECT current_revision,source_revision,outline_revision FROM pf_practice_answer WHERE media_id=? AND question_id=? AND owner_id=? FOR UPDATE",mediaId,questionId,owner);
