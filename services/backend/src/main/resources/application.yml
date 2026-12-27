@@ -120,6 +120,16 @@ pf:
     multichannel: ${PF_ASR_MULTICHANNEL:false}
     allow-local-fixture: ${PF_ASR_ALLOW_LOCAL_FIXTURE:false}
     ffmpeg: ${PF_FFMPEG:ffmpeg}
+    segmented-course-enabled: ${PF_ASR_SEGMENTED_COURSE_ENABLED:true}
+  visual:
+    ocr:
+      endpoint: ${PF_VISUAL_OCR_ENDPOINT:}
+      api-key: ${PF_VISUAL_OCR_API_KEY:}
+      timeout-ms: ${PF_VISUAL_OCR_TIMEOUT_MS:10000}
+  import:
+    fetcher-enabled: ${PF_IMPORT_FETCHER_ENABLED:false}
+    max-bytes: ${PF_IMPORT_MAX_BYTES:33554432}
+    timeout-ms: ${PF_IMPORT_TIMEOUT_MS:30000}
   embedding:
     base-url: ${PF_EMBED_BASE_URL:}
     api-key: ${PF_EMBED_API_KEY:}

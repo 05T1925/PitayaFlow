@@ -52,7 +52,8 @@ function computeDemoRadar(questions) {
   const counts = new Map();
   for (const q of questions || []) {
     for (const gap of q.gaps || []) {
-      const label = String(gap).slice(0, 24);
+      const clean = String(gap).trim();
+      const label = clean.length > 72 ? `${clean.slice(0, 71)}…` : clean;
       counts.set(label, (counts.get(label) || 0) + 1);
     }
   }
@@ -166,8 +167,9 @@ const topGaps = computed(() => {
 
 <style scoped>
 .pf-speech-radar {
-  border: 1px solid var(--line, #e3e5e7);
-  background: var(--surface, #ffffff);
+  border: 1px solid var(--border-1);
+  background: var(--surface-1);
+  color: var(--text-body);
   border-radius: 12px;
   padding: 12px 14px;
   margin-bottom: 12px;
@@ -187,6 +189,7 @@ const topGaps = computed(() => {
   align-items: center;
   gap: 6px;
   font-size: 13px;
+  color: var(--text-strong);
 }
 .pf-speech-kpis {
   display: grid;
@@ -194,7 +197,8 @@ const topGaps = computed(() => {
   gap: 8px;
 }
 .pf-speech-kpi {
-  background: var(--bg-soft, #f6f7f8);
+  background: var(--surface-2);
+  border: 1px solid var(--border-1);
   border-radius: 8px;
   padding: 8px 10px;
   display: flex;
@@ -203,14 +207,14 @@ const topGaps = computed(() => {
 }
 .pf-speech-kpi small {
   font-size: 11px;
-  color: var(--muted, #61666d);
+  color: var(--text-muted);
 }
 .pf-speech-kpi strong {
   font-size: 15px;
-  color: var(--ink, #18191c);
+  color: var(--text-strong);
 }
 .pf-speech-radar__body {
-  border-top: 1px solid var(--line, #e3e5e7);
+  border-top: 1px solid var(--border-1);
   padding-top: 10px;
   display: flex;
   flex-direction: column;
@@ -236,14 +240,24 @@ const topGaps = computed(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   font-size: 12px;
-  background: var(--bg-soft, #f6f7f8);
+  background: var(--surface-2);
+  border: 1px solid var(--border-1);
+  color: var(--text-body);
   padding: 6px 10px;
   border-radius: 8px;
 }
+.pf-radar-row__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .pf-radar-row__count {
-  color: var(--brand, #fb7299);
+  color: var(--brand-500);
   font-weight: 600;
+  flex-shrink: 0;
 }
 @media (max-width: 640px) {
   .pf-speech-kpis {

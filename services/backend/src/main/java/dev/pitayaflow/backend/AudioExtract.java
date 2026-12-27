@@ -14,8 +14,35 @@ final class AudioExtract {
     private AudioExtract() {}
     private static final long MAX_WAV_BYTES = 160L * 1024 * 1024;
     static void toWav(String ffmpeg,Path source,Path wav,BooleanSupplier leaseLost) throws Exception {
-        Process process=MediaProcessEnv.applyMinimal(new ProcessBuilder(ffmpeg,"-nostdin","-loglevel","error","-y","-i",source.toString(),
-                "-map","0:a:0","-vn","-c:a","pcm_s16le","-ar","16000","-f","wav",wav.toString())
+        toWavWindow(ffmpeg, source, wav, 0L, 0L, leaseLost);
+    }
+
+    /** Extracts either full audio (durationMs <= 0) or a bounded [startMs, startMs + durationMs) window as 16 kHz mono WAV. */
+    static void toWavWindow(
+            String ffmpeg,
+            Path source,
+            Path wav,
+            long startMs,
+            long durationMs,
+            BooleanSupplier leaseLost) throws Exception {
+        java.util.List<String> cmd = new java.util.ArrayList<>();
+        cmd.add(ffmpeg);
+        cmd.add("-nostdin");
+        cmd.add("-loglevel");
+        cmd.add("error");
+        cmd.add("-y");
+        if (startMs > 0L) {
+            cmd.add("-ss");
+            cmd.add(String.format(java.util.Locale.ROOT, "%.3f", startMs / 1000.0));
+        }
+        cmd.add("-i");
+        cmd.add(source.toString());
+        if (durationMs > 0L) {
+            cmd.add("-t");
+            cmd.add(String.format(java.util.Locale.ROOT, "%.3f", durationMs / 1000.0));
+        }
+        cmd.addAll(java.util.List.of("-map", "0:a:0", "-vn", "-c:a", "pcm_s16le", "-ar", "16000", "-f", "wav", wav.toString()));
+        Process process=MediaProcessEnv.applyMinimal(new ProcessBuilder(cmd)
                 .redirectErrorStream(true)).start();
         Thread drain=MediaProcessEnv.drainQuietly(process.getInputStream());
         try {

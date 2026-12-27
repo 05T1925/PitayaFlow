@@ -95,9 +95,13 @@ public final class MediaService {
         if (bytes <= 0 || bytes > MAX_UPLOAD_BYTES) throw ApiError.bad("invalid file size");
         Map<String, Object> details = probe.inspect(file, Duration.ofSeconds(12));
         String kind = (String) details.get("kind");
-        if (!"WAV".equals(kind) && !"MP4".equals(kind)) throw ApiError.bad("unsupported media");
+        if (!java.util.Set.of("WAV", "MP4", "MP3", "WEBM", "FLAC", "OGG").contains(kind)) {
+            throw ApiError.bad("unsupported media");
+        }
         long durationMs = Math.round(((Number) details.get("duration_seconds")).doubleValue() * 1000);
-        if (durationMs <= 0 || durationMs > 3_600_000) throw ApiError.bad("invalid duration");
+        if (durationMs <= 0 || durationMs > 7_200_000) {
+            throw ApiError.bad("invalid duration");
+        }
         return new UploadMetadata(kind, durationMs);
     }
 

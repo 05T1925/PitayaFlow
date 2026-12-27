@@ -22,6 +22,7 @@ const noticeText = ref('');
 const openAnswers = ref(new Set());
 const reviseDrafts = ref({});
 const generationMode = ref('EXTRACTIVE_LOCAL');
+const viewMode = ref('list'); // 'list' | 'mindmap'
 
 const FALLBACK_LABELS = {
   NOTES_MODEL_DISABLED: '服务端未开启模型模式',
@@ -188,6 +189,9 @@ watch(() => [props.token, props.video?.video_id, props.video?.source_version], l
         <button type="button" class="btn btn-sm btn-primary" :disabled="!canOperate || generating" @click="generateNotes">
           {{ generating ? '生成中…' : (notes ? '刷新 / 生成新版' : '生成分章笔记') }}
         </button>
+        <button v-if="notes" type="button" class="btn btn-sm" @click="viewMode = viewMode === 'mindmap' ? 'list' : 'mindmap'" data-notes-mindmap-toggle>
+          {{ viewMode === 'mindmap' ? '列表视图' : '思维导图视图' }}
+        </button>
         <button v-if="notes" type="button" class="btn btn-sm" @click="downloadMarkdown">导出 Markdown</button>
       </div>
     </header>
@@ -205,6 +209,48 @@ watch(() => [props.token, props.video?.video_id, props.video?.source_version], l
         <span v-if="notes.read_only" class="cn-stale">只读 · {{ notes.notice }}</span>
       </div>
 
+      <div v-if="viewMode === 'mindmap'" class="cn-mindmap" data-notes-mindmap>
+        <div class="cn-mindmap__root">
+          <strong>{{ video?.title || '课程知识导图' }}</strong>
+          <small class="muted">{{ notes.total_chapters }} 章 · 点击任意时间戳即时回看原片</small>
+        </div>
+        <ul class="cn-mindmap__branches">
+          <li v-for="ch in notes.chapters" :key="`mm-${ch.chapter_no}`" class="cn-mindmap__branch">
+            <div class="cn-mindmap__node cn-mindmap__node--chapter">
+              <strong>第 {{ ch.chapter_no }} 章 · {{ ch.title }}</strong>
+              <button type="button" class="cn-time-btn pf-tabular" @click="emit('seek', ch.start_ms)">
+                ▶ {{ formatTimecode(ch.start_ms) }}
+              </button>
+            </div>
+            <ul v-if="ch.key_points?.length || ch.mistakes?.length" class="cn-mindmap__leaves">
+              <li v-for="(pt, idx) in ch.key_points || []" :key="`mm-kp-${ch.chapter_no}-${idx}`" class="cn-mindmap__leaf">
+                <span>{{ pt.text }}</span>
+                <button
+                  v-if="pt.citations?.[0]"
+                  type="button"
+                  class="cn-time-btn pf-tabular"
+                  @click="emit('seek', pt.citations[0].start_ms)"
+                >
+                  {{ formatTimecode(pt.citations[0].start_ms) }}
+                </button>
+              </li>
+              <li v-for="(m, idx) in ch.mistakes || []" :key="`mm-m-${ch.chapter_no}-${idx}`" class="cn-mindmap__leaf cn-mindmap__leaf--warn">
+                <span>易错：{{ m.text }}</span>
+                <button
+                  v-if="m.citations?.[0]"
+                  type="button"
+                  class="cn-time-btn pf-tabular"
+                  @click="emit('seek', m.citations[0].start_ms)"
+                >
+                  {{ formatTimecode(m.citations[0].start_ms) }}
+                </button>
+              </li>
+            </ul>
+          </li>
+        </ul>
+      </div>
+
+      <template v-else>
       <article v-for="ch in notes.chapters" :key="ch.chapter_no" class="cn-chapter" :data-chapter-no="ch.chapter_no">
         <header class="cn-ch-head">
           <div>
@@ -316,6 +362,7 @@ watch(() => [props.token, props.video?.video_id, props.video?.source_version], l
           </button>
         </div>
       </article>
+      </template>
     </div>
 
     <p v-else class="muted">当前视频尚未生成分章笔记；点击右上角「生成分章笔记」即可基于真实讲解片段生成。</p>
@@ -346,4 +393,12 @@ watch(() => [props.token, props.video?.video_id, props.video?.source_version], l
 .cn-answer { margin: 6px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--surface-2); font-size: 12px; }
 .cn-revise { display: flex; gap: 6px; align-items: center; padding-top: 6px; border-top: 1px dashed var(--border-1); }
 .cn-revise input { flex: 1; min-width: 0; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border-1); background: var(--surface-1); color: var(--text-body); font-size: 12px; }
+.cn-mindmap { display: grid; gap: 12px; padding: 10px; border-radius: 10px; background: var(--surface-1); border: 1px solid var(--border-1); }
+.cn-mindmap__root { display: flex; flex-direction: column; gap: 3px; padding: 8px 12px; border-radius: 8px; background: rgba(0, 174, 236, 0.1); border-left: 4px solid #00aeec; }
+.cn-mindmap__branches { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--border-1); display: grid; gap: 10px; }
+.cn-mindmap__branch { display: grid; gap: 6px; }
+.cn-mindmap__node--chapter { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 8px; background: var(--surface-2); font-size: 13px; }
+.cn-mindmap__leaves { list-style: none; margin: 0; padding: 0 0 0 16px; border-left: 1px dashed var(--border-1); display: grid; gap: 5px; }
+.cn-mindmap__leaf { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; font-size: 12px; padding: 5px 8px; border-radius: 6px; background: var(--surface-2); }
+.cn-mindmap__leaf--warn { border-left: 3px solid #fb7299; }
 </style>
