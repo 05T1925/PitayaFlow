@@ -10,10 +10,15 @@
     <div class="pf-shell">
       <header class="pf-header">
         <div class="pf-brand">
-          <span class="pf-brand-dot" aria-hidden="true"></span>
+          <span class="pf-brand-tv" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="6" width="18" height="14" rx="3" />
+              <path d="M8 3l3 3 M16 3l-3 3 M9 11v4 M15 11v4" />
+            </svg>
+          </span>
           <div>
             <h1 class="pf-title">PitayaFlow</h1>
-            <p class="pf-subtitle">私有学习导入 · 时间戳回跳</p>
+            <p class="pf-subtitle">私有学习伴随 · 时间戳回跳</p>
           </div>
         </div>
         <div class="pf-header-actions">
@@ -26,11 +31,17 @@
 
       <div id="status-banner" class="pf-banner" role="alert" hidden></div>
 
-      <section class="pf-card" aria-labelledby="auth-heading">
-        <div class="pf-card-head">
+      <nav class="pf-tabs" role="tablist" aria-label="侧边栏功能切换">
+        <button type="button" role="tab" class="pf-tab is-active" data-ext-tab="companion" aria-selected="true">伴随笔记</button>
+        <button type="button" role="tab" class="pf-tab" data-ext-tab="tasks" aria-selected="false">任务与摘要</button>
+        <button type="button" role="tab" class="pf-tab" data-ext-tab="notes" aria-selected="false">课程笔记</button>
+      </nav>
+
+      <details id="auth-card" class="pf-card pf-details" open>
+        <summary class="pf-card-head">
           <h2 id="auth-heading" class="pf-card-title">服务连接与登录</h2>
           <span id="auth-state" class="pf-pill pf-pill-muted">未登录</span>
-        </div>
+        </summary>
 
         <label class="pf-field">
           <span class="pf-label">服务端地址</span>
@@ -79,9 +90,9 @@
             <button id="save-token-btn" type="button" class="pf-btn pf-btn-subtle">保存 Token 并校验</button>
           </div>
         </details>
-      </section>
+      </details>
 
-      <section class="pf-card" aria-labelledby="companion-heading">
+      <section class="pf-card" data-ext-panel="companion" aria-labelledby="companion-heading">
         <div class="pf-card-head"><h2 id="companion-heading" class="pf-card-title">全站 video 伴随笔记</h2><span id="companion-state" class="pf-pill pf-pill-muted">未读取</span></div>
         <p class="pf-hint">在任意含 HTML5 video 的网页读取当前播放时间，私有记录并回跳时间戳笔记。</p>
         <div class="pf-row"><button id="companion-refresh-btn" type="button" class="pf-btn pf-btn-subtle">读取当前播放位置</button></div>
@@ -90,7 +101,7 @@
         <ul id="companion-list" class="pf-list"></ul>
       </section>
 
-      <details class="pf-card pf-details">
+      <details class="pf-card pf-details" data-ext-panel="tasks">
         <summary class="pf-card-head">
           <h2 id="capture-heading" class="pf-card-title">公开课链接导入（仅限受限 OCW 白名单）</h2>
           <span id="provider-badge" class="pf-pill pf-pill-muted">未读取</span>
@@ -130,7 +141,7 @@
         </div>
       </details>
 
-      <section class="pf-card" aria-labelledby="tasks-heading">
+      <section class="pf-card" data-ext-panel="tasks" aria-labelledby="tasks-heading">
         <div class="pf-card-head">
           <h2 id="tasks-heading" class="pf-card-title">活跃任务恢复</h2>
           <div class="pf-row-tight">
@@ -142,7 +153,7 @@
         <ul id="tasks-list" class="pf-list" hidden></ul>
       </section>
 
-      <section class="pf-card" aria-labelledby="summary-heading">
+      <section class="pf-card" data-ext-panel="tasks" aria-labelledby="summary-heading">
         <div class="pf-card-head">
           <h2 id="summary-heading" class="pf-card-title">时间戳摘要回跳</h2>
           <span id="summary-count" class="pf-pill pf-pill-muted">0 条</span>
@@ -154,7 +165,7 @@
         <ul id="summary-list" class="pf-list" hidden></ul>
       </section>
 
-      <section class="pf-card" aria-labelledby="study-heading">
+      <section class="pf-card" data-ext-panel="notes" aria-labelledby="study-heading">
         <div class="pf-card-head">
           <h2 id="study-heading" class="pf-card-title">课程笔记与学习卡</h2>
           <span id="study-state" class="pf-pill pf-pill-muted">未读取</span>

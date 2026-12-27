@@ -66,6 +66,11 @@ const sendError = ref('');
 let pendingSend = null;
 let resizeObserver = null;
 
+function toggleEnabled() {
+  enabled.value = !enabled.value;
+}
+defineExpose({ toggleEnabled, enabled });
+
 onMounted(() => {
   if (typeof ResizeObserver !== 'undefined' && stageHostRef.value) {
     resizeObserver = new ResizeObserver(entries => {
@@ -244,6 +249,11 @@ async function submitDanmu() {
           <Icon name="info" :size="11" />弹幕为观众观点，不写入原片事实
         </span>
       </div>
+    </div>
+
+    <!-- 无缝黑底播放控制条插槽（置于 16:9 影院画面底部、白色弹幕发射条之上，还原 B 站播放器解剖结构） -->
+    <div v-if="$slots.controls" class="pf-cinema-controls-slot">
+      <slot name="controls" />
     </div>
 
     <!-- 播放器下方实时弹幕发射条 -->

@@ -155,6 +155,8 @@ function updateAuthUi() {
   els.authState.textContent = loggedIn ? (state.username ? `已登录 · ${state.username}` : 'Token 已连接') : '未登录';
   els.authState.className = `pf-pill ${loggedIn ? 'pf-pill-ok' : 'pf-pill-muted'}`;
   els.logoutBtn.hidden = !loggedIn;
+  const authCard = document.getElementById('auth-card');
+  if (authCard) authCard.open = !loggedIn;
   state.importEnabled = false;
   els.importConfirmed.checked = false;
   els.importAvailability.textContent = loggedIn ? '正在检查导入服务…' : '请先登录以检查导入服务。';
@@ -896,6 +898,23 @@ async function init() {
   renderTasks();
   renderSummaryList();
   renderCourseNotes();
+
+  const tabButtons = document.querySelectorAll('[data-ext-tab]');
+  const tabPanels = document.querySelectorAll('[data-ext-panel]');
+  function selectExtTab(tabId) {
+    for (const btn of tabButtons) {
+      const active = btn.getAttribute('data-ext-tab') === tabId;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+    for (const panel of tabPanels) {
+      panel.classList.toggle('is-tab-hidden', panel.getAttribute('data-ext-panel') !== tabId);
+    }
+  }
+  for (const btn of tabButtons) {
+    btn.addEventListener('click', () => selectExtTab(btn.getAttribute('data-ext-tab') || 'companion'));
+  }
+  selectExtTab('companion');
 
   els.themeToggle.addEventListener('click', () => {
     applyTheme(state.theme === 'dark' ? 'light' : 'dark');
