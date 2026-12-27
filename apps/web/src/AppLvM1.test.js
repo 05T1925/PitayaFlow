@@ -21,7 +21,7 @@ function button(text){const found=[...document.querySelectorAll('button')].find(
 const eventCalls=()=>fetch.mock.calls.filter(call=>String(call[0]).includes('/events?after=')).length;
 beforeEach(()=>{
   sessionStorage.clear();inventory=[media];eventStatus=200;jobStatus='RUNNING';pages=null;transcriptConflict=false;
-  sessionStorage.setItem('pf_token','synthetic-test-session');window.history.replaceState(null,'','/library');
+  sessionStorage.setItem('pf_token','synthetic-test-session');window.history.replaceState(null,'','/workbench');
   Object.defineProperty(navigator,'serviceWorker',{configurable:true,value:{controller:{postMessage:vi.fn()},register:vi.fn(async()=>({})),ready:Promise.resolve({}),addEventListener:vi.fn(),removeEventListener:vi.fn()}});
   vi.stubGlobal('fetch',vi.fn(async(url,options={})=>{
     const path=String(url),method=options.method||'GET';

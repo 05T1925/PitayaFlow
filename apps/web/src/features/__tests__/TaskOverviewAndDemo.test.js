@@ -188,10 +188,10 @@ describe('No-login ?demo=1 interactive replay in App.vue', () => {
     document.body.innerHTML = '<div id="demo-app"></div>';
     app = createApp(App);
     app.mount('#demo-app');
-    await settle();
-
-    expect(document.querySelector('[data-demo-banner]')).not.toBeNull();
-    expect(document.querySelector('[data-dual-workbench]')).not.toBeNull();
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-demo-banner]')).not.toBeNull();
+      expect(document.querySelector('[data-dual-workbench]')).not.toBeNull();
+    });
     expect(document.querySelector('[data-task-capsule]').textContent).toContain('4 项后台任务');
     expect(document.querySelector('[data-task-capsule]').textContent).toContain('SSE 3/3');
 
@@ -201,11 +201,12 @@ describe('No-login ?demo=1 interactive replay in App.vue', () => {
     expect(document.querySelectorAll('[data-task-channel="sse"]')).toHaveLength(3);
     expect(document.querySelectorAll('[data-task-channel="parked"]')).toHaveLength(1);
 
-    // Navigate to Trace Studio in demo mode
-    const traceLink = [...document.querySelectorAll('.topnav .nav-link')].find(el => el.textContent.includes('Trace Studio'));
-    traceLink.click();
-    await settle();
-    expect(document.querySelector('[data-trace-studio]')).not.toBeNull();
+    // Navigate to Creator Studio -> Trace Studio in demo mode
+    const creatorLink = [...document.querySelectorAll('.topnav .nav-link')].find(el => el.textContent.includes('创作中心'));
+    creatorLink.click();
+    await vi.waitFor(() => expect(document.querySelector('[data-studio-tab="traces"]')).not.toBeNull());
+    document.querySelector('[data-studio-tab="traces"]').click();
+    await vi.waitFor(() => expect(document.querySelector('[data-trace-studio]')).not.toBeNull());
     expect(document.querySelectorAll('[data-trace-run]')).toHaveLength(2);
   });
 
@@ -218,18 +219,17 @@ describe('No-login ?demo=1 interactive replay in App.vue', () => {
     document.body.innerHTML = '<div id="demo-app"></div>';
     app = createApp(App);
     app.mount('#demo-app');
-    await settle();
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-community-video="demo-video-agent-eval"] .pf-comm-card__title')).not.toBeNull();
+    });
 
     // Select the 3rd demo video (AI 工程) and click "在双栏工作台精读"
     const aiCardTitle = document.querySelector('[data-community-video="demo-video-agent-eval"] .pf-comm-card__title');
-    expect(aiCardTitle).not.toBeNull();
     aiCardTitle.click();
     await settle();
 
     document.querySelector('[data-open-workbench-btn]').click();
-    await settle();
-
-    expect(document.querySelector('[data-dual-workbench]')).not.toBeNull();
+    await vi.waitFor(() => expect(document.querySelector('[data-dual-workbench]')).not.toBeNull());
     expect(document.querySelector('[data-workbench-source-title]').textContent)
       .toContain('生产级 Agent 上下文编排');
   });
@@ -297,11 +297,14 @@ describe('Cross-account privacy cleanup on logout & task detach', () => {
     }));
 
     document.body.innerHTML = '<div id="logout-app"></div>';
+    window.history.replaceState({}, '', '/workbench');
     app = createApp(App);
     app.mount('#logout-app');
     await settle();
 
-    const logoutBtn = [...document.querySelectorAll('.topbar button')].find(btn => btn.textContent.includes('退出'));
+    document.querySelector('.bili-avatar-btn').click();
+    await settle();
+    const logoutBtn = [...document.querySelectorAll('.bili-account-menu button')].find(btn => btn.textContent.includes('退出'));
     expect(logoutBtn).not.toBeNull();
     logoutBtn.click();
     await settle();

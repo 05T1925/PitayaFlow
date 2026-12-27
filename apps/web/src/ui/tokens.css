@@ -1,20 +1,19 @@
 /* ==========================================================================
-   PitayaFlow · Dual Design Language Tokens (single source of truth)
-   - 默认亮色（Editorial 暖纸感）：暖纸面、出版物排版层次、玫红主色 + 暖陶土辅色
-   - 暗色模式（高对比暗黑工程风）：深炭黑底、细线边框、亮玫红强调 + 青柠工程状态点
-   页面与组件只消费 var(--token)，不写死色值。
+   PitayaFlow · Modern Video & Study Workbench Design Tokens (S9 Redesign)
+   - 明亮清爽现代视频社区风格：纯白卡片 + 浅雾灰画布 + 活力珊瑚粉(#FB7299) & 晴空蓝(#00AEEC)双强调
+   - 夜间影院深色模式：深曜石底色 + 高对比细线 + 高亮珊瑚粉 & 晴空蓝焦点
+   所有页面与组件严格消费 var(--token)，零硬编码散落色值。
    ========================================================================== */
 
 :root {
-  /* 主题由 index.html 首屏脚本解析后写入显式 data-theme；默认浅色，深色见下方唯一一份覆盖。 */
   color-scheme: light;
 
   /* ---------- 字体 ---------- */
-  --font-sans: "Inter", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
-  --font-serif: "Newsreader", "Source Han Serif SC", "Noto Serif SC", "Songti SC", Georgia, serif;
+  --font-sans: "PingFang SC", "HarmonyOS Sans SC", "Inter", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  --font-serif: "Newsreader", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
   --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 
-  /* ---------- 字号阶梯（12 / 13 / 14 / 16 / 18 / 20 / 24） ---------- */
+  /* ---------- 字号阶梯 ---------- */
   --fs-12: 12px;
   --fs-13: 13px;
   --fs-14: 14px;
@@ -22,10 +21,10 @@
   --fs-18: 18px;
   --fs-20: 20px;
   --fs-24: 24px;
-  --lh-tight: 1.25;
-  --lh-body: 1.62;
+  --lh-tight: 1.28;
+  --lh-body: 1.6;
 
-  /* ---------- 间距（4 的倍数） ---------- */
+  /* ---------- 间距（4px 基准） ---------- */
   --sp-1: 4px;
   --sp-2: 8px;
   --sp-3: 12px;
@@ -35,196 +34,203 @@
   --sp-8: 32px;
   --sp-10: 40px;
 
-  /* ---------- 圆角（4 / 8 / 12 / 16 / 999） ---------- */
+  /* ---------- 圆角 ---------- */
   --radius-4: 4px;
   --radius-8: 8px;
   --radius-12: 12px;
   --radius-16: 16px;
   --radius-pill: 999px;
 
-  /* ---------- Editorial 暖纸感底色 ---------- */
-  --surface-0: #f5f4ed;
-  --surface-1: #faf9f5;
-  --surface-elevated: #fffefa;
-  --surface-2: #f2f0e6;
-  --surface-3: #eceae1;
-  --surface-rail: #eceae1;
-  --surface-inset: #efede3;
+  /* ---------- 现代清爽中性底色（纯白卡片 + 浅雾灰画布） ---------- */
+  --surface-0: #f6f7f8;
+  --surface-1: #ffffff;
+  --surface-elevated: #ffffff;
+  --surface-2: #f1f2f3;
+  --surface-3: #e7e9ec;
+  --surface-rail: #ffffff;
+  --surface-inset: #f1f2f3;
 
-  /* ---------- 文字（深墨 + 暖灰） ---------- */
-  --text-strong: #171614;
-  --text-body: #2d2b28;
-  --text-muted: #5e5d59;
-  --text-faint: #848179;
-  --text-on-brand: #fffefa;
+  /* ---------- 高清晰度文字层阶 ---------- */
+  --text-strong: #18191c;
+  --text-body: #2f3238;
+  --text-muted: #61666d;
+  --text-faint: #9499a0;
+  --text-on-brand: #ffffff;
 
-  /* ---------- 暖灰描边 ---------- */
-  --border-1: #e2ded3;
-  --border-strong: #cfc9ba;
+  /* ---------- 细线边框 ---------- */
+  --border-1: #e3e5e7;
+  --border-strong: #c9ccd0;
 
-  /* ---------- 品牌色（玫红主色 + 暖陶土辅色） ---------- */
-  --brand-50: #fdf1f6;
-  --brand-100: #fbe4ee;
-  --brand-200: #f6c7dc;
-  --brand-400: #ee5d9c;
-  --brand-500: #e11d74;
-  --brand-600: #be165e;
-  --brand-700: #99124c;
-  --brand-800: #9f1b68;
+  /* ---------- 双品牌色：活力珊瑚粉(#FB7299) + 晴空蓝(#00AEEC) ---------- */
+  --brand-50: #fff0f4;
+  --brand-100: #ffe0ea;
+  --brand-200: #ffc2d4;
+  --brand-400: #fc8bab;
+  --brand-500: #fb7299;
+  --brand-600: #e85c85;
+  --brand-700: #c84069;
+  --brand-800: #f25d8e;
 
-  --accent-warm: #c96442;
-  --accent-warm-soft: #f9ebe4;
-  --accent-warm-border: #ebc8b7;
-  --accent-warm-fg: #9c472b;
+  --accent-sky: #00aeec;
+  --accent-sky-hover: #40c5f1;
+  --accent-sky-active: #0099d4;
+  --accent-sky-soft: #e8f7fd;
+  --accent-sky-border: #b3e5fa;
+  --accent-sky-fg: #0082b3;
 
-  /* ---------- 工程状态点与信息色 ---------- */
-  --telemetry-dot: #3f6a4b;
-  --telemetry-bg: #e7f0e8;
-  --info-100: #e6eefb;
-  --info-500: #3d74e0;
-  --info-600: #295ec4;
-  --info-700: #1d4696;
+  /* 将原有次强调令牌平滑映射至晴空蓝，彻底告别旧暖陶土色调 */
+  --accent-warm: var(--accent-sky);
+  --accent-warm-soft: var(--accent-sky-soft);
+  --accent-warm-border: var(--accent-sky-border);
+  --accent-warm-fg: var(--accent-sky-fg);
 
-  /* ---------- 表单输入态（清晰区分可编辑态与禁用态） ---------- */
-  --input-bg: #ffffff;
-  --input-border: #cfc9ba;
-  --input-hover-border: #b3ac9b;
-  --input-disabled-bg: #eceae1;
-  --input-disabled-fg: #848179;
+  /* ---------- 状态点与信息色 ---------- */
+  --telemetry-dot: #10b981;
+  --telemetry-bg: #ecfdf5;
+  --info-100: #e8f7fd;
+  --info-500: #00aeec;
+  --info-600: #0099d4;
+  --info-700: #0077a8;
 
-  /* ---------- 语义色（橄榄绿成功态 / 琥珀警示 / 砖红冲突与危险态） ---------- */
-  --pf-conflict: #c83e2b;
-  --pf-conflict-bg: #fdf0ed;
-  --pf-conflict-border: #efc5be;
-  --pf-conflict-fg: #9f2a1a;
-  --ok-100: #e7f0e8;
-  --ok-200: #c7ddc9;
-  --ok-300: #96be9b;
-  --ok-500: #4c7d59;
-  --ok-600: #3f6a4b;
-  --ok-700: #2d4f37;
-  --warn-100: #f7ecd6;
-  --warn-200: #ebd4a8;
-  --warn-500: #c58421;
-  --warn-600: #955f11;
-  --danger-100: #fae8e8;
-  --danger-200: #f1c6c6;
-  --danger-300: #e39595;
-  --danger-500: #c83e3e;
-  --danger-600: #b53333;
-  --danger-700: #8e2424;
-  --danger-solid: #b53333;
-  --danger-solid-hover: #8f2525;
-  --danger-scrim: rgba(143, 37, 37, .92);
-  --violet-100: #efeaf8;
-  --violet-500: #6e45c9;
-  --violet-600: #5933b0;
+  /* ---------- 表单输入态 ---------- */
+  --input-bg: #f6f7f8;
+  --input-border: #e3e5e7;
+  --input-hover-border: #c9ccd0;
+  --input-disabled-bg: #f1f2f3;
+  --input-disabled-fg: #9499a0;
 
-  /* ---------- 图表色板（ContextDonut / 指标仪表） ---------- */
-  --chart-1: #e11d74;
-  --chart-2: #c96442;
-  --chart-3: #3f6a4b;
-  --chart-4: #3d74e0;
-  --chart-5: #6e45c9;
-  --chart-6: #9a7b2c;
+  /* ---------- 语义色 ---------- */
+  --pf-conflict: #f53f3f;
+  --pf-conflict-bg: #fff1f0;
+  --pf-conflict-border: #ffccc7;
+  --pf-conflict-fg: #cf1322;
+  --ok-100: #e8faf0;
+  --ok-200: #bbf0d4;
+  --ok-300: #7be0ab;
+  --ok-500: #16a34a;
+  --ok-600: #15803d;
+  --ok-700: #166534;
+  --warn-100: #fff7e6;
+  --warn-200: #ffe1a8;
+  --warn-500: #f59e0b;
+  --warn-600: #b45309;
+  --danger-100: #fff1f0;
+  --danger-200: #ffccc7;
+  --danger-300: #ffa39e;
+  --danger-500: #f53f3f;
+  --danger-600: #d92d20;
+  --danger-700: #b42318;
+  --danger-solid: #e13c39;
+  --danger-solid-hover: #c52a28;
+  --danger-scrim: rgba(207, 19, 34, .92);
+  --violet-100: #f2efff;
+  --violet-500: #7c5cff;
+  --violet-600: #6241e8;
 
-  /* ---------- 社区课程主题 SVG 封面色板 ---------- */
-  --cover-sys-a: #1a2338;
-  --cover-sys-b: #2b1d36;
-  --cover-sys-accent: #f43f8e;
-  --cover-sys-sub: #75a8ff;
-  --cover-be-a: #122826;
-  --cover-be-b: #1e2d24;
-  --cover-be-accent: #4ade80;
-  --cover-be-sub: #e68664;
-  --cover-ai-a: #22173a;
-  --cover-ai-b: #34162c;
-  --cover-ai-accent: #b79bfa;
-  --cover-ai-sub: #fb71ae;
-  --cover-iv-a: #2d1b18;
-  --cover-iv-b: #251a2b;
-  --cover-iv-accent: #f4a487;
-  --cover-iv-sub: #fcd34d;
-  --cover-algo-a: #132238;
-  --cover-algo-b: #162e3d;
+  /* ---------- 图表色板 ---------- */
+  --chart-1: #fb7299;
+  --chart-2: #00aeec;
+  --chart-3: #10b981;
+  --chart-4: #f59e0b;
+  --chart-5: #7c5cff;
+  --chart-6: #06b6d4;
+
+  /* ---------- 课程主题封面色板 ---------- */
+  --cover-sys-a: #162447;
+  --cover-sys-b: #1f4068;
+  --cover-sys-accent: #00aeec;
+  --cover-sys-sub: #fb7299;
+  --cover-be-a: #0f2c2f;
+  --cover-be-b: #19454b;
+  --cover-be-accent: #34d399;
+  --cover-be-sub: #00aeec;
+  --cover-ai-a: #1e1b4b;
+  --cover-ai-b: #3b1d5e;
+  --cover-ai-accent: #a78bfa;
+  --cover-ai-sub: #fb7299;
+  --cover-iv-a: #2d1832;
+  --cover-iv-b: #1d2b4f;
+  --cover-iv-accent: #fb7299;
+  --cover-iv-sub: #38bdf8;
+  --cover-algo-a: #0f2942;
+  --cover-algo-b: #163e5c;
   --cover-algo-accent: #38bdf8;
-  --cover-algo-sub: #a78bfa;
-  --cover-fe-a: #2a1829;
-  --cover-fe-b: #1b2238;
-  --cover-fe-accent: #fb7185;
+  --cover-algo-sub: #818cf8;
+  --cover-fe-a: #291834;
+  --cover-fe-b: #162b4d;
+  --cover-fe-accent: #fb7299;
   --cover-fe-sub: #34d399;
-  --cover-ink: #f6f4ee;
-  --cover-ink-muted: rgba(246, 244, 238, .76);
-  --cover-grid: rgba(246, 244, 238, .09);
-  --cover-card-glass: rgba(17, 19, 23, .42);
+  --cover-ink: #ffffff;
+  --cover-ink-muted: rgba(255, 255, 255, .80);
+  --cover-grid: rgba(255, 255, 255, .08);
+  --cover-card-glass: rgba(15, 17, 21, .48);
 
-  /* ---------- 弹幕色彩、沉浸影院、Diff 与快捷键 ---------- */
+  /* ---------- 弹幕、沉浸影院、Diff 与快捷键 ---------- */
   --danmu-white: #ffffff;
-  --danmu-pink: #fb71ae;
+  --danmu-pink: #fb7299;
   --danmu-amber: #fbbf24;
   --danmu-emerald: #34d399;
-  --danmu-stage-scrim: rgba(13, 15, 18, .28);
-  --danmu-pill-bg: rgba(13, 15, 18, .66);
-  --immersive-bg: #111318;
-  --immersive-glass: rgba(246, 244, 238, .12);
-  --immersive-glass-hover: rgba(246, 244, 238, .22);
-  --immersive-border: rgba(246, 244, 238, .16);
-  --diff-add-bg: #e7f3ea;
-  --diff-add-border: #b6d8be;
-  --diff-add-fg: #245232;
-  --diff-rem-bg: #fcebeb;
-  --diff-rem-border: #efc1c1;
-  --diff-rem-fg: #8c2323;
-  --diff-neutral-bg: #f4f2ea;
-  --kbd-bg: #fffefa;
-  --kbd-border: #cfc9ba;
-  --kbd-fg: #2d2b28;
-  --kbd-shadow: 0 1px 0 #cfc9ba;
+  --danmu-stage-scrim: rgba(15, 17, 21, .28);
+  --danmu-pill-bg: rgba(15, 17, 21, .68);
+  --immersive-bg: #0b0d12;
+  --immersive-glass: rgba(255, 255, 255, .14);
+  --immersive-glass-hover: rgba(255, 255, 255, .24);
+  --immersive-border: rgba(255, 255, 255, .18);
+  --diff-add-bg: #ecfdf5;
+  --diff-add-border: #a7f3d0;
+  --diff-add-fg: #065f46;
+  --diff-rem-bg: #fef2f2;
+  --diff-rem-border: #fecaca;
+  --diff-rem-fg: #991b1b;
+  --diff-neutral-bg: #f6f7f8;
+  --kbd-bg: #ffffff;
+  --kbd-border: #d0d5dd;
+  --kbd-fg: #2f3238;
+  --kbd-shadow: 0 1px 0 #d0d5dd;
 
   /* ---------- 播放器与遮罩 ---------- */
-  --player-bg: #111317;
-  --player-fg: #f0efe9;
-  --player-scrim: rgba(17, 19, 23, .86);
-  --scrim: rgba(23, 22, 20, .52);
+  --player-bg: #0b0d11;
+  --player-fg: #f4f5f7;
+  --player-scrim: rgba(11, 13, 17, .82);
+  --scrim: rgba(15, 17, 21, .48);
   --danmaku-fg: #ffffff;
-  --danmaku-scrim: rgba(0, 0, 0, .42);
-  --danmaku-shadow: 0 1px 3px rgba(0, 0, 0, .82), 0 0 8px rgba(0, 0, 0, .45);
+  --danmaku-scrim: rgba(0, 0, 0, .44);
+  --danmaku-shadow: 0 1px 3px rgba(0, 0, 0, .86), 0 0 8px rgba(0, 0, 0, .48);
 
-  /* ---------- 纸面阴影与焦点环 ---------- */
-  --shadow-card: 0 1px 2px rgba(23, 22, 20, .04), 0 3px 10px rgba(23, 22, 20, .05);
-  --shadow-hover: 0 10px 26px rgba(23, 22, 20, .09), 0 2px 8px rgba(23, 22, 20, .05);
-  --shadow-overlay: 0 22px 54px rgba(23, 22, 20, .16);
-  --shadow-brand-sm: 0 4px 14px rgba(225, 29, 116, .24);
-  --shadow-brand-md: 0 8px 22px rgba(225, 29, 116, .34);
-  --ring-brand: rgba(225, 29, 116, .13);
-  --ring-brand-strong: rgba(225, 29, 116, .28);
-  --ring-ok: rgba(63, 106, 75, .18);
-  --ring-violet: rgba(110, 69, 201, .06);
-  --ring-danger: rgba(181, 51, 51, .24);
-  --ring-violet-strong: rgba(110, 69, 201, .32);
+  /* ---------- 现代清透阴影与焦点环 ---------- */
+  --shadow-card: 0 1px 2px rgba(24, 25, 28, .04), 0 2px 8px rgba(24, 25, 28, .04);
+  --shadow-hover: 0 8px 24px rgba(24, 25, 28, .08), 0 2px 6px rgba(24, 25, 28, .04);
+  --shadow-overlay: 0 16px 48px rgba(24, 25, 28, .14);
+  --shadow-brand-sm: 0 4px 12px rgba(251, 114, 153, .28);
+  --shadow-brand-md: 0 8px 20px rgba(251, 114, 153, .34);
+  --ring-brand: rgba(0, 174, 236, .16);
+  --ring-brand-strong: rgba(251, 114, 153, .30);
+  --ring-ok: rgba(16, 185, 129, .20);
+  --ring-violet: rgba(0, 174, 236, .08);
+  --ring-danger: rgba(245, 63, 63, .24);
+  --ring-violet-strong: rgba(124, 92, 255, .30);
 
   /* ---------- 动效 ---------- */
   --dur-120: 120ms;
   --dur-200: 200ms;
-  --dur-320: 320ms;
+  --dur-320: 300ms;
   --ease-out: cubic-bezier(.16, 1, .3, 1);
   --ease-in-out: cubic-bezier(.45, 0, .55, 1);
 
-  /* ---------- 可点击区域 ---------- */
-  --tap-min: 44px;
+  /* ---------- 尺寸与布局令牌 ---------- */
+  --tap-min: 38px;
+  --header-h: 64px;
+  --chip-bg: #f1f2f3;
+  --chip-fg: #61666d;
+  --danmaku-bar-bg: #ffffff;
+  --card-hover-border: #c9ccd0;
+  --toolbar-bg: rgba(255, 255, 255, .92);
+  --shadow-sticky: 0 2px 12px rgba(24, 25, 28, .06);
+  --detail-side-w: 380px;
+  --detail-gap: 24px;
+  --page-gutter: 28px;
 
-  /* ---------- 详情页与吸顶条（PF-UI-06 兼容保留） ---------- */
-  --chip-bg: #ebe8de;
-  --chip-fg: #4b4943;
-  --danmaku-bar-bg: #f1efe7;
-  --card-hover-border: #c5bfb0;
-  --toolbar-bg: rgba(250, 249, 245, .94);
-  --shadow-sticky: 0 6px 16px -10px rgba(23, 22, 20, .24);
-  --detail-side-w: 372px;
-  --detail-gap: 20px;
-  --page-gutter: 24px;
-
-  /* ---------- 兼容别名 ---------- */
+  /* ---------- 兼容语义别名 ---------- */
   --paper: var(--surface-0);
   --surface: var(--surface-1);
   --line: var(--border-1);
@@ -235,15 +241,15 @@
   --ink-600: var(--text-muted);
   --ink-500: var(--text-muted);
   --ink-400: var(--text-faint);
-  --ink-300: #c3bdb0;
-  --ink-200: #dfdad0;
-  --ink-100: var(--surface-3);
+  --ink-300: #c9ccd0;
+  --ink-200: #e3e5e7;
+  --ink-100: var(--surface-2);
   --radius-xs: var(--radius-4);
   --radius-sm: var(--radius-8);
   --radius-md: var(--radius-12);
   --radius-lg: var(--radius-12);
   --radius-xl: var(--radius-16);
-  --shadow-xs: 0 1px 2px rgba(23, 22, 20, .04);
+  --shadow-xs: 0 1px 2px rgba(24, 25, 28, .04);
   --shadow-sm: var(--shadow-card);
   --shadow-md: var(--shadow-hover);
   --shadow-lg: var(--shadow-overlay);
@@ -252,129 +258,110 @@
   --dur-slow: var(--dur-320);
 }
 
-/* 高对比暗黑工程风：深炭黑底 + 细线边框 + 亮玫红主强调 + 青柠状态点。 */
+/* 现代夜间影院深色模式 */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --surface-0: #0d0f12;
-  --surface-1: #15181d;
-  --surface-elevated: #1b1f26;
-  --surface-2: #12151a;
-  --surface-3: #1e222a;
-  --surface-rail: #111419;
-  --surface-inset: #101216;
-  --input-bg: #1a1e26;
-  --input-border: #3a414e;
-  --input-hover-border: #535d70;
-  --input-disabled-bg: #111419;
-  --input-disabled-fg: #6b7382;
-  --text-strong: #f5f7fa;
-  --text-body: #e0e4ec;
-  --text-muted: #b0b8c5;
-  --text-faint: #8791a3;
+  --surface-0: #0f1115;
+  --surface-1: #17191e;
+  --surface-elevated: #1e2128;
+  --surface-2: #14161b;
+  --surface-3: #242830;
+  --surface-rail: #14161b;
+  --surface-inset: #121419;
+  --input-bg: #1e2128;
+  --input-border: #313641;
+  --input-hover-border: #484f5e;
+  --input-disabled-bg: #14161b;
+  --input-disabled-fg: #6b7280;
+  --text-strong: #f4f5f7;
+  --text-body: #dcdfe4;
+  --text-muted: #9ea4ae;
+  --text-faint: #6d737d;
   --text-on-brand: #ffffff;
-  --border-1: #2c313a;
-  --border-strong: #3f4653;
-  --brand-50: #2b1120;
-  --brand-100: #3d162c;
-  --brand-200: #5c2142;
-  --brand-400: #fb71ae;
-  --brand-500: #f43f8e;
-  --brand-600: #ff6ba9;
-  --brand-700: #fbcfe2;
-  --brand-800: #c02674;
-  --accent-warm: #e68664;
-  --accent-warm-soft: #2c1b15;
-  --accent-warm-border: #553125;
-  --accent-warm-fg: #f4a487;
-  --telemetry-dot: #c5f946;
-  --telemetry-bg: #1e2910;
-  --info-100: #16233b;
-  --info-500: #5c96ff;
-  --info-600: #75a8ff;
-  --info-700: #a6c8ff;
-  --ok-100: #152b1d;
-  --ok-200: #21452d;
-  --ok-300: #86efac;
-  --ok-500: #4ade80;
-  --ok-600: #86efac;
-  --ok-700: #bbf7d0;
-  --warn-100: #332610;
-  --warn-200: #523d18;
-  --warn-500: #f5b638;
-  --warn-600: #fde068;
-  --pf-conflict: #f26c4f;
-  --pf-conflict-bg: #351b16;
-  --pf-conflict-border: #6d3428;
-  --pf-conflict-fg: #ffa48e;
-  --danger-100: #3a191f;
-  --danger-200: #5c252d;
-  --danger-300: #ffb4b0;
+  --border-1: #272b34;
+  --border-strong: #3a404d;
+  --brand-50: #2e1620;
+  --brand-100: #421d2d;
+  --brand-200: #632842;
+  --brand-400: #fc8bab;
+  --brand-500: #fb7299;
+  --brand-600: #ff8aad;
+  --brand-700: #ffd2e0;
+  --brand-800: #e85c85;
+  --accent-sky: #00aeec;
+  --accent-sky-hover: #40c5f1;
+  --accent-sky-active: #0099d4;
+  --accent-sky-soft: #122938;
+  --accent-sky-border: #1e4b66;
+  --accent-sky-fg: #5cd3ff;
+  --accent-warm: var(--accent-sky);
+  --accent-warm-soft: var(--accent-sky-soft);
+  --accent-warm-border: var(--accent-sky-border);
+  --accent-warm-fg: var(--accent-sky-fg);
+  --telemetry-dot: #34d399;
+  --telemetry-bg: #0f2920;
+  --info-100: #122938;
+  --info-500: #38bdf8;
+  --info-600: #5cd3ff;
+  --info-700: #bae6fd;
+  --ok-100: #102a1e;
+  --ok-200: #1a4731;
+  --ok-300: #6ee7b7;
+  --ok-500: #34d399;
+  --ok-600: #6ee7b7;
+  --ok-700: #a7f3d0;
+  --warn-100: #2f230e;
+  --warn-200: #4d3914;
+  --warn-500: #fbbf24;
+  --warn-600: #fde68a;
+  --pf-conflict: #f87171;
+  --pf-conflict-bg: #35181b;
+  --pf-conflict-border: #692c32;
+  --pf-conflict-fg: #fca5a5;
+  --danger-100: #35181b;
+  --danger-200: #5c242b;
+  --danger-300: #fca5a5;
   --danger-500: #f87171;
-  --danger-600: #ffb4b0;
-  --danger-700: #ffd6d4;
+  --danger-600: #fca5a5;
+  --danger-700: #fecaca;
   --violet-100: #231a3d;
-  --violet-500: #9b77f5;
-  --violet-600: #b79bfa;
-  --chart-1: #f43f8e;
-  --chart-2: #c5f946;
-  --chart-3: #60a5fa;
-  --chart-4: #e68664;
-  --chart-5: #b79bfa;
-  --chart-6: #fcd34d;
-  --ink-300: #484e5b;
-  --ink-200: #2c3037;
-  --ring-ok: rgba(197, 249, 70, .20);
-  --ring-brand: rgba(244, 63, 142, .18);
-  --ring-brand-strong: rgba(244, 63, 142, .36);
+  --violet-500: #a78bfa;
+  --violet-600: #c4b5fd;
+  --chart-1: #fb7299;
+  --chart-2: #00aeec;
+  --chart-3: #34d399;
+  --chart-4: #fbbf24;
+  --chart-5: #a78bfa;
+  --chart-6: #22d3ee;
+  --ink-300: #454b57;
+  --ink-200: #272b34;
+  --ring-ok: rgba(52, 211, 153, .22);
+  --ring-brand: rgba(0, 174, 236, .22);
+  --ring-brand-strong: rgba(251, 114, 153, .36);
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, .42);
-  --shadow-card: 0 2px 10px rgba(0, 0, 0, .48);
-  --shadow-hover: 0 12px 30px rgba(0, 0, 0, .56);
+  --shadow-card: 0 2px 10px rgba(0, 0, 0, .42);
+  --shadow-hover: 0 10px 28px rgba(0, 0, 0, .54);
   --shadow-overlay: 0 24px 60px rgba(0, 0, 0, .68);
-
-  /* 详情页与吸顶条深色档位 */
-  --chip-bg: #222730;
-  --chip-fg: #d2d8e2;
-  --danmaku-bar-bg: #13161b;
-  --card-hover-border: #4d5563;
-  --toolbar-bg: rgba(21, 24, 29, .94);
-  --shadow-sticky: 0 6px 16px -10px rgba(0, 0, 0, .74);
-  --cover-sys-a: #151d30;
-  --cover-sys-b: #241830;
-  --cover-be-a: #0f2120;
-  --cover-be-b: #19261e;
-  --cover-ai-a: #1c1330;
-  --cover-ai-b: #2c1326;
-  --cover-iv-a: #261614;
-  --cover-iv-b: #1f1626;
-  --cover-algo-a: #0f1b2d;
-  --cover-algo-b: #122633;
-  --cover-fe-a: #221322;
-  --cover-fe-b: #141b2e;
-  --cover-card-glass: rgba(13, 15, 18, .58);
-  --danmu-white: #f8fafc;
-  --danmu-pink: #ff7ab8;
-  --danmu-amber: #fcd34d;
-  --danmu-emerald: #6ee7b7;
-  --danmu-stage-scrim: rgba(7, 9, 12, .34);
-  --danmu-pill-bg: rgba(13, 15, 18, .76);
-  --immersive-bg: #0b0d11;
-  --immersive-glass: rgba(245, 247, 250, .10);
-  --immersive-glass-hover: rgba(245, 247, 250, .19);
-  --immersive-border: rgba(245, 247, 250, .14);
-  --diff-add-bg: #13281b;
-  --diff-add-border: #255236;
-  --diff-add-fg: #a7f3c0;
+  --chip-bg: #23262e;
+  --chip-fg: #c9cdd4;
+  --danmaku-bar-bg: #17191e;
+  --card-hover-border: #434a58;
+  --toolbar-bg: rgba(23, 25, 30, .92);
+  --shadow-sticky: 0 4px 16px rgba(0, 0, 0, .45);
+  --cover-card-glass: rgba(11, 13, 17, .58);
+  --diff-add-bg: #11291d;
+  --diff-add-border: #1e4d36;
+  --diff-add-fg: #a7f3d0;
   --diff-rem-bg: #36181c;
   --diff-rem-border: #662a33;
   --diff-rem-fg: #fecaca;
   --diff-neutral-bg: #181c23;
-  --kbd-bg: #1e222a;
-  --kbd-border: #3f4653;
-  --kbd-fg: #e0e4ec;
+  --kbd-bg: #222630;
+  --kbd-border: #3a404d;
+  --kbd-fg: #dcdfe4;
   --kbd-shadow: 0 1px 0 #090b0e;
 }
 
-/* 布局令牌窄屏档位 */
-@media (max-width: 1360px) { :root { --detail-side-w: 340px; } }
-@media (max-width: 1100px) { :root { --detail-side-w: 300px; --detail-gap: 16px; } }
-@media (max-width: 600px) { :root { --page-gutter: 12px; --detail-gap: 12px; } }
+@media (max-width: 1360px) { :root { --detail-side-w: 350px; } }
+@media (max-width: 1100px) { :root { --detail-side-w: 310px; --detail-gap: 16px; } }
+@media (max-width: 600px) { :root { --page-gutter: 14px; --detail-gap: 12px; } }

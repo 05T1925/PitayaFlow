@@ -15,7 +15,7 @@ function mount() { document.body.innerHTML = '<div id="app-root"></div>'; app = 
 function cards() { return [...document.querySelectorAll('.media-list .video-card')]; }
 
 beforeEach(() => {
-  window.history.replaceState({}, '', '/library');
+  window.history.replaceState({}, '', '/workbench');
   sessionStorage.clear();
   localStorage.clear();
   sessionStorage.setItem('pf_token', 'synthetic-test-session');

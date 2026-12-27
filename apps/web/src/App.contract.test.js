@@ -3,7 +3,7 @@ import {createApp,nextTick} from 'vue';
 import App from './App.vue';
 
 const media={media_id:'11111111-1111-4111-8111-111111111111',filename:'fixture.wav',kind:'WAV',size_bytes:32044,duration_ms:2000};
-const sessionPath=`/sessions/${media.media_id}`;
+const sessionPath=`/workbench/${media.media_id}`;
 let app,inventory,transcript,report,transcriptStatus,deferredMedia;
 function response(body,status=200){return {ok:status>=200&&status<300,status,json:async()=>structuredClone(body),text:async()=>JSON.stringify(body)};}
 async function settle(){for(let i=0;i<14;i++){await Promise.resolve();await nextTick();}await new Promise(resolve=>setTimeout(resolve,0));}
@@ -12,7 +12,7 @@ function mountApp(){document.body.innerHTML='<div id="test-app"></div>';app=crea
 function keydown(init){window.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,cancelable:true,...init}));}
 
 beforeEach(()=>{
-  window.history.replaceState({},'','/');
+  window.history.replaceState({},'','/workbench');
   sessionStorage.clear();sessionStorage.setItem('pf_token','synthetic-test-session');
   inventory=[media];transcriptStatus=200;deferredMedia=null;
   transcript={source_id:'source-fixture',media_id:media.media_id,revision:1,current_revision:1,source_sha256:'a'.repeat(64),
@@ -45,7 +45,7 @@ beforeEach(()=>{
 });
 afterEach(()=>{if(app){app.unmount();app=null;}window.history.replaceState({},'','/');vi.restoreAllMocks();vi.unstubAllGlobals();});
 
-test('deep link /sessions/:mediaId restores the session, and a fresh mount restores it again',async()=>{
+test('deep link /workbench/:mediaId restores the session, and a fresh mount restores it again',async()=>{
   window.history.replaceState({},'',sessionPath);
   mountApp();await settle();await waitFor('.media-card.active');
   expect(document.querySelector('.media-card.active').textContent).toContain('fixture.wav');
@@ -66,7 +66,7 @@ test('skeleton shows while media loads and the empty state explains the next ste
   mountApp();
   for(let i=0;i<40&&!document.querySelector('.skeleton-panel');i++)await settle();
   expect(document.querySelector('.skeleton-panel')).not.toBeNull();
-  expect(document.body.textContent).toContain('正在载入媒体库');
+  expect(document.body.textContent).toContain('正在载入工作台场次');
   for(let i=0;i<20&&typeof deferredMedia!=='function';i++)await settle();
   deferredMedia();await settle();
   expect(document.querySelector('.skeleton-panel')).toBeNull();
@@ -79,7 +79,7 @@ test('403 transcript renders the independent no-permission state with next actio
   const panel=document.querySelector('.state-denied');
   expect(panel.textContent).toContain('没有访问权限');
   expect(panel.textContent).toContain('重新登录');
-  expect(panel.textContent).toContain('返回媒体库');
+  expect(panel.textContent).toContain('返回工作台');
 });
 
 test('keyboard flow: Space toggles playback, Alt+ArrowDown jumps to the next question, Ctrl+S saves',async()=>{

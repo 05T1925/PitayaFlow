@@ -1,5 +1,6 @@
 const tokens=new Map();
 const mediaPath=/^\/api\/v1\/(?:media\/[^/]+\/(?:play|download)|videos\/[^/]+\/(?:play|cover))$/;
+const publicCoverPath=/^\/api\/v1\/videos\/[^/]+\/cover$/;
 const ownClient=client=>client?.id&&new URL(client.url).origin===self.location.origin;
 
 self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
@@ -36,7 +37,10 @@ self.addEventListener('fetch',event=>{
   if(url.origin!==self.location.origin||!mediaPath.test(url.pathname)||event.request.method!=='GET')return;
   event.respondWith((async()=>{
     const token=await tokenFor(event.clientId);
-    if(!token)return new Response('login required',{status:401});
+    if(!token){
+      if(publicCoverPath.test(url.pathname))return fetch(event.request);
+      return new Response('login required',{status:401});
+    }
     const headers=new Headers(event.request.headers);
     headers.set('Authorization',`Bearer ${token}`);
     // crossorigin="anonymous" puts native media fetches in CORS mode.

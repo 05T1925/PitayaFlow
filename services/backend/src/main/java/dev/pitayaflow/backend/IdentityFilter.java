@@ -19,8 +19,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Component
 final class IdentityFilter extends OncePerRequestFilter {
     private static final Set<String> SPA_EXACT_ROUTES = Set.of(
-            "/login", "/library", "/videos", "/community", "/workbench", "/creator/watch", "/traces");
-    private static final Pattern SPA_DEEP_ROUTE = Pattern.compile("^/(sessions|runs)/[^./]+$");
+            "/login", "/videos", "/community", "/workbench", "/creator");
+    private static final Pattern SPA_DEEP_ROUTE = Pattern.compile("^/(workbench|space|runs)/[^./]+$");
     private static final Pattern PUBLIC_COMMUNITY_GET = Pattern.compile(
             "^/api/v1/(?:community/(?:channels|feed|users/[^/]+/space|videos/[^/]+/comments|videos/[^/]+/danmu/stream)|videos/[^/]+/cover)$");
 

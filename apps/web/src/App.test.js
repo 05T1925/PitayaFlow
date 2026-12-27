@@ -11,6 +11,7 @@ function mountApp(){document.body.innerHTML='<div id="test-app"></div>';app=crea
 function button(text){const found=[...document.querySelectorAll('button')].find(item=>item.textContent.trim()===text);if(!found)throw new Error(`button missing: ${text}`);return found;}
 async function change(element,value){element.value=value;element.dispatchEvent(new Event('input',{bubbles:true}));element.dispatchEvent(new Event('change',{bubbles:true}));await settle();}
 beforeEach(()=>{
+  window.history.replaceState({},'','/workbench');
   sessionStorage.clear();inventory=[];ready=false;revision=1;keepJobRunning=false;unconfiguredAsr=false;
   transcript={source_id:'source-fixture',media_id:media.media_id,revision:1,current_revision:1,source_sha256:'a'.repeat(64),
     speaker_revision:0,origin:'MACHINE',provider:'deepgram-fixture',model:'nova-3',segments:[
@@ -44,7 +45,7 @@ beforeEach(()=>{
   vi.spyOn(HTMLMediaElement.prototype,'pause').mockImplementation(()=>{});
   vi.spyOn(HTMLMediaElement.prototype,'load').mockImplementation(()=>{});
 });
-afterEach(()=>{if(app){app.unmount();app=null;}vi.restoreAllMocks();vi.unstubAllGlobals();});
+afterEach(()=>{if(app){app.unmount();app=null;}window.history.replaceState({},'','/');vi.restoreAllMocks();vi.unstubAllGlobals();});
 test('login, upload, fixture transcript, seek, correct and refresh',async()=>{
   mountApp();await settle();
   await change(document.querySelector('input[autocomplete="username"]'),'synthetic_user');
@@ -60,7 +61,7 @@ test('login, upload, fixture transcript, seek, correct and refresh',async()=>{
   await change(document.querySelector('select[aria-label="角色"]'),'ME');await change(document.querySelector('textarea'),'Corrected synthetic text');
   button('保存为新修订').click();await settle();
   expect(document.body.textContent).toContain('版本 2');expect(transcript.segments[0].text).toBe('Corrected synthetic text');
-  app.unmount();app=null;mountApp();await settle();
+  app.unmount();app=null;window.history.replaceState({},'','/workbench');mountApp();await settle();
   document.querySelector('.media-list button').click();await settle();
   expect(document.body.textContent).toContain('版本 2');expect(document.querySelector('textarea').value).toBe('Corrected synthetic text');
 });

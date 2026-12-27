@@ -59,7 +59,7 @@ test('public video range requests receive only the issuing viewer token',async()
   expect(current.requests[0].headers.get('Range')).toBe('bytes=100-199');
 });
 
-test('cover requests use the same tab-scoped token and fail closed without one',async()=>{
+test('cover requests use the tab-scoped token when signed in and allow anonymous public cover passthrough',async()=>{
   // The previous test rewires tab-a's handshake to return a token; restore the empty reply.
   clients.get('tab-a').postMessage=(_message,ports)=>ports[0].postMessage({token:''});
   const current=worker();current.message('tab-a','owner-a');current.message('tab-b','owner-b');
@@ -68,7 +68,12 @@ test('cover requests use the same tab-scoped token and fail closed without one',
   const authorisation=current.requests.at(-1).headers.get('Authorization');
   expect(authorisation).toBe('Bearer owner-b');
   current.message('tab-a','');
-  expect((await current.request('tab-a','/api/v1/videos/a/cover?sourceVersion=1')).status).toBe(401);
+  // Anonymous cover passthrough sends no Authorization header (backend verifies PUBLISHED status).
+  const anonCover=await current.request('tab-a','/api/v1/videos/a/cover?sourceVersion=1');
+  expect(anonCover.status).toBe(404);
+  expect(current.requests.at(-1).headers.get('Authorization')).toBeNull();
+  // Private media playback still strictly fails closed without a token.
+  expect((await current.play('tab-a','a')).status).toBe(401);
   // Non-media paths are never intercepted: the worker must not fetch them on its own.
   const before=current.requests.length;
   await current.request('tab-a','/api/v1/videos/a/segments?sourceVersion=1');

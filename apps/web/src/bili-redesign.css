@@ -1,0 +1,826 @@
+/* ==========================================================================
+   PitayaFlow · S9 Bilibili-Inspired Modern Video & Study UI Layer
+   严格消费 ui/tokens.css 语义变量：纯白卡片 + 浅雾灰画布 + 珊瑚粉(#FB7299) & 晴空蓝(#00AEEC)
+   ========================================================================== */
+
+/* ---------- 1. 顶部吸顶三区导航栏（64px 现代毛玻璃） ---------- */
+.shell {
+  max-width: 1480px;
+  padding-top: 0;
+}
+
+.topbar.bili-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: auto minmax(220px, 460px) auto;
+  align-items: center;
+  gap: 20px;
+  min-height: var(--header-h);
+  margin: 0 calc(var(--page-gutter) * -1) 20px;
+  padding: 0 var(--page-gutter);
+  background: var(--toolbar-bg);
+  backdrop-filter: saturate(180%) blur(14px);
+  -webkit-backdrop-filter: saturate(180%) blur(14px);
+  border-bottom: 1px solid var(--border-1);
+  box-shadow: var(--shadow-sticky);
+}
+
+.bili-header__left {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-width: 0;
+}
+
+.bili-logo-mark {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: linear-gradient(135deg, var(--brand-500), var(--accent-sky));
+  color: var(--text-on-brand);
+  box-shadow: var(--shadow-brand-sm);
+  flex-shrink: 0;
+}
+
+.bili-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bili-nav .nav-link {
+  position: relative;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: var(--radius-8);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-body);
+  background: transparent;
+}
+
+.bili-nav .nav-link:hover {
+  color: var(--accent-sky);
+  background: var(--surface-2);
+}
+
+.bili-nav .nav-link.active {
+  color: var(--brand-500);
+  background: transparent;
+}
+
+.bili-nav .nav-link.active::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 2px;
+  height: 2.5px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-500);
+}
+
+/* 居中胶囊全局搜索框 */
+.bili-search-bar {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 40px;
+  padding: 0 6px 0 16px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  transition: background var(--dur-120) var(--ease-out), border-color var(--dur-120) var(--ease-out), box-shadow var(--dur-120) var(--ease-out);
+}
+
+.bili-search-bar:focus-within {
+  background: var(--surface-1);
+  border-color: var(--accent-sky);
+  box-shadow: 0 0 0 3px var(--ring-brand);
+}
+
+.bili-search-bar input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 13.5px;
+  color: var(--text-strong);
+  box-shadow: none;
+}
+
+.bili-search-bar input:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.bili-search-bar__btn {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-muted);
+  transition: background var(--dur-120), color var(--dur-120);
+}
+
+.bili-search-bar__btn:hover {
+  background: var(--surface-3);
+  color: var(--accent-sky);
+}
+
+/* 右侧紧凑功能组 */
+.bili-header__right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.bili-account-wrap {
+  position: relative;
+}
+
+.bili-avatar-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2px solid var(--brand-200);
+  background: linear-gradient(135deg, var(--brand-500), var(--accent-sky));
+  color: var(--text-on-brand);
+  font-size: 14px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  transition: transform var(--dur-120) var(--ease-out), box-shadow var(--dur-120);
+}
+
+.bili-avatar-btn:hover {
+  transform: scale(1.05);
+  box-shadow: var(--shadow-brand-sm);
+}
+
+.bili-login-pill {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--accent-sky);
+  background: var(--accent-sky-soft);
+  color: var(--accent-sky-fg);
+  font-size: 13px;
+  font-weight: 650;
+  transition: all var(--dur-120);
+}
+
+.bili-login-pill:hover {
+  background: var(--accent-sky);
+  color: var(--text-on-brand);
+}
+
+.bili-upload-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--radius-8);
+  background: var(--brand-500);
+  color: var(--text-on-brand);
+  font-size: 13.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  box-shadow: var(--shadow-brand-sm);
+  transition: background var(--dur-120), transform var(--dur-120), box-shadow var(--dur-120);
+}
+
+.bili-upload-cta:hover {
+  background: var(--brand-400);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-brand-md);
+}
+
+.bili-account-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 60;
+  width: 224px;
+  padding: 8px;
+  border-radius: var(--radius-12);
+  border: 1px solid var(--border-1);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-overlay);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bili-account-menu__head {
+  padding: 8px 10px 10px;
+  border-bottom: 1px solid var(--border-1);
+  margin-bottom: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bili-account-menu__head strong {
+  font-size: 14px;
+  color: var(--text-strong);
+}
+
+.bili-account-menu__head small {
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+.bili-account-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: var(--radius-8);
+  background: transparent;
+  color: var(--text-body);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  transition: background var(--dur-120), color var(--dur-120);
+}
+
+.bili-account-menu__item:hover {
+  background: var(--surface-2);
+  color: var(--accent-sky);
+}
+
+.bili-account-menu__item.is-danger:hover {
+  background: var(--danger-100);
+  color: var(--danger-600);
+}
+
+.bili-account-menu__sep {
+  border: 0;
+  border-top: 1px solid var(--border-1);
+  margin: 4px 0;
+}
+
+/* ---------- 2. 发现广场：B站式分区条 + 精选主视觉 + 4列清透视频卡片 ---------- */
+.bili-channel-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 16px;
+  margin-bottom: 18px;
+  border-radius: var(--radius-12);
+  border: 1px solid var(--border-1);
+  background: var(--surface-1);
+  flex-wrap: wrap;
+}
+
+.bili-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.bili-inline-search .search-field input {
+  height: 34px;
+  min-width: 160px;
+}
+
+.pf-chip-btn {
+  border-radius: var(--radius-8);
+  background: var(--surface-2);
+  border-color: transparent;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.pf-chip-btn:hover {
+  background: var(--surface-3);
+  border-color: transparent;
+  color: var(--text-strong);
+}
+
+.pf-chip-btn.is-active {
+  background: var(--brand-50);
+  border-color: var(--brand-200);
+  color: var(--brand-600);
+}
+
+/* 4 列高密度清透网格（桌面 4 列 / 中屏 3 列 / 平板 2 列 / 移动 1 列） */
+.pf-community-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 18px !important;
+}
+
+.pf-comm-card {
+  border-radius: var(--radius-12) !important;
+  border: 1px solid var(--border-1) !important;
+  background: var(--surface-1) !important;
+  overflow: hidden;
+  transition: transform var(--dur-200) var(--ease-out), box-shadow var(--dur-200) var(--ease-out), border-color var(--dur-200) !important;
+}
+
+.pf-comm-card:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-hover) !important;
+  border-color: var(--accent-sky-border) !important;
+}
+
+.pf-comm-card__title {
+  color: var(--text-strong);
+  font-weight: 650;
+  line-height: 1.42;
+  transition: color var(--dur-120);
+}
+
+.pf-comm-card:hover .pf-comm-card__title {
+  color: var(--accent-sky);
+}
+
+.bili-up-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  height: 16px;
+  border-radius: 3px;
+  border: 1px solid var(--text-faint);
+  color: var(--text-faint);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+
+.bili-author-link {
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  border-radius: var(--radius-4);
+  cursor: pointer;
+  color: var(--text-muted);
+  transition: color var(--dur-120), background var(--dur-120);
+}
+
+.bili-author-link:hover {
+  color: var(--accent-sky);
+  background: var(--accent-sky-soft);
+}
+
+.bili-author-link:hover .bili-up-tag {
+  border-color: var(--accent-sky);
+  color: var(--accent-sky);
+}
+
+/* Hero Banner 升级为现代视频平台宽幅焦点视觉 */
+.pf-hero-banner {
+  border-radius: var(--radius-16) !important;
+  overflow: hidden;
+  box-shadow: var(--shadow-card);
+  margin-bottom: 22px !important;
+}
+
+/* ---------- 3. UP主个人空间 (/space/:userId) ---------- */
+.bili-space {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.bili-space__banner {
+  position: relative;
+  padding: 24px 28px;
+  border-radius: var(--radius-16);
+  background: linear-gradient(120deg, #162447 0%, #1f3c68 55%, #321d47 100%);
+  color: #ffffff;
+  overflow: hidden;
+}
+
+.bili-space__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 18px;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, .24);
+  background: rgba(255, 255, 255, .10);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.bili-space__back .icon {
+  transform: rotate(180deg);
+}
+
+.bili-space__profile {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.bili-space__avatar {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, .8);
+  background: linear-gradient(135deg, var(--brand-500), var(--accent-sky));
+  display: grid;
+  place-items: center;
+  font-size: 26px;
+  font-weight: 800;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.bili-space__identity {
+  flex: 1;
+  min-width: 220px;
+}
+
+.bili-space__name-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.bili-space__name-row h1 {
+  font-size: 22px;
+  font-weight: 750;
+  color: #ffffff;
+}
+
+.bili-space__name-row .bili-up-tag {
+  border-color: var(--brand-400);
+  color: var(--brand-100);
+  background: rgba(251, 114, 153, .22);
+}
+
+.bili-space__bio {
+  margin-top: 6px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, .82);
+}
+
+.bili-space__stats {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  flex-wrap: wrap;
+}
+
+.bili-space__stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.bili-space__stat strong {
+  font-size: 18px;
+  color: #ffffff;
+}
+
+.bili-space__stat span {
+  font-size: 12px;
+  color: rgba(255, 255, 255, .74);
+}
+
+.bili-btn-following {
+  background: rgba(255, 255, 255, .16) !important;
+  color: #ffffff !important;
+  border-color: rgba(255, 255, 255, .3) !important;
+}
+
+.bili-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.bili-section-head h2 {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.bili-video-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.bili-card {
+  border-radius: var(--radius-12);
+  border: 1px solid var(--border-1);
+  background: var(--surface-1);
+  overflow: hidden;
+  cursor: pointer;
+  transition: transform var(--dur-200) var(--ease-out), box-shadow var(--dur-200), border-color var(--dur-200);
+}
+
+.bili-card:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-hover);
+  border-color: var(--accent-sky-border);
+}
+
+.bili-card__cover {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  background: linear-gradient(135deg, var(--cover-sys-a), var(--cover-sys-b));
+  overflow: hidden;
+}
+
+.bili-card__cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.bili-card__cover-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: rgba(255, 255, 255, .86);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.bili-card__overlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 20px 10px 8px;
+  background: linear-gradient(to top, rgba(0, 0, 0, .74), transparent);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #ffffff;
+  font-size: 11.5px;
+}
+
+.bili-card__stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bili-card__dur {
+  margin-left: auto;
+  font-weight: 600;
+}
+
+.bili-card__info {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bili-card__title {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text-strong);
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.bili-card:hover .bili-card__title {
+  color: var(--accent-sky);
+}
+
+.bili-card__meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.bili-channel-pill {
+  padding: 2px 7px;
+  border-radius: var(--radius-4);
+  background: var(--accent-sky-soft);
+  color: var(--accent-sky-fg);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* ---------- 4. 创作中心 (/creator) 左栏导航 + 内容区 ---------- */
+.bili-studio {
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.bili-studio__rail {
+  position: sticky;
+  top: calc(var(--header-h) + 16px);
+  padding: 16px;
+  border-radius: var(--radius-12);
+  border: 1px solid var(--border-1);
+  background: var(--surface-1);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bili-studio__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-1);
+}
+
+.bili-studio__badge {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-8);
+  background: var(--brand-50);
+  color: var(--brand-500);
+  display: grid;
+  place-items: center;
+}
+
+.bili-studio__brand strong {
+  display: block;
+  font-size: 14.5px;
+  color: var(--text-strong);
+}
+
+.bili-studio__brand small {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.bili-studio__nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bili-studio__tab {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--radius-8);
+  background: transparent;
+  color: var(--text-body);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: left;
+  transition: background var(--dur-120), color var(--dur-120);
+}
+
+.bili-studio__tab:hover {
+  background: var(--surface-2);
+  color: var(--accent-sky);
+}
+
+.bili-studio__tab.is-active {
+  background: var(--brand-50);
+  color: var(--brand-600);
+}
+
+.bili-studio__tip {
+  font-size: 12px;
+  line-height: 1.55;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-1);
+}
+
+.bili-studio__main {
+  min-width: 0;
+}
+
+.bili-manage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bili-manage-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 18px;
+  border-radius: var(--radius-12);
+  border: 1px solid var(--border-1);
+  background: var(--surface-1);
+  flex-wrap: wrap;
+}
+
+.bili-manage-row__info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.bili-manage-row__title {
+  font-size: 14.5px;
+  color: var(--text-strong);
+  cursor: pointer;
+}
+
+.bili-manage-row__title:hover {
+  color: var(--accent-sky);
+}
+
+.bili-manage-row__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.bili-manage-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.bili-manage-select select {
+  width: auto;
+  min-width: 124px;
+  padding: 6px 10px;
+  border-radius: var(--radius-8);
+}
+
+/* ---------- 5. 响应式断点 ---------- */
+@media (max-width: 1280px) {
+  .pf-community-grid,
+  .bili-video-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 960px) {
+  .topbar.bili-header {
+    grid-template-columns: auto 1fr auto;
+    gap: 10px;
+  }
+  .bili-studio {
+    grid-template-columns: 1fr;
+  }
+  .bili-studio__rail {
+    position: static;
+  }
+  .bili-studio__nav {
+    flex-direction: row;
+    overflow-x: auto;
+  }
+  .pf-community-grid,
+  .bili-video-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .bili-search-bar {
+    display: none;
+  }
+  .bili-upload-cta span {
+    display: none;
+  }
+  .pf-community-grid,
+  .bili-video-grid {
+    grid-template-columns: 1fr !important;
+  }
+}

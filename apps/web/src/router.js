@@ -1,22 +1,29 @@
 /*
- * 轻量 history 路由：支持深链、刷新恢复、前进后退与 ?demo 免登录体验模式。
- * 既有 5 条深链路径与返回结构严格保持不变：
- *   /login            登录
- *   /library          媒体库
- *   /videos           公开视频学习
- *   /sessions/:mediaId 单场复盘
- *   /runs/:attemptId   只读运行追踪
- * 新增 4 条一级工作台路由：
- *   /community        学习社区广场
- *   /workbench        左右双栏联动工作台
- *   /creator/watch    创作者评论值守门户与工作台
- *   /traces           Trace Studio 可视化诊断台
+ * 轻量 history 路由（S9 统一收束版）：
+ *   / | /community           发现广场（B站式公开课程与面试复盘广场）
+ *   /workbench               统一工作台（私有场次库 + 音视频回听转写 + 逐题双轨复盘 + 双栏精读）
+ *   /workbench/:mediaId      单场私有面试工作台深链（彻底整合，不再保留冗余 /sessions 壳）
+ *   /videos                  公开课程与间隔复习学习卡
+ *   /creator                 创作中心（评论值守 / 投稿与频道管理 / Trace 运行观测）
+ *   /space/:userId           UP主个人空间
+ *   /runs/:attemptId         只读运行追踪
+ *   /login                   登录 / 注册
  */
 import {ref} from 'vue';
 
-const SESSION_PATTERN = /^\/sessions\/([A-Za-z0-9_-]{1,64})$/;
+const WORKBENCH_MEDIA_PATTERN = /^\/workbench\/([A-Za-z0-9_-]{1,64})$/;
+const SPACE_PATTERN = /^\/space\/([0-9]{1,20})$/;
 const RUN_PATTERN = /^\/runs\/([A-Za-z0-9_-]{1,64})$/;
 const BASE_PREFIX = String(import.meta?.env?.BASE_URL || '/').replace(/\/+$/, '');
+const STATIC_DEMO_BUILD = String(import.meta?.env?.VITE_STATIC_DEMO || '') === '1';
+
+export function getBasePrefix() {
+  return BASE_PREFIX;
+}
+
+export function isStaticDemoBuild() {
+  return STATIC_DEMO_BUILD;
+}
 
 function stripBasePrefix(pathname) {
   const clean = String(pathname || '/').split('?')[0].split('#')[0];
@@ -26,14 +33,17 @@ function stripBasePrefix(pathname) {
   return clean;
 }
 
-/** 判断 URL 查询串是否开启免登录交互体验（?demo / ?demo=1 / ?demo=true）。 */
+/** 判断 URL 查询串是否开启免登录交互体验（?demo / ?demo=1 / ?demo=true，或静态演示构建默认开启）。 */
 export function isDemoSearch(search) {
   const raw = typeof search === 'string' ? search : String(globalThis.location?.search || '');
-  if (!raw) return false;
-  const params = new URLSearchParams(raw.startsWith('?') ? raw.slice(1) : raw);
-  if (!params.has('demo')) return false;
-  const value = String(params.get('demo') ?? '').trim().toLowerCase();
-  return value === '' || value === '1' || value === 'true';
+  if (raw) {
+    const params = new URLSearchParams(raw.startsWith('?') ? raw.slice(1) : raw);
+    if (params.has('demo')) {
+      const value = String(params.get('demo') ?? '').trim().toLowerCase();
+      return value === '' || value === '1' || value === 'true';
+    }
+  }
+  return STATIC_DEMO_BUILD;
 }
 
 /** 构造携带或移除 demo 查询参数的相对 URL。 */
@@ -52,47 +62,48 @@ export function buildPathWithDemo(path, demoEnabled, currentSearch = '') {
 export function parseRoute(pathname) {
   const clean = stripBasePrefix(pathname);
   const path = clean.replace(/\/+$/, '') || '/';
+  if (path === '/' || path === '/community') return { name: 'community', params: {} };
   if (path === '/login') return { name: 'login', params: {} };
-  if (path === '/library') return { name: 'library', params: {} };
   if (path === '/videos') return { name: 'videos', params: {} };
-  if (path === '/community') return { name: 'community', params: {} };
   if (path === '/workbench') return { name: 'workbench', params: {} };
-  if (path === '/creator/watch') return { name: 'creator-watch', params: {} };
-  if (path === '/traces') return { name: 'traces', params: {} };
-  const matched = path.match(SESSION_PATTERN);
-  if (matched) return { name: 'session', params: { mediaId: matched[1] } };
+  if (path === '/creator') return { name: 'creator', params: {} };
+  const wbMedia = path.match(WORKBENCH_MEDIA_PATTERN);
+  if (wbMedia) return { name: 'workbench', params: { mediaId: wbMedia[1] } };
+  const space = path.match(SPACE_PATTERN);
+  if (space) return { name: 'space', params: { userId: space[1] } };
   const run = path.match(RUN_PATTERN);
   if (run) return { name: 'run', params: { attemptId: run[1] } };
-  return { name: 'library', params: {} };
+  return { name: 'community', params: {} };
 }
 
 export function routePath(route) {
-  if (!route || route.name === 'library') return '/library';
+  if (!route || route.name === 'community') return '/';
   if (route.name === 'login') return '/login';
   if (route.name === 'videos') return '/videos';
-  if (route.name === 'community') return '/community';
-  if (route.name === 'workbench') return '/workbench';
-  if (route.name === 'creator-watch') return '/creator/watch';
-  if (route.name === 'traces') return '/traces';
-  if (route.name === 'session' && route.params?.mediaId) return `/sessions/${encodeURIComponent(route.params.mediaId)}`;
+  if (route.name === 'workbench') {
+    if (route.params?.mediaId) return `/workbench/${encodeURIComponent(route.params.mediaId)}`;
+    return '/workbench';
+  }
+  if (route.name === 'creator') return '/creator';
+  if (route.name === 'space' && route.params?.userId) return `/space/${encodeURIComponent(route.params.userId)}`;
   if (route.name === 'run' && route.params?.attemptId) return `/runs/${encodeURIComponent(route.params.attemptId)}`;
-  return '/library';
+  return '/';
 }
 
 export function parseQuery(search = '') {
-  const raw = String(search || '').replace(/^\?/, '')
-  const result = {}
-  for (const [key, value] of new URLSearchParams(raw)) result[key] = value
-  return result
+  const raw = String(search || '').replace(/^\?/, '');
+  const result = {};
+  for (const [key, value] of new URLSearchParams(raw)) result[key] = value;
+  return result;
 }
 
 function serializeQuery(query) {
-  const params = new URLSearchParams()
+  const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query || {})) {
-    if (value !== undefined && value !== null && String(value) !== '') params.set(key, String(value))
+    if (value !== undefined && value !== null && String(value) !== '') params.set(key, String(value));
   }
-  const text = params.toString()
-  return text ? `?${text}` : ''
+  const text = params.toString();
+  return text ? `?${text}` : '';
 }
 
 export function createRouter(initial) {
@@ -120,7 +131,8 @@ export function createRouter(initial) {
     const nextDemo = typeof options.demo === 'boolean' ? options.demo : demo.value;
     demo.value = nextDemo;
     const basePath = `${BASE_PREFIX}${routePath(next)}`;
-    if (nextDemo) nextQuery.demo = '1'; else delete nextQuery.demo;
+    if (nextDemo && !STATIC_DEMO_BUILD) nextQuery.demo = '1';
+    else if (!nextDemo) delete nextQuery.demo;
     const fullUrl = basePath + serializeQuery(nextQuery);
     const currentUrl = `${globalThis.location?.pathname || ''}${globalThis.location?.search || ''}`;
     if (currentUrl !== fullUrl) {
@@ -134,7 +146,7 @@ export function createRouter(initial) {
 
   function setDemo(enabled, targetRoute = null) {
     const flag = Boolean(enabled);
-    const target = targetRoute || (flag && route.value.name === 'login' ? { name: 'workbench', params: {} } : route.value);
+    const target = targetRoute || (flag && route.value.name === 'login' ? { name: 'community', params: {} } : route.value);
     go(target, { demo: flag, replace: true });
   }
 

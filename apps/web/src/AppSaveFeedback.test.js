@@ -4,7 +4,7 @@ import App from './App.vue';
 
 // PF-UI-05 F1/F2/F3 across the transcript column and the review column. Synthetic data only.
 const media={media_id:'66666666-6666-4666-8666-666666666666',filename:'synthetic.wav',kind:'WAV',size_bytes:32044,duration_ms:9000};
-const sessionPath=`/sessions/${media.media_id}`;
+const sessionPath=`/workbench/${media.media_id}`;
 const RUNNING_SAVE_CONFIRM='正在生成的复盘会因为输入变化而失败，仍然保存吗？';
 let app,transcript,outline,reviews,puts;
 function response(body,status=200){return {ok:status>=200&&status<300,status,json:async()=>structuredClone(body),text:async()=>JSON.stringify(body)};}

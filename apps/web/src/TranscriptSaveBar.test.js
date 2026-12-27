@@ -16,7 +16,7 @@ async function waitFor(selector){for(let i=0;i<60;i++){await settle();if(documen
 function button(text){const found=[...document.querySelectorAll('button')].find(item=>item.textContent.trim()===text);if(!found)throw new Error(`button missing: ${text}`);return found;}
 function cssRule(css,selector){return css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}\\s*\\{([^}]*)\\}`))?.[1]??null;}
 async function openSession(){
-  window.history.replaceState({},'',`/sessions/${media.media_id}`);
+  window.history.replaceState({},'',`/workbench/${media.media_id}`);
   document.body.innerHTML='<div id="test-app"></div>';app=createApp(App);app.mount('#test-app');
   await settle();await waitFor('.jump');await settle();
 }
