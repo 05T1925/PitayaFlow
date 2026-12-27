@@ -1,9 +1,11 @@
 <script setup>
-import {computed, onMounted, ref, watch} from 'vue';
+import {computed, nextTick, onMounted, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
 import MemoryManagerPanel from './MemoryManagerPanel.vue';
 import {formatDateTime, formatStamp} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
+import {parseSseChunk} from '../community/useDanmuStream.js';
+import {getSharedDemoState} from '../demo/demoData.js';
 
 const props = defineProps({
   token: { type: String, default: '' },
@@ -16,16 +18,24 @@ const props = defineProps({
 const emit = defineEmits(['open-trace', 'open-video', 'open-workbench', 'back-home']);
 
 const sessions = ref([]);
+const sessionSearch = ref('');
 const activeSessionId = ref('');
+const renamingSessionId = ref('');
+const renameDraft = ref('');
+const confirmDeleteId = ref('');
 const messages = ref([]);
 const promptText = ref('');
 const sending = ref(false);
+const streamingStage = ref('');
 const loadingSessions = ref(false);
 const errorText = ref('');
 const showMemoryPanel = ref(false);
 const boundVideoId = ref(props.initialVideoId || '');
 const boundMediaId = ref(props.initialMediaId || '');
-const demoVideos = ref([]);
+const availableVideos = ref([]);
+const threadElRef = ref(null);
+const expandedTools = ref(new Set());
+const savedSuggestionKeys = ref(new Set());
 
 const INTENT_LABELS = {
   DANMU_METRICS: '弹幕统计',
@@ -33,7 +43,20 @@ const INTENT_LABELS = {
   FOLLOWUP_REUSE: '复用上轮结论',
   COURSE_QA: '公开课问答',
   INTERVIEW_COACH: '面试复盘教练',
+  SECURITY_BLOCKED: '安全拦截',
+  FAQ_FAST_PATH: '秒回 FAQ',
   GENERAL: '综合问答',
+};
+
+const STAGE_LABELS = {
+  security_guard: '安全护栏校验中…',
+  faq_fast_match: '检索高频秒回知识…',
+  reference_resolve: '解析指代与时间窗口…',
+  intent_route: '识别意图与工具路由…',
+  memory_recall: '按版本守卫召回个人记忆…',
+  tool_exec: '执行课程检索 / 弹幕统计工具…',
+  context_pack: '装配 6 分类受控上下文…',
+  auxiliary_synthesis: '辅助模型流式生成中…',
 };
 
 const STARTER_CHIPS = [
@@ -44,13 +67,50 @@ const STARTER_CHIPS = [
 ];
 
 const activeVideoMeta = computed(() =>
-  demoVideos.value.find(v => v.video_id === boundVideoId.value) || null,
+  availableVideos.value.find(v => v.video_id === boundVideoId.value) || null,
 );
 
-let demoCache = null;
-async function loadDemoPack() {
-  demoCache ||= import('../demo/demoData.js').then(mod => mod.createDemoState());
-  return demoCache;
+const filteredSessions = computed(() => {
+  const q = sessionSearch.value.trim().toLowerCase();
+  if (!q) return sessions.value;
+  return sessions.value.filter(s => String(s.title || '').toLowerCase().includes(q));
+});
+
+function scrollToBottom() {
+  void nextTick(() => {
+    const el = threadElRef.value;
+    if (el) el.scrollTop = el.scrollHeight;
+  });
+}
+
+function splitParagraphs(text) {
+  return String(text || '')
+    .split(/\n+/)
+    .map(line => line.trim())
+    .filter(Boolean);
+}
+
+function toggleToolsFor(msgId) {
+  const next = new Set(expandedTools.value);
+  if (next.has(msgId)) next.delete(msgId);
+  else next.add(msgId);
+  expandedTools.value = next;
+}
+
+async function loadVideoChoices() {
+  if (props.demoMode || !props.token) {
+    availableVideos.value = getSharedDemoState().videos || [];
+    if (!boundVideoId.value && availableVideos.value.length) {
+      boundVideoId.value = availableVideos.value[0].video_id;
+    }
+    return;
+  }
+  try {
+    const res = await apiJson('/community/feed?limit=24', { token: props.token });
+    availableVideos.value = Array.isArray(res?.items) ? res.items : [];
+  } catch {
+    availableVideos.value = [];
+  }
 }
 
 async function initSessions() {
@@ -58,10 +118,10 @@ async function initSessions() {
   errorText.value = '';
   try {
     if (props.demoMode || !props.token) {
-      const pack = await loadDemoPack();
-      demoVideos.value = pack.videos || [];
-      if (!boundVideoId.value && demoVideos.value.length) {
-        boundVideoId.value = demoVideos.value[0].video_id;
+      const pack = getSharedDemoState();
+      availableVideos.value = pack.videos || [];
+      if (!boundVideoId.value && availableVideos.value.length) {
+        boundVideoId.value = availableVideos.value[0].video_id;
       }
       const preset = pack.assistantThreads || [];
       sessions.value = preset.map(t => ({
@@ -74,11 +134,14 @@ async function initSessions() {
         _messages: t.messages || [],
       }));
       if (sessions.value.length && !activeSessionId.value) {
-        selectSession(sessions.value[0].session_id);
+        await selectSession(sessions.value[0].session_id);
       }
       return;
     }
-    const res = await apiJson('/companion/sessions', { token: props.token });
+    const [res] = await Promise.all([
+      apiJson('/companion/sessions', { token: props.token }),
+      loadVideoChoices(),
+    ]);
     sessions.value = Array.isArray(res?.items) ? res.items : [];
     if (sessions.value.length && !activeSessionId.value) {
       await selectSession(sessions.value[0].session_id);
@@ -91,12 +154,16 @@ async function initSessions() {
 }
 
 async function selectSession(sid) {
+  showMemoryPanel.value = false;
+  confirmDeleteId.value = '';
+  renamingSessionId.value = '';
   activeSessionId.value = sid;
   errorText.value = '';
   if (props.demoMode || !props.token) {
     const found = sessions.value.find(s => s.session_id === sid);
     messages.value = found ? [...(found._messages || [])] : [];
     if (found?.video_id) boundVideoId.value = found.video_id;
+    scrollToBottom();
     return;
   }
   try {
@@ -104,18 +171,48 @@ async function selectSession(sid) {
     messages.value = Array.isArray(res?.messages) ? res.messages : [];
     if (res?.video_id) boundVideoId.value = res.video_id;
     if (res?.media_id) boundMediaId.value = res.media_id;
+    scrollToBottom();
   } catch (err) {
     errorText.value = String(err?.message || err);
   }
 }
 
 function startNewSession() {
+  showMemoryPanel.value = false;
+  confirmDeleteId.value = '';
+  renamingSessionId.value = '';
   activeSessionId.value = '';
   messages.value = [];
   errorText.value = '';
 }
 
+function beginRename(sess) {
+  renamingSessionId.value = sess.session_id;
+  renameDraft.value = sess.title || '';
+}
+
+async function commitRename(sess) {
+  const clean = renameDraft.value.trim();
+  renamingSessionId.value = '';
+  if (!clean || clean === sess.title) return;
+  if (props.demoMode || !props.token) {
+    sess.title = clean;
+    return;
+  }
+  try {
+    await apiJson(`/companion/sessions/${encodeURIComponent(sess.session_id)}`, {
+      token: props.token,
+      method: 'PATCH',
+      body: { title: clean },
+    });
+    sess.title = clean;
+  } catch (err) {
+    errorText.value = String(err?.message || err);
+  }
+}
+
 async function removeSession(sid) {
+  confirmDeleteId.value = '';
   if (props.demoMode || !props.token) {
     sessions.value = sessions.value.filter(s => s.session_id !== sid);
     if (activeSessionId.value === sid) startNewSession();
@@ -130,9 +227,95 @@ async function removeSession(sid) {
   }
 }
 
+async function confirmMemorySuggestion(suggestion) {
+  const key = `${suggestion.fact_key || suggestion.content}`;
+  if (savedSuggestionKeys.value.has(key)) return;
+  if (props.demoMode || !props.token) {
+    const shared = getSharedDemoState();
+    shared.memories = [
+      {
+        id: `mem-sug-${Date.now()}`,
+        category: suggestion.category || 'GOAL',
+        fact_key: suggestion.fact_key || `user_note_${Date.now()}`,
+        content: suggestion.content,
+        source_kind: 'USER_CONFIRMED_SUGGESTION',
+        version: 1,
+        status: 'ACTIVE',
+        updated_at: new Date().toISOString(),
+      },
+      ...(shared.memories || []),
+    ];
+    const next = new Set(savedSuggestionKeys.value);
+    next.add(key);
+    savedSuggestionKeys.value = next;
+    return;
+  }
+  try {
+    await apiJson('/memory', {
+      token: props.token,
+      method: 'POST',
+      body: {
+        category: suggestion.category || 'GOAL',
+        fact_key: suggestion.fact_key || null,
+        content: suggestion.content,
+        source_kind: 'USER_MANUAL',
+      },
+    });
+    const next = new Set(savedSuggestionKeys.value);
+    next.add(key);
+    savedSuggestionKeys.value = next;
+  } catch (err) {
+    errorText.value = String(err?.message || err);
+  }
+}
+
+async function sendRealStream(payload, draftMsg) {
+  const response = await fetch('/api/v1/companion/chat/stream', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${props.token}`,
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+    },
+    body: JSON.stringify(payload),
+    cache: 'no-store',
+  });
+  if (!response.ok || !response.body || typeof response.body.getReader !== 'function') {
+    return null;
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let carry = '';
+  let finalResult = null;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    const text = typeof value === 'string' ? value : decoder.decode(value, { stream: true });
+    const parsed = parseSseChunk(text, carry);
+    carry = parsed.remainder;
+    for (const evt of parsed.events) {
+      if (evt.event === 'stage' && evt.data) {
+        const st = String(evt.data.stage || '');
+        streamingStage.value = STAGE_LABELS[st] || evt.data.label || st;
+      } else if (evt.event === 'retrieval' && evt.data) {
+        if (Array.isArray(evt.data.citations)) draftMsg.citations = evt.data.citations;
+      } else if (evt.event === 'delta' && evt.data) {
+        draftMsg.content += String(evt.data.text || '');
+        scrollToBottom();
+      } else if (evt.event === 'done' && evt.data) {
+        finalResult = evt.data;
+      } else if (evt.event === 'error' && evt.data) {
+        throw new Error(evt.data.message || '流式对话中断');
+      }
+    }
+  }
+  return finalResult;
+}
+
 async function sendPrompt(raw = promptText.value) {
   const clean = String(raw || '').trim();
   if (!clean || sending.value) return;
+  showMemoryPanel.value = false;
   errorText.value = '';
   promptText.value = '';
   const userMsg = {
@@ -142,50 +325,73 @@ async function sendPrompt(raw = promptText.value) {
     created_at: new Date().toISOString(),
   };
   messages.value = [...messages.value, userMsg];
+  scrollToBottom();
   sending.value = true;
+  streamingStage.value = STAGE_LABELS.security_guard;
   try {
     if (!props.demoMode && props.token) {
       const history = messages.value.slice(-7, -1).map(m => ({ role: m.role, content: m.content }));
-      const res = await apiJson('/companion/chat', {
-        token: props.token,
-        method: 'POST',
-        body: {
-          message: clean,
-          video_id: boundVideoId.value || null,
-          source_version: boundVideoId.value ? 1 : null,
-          media_id: boundMediaId.value || null,
-          played_ms: 0,
-          history,
-          session_id: activeSessionId.value || null,
-          persist: true,
-        },
-      });
+      const payload = {
+        message: clean,
+        video_id: boundVideoId.value || null,
+        source_version: boundVideoId.value ? Math.max(1, Number(activeVideoMeta.value?.source_version) || 1) : null,
+        media_id: boundMediaId.value || null,
+        played_ms: 0,
+        history,
+        session_id: activeSessionId.value || null,
+        persist: true,
+      };
+      const draftMsg = {
+        id: `a-${Date.now() + 1}`,
+        role: 'assistant',
+        content: '',
+        intent: 'GENERAL',
+        generation_mode: 'STREAMING',
+        retrieval_mode: 'NONE',
+        followup_reused: false,
+        attempt_id: null,
+        citations: [],
+        tool_calls: [],
+        memory_suggestions: [],
+        created_at: new Date().toISOString(),
+      };
+      messages.value = [...messages.value, draftMsg];
+      const reactiveDraft = messages.value[messages.value.length - 1];
+      let res = null;
+      try {
+        res = await sendRealStream(payload, reactiveDraft);
+      } catch {
+        res = null;
+      }
+      if (!res) {
+        res = await apiJson('/companion/chat', { token: props.token, method: 'POST', body: payload });
+      }
       if (res?.session_id && res.session_id !== activeSessionId.value) {
         activeSessionId.value = res.session_id;
         void initSessions();
       }
-      messages.value = [...messages.value, {
-        id: `a-${Date.now() + 1}`,
-        role: 'assistant',
-        content: String(res?.reply || ''),
-        intent: res?.intent || 'GENERAL',
-        generation_mode: res?.generation_mode || 'EVIDENCE_GROUNDED_FALLBACK',
-        retrieval_mode: res?.retrieval_mode || 'NONE',
-        followup_reused: Boolean(res?.followup_reused),
-        attempt_id: res?.attempt_id || null,
-        citations: Array.isArray(res?.citations) ? res.citations : [],
-        tool_calls: Array.isArray(res?.tool_calls) ? res.tool_calls : [],
-        created_at: new Date().toISOString(),
-      }];
+      reactiveDraft.content = String(res?.reply || reactiveDraft.content || '');
+      reactiveDraft.intent = res?.intent || 'GENERAL';
+      reactiveDraft.generation_mode = res?.generation_mode || 'EVIDENCE_GROUNDED_FALLBACK';
+      reactiveDraft.retrieval_mode = res?.retrieval_mode || 'NONE';
+      reactiveDraft.followup_reused = Boolean(res?.followup_reused);
+      reactiveDraft.attempt_id = res?.attempt_id || null;
+      reactiveDraft.citations = Array.isArray(res?.citations) ? res.citations : reactiveDraft.citations;
+      reactiveDraft.tool_calls = Array.isArray(res?.tool_calls) ? res.tool_calls : [];
+      reactiveDraft.memory_suggestions = Array.isArray(res?.memory_suggestions) ? res.memory_suggestions : [];
+      scrollToBottom();
       return;
     }
 
     // Demo deterministic rich replay
-    const pack = await loadDemoPack();
+    const pack = getSharedDemoState();
     const vid = activeVideoMeta.value || pack.videos?.[0];
     const isDanmu = /弹幕|高能|讨论最多|几条/i.test(clean);
     const isMem = /记得|记忆|偏好|目标/i.test(clean);
-    const isReuse = messages.value.length > 2 && /刚才|总结|几条/i.test(clean);
+    const isReuse = messages.value.length > 2 && /刚才|总结|几条/i.test(clean) && !/昨天|前天|近7天/i.test(clean);
+    const memSuggestions = /(?:我(?:正在准备|目标岗位是|想冲刺|偏好)|记住我)/.test(clean)
+      ? [{ category: 'GOAL', fact_key: `goal_${Date.now().toString(36)}`, content: clean.slice(0, 80), requires_user_confirmation: true }]
+      : [];
     let intent = 'COURSE_QA';
     let reply = '';
     let cites = [];
@@ -195,18 +401,20 @@ async function sendPrompt(raw = promptText.value) {
       intent = 'FOLLOWUP_REUSE';
       const prev = [...messages.value].reverse().find(m => m.role === 'assistant');
       reply = `已复用上一轮已核验结论（零重复查询）：${prev ? prev.content.slice(0, 140) : '已确认前序指标与引用。'}`;
+      cites = prev?.citations || [];
       tools = [{ name: 'reuse_verified_turn', status: 'ok', duration_ms: 1, summary: '复用上一轮已校验上下文与引用' }];
     } else if (isMem) {
       intent = 'MEMORY_RECALL';
       const activeMems = (pack.memories || []).filter(m => m.status === 'ACTIVE');
-      reply = `当前生效的个人记忆共 ${activeMems.length} 条：${activeMems.slice(0, 3).map((m, i) => `（${i + 1}）${m.content}`).join('；')}。所有记忆均经宿主版本复核，模型无写/删权限。`;
+      reply = `当前生效的个人记忆共 ${activeMems.length} 条：\n${activeMems.slice(0, 3).map((m, i) => `${i + 1}. ${m.content}`).join('\n')}\n所有记忆均经宿主版本复核，模型无写/删权限。`;
       tools = [{ name: 'recall_personal_memory', status: 'ok', duration_ms: 4, summary: `召回 ${activeMems.length} 条生效记忆` }];
     } else if (isDanmu && vid) {
       intent = 'DANMU_METRICS';
       const dm = vid.danmaku || [];
-      reply = `课程《${vid.title}》当前累计装填弹幕 ${vid.danmu_count || dm.length} 条（演示统计，属于观众观点而非权威知识事实）。讨论最密集的高能区集中在 00:15–00:45 附近，观众集中围绕核心边界与实战压测数据展开追问。`;
+      reply = `课程《${vid.title}》当前累计装填弹幕 ${vid.danmu_count || dm.length} 条（演示统计，属于观众观点而非权威知识事实）。\n讨论最密集的高能区集中在 00:15–00:45 附近，观众集中围绕核心边界与实战压测数据展开追问。`;
       cites = (vid.chapters || []).slice(0, 2).map((ch, idx) => ({
         id: `ch-${idx + 1}`,
+        video_id: vid.video_id,
         start_ms: ch.start_ms || 0,
         text: ch.summary || ch.title,
         source: 'COURSE_SEGMENT',
@@ -219,15 +427,16 @@ async function sendPrompt(raw = promptText.value) {
       intent = /面试|复盘|缺口|口播/i.test(clean) ? 'INTERVIEW_COACH' : 'COURSE_QA';
       attemptId = intent === 'INTERVIEW_COACH'
         ? (pack.traces?.[0]?.attempt_id || 'demo-trace-review-01')
-        : (pack.traces?.[1]?.attempt_id || 'demo-trace-videoqa-02');
+        : (pack.traces?.[3]?.attempt_id || 'demo-trace-videoqa-04');
       const chapters = vid?.chapters || [];
       cites = chapters.slice(0, 2).map((ch, idx) => ({
         id: `seg-${idx + 1}`,
+        video_id: vid?.video_id || boundVideoId.value,
         start_ms: ch.start_ms || 0,
         text: ch.summary || ch.title,
         source: 'COURSE_SEGMENT',
       }));
-      reply = `已围绕「${clean.slice(0, 28)}」检索《${vid?.title || '精选课程'}》并结合你的生效个人记忆整理要点：建议先锚定时间码原文确认完整句边界，再按「问题现象 → 根因定位 → 量化提升」三步口述作答。`;
+      reply = `已围绕「${clean.slice(0, 28)}」检索《${vid?.title || '精选课程'}》并结合你的生效个人记忆整理要点：\n1. 先锚定时间码原文确认完整句边界与量化数字；\n2. 按「问题现象 → 根因定位 → 量化提升」三步口述作答。`;
       tools = [
         { name: 'hybrid_course_retrieve', status: 'ok', duration_ms: 24, summary: `BM25 + RRF 命中 ${cites.length} 条原文片段` },
         { name: 'recall_personal_memory', status: 'ok', duration_ms: 5, summary: '按 owner_id 复核个人学习目标' },
@@ -243,9 +452,11 @@ async function sendPrompt(raw = promptText.value) {
       attempt_id: attemptId,
       citations: cites,
       tool_calls: tools,
+      memory_suggestions: memSuggestions,
       created_at: new Date().toISOString(),
     };
     messages.value = [...messages.value, assistantMsg];
+    scrollToBottom();
 
     if (!activeSessionId.value) {
       const sid = `demo-sess-${Date.now()}`;
@@ -271,6 +482,7 @@ async function sendPrompt(raw = promptText.value) {
     errorText.value = String(err?.message || err);
   } finally {
     sending.value = false;
+    streamingStage.value = '';
   }
 }
 
@@ -296,36 +508,61 @@ onMounted(() => { void initSessions(); });
         </button>
       </div>
 
+      <input
+        v-model="sessionSearch"
+        type="search"
+        class="pf-assistant-session-search"
+        placeholder="搜索历史对话…"
+        aria-label="搜索历史会话"
+        data-assistant-session-search
+      />
+
       <div class="pf-assistant-rail__head">
         <span>最近对话</span>
-        <span class="pf-tabular">{{ sessions.length }}</span>
+        <span class="pf-tabular">{{ filteredSessions.length }}</span>
       </div>
 
-      <p v-if="!sessions.length && !loadingSessions" class="muted pf-assistant-empty-hint">
-        聊过的内容会留在这里，随时回来继续。
+      <p v-if="!filteredSessions.length && !loadingSessions" class="muted pf-assistant-empty-hint">
+        {{ sessionSearch.trim() ? '未找到匹配的历史会话。' : '聊过的内容会留在这里，随时回来继续。' }}
       </p>
 
       <ul v-else class="pf-session-list" data-assistant-sessions>
-        <li v-for="sess in sessions" :key="sess.session_id" class="pf-session-item">
-          <button
-            type="button"
-            class="pf-session-btn"
-            :class="{ 'is-active': activeSessionId === sess.session_id }"
-            :data-assistant-session="sess.session_id"
-            @click="selectSession(sess.session_id)"
-          >
-            <strong>{{ sess.title }}</strong>
-            <small class="pf-tabular">{{ sess.message_count }} 条 · {{ formatDateTime(sess.updated_at).slice(5, 16) }}</small>
-          </button>
-          <button
-            type="button"
-            class="pf-session-del"
-            aria-label="删除此会话"
-            title="删除会话"
-            @click.stop="removeSession(sess.session_id)"
-          >
-            ×
-          </button>
+        <li v-for="sess in filteredSessions" :key="sess.session_id" class="pf-session-item">
+          <form v-if="renamingSessionId === sess.session_id" class="pf-session-rename-form" @submit.prevent="commitRename(sess)">
+            <input v-model="renameDraft" type="text" maxlength="80" aria-label="重命名会话" autofocus @blur="commitRename(sess)" />
+          </form>
+          <template v-else>
+            <button
+              type="button"
+              class="pf-session-btn"
+              :class="{ 'is-active': activeSessionId === sess.session_id && !showMemoryPanel }"
+              :data-assistant-session="sess.session_id"
+              @click="selectSession(sess.session_id)"
+              @dblclick.stop="beginRename(sess)"
+            >
+              <strong>{{ sess.title }}</strong>
+              <small class="pf-tabular">{{ sess.message_count }} 条 · {{ formatDateTime(sess.updated_at).slice(5, 16) }}</small>
+            </button>
+            <button type="button" class="pf-session-act" aria-label="重命名会话" title="重命名" @click.stop="beginRename(sess)">✎</button>
+            <button
+              v-if="confirmDeleteId === sess.session_id"
+              type="button"
+              class="pf-session-del is-confirm"
+              @click.stop="removeSession(sess.session_id)"
+            >
+              确认
+            </button>
+            <button
+              v-else
+              type="button"
+              class="pf-session-del"
+              aria-label="删除此会话"
+              title="删除会话"
+              @click.stop="confirmDeleteId = sess.session_id"
+            >
+              ×
+            </button>
+          </template>
         </li>
       </ul>
 
@@ -364,7 +601,7 @@ onMounted(() => { void initSessions(); });
         </div>
 
         <!-- 多轮对话流 -->
-        <div v-else class="pf-assistant-thread" aria-live="polite" data-assistant-thread>
+        <div v-else ref="threadElRef" class="pf-assistant-thread" aria-live="polite" data-assistant-thread>
           <article
             v-for="msg in messages"
             :key="msg.id"
@@ -377,14 +614,16 @@ onMounted(() => { void initSessions(); });
               <span v-if="msg.followup_reused" class="pf-badge pf-badge--ok">复用已验结果</span>
               <span v-if="msg.role === 'assistant'" class="pf-badge pf-badge--neutral">AI 建议</span>
             </div>
-            <p class="pf-assistant-msg__body">{{ msg.content }}</p>
+            <div class="pf-assistant-msg__body">
+              <p v-for="(para, pIdx) in splitParagraphs(msg.content)" :key="pIdx">{{ para }}</p>
+            </div>
 
             <ul v-if="msg.citations?.length" class="pf-assistant-cites">
               <li v-for="(c, idx) in msg.citations" :key="c.id || idx">
                 <button
                   type="button"
                   class="pf-cite-jump"
-                  @click="emit('open-video', { videoId: boundVideoId, startMs: c.start_ms || 0 })"
+                  @click="emit('open-video', { videoId: c.video_id || boundVideoId, startMs: c.start_ms || 0 })"
                 >
                   <span class="pf-badge pf-badge--accent pf-tabular">{{ formatStamp(c.start_ms || 0) }}</span>
                   <span>「{{ c.text }}」</span>
@@ -392,7 +631,34 @@ onMounted(() => { void initSessions(); });
               </li>
             </ul>
 
+            <!-- 宿主安全记忆建议气泡（模型仅提议，用户显式点击确认才落库） -->
+            <div v-if="msg.memory_suggestions?.length" class="pf-memory-suggestions" data-memory-suggestions>
+              <div v-for="(sug, sIdx) in msg.memory_suggestions" :key="sIdx" class="pf-memory-suggestion-card">
+                <div>
+                  <span class="pf-badge pf-badge--accent">建议记住</span>
+                  <span>{{ sug.content }}</span>
+                </div>
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  :class="savedSuggestionKeys.has(String(sug.fact_key || sug.content)) ? 'btn-ghost' : 'btn-primary'"
+                  :disabled="savedSuggestionKeys.has(String(sug.fact_key || sug.content))"
+                  @click="confirmMemorySuggestion(sug)"
+                >
+                  {{ savedSuggestionKeys.has(String(sug.fact_key || sug.content)) ? '✓ 已存入记忆' : '确认存入个人记忆' }}
+                </button>
+              </div>
+            </div>
+
             <div v-if="msg.role === 'assistant' && (msg.tool_calls?.length || msg.attempt_id)" class="pf-assistant-trace-bar">
+              <button
+                v-if="msg.tool_calls?.length"
+                type="button"
+                class="pf-tool-pill pf-tabular"
+                @click="toggleToolsFor(msg.id)"
+              >
+                ⚙ 工具调用 ({{ msg.tool_calls.length }}) {{ expandedTools.has(msg.id) ? '▴' : '▾' }}
+              </button>
               <span v-for="(tc, idx) in (msg.tool_calls || [])" :key="idx" class="pf-tool-pill pf-tabular">
                 ✓ {{ tc.name }} ({{ tc.duration_ms }}ms)
               </span>
@@ -406,7 +672,16 @@ onMounted(() => { void initSessions(); });
                 查看执行过程 ↗
               </button>
             </div>
+            <ul v-if="expandedTools.has(msg.id) && msg.tool_calls?.length" class="pf-tool-detail-list">
+              <li v-for="(tc, idx) in msg.tool_calls" :key="`td-${idx}`" class="pf-tabular">
+                <strong>{{ tc.name }}</strong> · {{ tc.status }} · {{ tc.duration_ms }}ms — {{ tc.summary }}
+              </li>
+            </ul>
           </article>
+
+          <div v-if="sending && streamingStage" class="pf-assistant-streaming-pill" role="status" data-assistant-stream-stage>
+            <span class="pf-stream-dot"></span>{{ streamingStage }}
+          </div>
         </div>
 
         <p v-if="errorText" class="message alert-error" role="alert">{{ errorText }}</p>
@@ -415,20 +690,23 @@ onMounted(() => { void initSessions(); });
           <textarea
             v-model="promptText"
             rows="2"
-            placeholder="选择示例，或输入「这个视频弹幕有多少条」「面试缺口怎么改」「对比缓存三防」…"
+            placeholder="选择示例，或输入「这个视频弹幕有多少条」「那昨天呢」「面试缺口怎么改」…"
             aria-label="向个人助手提问"
             data-assistant-composer-input
             @keydown.enter.exact.prevent="sendPrompt()"
           ></textarea>
           <div class="pf-assistant-composer__foot">
             <div class="pf-assistant-ctx-meta">
-              <span class="pf-badge pf-badge--neutral">
-                {{ activeVideoMeta ? `上下文：${activeVideoMeta.title.slice(0, 18)}…` : (initialVideoTitle || '全局知识与个人记忆') }}
-              </span>
+              <select v-model="boundVideoId" class="pf-assistant-ctx-select" aria-label="切换绑定课程上下文" data-assistant-context-select>
+                <option value="">全局知识与个人记忆</option>
+                <option v-for="v in availableVideos" :key="v.video_id" :value="v.video_id">
+                  课程：{{ String(v.title || v.video_id).slice(0, 22) }}
+                </option>
+              </select>
               <span class="muted">按 Enter 发送 · 证据锚定零编造</span>
             </div>
             <button type="submit" class="btn btn-primary btn-sm" :disabled="sending || !promptText.trim()" data-assistant-composer-send>
-              <Icon name="send" :size="14" />发送
+              <Icon name="send" :size="14" />{{ sending ? '生成中…' : '发送' }}
             </button>
           </div>
         </form>

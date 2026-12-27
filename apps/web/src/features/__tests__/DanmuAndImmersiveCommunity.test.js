@@ -77,13 +77,13 @@ describe('Grid + Immersive Feed CommunityHub', () => {
     await settle();
     expect(document.querySelector('[data-immersive-feed]')).not.toBeNull();
     expect(document.querySelector('[data-community-grid]')).toBeNull();
-    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('1 / 16');
+    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('1 / 20');
     const firstTitle = document.querySelector('[data-immersive-title]').textContent;
 
     // ArrowDown steps to 2nd course
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
     await settle();
-    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('2 / 16');
+    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('2 / 20');
     const secondTitle = document.querySelector('[data-immersive-title]').textContent;
     expect(secondTitle).not.toBe(firstTitle);
 
@@ -91,12 +91,12 @@ describe('Grid + Immersive Feed CommunityHub', () => {
     const commentInput = document.querySelector('[data-comment-input]');
     commentInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
     await settle();
-    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('2 / 16');
+    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('2 / 20');
 
     // ArrowUp returns to 1st course
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
     await settle();
-    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('1 / 16');
+    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('1 / 20');
     expect(document.querySelector('[data-immersive-title]').textContent).toBe(firstTitle);
 
     // Demo mode never issues real network requests

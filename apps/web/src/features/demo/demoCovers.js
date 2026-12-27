@@ -166,8 +166,14 @@ function motifSvg(motif, accent, glow) {
     <path d="M0 282 Q210 206 420 252 T640 226 L640 360 L0 360 Z" fill="#090d16" opacity="0.56"/>`;
 }
 
-export function makeCourseCover({ palette = 'ocean', motif = 'raft', tag = '硬核精讲' }) {
+export function makeCourseCover({ palette = 'ocean', motif = 'raft', tag = '硬核精讲', subtitle = '' }) {
   const [c1, c2, accent, glow] = COVER_PALETTES[palette] || COVER_PALETTES.ocean;
+  const subClean = String(subtitle || '').trim();
+  const subLabel = subClean.length > 26 ? `${subClean.slice(0, 25)}…` : subClean;
+  const subBadge = subLabel
+    ? `<rect x="24" y="290" width="${Math.min(540, Math.max(120, subLabel.length * 13 + 32))}" height="28" rx="8" fill="#080c14" fill-opacity="0.58" stroke="${glow}" stroke-opacity="0.32"/>
+  <text x="38" y="308" fill="#f3f6fb" font-size="12" font-family="sans-serif" font-weight="600">${escapeXml(subLabel)}</text>`
+    : '';
   return toSvgUri(`
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">
   <defs>
@@ -194,6 +200,7 @@ export function makeCourseCover({ palette = 'ocean', motif = 'raft', tag = '硬�
   <rect width="640" height="360" fill="url(#scrim)"/>
   <rect x="24" y="20" width="${Math.max(88, tag.length * 11 + 26)}" height="28" rx="14" fill="#000000" fill-opacity="0.48" stroke="${glow}" stroke-opacity="0.5"/>
   <text x="38" y="38" fill="#ffffff" font-size="12.5" font-family="sans-serif" font-weight="700">${escapeXml(tag)}</text>
+  ${subBadge}
 </svg>`);
 }
 

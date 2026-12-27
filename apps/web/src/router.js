@@ -1,19 +1,21 @@
 /*
- * 轻量 history 路由（S12 完整工作台版）：
+ * 轻量 history 路由（S13 完整工作台版）：
  *   / | /community           发现广场（双强调影院式全景头图 + 2×2 轮播 + 5 列高密度发现墙）
+ *   /watch/:videoId          公开课程影院精读深链（支持 ?t=秒数 直达与链接分享）
  *   /workbench               统一工作台（私有场次库 + 音视频回听转写 + 逐题双轨复盘 + 双栏影院精读）
  *   /workbench/:mediaId      单场私有面试工作台深链
  *   /videos                  公开课程与间隔复习学习卡
- *   /assistant               个人助手独立全页工作台（多会话持久化 + 弹幕统计 + 个人记忆 + 追踪深链）
- *   /traces                  Trace Studio 可视化诊断台（交互式 DAG + 双 SVG 环图 + 瀑布时间线 + 日志导入）
+ *   /assistant               个人助手独立全页工作台（流式输出 + 多会话持久化 + 弹幕统计 + 个人记忆 + 追踪深链）
+ *   /traces                  Trace Studio 可视化诊断台（交互式 DAG + 同步甘特 + 双 SVG 环图 + 日志导入）
  *   /traces/:attemptId       指定运行追踪深链
- *   /creator                 创作中心（评论值守 / 投稿与频道管理 / Trace 运行观测 / 多管理员 RBAC）
- *   /space/:userId           UP主个人空间
+ *   /creator                 创作中心（数据概览 / 评论值守 / 投稿与频道管理 / Trace 运行观测 / 多管理员 RBAC）
+ *   /space/:userId           UP主个人空间（投稿 / 合集 / 收藏 / 点赞 / 关注 / 个人简介）
  *   /runs/:attemptId         只读运行追踪
  *   /login                   登录 / 注册
  */
 import {ref} from 'vue';
 
+const WATCH_VIDEO_PATTERN = /^\/watch\/([A-Za-z0-9_-]{1,64})$/;
 const WORKBENCH_MEDIA_PATTERN = /^\/workbench\/([A-Za-z0-9_-]{1,64})$/;
 const SPACE_PATTERN = /^\/space\/([0-9]{1,20})$/;
 const RUN_PATTERN = /^\/runs\/([A-Za-z0-9_-]{1,64})$/;
@@ -73,6 +75,8 @@ export function parseRoute(pathname) {
   if (path === '/assistant') return { name: 'assistant', params: {} };
   if (path === '/traces') return { name: 'traces', params: {} };
   if (path === '/creator') return { name: 'creator', params: {} };
+  const watchMatch = path.match(WATCH_VIDEO_PATTERN);
+  if (watchMatch) return { name: 'watch', params: { videoId: watchMatch[1] } };
   const traceMatch = path.match(TRACE_PATTERN);
   if (traceMatch) return { name: 'traces', params: { attemptId: traceMatch[1] } };
   const wbMedia = path.match(WORKBENCH_MEDIA_PATTERN);
@@ -88,6 +92,7 @@ export function routePath(route) {
   if (!route || route.name === 'community') return '/';
   if (route.name === 'login') return '/login';
   if (route.name === 'videos') return '/videos';
+  if (route.name === 'watch' && route.params?.videoId) return `/watch/${encodeURIComponent(route.params.videoId)}`;
   if (route.name === 'workbench') {
     if (route.params?.mediaId) return `/workbench/${encodeURIComponent(route.params.mediaId)}`;
     return '/workbench';

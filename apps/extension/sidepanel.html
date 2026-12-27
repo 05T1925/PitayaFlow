@@ -95,9 +95,17 @@
       <section class="pf-card" data-ext-panel="companion" aria-labelledby="companion-heading">
         <div class="pf-card-head"><h2 id="companion-heading" class="pf-card-title">全站 video 伴随笔记</h2><span id="companion-state" class="pf-pill pf-pill-muted">未读取</span></div>
         <p class="pf-hint">在任意含 HTML5 video 的网页读取当前播放时间，私有记录并回跳时间戳笔记。</p>
-        <div class="pf-row"><button id="companion-refresh-btn" type="button" class="pf-btn pf-btn-subtle">读取当前播放位置</button></div>
-        <textarea id="companion-note-text" class="pf-input" rows="2" placeholder="记录当前时间点的学习笔记"></textarea>
-        <button id="companion-save-btn" type="button" class="pf-btn pf-btn-brand">保存时间戳笔记</button>
+        <div class="pf-row">
+          <button id="companion-refresh-btn" type="button" class="pf-btn pf-btn-subtle">读取当前播放位置</button>
+          <button id="companion-export-btn" type="button" class="pf-btn pf-btn-ghost">导出 Markdown</button>
+        </div>
+        <label class="pf-field pf-mt-2">
+          <span class="pf-label">关联课程（可选，用于一键沉淀学习卡）</span>
+          <select id="companion-course-select" class="pf-input" aria-label="伴随笔记关联课程"><option value="">暂不绑定课程</option></select>
+        </label>
+        <textarea id="companion-note-text" class="pf-input pf-mt-2" rows="2" placeholder="记录当前时间点的学习笔记"></textarea>
+        <button id="companion-save-btn" type="button" class="pf-btn pf-btn-brand pf-mt-2">保存时间戳笔记</button>
+        <div id="companion-empty" class="pf-empty pf-mt-2">暂无当前页面笔记，点击「读取当前播放位置」即可锚定时间戳记录。</div>
         <ul id="companion-list" class="pf-list"></ul>
       </section>
 

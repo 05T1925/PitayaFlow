@@ -220,15 +220,14 @@ describe('No-login ?demo=1 interactive replay in App.vue', () => {
     app = createApp(App);
     app.mount('#demo-app');
     await vi.waitFor(() => {
-      expect(document.querySelector('[data-community-video="demo-video-agent-eval"] .pf-comm-card__title')).not.toBeNull();
+      expect(document.querySelector('[data-hero-pick="demo-video-agent-eval"]')).not.toBeNull();
     });
 
-    // Select the 3rd demo video (AI 工程) and click "在双栏工作台精读"
-    const aiCardTitle = document.querySelector('[data-community-video="demo-video-agent-eval"] .pf-comm-card__title');
-    aiCardTitle.click();
+    // Select the 3rd demo video (AI 工程) in hero carousel and click "立即精读"
+    document.querySelector('[data-hero-pick="demo-video-agent-eval"]').click();
     await settle();
 
-    document.querySelector('[data-open-workbench-btn]').click();
+    document.querySelector('[data-hero-study-btn]').click();
     await vi.waitFor(() => expect(document.querySelector('[data-dual-workbench]')).not.toBeNull());
     expect(document.querySelector('[data-workbench-source-title]').textContent)
       .toContain('生产级 Agent 上下文编排');

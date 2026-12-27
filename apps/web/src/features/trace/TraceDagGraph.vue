@@ -1,6 +1,10 @@
 <script setup>
 import {computed, ref} from 'vue';
 
+const uid = `pf-dag-${Math.random().toString(36).slice(2, 8)}`;
+const arrowId = `${uid}-arrow`;
+const arrowToolId = `${uid}-arrow-tool`;
+
 const props = defineProps({
   nodes: { type: Array, default: () => [] },
   edges: { type: Array, default: () => [] },
@@ -14,13 +18,17 @@ const emit = defineEmits(['select']);
 const layoutMode = ref('sequence'); // 'sequence' | 'hierarchy'
 const zoom = ref(1);
 const panX = ref(0);
+const panY = ref(0);
+const dragging = ref(false);
+const viewportRef = ref(null);
+let dragStart = null;
 
-const NODE_W = 148;
-const NODE_H = 56;
-const GAP_X = 36;
+const NODE_W = 156;
+const NODE_H = 58;
+const GAP_X = 34;
 const ROW_H = 92;
 const PAD_X = 28;
-const PAD_Y = 26;
+const PAD_Y = 24;
 
 const TYPE_LABELS = {
   turn: '运行周期',
@@ -32,11 +40,19 @@ const TYPE_LABELS = {
 function friendlyName(node) {
   const raw = String(node?.name || node?.type || '节点');
   const map = {
+    run_start: '本次运行',
+    run_end: '运行结束',
+    'turn.finish': '运行结束',
+    security_guard: '安全护栏',
+    faq_fast_match: 'FAQ 匹配',
+    reference_resolve: '指代与时间窗',
+    context_pack: '上下文拼装',
     'intent_route:danmu_metrics': '意图路由 · 弹幕统计',
     'intent_route:course_qa': '意图路由 · 课程问答',
     'intent_route:interview_coach': '意图路由 · 面试教练',
     'intent_route:memory_recall': '意图路由 · 记忆召回',
-    'intent_route:followup_reuse': '追问复用判断',
+    'intent_route:followup_reuse': '意图路由 · 追问复用',
+    'intent_route:general': '意图路由 · 综合问答',
     query_danmu_metrics: '查询弹幕指标',
     hybrid_course_retrieve: '混合课程检索',
     search_private_transcript: '私有转写检索',
@@ -46,7 +62,7 @@ function friendlyName(node) {
     deterministic_evidence_compose: '确定性证据拼装',
   };
   if (map[raw]) return map[raw];
-  if (raw.length > 18) return `${raw.slice(0, 17)}…`;
+  if (raw.length > 16) return `${raw.slice(0, 15)}…`;
   return raw;
 }
 
@@ -56,6 +72,14 @@ function formatMs(ms) {
   if (!Number.isFinite(n)) return '—';
   if (n >= 1000) return `${(n / 1000).toFixed(2)} s`;
   return `${Math.round(n)} ms`;
+}
+
+function nodeSubText(node) {
+  if (node.status === 'skipped') return '已跳过 · 未执行';
+  if (node.status === 'blocked') return `⊘ 已拦截 · ${formatMs(node.duration_ms)}`;
+  if (node.status === 'error') return `✕ 异常 · ${formatMs(node.duration_ms)}`;
+  if (node.cache_state === 'hit') return `⚡ 缓存命中 · ${formatMs(node.duration_ms)}`;
+  return `✓ ${formatMs(node.duration_ms)} · ${node.typeLabel}`;
 }
 
 const edgeByTarget = computed(() => {
@@ -74,7 +98,7 @@ const positionedNodes = computed(() => {
     return list.map((node, idx) => ({
       ...node,
       x: PAD_X + idx * (NODE_W + GAP_X),
-      y: PAD_Y + 28,
+      y: PAD_Y + 24,
       label: friendlyName(node),
       typeLabel: TYPE_LABELS[node.type] || node.type || 'span',
       relation: edgeByTarget.value.get(node.node_id)?.relation || 'SEQUENCE',
@@ -92,7 +116,7 @@ const positionedNodes = computed(() => {
     let rowIdx;
     if (isToolBranch && node.parent_id && colById.has(node.parent_id)) {
       const siblingCount = out.filter(n => n.parent_id === node.parent_id && n.rowIdx === 1).length;
-      xCol = colById.get(node.parent_id) + siblingCount * 0.88 + 0.45;
+      xCol = colById.get(node.parent_id) + siblingCount * 0.92 + 0.38;
       rowIdx = 1;
       col = Math.max(col, Math.ceil(xCol) + 1);
     } else {
@@ -125,7 +149,7 @@ const renderedEdges = computed(() => {
   if (list.length < 2) return [];
   const lines = [];
   if (layoutMode.value === 'sequence') {
-    for (let i = 1; i < list.length; i++) {
+    for (let i = 1; i < list.length; i += 1) {
       const a = list[i - 1];
       const b = list[i];
       const x1 = a.x + NODE_W;
@@ -136,6 +160,7 @@ const renderedEdges = computed(() => {
         id: `${a.node_id}->${b.node_id}`,
         d: `M ${x1} ${y1} L ${x2} ${y2}`,
         isTool: b.type === 'tool',
+        isSkipped: b.status === 'skipped',
       });
     }
     return lines;
@@ -156,6 +181,7 @@ const renderedEdges = computed(() => {
         id: `${a.node_id}->${b.node_id}`,
         d: `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`,
         isTool: true,
+        isSkipped: b.status === 'skipped',
       });
     } else {
       const x1 = a.x + NODE_W;
@@ -167,6 +193,7 @@ const renderedEdges = computed(() => {
         id: `${a.node_id}->${b.node_id}`,
         d: `M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`,
         isTool: false,
+        isSkipped: b.status === 'skipped',
       });
     }
   }
@@ -179,13 +206,44 @@ const svgWidth = computed(() => {
   return Math.max(680, Math.ceil(maxX + PAD_X + 20));
 });
 
-const svgHeight = computed(() => (layoutMode.value === 'hierarchy' ? 210 : 140));
+const svgHeight = computed(() => (layoutMode.value === 'hierarchy' ? 214 : 138));
 
-function zoomIn() { zoom.value = Math.min(1.4, Number((zoom.value + 0.15).toFixed(2))); }
-function zoomOut() { zoom.value = Math.max(0.65, Number((zoom.value - 0.15).toFixed(2))); }
-function resetView() { zoom.value = 1; panX.value = 0; }
+function zoomIn() { zoom.value = Math.min(1.5, Number((zoom.value + 0.15).toFixed(2))); }
+function zoomOut() { zoom.value = Math.max(0.55, Number((zoom.value - 0.15).toFixed(2))); }
+function resetView() { zoom.value = 1; panX.value = 0; panY.value = 0; }
+function fitCanvas() {
+  const vw = viewportRef.value?.clientWidth || 720;
+  const targetZoom = Math.max(0.55, Math.min(1.0, Number(((vw - 24) / svgWidth.value).toFixed(2))));
+  zoom.value = targetZoom;
+  panX.value = 0;
+  panY.value = 0;
+}
 function panLeft() { panX.value = Math.min(0, panX.value + 160); }
-function panRight() { panX.value = Math.max(-(svgWidth.value - 360), panX.value - 160); }
+function panRight() { panX.value = Math.max(-(svgWidth.value * zoom.value - 320), panX.value - 160); }
+
+function onPointerDown(e) {
+  if (e.target?.closest?.('.pf-dag-node') || e.target?.closest?.('.pf-dag-controls')) return;
+  dragging.value = true;
+  dragStart = { x: e.clientX, y: e.clientY, px: panX.value, py: panY.value };
+  e.currentTarget?.setPointerCapture?.(e.pointerId);
+}
+function onPointerMove(e) {
+  if (!dragging.value || !dragStart) return;
+  panX.value = Math.round(dragStart.px + (e.clientX - dragStart.x));
+  panY.value = Math.max(-80, Math.min(80, Math.round(dragStart.py + (e.clientY - dragStart.y))));
+}
+function onPointerUp(e) {
+  if (!dragging.value) return;
+  dragging.value = false;
+  dragStart = null;
+  e.currentTarget?.releasePointerCapture?.(e.pointerId);
+}
+function onWheel(e) {
+  if (!e.ctrlKey && !e.metaKey) return;
+  e.preventDefault();
+  if (e.deltaY < 0) zoomIn();
+  else zoomOut();
+}
 </script>
 
 <template>
@@ -193,7 +251,7 @@ function panRight() { panX.value = Math.max(-(svgWidth.value - 360), panX.value 
     <div class="pf-dag-board__bar">
       <div class="pf-dag-board__meta">
         <strong>{{ scenarioLabel }}</strong>
-        <span class="muted pf-tabular">共 {{ nodes.length }} 节点 · {{ formatMs(totalMs) }}</span>
+        <span class="muted pf-tabular">共 {{ nodes.length }} 节点 · {{ formatMs(totalMs) }} · 可拖拽平移</span>
       </div>
       <div class="pf-dag-board__modes" role="group" aria-label="图谱布局模式">
         <button
@@ -217,19 +275,28 @@ function panRight() { panX.value = Math.max(-(svgWidth.value - 360), panX.value 
       </div>
     </div>
 
-    <div class="pf-dag-viewport">
+    <div
+      ref="viewportRef"
+      class="pf-dag-viewport"
+      :class="{ 'is-dragging': dragging }"
+      @pointerdown="onPointerDown"
+      @pointermove="onPointerMove"
+      @pointerup="onPointerUp"
+      @pointercancel="onPointerUp"
+      @wheel="onWheel"
+    >
       <svg
         class="pf-dag-svg"
         :viewBox="`0 0 ${svgWidth} ${svgHeight}`"
-        :style="{ width: `${Math.round(svgWidth * zoom)}px`, height: `${Math.round(svgHeight * zoom)}px`, transform: `translateX(${panX}px)` }"
+        :style="{ width: `${Math.round(svgWidth * zoom)}px`, height: `${Math.round(svgHeight * zoom)}px`, transform: `translate(${panX}px, ${panY}px)` }"
         role="img"
         aria-label="Agent 执行图谱"
       >
         <defs>
-          <marker id="pf-dag-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+          <marker :id="arrowId" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
             <path d="M 0 1 L 7 4 L 0 7 z" fill="var(--border-strong)" />
           </marker>
-          <marker id="pf-dag-arrow-tool" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+          <marker :id="arrowToolId" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
             <path d="M 0 1 L 7 4 L 0 7 z" fill="var(--accent-sky)" />
           </marker>
         </defs>
@@ -240,9 +307,10 @@ function panRight() { panX.value = Math.max(-(svgWidth.value - 360), panX.value 
           :d="edge.d"
           fill="none"
           :stroke="edge.isTool ? 'var(--accent-sky)' : 'var(--border-strong)'"
-          :stroke-dasharray="edge.isTool ? '5 3' : 'none'"
+          :stroke-opacity="edge.isSkipped ? 0.42 : 0.9"
+          :stroke-dasharray="edge.isTool || edge.isSkipped ? '5 3' : 'none'"
           stroke-width="1.6"
-          :marker-end="edge.isTool ? 'url(#pf-dag-arrow-tool)' : 'url(#pf-dag-arrow)'"
+          :marker-end="edge.isTool ? `url(#${arrowToolId})` : `url(#${arrowId})`"
         />
 
         <g
@@ -252,12 +320,17 @@ function panRight() { panX.value = Math.max(-(svgWidth.value - 360), panX.value 
           :class="{
             'is-selected': selectedNodeId === node.node_id,
             'is-error': node.status === 'error',
+            'is-skipped': node.status === 'skipped',
+            'is-blocked': node.status === 'blocked',
+            'is-cached': node.cache_state === 'hit',
             [`is-type-${node.type}`]: true,
           }"
           :transform="`translate(${node.x}, ${node.y})`"
           role="button"
           tabindex="0"
-          :aria-label="`节点 ${node.label}，耗时 ${formatMs(node.duration_ms)}`"
+          :aria-label="`节点 ${node.label}，状态 ${node.status}，耗时 ${formatMs(node.duration_ms)}`"
+          :data-dag-node="node.node_id"
+          :data-dag-status="node.status"
           @click="emit('select', node.node_id)"
           @keydown.enter.prevent="emit('select', node.node_id)"
         >
@@ -269,16 +342,17 @@ function panRight() { panX.value = Math.max(-(svgWidth.value - 360), panX.value 
             :height="NODE_H"
             rx="10"
           />
-          <circle
-            class="pf-dag-node__dot"
-            cx="14"
-            cy="20"
-            r="4.2"
+          <rect
+            class="pf-dag-node__stripe"
+            x="0"
+            y="6"
+            width="4"
+            :height="NODE_H - 12"
+            rx="2"
           />
-          <text class="pf-dag-node__title" x="24" y="24">{{ node.label }}</text>
-          <text class="pf-dag-node__sub pf-tabular" x="14" y="43">
-            {{ node.status === 'error' ? '✕' : '✓' }} {{ formatMs(node.duration_ms) }} · {{ node.typeLabel }}
-          </text>
+          <circle class="pf-dag-node__dot" cx="16" cy="21" r="4" />
+          <text class="pf-dag-node__title" x="26" y="25">{{ node.label }}</text>
+          <text class="pf-dag-node__sub pf-tabular" x="14" y="45">{{ nodeSubText(node) }}</text>
         </g>
       </svg>
 
@@ -287,6 +361,7 @@ function panRight() { panX.value = Math.max(-(svgWidth.value - 360), panX.value 
         <button type="button" title="右移" aria-label="右移画布" @click="panRight">&gt;</button>
         <button type="button" title="缩小" aria-label="缩小图谱" @click="zoomOut">−</button>
         <button type="button" title="放大" aria-label="放大图谱" @click="zoomIn">+</button>
+        <button type="button" title="自适应画布" aria-label="自适应画布" data-dag-fit @click="fitCanvas">适配</button>
         <button type="button" title="复位起点" aria-label="复位图谱" @click="resetView">起点</button>
       </div>
     </div>

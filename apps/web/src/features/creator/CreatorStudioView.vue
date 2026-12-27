@@ -3,7 +3,7 @@ import {computed, defineAsyncComponent, onMounted, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
 import {apiJson} from '../shared/apiClient.js';
 import {formatCount, formatDuration} from '../../lib/format.js';
-import {createDemoState} from '../demo/demoData.js';
+import {getSharedDemoState} from '../demo/demoData.js';
 
 const CommentWatchWorkbench = defineAsyncComponent(() => import('../watch/CommentWatchWorkbench.vue'));
 const TraceStudioView = defineAsyncComponent(() => import('../trace/TraceStudioView.vue'));
@@ -16,12 +16,13 @@ const props = defineProps({
   initialAttemptId: { type: String, default: '' },
 });
 
-const emit = defineEmits(['open-workbench', 'tab-change']);
+const emit = defineEmits(['open-workbench', 'open-assistant', 'tab-change']);
 
 const isAdmin = computed(() => props.demoMode || String(props.currentUser?.role || '').toUpperCase() === 'ADMIN');
 
 const NAV_ITEMS = computed(() => {
   const base = [
+    { id: 'overview', label: '数据概览', icon: 'bar-chart', desc: '创作者累计播放、点赞、弹幕、粉丝与待值守评论 KPI 总览' },
     { id: 'watch', label: '评论值守', icon: 'inbox', desc: '识别高优先问题评论与 AI 建议回复草稿' },
     { id: 'manage', label: '投稿与频道管理', icon: 'video', desc: '管理本人公开视频分区、视觉关键帧与观众反馈导出' },
     { id: 'traces', label: 'Trace 运行观测', icon: 'activity', desc: '审阅 Agent 执行链路、预算与时延剖析' },
@@ -33,7 +34,9 @@ const NAV_ITEMS = computed(() => {
 });
 
 const validTabs = computed(() => NAV_ITEMS.value.map(item => item.id));
-const activeTab = ref(['watch', 'manage', 'traces', 'admin'].includes(props.initialTab) ? props.initialTab : 'watch');
+const activeTab = ref(['overview', 'watch', 'manage', 'traces', 'admin'].includes(props.initialTab) ? props.initialTab : 'watch');
+const overview = ref(null);
+const overviewLoading = ref(false);
 const channels = ref([]);
 const myVideos = ref([]);
 const manageLoading = ref(false);
@@ -49,14 +52,55 @@ const adminError = ref('');
 const adminNotice = ref('');
 const inviteMaxUses = ref(5);
 const latestInviteCode = ref('');
+const inviteCopied = ref(false);
+const confirmActionKey = ref('');
 
 const currentNav = computed(() => NAV_ITEMS.value.find(item => item.id === activeTab.value) || NAV_ITEMS.value[0]);
 
 function selectTab(id) {
   activeTab.value = id;
   emit('tab-change', id);
+  if (id === 'overview') void loadOverview();
   if (id === 'manage') void loadManageData();
   if (id === 'admin') void loadAdminUsers();
+}
+
+async function loadOverview() {
+  overviewLoading.value = true;
+  try {
+    if (props.demoMode) {
+      const demo = getSharedDemoState();
+      const vids = demo.videos.slice(0, 6);
+      overview.value = {
+        published_videos: vids.length,
+        total_plays: vids.reduce((s, v) => s + (v.play_count || 0), 0),
+        total_danmu: vids.reduce((s, v) => s + (v.danmu_count || 0), 0),
+        total_likes: vids.reduce((s, v) => s + (v.like_count || 0), 0),
+        total_favorites: vids.reduce((s, v) => s + (v.favorite_count || 0), 0),
+        total_comments: vids.reduce((s, v) => s + (v.comment_count || 0), 0),
+        follower_count: 18_640,
+        pending_watch_items: demo.watchPortal?.total_pending || 4,
+        top_videos: [...vids].sort((a, b) => (b.play_count || 0) - (a.play_count || 0)).slice(0, 5),
+      };
+      return;
+    }
+    overview.value = await apiJson('/community/creator/overview', { token: props.token });
+  } catch (err) {
+    manageError.value = String(err?.message || err);
+  } finally {
+    overviewLoading.value = false;
+  }
+}
+
+async function copyInviteCode() {
+  if (!latestInviteCode.value) return;
+  try {
+    await navigator.clipboard?.writeText?.(latestInviteCode.value);
+    inviteCopied.value = true;
+    setTimeout(() => { inviteCopied.value = false; }, 1600);
+  } catch {
+    inviteCopied.value = false;
+  }
 }
 
 async function loadManageData() {
@@ -64,7 +108,7 @@ async function loadManageData() {
   manageError.value = '';
   try {
     if (props.demoMode) {
-      const demo = createDemoState();
+      const demo = getSharedDemoState();
       channels.value = demo.channels;
       myVideos.value = demo.videos.map(v => ({ ...v, status: 'PUBLISHED' }));
       return;
@@ -245,12 +289,14 @@ async function createInviteCode() {
 watch(() => props.initialTab, next => {
   if (validTabs.value.includes(next) && next !== activeTab.value) {
     activeTab.value = next;
+    if (next === 'overview') void loadOverview();
     if (next === 'manage') void loadManageData();
     if (next === 'admin') void loadAdminUsers();
   }
 });
 
 onMounted(() => {
+  if (activeTab.value === 'overview') void loadOverview();
   if (activeTab.value === 'manage') void loadManageData();
   if (activeTab.value === 'admin' && isAdmin.value) void loadAdminUsers();
 });
@@ -284,8 +330,41 @@ onMounted(() => {
     </aside>
 
     <div class="pf-ui-studio__main">
+      <section v-if="activeTab === 'overview'" class="pf-ui-studio__overview" data-creator-overview>
+        <header class="pf-page-bar">
+          <div>
+            <h1>创作者数据概览</h1>
+            <p class="muted">汇总本人公开投稿的播放、点赞、收藏、弹幕、粉丝与待值守评论指标。</p>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" :disabled="overviewLoading" @click="loadOverview">
+            <Icon name="refresh" :size="14" />刷新数据
+          </button>
+        </header>
+        <div v-if="overview" class="pf-overview-kpis pf-tabular">
+          <div class="panel panel-compact pf-kpi-card"><span>累计播放</span><strong>{{ formatCount(overview.total_plays || 0) }}</strong></div>
+          <div class="panel panel-compact pf-kpi-card"><span>累计点赞</span><strong>{{ formatCount(overview.total_likes || 0) }}</strong></div>
+          <div class="panel panel-compact pf-kpi-card"><span>累计收藏</span><strong>{{ formatCount(overview.total_favorites || 0) }}</strong></div>
+          <div class="panel panel-compact pf-kpi-card"><span>累计弹幕</span><strong>{{ formatCount(overview.total_danmu || 0) }}</strong></div>
+          <div class="panel panel-compact pf-kpi-card"><span>粉丝总数</span><strong>{{ formatCount(overview.follower_count || 0) }}</strong></div>
+          <div class="panel panel-compact pf-kpi-card"><span>待值守评论</span><strong>{{ overview.pending_watch_items || 0 }}</strong></div>
+        </div>
+        <section v-if="overview?.top_videos?.length" class="panel panel-compact">
+          <h3>热门投稿排行</h3>
+          <div class="pf-ui-manage-list">
+            <article v-for="(v, idx) in overview.top_videos" :key="v.video_id" class="pf-ui-manage-row">
+              <span class="pf-badge pf-badge--brand pf-tabular">#{{ idx + 1 }}</span>
+              <div class="pf-ui-manage-row__info">
+                <strong class="pf-ui-manage-row__title" @click="emit('open-workbench', v)">{{ v.title }}</strong>
+                <span class="muted pf-tabular">播放 {{ formatCount(v.play_count || 0) }} · 弹幕 {{ formatCount(v.danmu_count || 0) }} · 点赞 {{ formatCount(v.like_count || 0) }}</span>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" @click="emit('open-workbench', v)">打开精读</button>
+            </article>
+          </div>
+        </section>
+      </section>
+
       <CommentWatchWorkbench
-        v-if="activeTab === 'watch'"
+        v-else-if="activeTab === 'watch'"
         :key="'studio-watch-' + demoMode"
         :token="token"
         :demo-mode="demoMode"
@@ -309,6 +388,7 @@ onMounted(() => {
         <div v-else-if="!myVideos.length" class="panel muted">暂无本人上传的公开课程。前往「课程」页面上传后即可在此管理。</div>
         <div v-else class="pf-ui-manage-list">
           <article v-for="video in myVideos" :key="video.video_id" class="pf-ui-manage-row">
+            <img v-if="video.cover_url" :src="video.cover_url" :alt="video.title" class="pf-ui-manage-thumb" loading="lazy" @click="emit('open-workbench', video)" />
             <div class="pf-ui-manage-row__info">
               <div class="pf-ui-manage-row__head">
                 <strong class="pf-ui-manage-row__title" @click="emit('open-workbench', video)">{{ video.title }}</strong>
@@ -378,6 +458,9 @@ onMounted(() => {
             </label>
             <button type="button" class="btn btn-primary btn-sm" @click="createInviteCode">签发注册邀请码</button>
             <code v-if="latestInviteCode" class="pf-ui-invite-code">{{ latestInviteCode }}</code>
+            <button v-if="latestInviteCode" type="button" class="btn btn-ghost btn-sm" @click="copyInviteCode">
+              {{ inviteCopied ? '✓ 已复制' : '复制邀请码' }}
+            </button>
           </div>
         </div>
 
@@ -394,18 +477,36 @@ onMounted(() => {
             </div>
             <div class="pf-ui-manage-row__actions">
               <button
+                v-if="confirmActionKey === `role:${u.user_id}`"
+                type="button"
+                class="btn btn-primary btn-sm"
+                @click="confirmActionKey = ''; toggleUserRole(u)"
+              >
+                确认{{ u.role === 'ADMIN' ? '降级' : '升权' }}
+              </button>
+              <button
+                v-else
                 type="button"
                 class="btn btn-ghost btn-sm"
                 :disabled="u.status !== 'ACTIVE'"
-                @click="toggleUserRole(u)"
+                @click="confirmActionKey = `role:${u.user_id}`"
               >
                 {{ u.role === 'ADMIN' ? '降为普通用户' : '升为管理员' }}
               </button>
               <button
+                v-if="confirmActionKey === `disable:${u.user_id}`"
+                type="button"
+                class="btn btn-danger btn-sm"
+                @click="confirmActionKey = ''; disableUserAccount(u)"
+              >
+                确认停用
+              </button>
+              <button
+                v-else
                 type="button"
                 class="btn btn-danger-ghost btn-sm"
                 :disabled="u.status !== 'ACTIVE'"
-                @click="disableUserAccount(u)"
+                @click="confirmActionKey = `disable:${u.user_id}`"
               >
                 停用账号
               </button>
@@ -420,6 +521,7 @@ onMounted(() => {
         :token="token"
         :demo-mode="demoMode"
         :initial-attempt-id="initialAttemptId"
+        @open-assistant="emit('open-assistant')"
       />
     </div>
   </section>
