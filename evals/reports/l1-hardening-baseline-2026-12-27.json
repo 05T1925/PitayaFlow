@@ -5,6 +5,7 @@
     "path": "evals/evidence/semantic-holdout.tsv",
     "total": 72,
     "groups": 24,
+    "balanced_groups": true,
     "balanced_24x3": true,
     "scenarios": {
       "course_learning": 36,
@@ -18,20 +19,20 @@
   },
   "overall": {
     "total": 72,
-    "correct": 64,
-    "accuracy": 0.8889,
-    "macro_precision": 0.9062,
-    "macro_recall": 0.8889,
-    "macro_f1": 0.887,
+    "correct": 67,
+    "accuracy": 0.9306,
+    "macro_precision": 0.9365,
+    "macro_recall": 0.9306,
+    "macro_f1": 0.9302,
     "per_label": {
       "SUPPORTED": {
         "tp": 24,
-        "fp": 7,
+        "fp": 4,
         "fn": 0,
         "support": 24,
-        "precision": 0.7742,
+        "precision": 0.8571,
         "recall": 1.0,
-        "f1": 0.8727
+        "f1": 0.9231
       },
       "CONTRADICTED": {
         "tp": 23,
@@ -43,13 +44,13 @@
         "f1": 0.9787
       },
       "INSUFFICIENT": {
-        "tp": 17,
+        "tp": 20,
         "fp": 1,
-        "fn": 7,
+        "fn": 4,
         "support": 24,
-        "precision": 0.9444,
-        "recall": 0.7083,
-        "f1": 0.8095
+        "precision": 0.9524,
+        "recall": 0.8333,
+        "f1": 0.8889
       }
     },
     "confusion_matrix": {
@@ -64,29 +65,29 @@
         "INSUFFICIENT": 1
       },
       "INSUFFICIENT": {
-        "SUPPORTED": 7,
+        "SUPPORTED": 4,
         "CONTRADICTED": 0,
-        "INSUFFICIENT": 17
+        "INSUFFICIENT": 20
       }
     }
   },
   "by_scenario": {
     "course_learning": {
       "total": 36,
-      "correct": 33,
-      "accuracy": 0.9167,
-      "macro_precision": 0.9221,
-      "macro_recall": 0.9167,
-      "macro_f1": 0.9164,
+      "correct": 34,
+      "accuracy": 0.9444,
+      "macro_precision": 0.9466,
+      "macro_recall": 0.9444,
+      "macro_f1": 0.9444,
       "per_label": {
         "SUPPORTED": {
           "tp": 12,
-          "fp": 2,
+          "fp": 1,
           "fn": 0,
           "support": 12,
-          "precision": 0.8571,
+          "precision": 0.9231,
           "recall": 1.0,
-          "f1": 0.9231
+          "f1": 0.96
         },
         "CONTRADICTED": {
           "tp": 11,
@@ -98,13 +99,13 @@
           "f1": 0.9565
         },
         "INSUFFICIENT": {
-          "tp": 10,
+          "tp": 11,
           "fp": 1,
-          "fn": 2,
+          "fn": 1,
           "support": 12,
-          "precision": 0.9091,
-          "recall": 0.8333,
-          "f1": 0.8696
+          "precision": 0.9167,
+          "recall": 0.9167,
+          "f1": 0.9167
         }
       },
       "confusion_matrix": {
@@ -119,28 +120,28 @@
           "INSUFFICIENT": 1
         },
         "INSUFFICIENT": {
-          "SUPPORTED": 2,
+          "SUPPORTED": 1,
           "CONTRADICTED": 0,
-          "INSUFFICIENT": 10
+          "INSUFFICIENT": 11
         }
       }
     },
     "interview_review": {
       "total": 36,
-      "correct": 31,
-      "accuracy": 0.8611,
-      "macro_precision": 0.902,
-      "macro_recall": 0.8611,
-      "macro_f1": 0.8548,
+      "correct": 33,
+      "accuracy": 0.9167,
+      "macro_precision": 0.9333,
+      "macro_recall": 0.9167,
+      "macro_f1": 0.9153,
       "per_label": {
         "SUPPORTED": {
           "tp": 12,
-          "fp": 5,
+          "fp": 3,
           "fn": 0,
           "support": 12,
-          "precision": 0.7059,
+          "precision": 0.8,
           "recall": 1.0,
-          "f1": 0.8276
+          "f1": 0.8889
         },
         "CONTRADICTED": {
           "tp": 12,
@@ -152,13 +153,13 @@
           "f1": 1.0
         },
         "INSUFFICIENT": {
-          "tp": 7,
+          "tp": 9,
           "fp": 0,
-          "fn": 5,
+          "fn": 3,
           "support": 12,
           "precision": 1.0,
-          "recall": 0.5833,
-          "f1": 0.7368
+          "recall": 0.75,
+          "f1": 0.8571
         }
       },
       "confusion_matrix": {
@@ -173,9 +174,9 @@
           "INSUFFICIENT": 0
         },
         "INSUFFICIENT": {
-          "SUPPORTED": 5,
+          "SUPPORTED": 3,
           "CONTRADICTED": 0,
-          "INSUFFICIENT": 7
+          "INSUFFICIENT": 9
         }
       }
     }
@@ -193,8 +194,8 @@
     },
     "semantic_hard": {
       "total": 29,
-      "correct": 21,
-      "accuracy": 0.7241
+      "correct": 24,
+      "accuracy": 0.8276
     }
   },
   "reason_code_distribution": {
@@ -205,7 +206,8 @@
     "NUMERIC_MISMATCH": 4,
     "PARTIAL_BOUNDARY": 3,
     "POLARITY_REVERSAL": 8,
+    "UNGROUNDED_ENTITY": 3,
     "UNGROUNDED_NUMERIC": 15,
-    "VERIFIED": 31
+    "VERIFIED": 28
   }
 }

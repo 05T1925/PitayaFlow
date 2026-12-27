@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Offline 50-query retrieval benchmark: Legacy LIKE2 vs BM25 (CJK bigram + English token).
+"""Offline 50-query 3-way retrieval benchmark:
+1) Legacy LIKE2 (sliding bigrams)
+2) BM25 (CJK bigram + English technical tokens)
+3) LocalHybrid RRF (BM25 + char n-gram / word TF-IDF cosine fused via Reciprocal Rank Fusion k=60,
+   mirroring LocalHybridVectorRetriever C2+C3+A3+W)
 
 Standard-library only. Computes exact Recall@5, MRR@10, and nDCG@10 over a deterministic
 bilingual technical video/interview corpus so retrieval upgrades are backed by hard numbers.
@@ -10,9 +14,8 @@ import json
 import math
 import re
 from pathlib import Path
-from typing import Iterable
 
-TOKEN_RE = re.compile(r"[a-z0-9_+#.-]+|[\u4e00-\u9fff]+", re.IGNORECASE)
+TOKEN_RE = re.compile(r"[a-z][a-z0-9]*(?:\+\+|\+|#)|[a-z0-9][a-z0-9_.-]*|[\u4e00-\u9fff]+", re.IGNORECASE)
 CJK_RE = re.compile(r"^[\u4e00-\u9fff]+$")
 
 
@@ -27,6 +30,24 @@ def tokenize_bm25(text: str) -> list[str]:
         else:
             tokens.append(raw)
     return tokens
+
+
+def tokenize_hybrid_features(text: str) -> list[str]:
+    """Mirrors LocalHybridVectorRetriever: C2 + C3 + A3 + word tokens."""
+    feats: list[str] = []
+    for raw in TOKEN_RE.findall((text or "").lower()):
+        if CJK_RE.match(raw):
+            if len(raw) == 1:
+                feats.append("c1:" + raw)
+            else:
+                feats.extend("c2:" + raw[i:i + 2] for i in range(len(raw) - 1))
+                if len(raw) >= 3:
+                    feats.extend("c3:" + raw[i:i + 3] for i in range(len(raw) - 2))
+        else:
+            feats.append("w:" + raw)
+            if len(raw) >= 3:
+                feats.extend("a3:" + raw[i:i + 3] for i in range(len(raw) - 2))
+    return feats
 
 
 def legacy_like2_score(query: str, doc_text: str) -> float:
@@ -94,6 +115,72 @@ class Bm25Index:
         return [doc_id for score, doc_id in scored[:top_k] if score > 0.0]
 
 
+class LocalHybridRrfIndex:
+    """Deterministic BM25 + subword TF-IDF cosine hybrid fused with Reciprocal Rank Fusion (k=60)."""
+
+    def __init__(self, docs: list[dict[str, str]], bm25: Bm25Index, rrf_k: int = 60) -> None:
+        self.docs = docs
+        self.bm25 = bm25
+        self.rrf_k = rrf_k
+        self.n = len(docs)
+        doc_feats = [tokenize_hybrid_features(d["text"]) for d in docs]
+        self.df: dict[str, int] = {}
+        raw_tfs: list[dict[str, int]] = []
+        for feats in doc_feats:
+            tf: dict[str, int] = {}
+            for f in feats:
+                tf[f] = tf.get(f, 0) + 1
+            raw_tfs.append(tf)
+            for f in tf:
+                self.df[f] = self.df.get(f, 0) + 1
+        self.vectors: list[dict[str, float]] = []
+        self.norms: list[float] = []
+        for tf in raw_tfs:
+            vec: dict[str, float] = {}
+            sq_sum = 0.0
+            for f, c in tf.items():
+                idf = math.log(1.0 + (self.n + 1.0) / (self.df.get(f, 0) + 1.0))
+                w = (1.0 + math.log(c)) * idf
+                vec[f] = w
+                sq_sum += w * w
+            self.vectors.append(vec)
+            self.norms.append(math.sqrt(sq_sum) if sq_sum > 0.0 else 1.0)
+
+    def _search_vector(self, query: str, top_k: int = 20) -> list[str]:
+        q_feats = tokenize_hybrid_features(query)
+        q_tf: dict[str, int] = {}
+        for f in q_feats:
+            q_tf[f] = q_tf.get(f, 0) + 1
+        q_vec: dict[str, float] = {}
+        q_sq = 0.0
+        for f, c in q_tf.items():
+            idf = math.log(1.0 + (self.n + 1.0) / (self.df.get(f, 0) + 1.0))
+            w = (1.0 + math.log(c)) * idf
+            q_vec[f] = w
+            q_sq += w * w
+        q_norm = math.sqrt(q_sq) if q_sq > 0.0 else 1.0
+        scored: list[tuple[float, str]] = []
+        for idx, doc in enumerate(self.docs):
+            vec = self.vectors[idx]
+            dot = sum(qw * vec.get(f, 0.0) for f, qw in q_vec.items())
+            cos = dot / (q_norm * self.norms[idx])
+            if cos > 0.0:
+                scored.append((cos, doc["id"]))
+        scored.sort(key=lambda pair: (-pair[0], pair[1]))
+        return [doc_id for _, doc_id in scored[:top_k]]
+
+    def search(self, query: str, top_k: int = 10) -> list[str]:
+        bm25_ids = self.bm25.search(query, top_k=20)
+        vec_ids = self._search_vector(query, top_k=20)
+        fused: dict[str, float] = {}
+        for rank, doc_id in enumerate(bm25_ids, start=1):
+            fused[doc_id] = fused.get(doc_id, 0.0) + 1.0 / (self.rrf_k + rank)
+        for rank, doc_id in enumerate(vec_ids, start=1):
+            fused[doc_id] = fused.get(doc_id, 0.0) + 1.0 / (self.rrf_k + rank)
+        ordered = sorted(fused.items(), key=lambda pair: (-pair[1], pair[0]))
+        return [doc_id for doc_id, _ in ordered[:top_k]]
+
+
 def search_like2(docs: list[dict[str, str]], query: str, top_k: int = 10) -> list[str]:
     scored = [(legacy_like2_score(query, d["text"]), d["id"]) for d in docs]
     scored.sort(key=lambda pair: (-pair[0], pair[1]))
@@ -118,6 +205,7 @@ def evaluate_corpus(corpus: dict) -> dict:
     docs = corpus["documents"]
     queries = corpus["queries"]
     bm25 = Bm25Index(docs)
+    hybrid = LocalHybridRrfIndex(docs, bm25)
 
     def summarize(ranker) -> dict:
         r5_sum = mrr_sum = ndcg_sum = 0.0
@@ -137,17 +225,24 @@ def evaluate_corpus(corpus: dict) -> dict:
 
     like2_res = summarize(lambda q: search_like2(docs, q, 10))
     bm25_res = summarize(lambda q: bm25.search(q, 10))
+    hybrid_res = summarize(lambda q: hybrid.search(q, 10))
     return {
-        "benchmark": "OFFLINE_RETRIEVAL_50Q",
+        "benchmark": "OFFLINE_RETRIEVAL_50Q_THREE_WAY",
         "data_origin": "synthetic_fixture",
         "document_count": len(docs),
         "query_count": len(queries),
         "like2": like2_res,
         "bm25": bm25_res,
+        "local_hybrid_rrf": hybrid_res,
         "delta_bm25_minus_like2": {
             "recall_at_5": round(bm25_res["recall_at_5"] - like2_res["recall_at_5"], 4),
             "mrr_at_10": round(bm25_res["mrr_at_10"] - like2_res["mrr_at_10"], 4),
             "ndcg_at_10": round(bm25_res["ndcg_at_10"] - like2_res["ndcg_at_10"], 4),
+        },
+        "delta_hybrid_minus_like2": {
+            "recall_at_5": round(hybrid_res["recall_at_5"] - like2_res["recall_at_5"], 4),
+            "mrr_at_10": round(hybrid_res["mrr_at_10"] - like2_res["mrr_at_10"], 4),
+            "ndcg_at_10": round(hybrid_res["ndcg_at_10"] - like2_res["ndcg_at_10"], 4),
         },
     }
 
