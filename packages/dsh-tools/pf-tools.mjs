@@ -41,6 +41,14 @@ const CLASSIFIED_TOOL_ERRORS = ['QUERY_BUDGET_EXCEEDED']
 const ownerId = process.env.PF_OWNER_ID ?? 'synthetic-owner-a'
 const maxToolCalls = Number(process.env.PF_MAX_TOOL_CALLS ?? 8)
 const circuitThreshold = Math.max(1, Number(process.env.PF_TOOL_CIRCUIT_THRESHOLD ?? 3) || 3)
+let circuitSnapshot = null
+try {
+  circuitSnapshot = process.env.PF_TOOL_CIRCUIT_SNAPSHOT
+    ? JSON.parse(process.env.PF_TOOL_CIRCUIT_SNAPSHOT)
+    : null
+} catch {
+  circuitSnapshot = null
+}
 let toolCalls = 0
 // Review pages are declared by the server, so the exact quota is only known after page one.
 let pageLimit = null
@@ -51,7 +59,10 @@ export const inject = ['tools']
 export function apply(ctx) {
   // PF-HARNESS-02 B: register first, then read back what the runtime actually exposes. Writing the
   // declared constant alone would self-certify a tool list the model never sees.
-  const toolCircuit = createToolCircuit({ maxConsecutiveFailures: circuitThreshold })
+  const toolCircuit = createToolCircuit({
+    maxConsecutiveFailures: circuitThreshold,
+    initialFailures: circuitSnapshot,
+  })
   let toolCircuitTrips = 0
   const delivery = { evidence_too_large: false }
   let auditPayload = null
@@ -61,6 +72,7 @@ export function apply(ctx) {
     writeFileSync(process.env.PF_AUDIT_FILE, JSON.stringify({
       ...auditPayload,
       tool_circuit_trips: toolCircuitTrips,
+      tool_circuit_snapshot: toolCircuit.snapshot(),
       ...delivery,
     }))
   }
@@ -116,6 +128,7 @@ export function apply(ctx) {
 
         if (!dispatched.admitted) {
           toolCircuitTrips++
+          if (auditPayload) auditPayload.tool_circuit_snapshot = dispatched.circuit_snapshot
           persistAudit()
           const tripped = /** @type {Error & { code?: string }} */ (new Error(`PF_TOOL_CIRCUIT_OPEN:${dispatched.code}`))
           tripped.code = dispatched.code
@@ -124,11 +137,16 @@ export function apply(ctx) {
         if (!dispatched.ok) {
           if (dispatched.tripped) {
             toolCircuitTrips++
+            if (auditPayload) auditPayload.tool_circuit_snapshot = dispatched.circuit_snapshot
             persistAudit()
           }
           throw dispatched.error instanceof Error ? dispatched.error : new Error('PF_TOOL_ERROR')
         }
 
+        if (auditPayload) {
+          auditPayload.tool_circuit_snapshot = dispatched.circuit_snapshot
+          persistAudit()
+        }
         return deliverEvidencePage(dispatched.result, () => {
           delivery.evidence_too_large = true
           persistAudit()

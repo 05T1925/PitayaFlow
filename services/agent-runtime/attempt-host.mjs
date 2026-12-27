@@ -274,6 +274,8 @@ export class AttemptHost {
         ? { PF_MODEL_TEMPERATURE: process.env.PF_MODEL_TEMPERATURE } : {}),
       ...(process.env.PF_TOOL_CIRCUIT_THRESHOLD
         ? { PF_TOOL_CIRCUIT_THRESHOLD: process.env.PF_TOOL_CIRCUIT_THRESHOLD } : {}),
+      ...(process.env.PF_TOOL_CIRCUIT_SNAPSHOT
+        ? { PF_TOOL_CIRCUIT_SNAPSHOT: process.env.PF_TOOL_CIRCUIT_SNAPSHOT } : {}),
       ...(process.env.DSH_CONTEXT_WINDOW
         ? { DSH_CONTEXT_WINDOW: process.env.DSH_CONTEXT_WINDOW } : {}),
       PF_OWNER_ID: this.spec.ownerId, PF_SCENARIO: this.spec.scenario ?? 'success',

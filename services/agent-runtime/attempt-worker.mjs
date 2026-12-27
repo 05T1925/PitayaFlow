@@ -13,6 +13,7 @@ import { videoQaDraftProblem, videoQaFieldProblems } from '../../packages/contra
 import { collectRunObservations } from './observations.mjs'
 import { draftProfile, modeInfo, protocolBound } from '../../packages/contracts/scenario.mjs'
 import { createAttemptRuntimeSession } from './runtime-metrics.mjs'
+import { createPrefixTracker } from './context-policy.mjs'
 import { PAGE_TOO_LARGE, requireDeliverableEvidence } from '../../packages/dsh-tools/evidence-page.mjs'
 
 // PF-HARNESS-02 D: Node measures from its own time origin, so these marks are process-relative.
@@ -91,6 +92,7 @@ const allowedEnv = ['PATH', 'Path', 'SYSTEMROOT', 'SystemRoot', 'WINDIR', 'TEMP'
 allowedEnv.push('PF_BRIDGE_URL','PF_BRIDGE_TOKEN','PF_BRIDGE_ATTEMPT','PF_BRIDGE_CASE_ID')
 allowedEnv.push('PF_ATTEMPT_MODE')
 allowedEnv.push('PF_EXECUTION_POLICY', 'PF_REQUEST_AUDIT_FILE', 'PF_REQUEST_DEADLINE_AT', 'PF_TOOL_CIRCUIT_THRESHOLD', 'DSH_CONTEXT_WINDOW')
+allowedEnv.push('PF_TOOL_CIRCUIT_SNAPSHOT')
 // PF-HARNESS-01 B: the provider key reaches the DSH child only in live mode, never via RunSpec.
 // PF-DETERMINISM-01 A: the sampling pin travels with the same gate, so a scripted demo can never
 // inherit a value that only the live bundle understands.
@@ -103,6 +105,8 @@ const provider = live ? 'deepseek-official' : 'pf-scripted'
 const model = live ? 'deepseek-flash' : 'pf-scripted'
 /** @type {ReturnType<typeof createAttemptRuntimeSession> | null} */
 let runtimeSession = null
+/** @type {ReturnType<typeof createPrefixTracker> | null} */
+let prefixTracker = null
 const harness = new DeepSeekHarness({ profile: 'sdk-minimal',
   patches: [resolve(live ? 'packages/dsh-tools/live.patch.yml' : 'packages/dsh-tools/controlled.patch.yml')],
   dshHome: process.env.PF_HOME, cwd: process.cwd(), processCwd: process.cwd(), env: childEnv,
@@ -157,6 +161,7 @@ process.on('message', async message => {
         model,
         firstTokenTime: assistantStreamFirstTokenTime,
       })
+      prefixTracker = createPrefixTracker()
       await harness.start()
       bootMarks.plugin_setup_ms = performance.now() - bootMarks.node_ms - bootMarks.sdk_import_ms
       assertRegisteredTools()
@@ -232,6 +237,7 @@ process.on('message', async message => {
         taskPromptBytes: Buffer.byteLength(taskText, 'utf8'),
         taskText,
         audit,
+        prefixTracker,
         startedAt,
         endedAt,
       }) : null

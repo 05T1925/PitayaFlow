@@ -320,6 +320,8 @@ export function createPrefixTracker() {
 
     const totalMessageBytes = messageDigests.reduce((sum, item) => sum + item.bytes, 0)
     const totalContentBytes = systemBytes + toolsBytes + totalMessageBytes
+    const stablePrefixHash = sha256Hex(`${systemHash}|${toolsHash}`)
+    const stablePrefixBytes = systemBytes + toolsBytes
     const prefixFingerprint = sha256Hex(
       `${systemHash}|${toolsHash}|${messageDigests.map(item => item.hash).join('|')}`,
     )
@@ -387,6 +389,10 @@ export function createPrefixTracker() {
       first_changed_segment: firstChangedSegment,
       change_reason: changeReason,
       prefix_fingerprint: prefixFingerprint,
+      stable_prefix_hash: stablePrefixHash,
+      stable_prefix_bytes: stablePrefixBytes,
+      dynamic_tail_bytes: totalMessageBytes,
+      prefix_change_reason: changeReason,
     })
   }
 

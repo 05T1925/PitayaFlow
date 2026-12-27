@@ -40,7 +40,13 @@ final class S14Assistant100EvalTest {
     @Test
     void realJavaCompanionAssistantPassesAll100StructuredCases() {
         JdbcTemplate db = mock(JdbcTemplate.class);
-        when(db.queryForList(anyString(), any(Object[].class))).thenReturn(List.of());
+        when(db.queryForList(anyString(), any(Object[].class))).thenAnswer(inv -> {
+            String sql = inv.getArgument(0, String.class);
+            if (sql != null && sql.contains("FROM pf_public_video")) {
+                return List.of(Map.of("status", "PUBLISHED", "source_version", 1L));
+            }
+            return List.of();
+        });
         when(db.queryForList(anyString())).thenReturn(List.of());
         when(db.queryForObject(anyString(), any(Class.class), any(Object[].class))).thenReturn(0);
         when(db.queryForObject(anyString(), any(Class.class))).thenReturn(0L);

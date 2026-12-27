@@ -58,8 +58,17 @@ public final class PersonalMemoryController {
     @GetMapping
     public Map<String, Object> list(
             @RequestParam(required = false) String category,
+            @RequestParam(required = false) String status,
+            @RequestParam(name = "cursor_id", required = false) String cursorId,
+            @RequestParam(required = false, defaultValue = "50") int limit,
             HttpServletRequest req) {
         long uid = owner(req);
+        if (status != null || cursorId != null || limit != 50) {
+            Map<String, Object> page = memory.listPaged(uid, status, category, cursorId, limit);
+            page.put("memory_enabled", memory.isMemoryEnabled(uid));
+            page.put("count", ((List<?>) page.getOrDefault("items", List.of())).size());
+            return page;
+        }
         List<Map<String, Object>> items = memory.list(uid, category);
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("count", items.size());

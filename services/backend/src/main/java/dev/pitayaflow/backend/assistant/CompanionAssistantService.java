@@ -27,6 +27,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -125,7 +126,7 @@ public final class CompanionAssistantService {
             "(为什么|原理|对比|底层|源码|区别|如何优化|why|how does|compare)",
             Pattern.CASE_INSENSITIVE);
     private static final String TOOL_SCHEMA_SUMMARY =
-            "tools=[query_danmu_metrics,hybrid_course_retrieve,search_private_transcript,recall_personal_memory,reuse_verified_turn,compare_videos,link_interview_weakness_to_course,query_learning_card_schedule,query_creator_video_insights]";
+            "tools=[compare_videos,hybrid_course_retrieve,link_interview_weakness_to_course,query_creator_video_insights,query_danmu_metrics,query_learning_card_schedule,recall_personal_memory,reuse_verified_turn,search_private_transcript]";
     private static final String SYSTEM_PROMPT = """
             你是 PitayaFlow 伴随式学习与复盘助手。
             严格遵守以下事实约束：
@@ -151,6 +152,7 @@ public final class CompanionAssistantService {
     private final Route instanceRoute;
     private final long timeoutMs;
     private final int rateLimitPerMinute;
+    private final PreparationCoordinator preparationCoordinator;
     private final ExecutorService asyncExecutor = Executors.newVirtualThreadPerTaskExecutor();
     private final ConcurrentHashMap<Long, AtomicInteger> inFlightByUser = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Deque<Long>> rateWindowsByUser = new ConcurrentHashMap<>();
@@ -172,7 +174,20 @@ public final class CompanionAssistantService {
             @Nullable Integer cachedTokens,
             String usageStatus,
             int responseBytes,
-            @Nullable String modelUsed) {}
+            @Nullable String modelUsed,
+            @Nullable PrefixMetrics prefixMetrics) {}
+
+    public record PrefixMetrics(
+            String stablePrefixHash,
+            int stablePrefixBytes,
+            int dynamicTailBytes,
+            double prefixCacheEstimateRatio,
+            @Nullable Integer providerCachedTokens) {
+        PrefixMetrics withProviderCachedTokens(@Nullable Integer cachedTokens) {
+            return new PrefixMetrics(stablePrefixHash, stablePrefixBytes, dynamicTailBytes,
+                    prefixCacheEstimateRatio, cachedTokens);
+        }
+    }
 
     public record ChatRequest(
             @Nullable String message,
@@ -196,6 +211,28 @@ public final class CompanionAssistantService {
 
     public record Citation(String id, long startMs, long endMs, String text, String source) {}
 
+    public CompanionAssistantService(
+            ObjectMapper mapper,
+            @Nullable JdbcTemplate db,
+            @Nullable HybridRetrievalService retrieval,
+            @Nullable PersonalMemoryService memory,
+            @Nullable UserCredentialService credentials,
+            @Nullable OutboundUrlGuard urlGuard,
+            @Nullable OutboundHttpGateway outbound,
+            @Nullable DurableCallLedgerService ledger,
+            @Nullable TraceStudioService traceStudio,
+            @Nullable AttemptTraceService attemptTraces,
+            @Nullable InterviewGapCourseLinkService courseLinks,
+            @Nullable PitayaMetrics metrics,
+            String baseUrl,
+            String apiKey,
+            String modelName,
+            long timeoutMs,
+            int rateLimitPerMinute) {
+        this(mapper, db, retrieval, memory, credentials, urlGuard, outbound, ledger, traceStudio, attemptTraces,
+                courseLinks, metrics, baseUrl, apiKey, modelName, timeoutMs, rateLimitPerMinute, 120L);
+    }
+
     @Autowired
     public CompanionAssistantService(
             ObjectMapper mapper,
@@ -214,7 +251,8 @@ public final class CompanionAssistantService {
             @Value("${pf.notes.model.api-key:}") String apiKey,
             @Value("${pf.notes.model.name:deepseek-flash}") String modelName,
             @Value("${pf.notes.model.timeout-ms:12000}") long timeoutMs,
-            @Value("${pf.companion.rate-limit-per-minute:30}") int rateLimitPerMinute) {
+            @Value("${pf.companion.rate-limit-per-minute:30}") int rateLimitPerMinute,
+            @Value("${pf.companion.mood-timeout-ms:120}") long moodTimeoutMs) {
         this.mapper = mapper;
         this.db = db;
         this.retrieval = retrieval;
@@ -230,6 +268,7 @@ public final class CompanionAssistantService {
         this.instanceRoute = new Route(clean(baseUrl), clean(apiKey), clean(modelName), "instance");
         this.timeoutMs = Math.max(2_000L, timeoutMs);
         this.rateLimitPerMinute = Math.max(1, rateLimitPerMinute);
+        this.preparationCoordinator = new PreparationCoordinator(moodTimeoutMs);
     }
 
     public CompanionAssistantService(
@@ -248,7 +287,7 @@ public final class CompanionAssistantService {
             String modelName,
             long timeoutMs) {
         this(mapper, db, retrieval, memory, credentials, urlGuard, outbound, ledger,
-                traceStudio, attemptTraces, null, null, baseUrl, apiKey, modelName, timeoutMs, 120);
+                traceStudio, attemptTraces, null, null, baseUrl, apiKey, modelName, timeoutMs, 120, 120);
     }
 
     /** Backwards-compatible constructor for existing unit & storage tests. */
@@ -266,12 +305,13 @@ public final class CompanionAssistantService {
             String modelName,
             long timeoutMs) {
         this(mapper, db, retrieval, memory, credentials, urlGuard, outbound, ledger,
-                null, null, null, null, baseUrl, apiKey, modelName, timeoutMs, 120);
+                null, null, null, null, baseUrl, apiKey, modelName, timeoutMs, 120, 120);
     }
 
     @PreDestroy
     public void shutdown() {
         asyncExecutor.shutdown();
+        preparationCoordinator.close();
         try {
             if (!asyncExecutor.awaitTermination(3, TimeUnit.SECONDS)) {
                 asyncExecutor.shutdownNow();
@@ -656,6 +696,22 @@ public final class CompanionAssistantService {
         }
         spans.add(spanV2(++seq, "gate", "security_guard", secStart, secDur, "ok", null, null, 1, "SEQUENCE", null, null));
 
+        PreparationCoordinator.RequestSnapshot preparationSnapshot = new PreparationCoordinator.RequestSnapshot(
+                ownerId,
+                cleanVid,
+                resolvedSourceVersion,
+                cleanMid,
+                sessionId,
+                rawMessage,
+                safeHistory,
+                detectTimeWindow(rawMessage));
+        PreparationCoordinator.PreparationResult preparation = preparationCoordinator.prepare(preparationSnapshot);
+        spans.add(spanV2(++seq, "gate", "preparation_parallel", elapsedMs(runStartNanos),
+                preparation.parallelElapsedMs(), "ok", null, null, 1, "PARALLEL", preparation.moodStatus().name(),
+                preparation.degradedBranches().size()));
+        spans.add(spanV2(++seq, "gate", "preparation_snapshot", elapsedMs(runStartNanos), 0L, "ok", null,
+                null, 1, "PARALLEL", preparation.snapshotHash(), null));
+
         // Stage 3: Deterministic FAQ fast match (strictly bounded to platform-domain questions)
         long faqStart = elapsedMs(runStartNanos);
         String faqAnswer = matchFastFaq(rawMessage, !cleanVid.isEmpty(), !cleanMid.isEmpty());
@@ -679,7 +735,7 @@ public final class CompanionAssistantService {
             faqOut.put("generation_mode", "FAQ_FAST_PATH");
             faqOut.put("ai_label", AI_LABEL);
             faqOut.put("intent", "FAQ_FAST");
-            faqOut.put("mood", detectMood(rawMessage));
+            faqOut.put("mood", preparation.mood());
             faqOut.put("followup_reused", false);
             faqOut.put("retrieval_mode", "FAQ_DETERMINISTIC");
             faqOut.put("resolved_query", rawMessage);
@@ -691,6 +747,14 @@ public final class CompanionAssistantService {
             faqOut.put("memory_refs", List.of());
             faqOut.put("memory_suggestions", List.of());
             faqOut.put("tool_calls", toolCalls);
+            Map<String, Object> faqMeta = preparationMeta(preparation);
+            PrefixMetrics faqPrefix = measurePrefix(rawMessage, null);
+            faqMeta.put("stable_prefix_hash", faqPrefix.stablePrefixHash());
+            faqMeta.put("stable_prefix_bytes", faqPrefix.stablePrefixBytes());
+            faqMeta.put("dynamic_tail_bytes", faqPrefix.dynamicTailBytes());
+            faqMeta.put("prefix_cache_estimate_ratio", faqPrefix.prefixCacheEstimateRatio());
+            faqMeta.put("provider_cached_tokens", null);
+            faqOut.put("meta", faqMeta);
             return faqOut;
         }
         spans.add(spanV2(++seq, "gate", "faq_fast_match", faqStart, faqDur, "skipped", null, null, 2, "SEQUENCE", "MISS", 0));
@@ -707,8 +771,8 @@ public final class CompanionAssistantService {
 
         // Stage 5: Intent + mood + missing-parameter clarification pre-recognition
         long routeStart = elapsedMs(runStartNanos);
-        String mood = detectMood(rawMessage);
-        String intent = classifyIntent(rawMessage, !cleanVid.isEmpty(), !cleanMid.isEmpty(), !safeHistory.isEmpty());
+        String mood = preparation.mood();
+        String intent = preparation.intent();
         if (timeWindow != null && !cleanVid.isEmpty()
                 && ("FOLLOWUP_REUSE".equals(intent) || resolvedReference || (!safeHistory.isEmpty() && rawMessage.length() <= 28))) {
             intent = "DANMU_METRICS";
@@ -719,8 +783,9 @@ public final class CompanionAssistantService {
                 routeStart, routeDur, "ok", null, null, refSeq, "SEQUENCE", null, null));
 
         // Stage 5b: Structured clarification when essential parameters (e.g. bound video for danmu query) are absent
-        if ("CLARIFICATION_REQUIRED".equals(intent)) {
-            List<Map<String, Object>> options = buildClarificationOptions(rawMessage);
+        if (preparation.needsClarification() || "CLARIFICATION_REQUIRED".equals(intent)) {
+            List<Map<String, Object>> options = preparation.clarificationOptions().isEmpty()
+                    ? buildClarificationOptions(rawMessage) : preparation.clarificationOptions();
             String clarifyReply = "当前未绑定具体公开课程，无法直接统计指定视频的弹幕高能区。请先选择下面一项继续，或从「发现广场」进入课程播放页提问：";
             spans.add(spanV2(++seq, "gate", "clarify_prompt", elapsedMs(runStartNanos), 1L, "ok", null, null, intentSeq, "SEQUENCE", null, options.size()));
             spans.add(spanV2(++seq, "turn", "run_end", elapsedMs(runStartNanos), 1L, "ok", null, null, null, "SEQUENCE", null, null));
@@ -746,6 +811,14 @@ public final class CompanionAssistantService {
             clarifyOut.put("memory_refs", List.of());
             clarifyOut.put("memory_suggestions", List.of());
             clarifyOut.put("tool_calls", List.of(toolCall("clarify_prompt", "ok", 1L, "缺参触发结构化澄清选项")));
+            Map<String, Object> clarifyMeta = preparationMeta(preparation);
+            PrefixMetrics clarifyPrefix = measurePrefix(rawMessage, null);
+            clarifyMeta.put("stable_prefix_hash", clarifyPrefix.stablePrefixHash());
+            clarifyMeta.put("stable_prefix_bytes", clarifyPrefix.stablePrefixBytes());
+            clarifyMeta.put("dynamic_tail_bytes", clarifyPrefix.dynamicTailBytes());
+            clarifyMeta.put("prefix_cache_estimate_ratio", clarifyPrefix.prefixCacheEstimateRatio());
+            clarifyMeta.put("provider_cached_tokens", null);
+            clarifyOut.put("meta", clarifyMeta);
             return clarifyOut;
         }
 
@@ -756,53 +829,73 @@ public final class CompanionAssistantService {
         Map<String, Object> structuredToolData = null;
         String retrievalMode = "NONE";
         boolean followupReused = false;
+        String followupReuseRejectedReason = null;
         long effectiveVideoVersion = resolvedSourceVersion == null ? 1L : resolvedSourceVersion;
         String retrievalQuery = clipRetrievalQuery(effectiveQuery);
 
         // Stage 6 & 7: Controlled read-only multi-tool orchestration
         if ("FOLLOWUP_REUSE".equals(intent)) {
-            followupReused = true;
-            retrievalMode = "PRIOR_TURN_REUSED";
-            spans.add(spanV2(++seq, "tool", "memory_recall", elapsedMs(runStartNanos), 0L, "skipped", null, null, intentSeq, "TOOL_DISPATCH", "BYPASS", 0));
-            long t0 = elapsedMs(runStartNanos);
-            if (sessionId != null && db != null) {
-                citations.addAll(loadLastAssistantCitations(ownerId, sessionId));
+            FollowupReuseCheck reuseCheck = verifyFollowupReuse(cleanVid, resolvedSourceVersion);
+            if (reuseCheck.accepted()) {
+                followupReused = true;
+                retrievalMode = "PRIOR_TURN_REUSED";
+                spans.add(spanV2(++seq, "tool", "memory_recall", elapsedMs(runStartNanos), 0L, "skipped", null, null, intentSeq, "TOOL_DISPATCH", "BYPASS", 0));
+                long t0 = elapsedMs(runStartNanos);
+                if (sessionId != null && db != null) {
+                    citations.addAll(loadLastAssistantCitations(ownerId, sessionId));
+                }
+                long dur = Math.max(1L, elapsedMs(runStartNanos) - t0);
+                toolCalls.add(toolCall("reuse_verified_turn", "ok", dur,
+                        "复用上一轮已校验上下文与 " + citations.size() + " 条引用"));
+                spans.add(spanV2(++seq, "tool", "reuse_verified_turn", t0, dur, "ok", null, null, intentSeq, "TOOL_DISPATCH", "HIT", citations.size()));
+            } else {
+                followupReuseRejectedReason = reuseCheck.reason();
+                intent = !cleanVid.isEmpty() ? "COURSE_QA" : (!cleanMid.isEmpty() ? "INTERVIEW_COACH" : "GENERAL");
+                toolCalls.add(toolCall("reuse_verified_turn", "rejected", 1L, followupReuseRejectedReason));
+                spans.add(spanV2(++seq, "tool", "reuse_verified_turn", elapsedMs(runStartNanos), 1L,
+                        "blocked", "FOLLOWUP_REUSE_REJECTED", null, intentSeq, "TOOL_DISPATCH", "MISS", 0));
             }
-            long dur = Math.max(1L, elapsedMs(runStartNanos) - t0);
-            toolCalls.add(toolCall("reuse_verified_turn", "ok", dur,
-                    "复用上一轮已校验上下文与 " + citations.size() + " 条引用"));
-            spans.add(spanV2(++seq, "tool", "reuse_verified_turn", t0, dur, "ok", null, null, intentSeq, "TOOL_DISPATCH", "HIT", citations.size()));
-        } else if ("COMPARE_VIDEOS".equals(intent) && db != null) {
+        }
+        if (!followupReused && "COMPARE_VIDEOS".equals(intent) && db != null) {
             long t0 = elapsedMs(runStartNanos);
             structuredToolData = toolCompareVideos(cleanVid, effectiveQuery);
             retrievalMode = "VIDEO_COMPARE_SQL";
             long dur = Math.max(1L, elapsedMs(runStartNanos) - t0);
             int compared = structuredToolData.get("count") instanceof Number n ? n.intValue() : 0;
-            toolCalls.add(toolCall("compare_videos", "ok", dur, "对比 " + compared + " 门公开课程互动与热度数据"));
-            spans.add(spanV2(++seq, "tool", "compare_videos", t0, dur, "ok", null, null, intentSeq, "TOOL_DISPATCH", null, compared));
+            String compareStatus = String.valueOf(structuredToolData.getOrDefault("status", "OK"));
+            toolCalls.add(toolCall("compare_videos", compareStatus, dur, "对比 " + compared + " 门公开课程互动与热度数据"));
+            spans.add(spanV2(++seq, "tool", "compare_videos", t0, dur,
+                    "DEGRADED".equals(compareStatus) ? "degraded" : "ok", null, null, intentSeq, "TOOL_DISPATCH", null, compared));
             if (memory != null) {
                 memories = memory.recallActiveByQuery(ownerId, effectiveQuery, MAX_MEMORY_BYTES);
             }
-        } else if ("LEARNING_CARDS".equals(intent) && db != null) {
+        }
+        if (!followupReused && "NONE".equals(retrievalMode) && "LEARNING_CARDS".equals(intent) && db != null) {
             long t0 = elapsedMs(runStartNanos);
             structuredToolData = toolLearningCardSchedule(ownerId);
             retrievalMode = "LEARNING_CARD_SCHEDULE_SQL";
             long dur = Math.max(1L, elapsedMs(runStartNanos) - t0);
             int due = structuredToolData.get("due_count") instanceof Number n ? n.intValue() : 0;
-            toolCalls.add(toolCall("query_learning_card_schedule", "ok", dur, "今日到期学习卡 " + due + " 张"));
-            spans.add(spanV2(++seq, "tool", "query_learning_card_schedule", t0, dur, "ok", null, null, intentSeq, "TOOL_DISPATCH", null, due));
+            String cardStatus = String.valueOf(structuredToolData.getOrDefault("status", "OK"));
+            toolCalls.add(toolCall("query_learning_card_schedule", cardStatus, dur, "今日到期学习卡 " + due + " 张"));
+            spans.add(spanV2(++seq, "tool", "query_learning_card_schedule", t0, dur,
+                    "DEGRADED".equals(cardStatus) ? "degraded" : "ok", null, null, intentSeq, "TOOL_DISPATCH", null, due));
             if (memory != null) {
                 memories = memory.recallActiveByQuery(ownerId, effectiveQuery, MAX_MEMORY_BYTES);
             }
-        } else if ("CREATOR_INSIGHTS".equals(intent) && db != null) {
+        }
+        if (!followupReused && "NONE".equals(retrievalMode) && "CREATOR_INSIGHTS".equals(intent) && db != null) {
             long t0 = elapsedMs(runStartNanos);
             structuredToolData = toolCreatorInsights(ownerId);
             retrievalMode = "CREATOR_INSIGHTS_SQL";
             long dur = Math.max(1L, elapsedMs(runStartNanos) - t0);
             int pubs = structuredToolData.get("published_videos") instanceof Number n ? n.intValue() : 0;
-            toolCalls.add(toolCall("query_creator_video_insights", "ok", dur, "聚合创作者 " + pubs + " 门已发布课程互动指标"));
-            spans.add(spanV2(++seq, "tool", "query_creator_video_insights", t0, dur, "ok", null, null, intentSeq, "TOOL_DISPATCH", null, pubs));
-        } else if ("WEAKNESS_TO_COURSE".equals(intent) && (courseLinks != null || db != null)) {
+            String creatorStatus = String.valueOf(structuredToolData.getOrDefault("status", "OK"));
+            toolCalls.add(toolCall("query_creator_video_insights", creatorStatus, dur, "聚合创作者 " + pubs + " 门已发布课程互动指标"));
+            spans.add(spanV2(++seq, "tool", "query_creator_video_insights", t0, dur,
+                    "DEGRADED".equals(creatorStatus) ? "degraded" : "ok", null, null, intentSeq, "TOOL_DISPATCH", null, pubs));
+        }
+        if (!followupReused && "NONE".equals(retrievalMode) && "WEAKNESS_TO_COURSE".equals(intent) && (courseLinks != null || db != null)) {
             long t0 = elapsedMs(runStartNanos);
             structuredToolData = toolLinkWeaknessToCourse(ownerId, effectiveQuery, citations);
             retrievalMode = "WEAKNESS_COURSE_LINK";
@@ -812,14 +905,16 @@ public final class CompanionAssistantService {
             if (memory != null) {
                 memories = memory.recallActiveByQuery(ownerId, effectiveQuery, MAX_MEMORY_BYTES);
             }
-        } else if ("MEMORY_RECALL".equals(intent) && memory != null) {
+        }
+        if (!followupReused && "NONE".equals(retrievalMode) && "MEMORY_RECALL".equals(intent) && memory != null) {
             long t0 = elapsedMs(runStartNanos);
             memories = memory.recallActiveByQuery(ownerId, effectiveQuery, MAX_MEMORY_BYTES, true);
             long dur = Math.max(1L, elapsedMs(runStartNanos) - t0);
             retrievalMode = "PERSONAL_MEMORY_GUARDED";
             toolCalls.add(toolCall("recall_personal_memory", "ok", dur, "召回 " + memories.size() + " 条生效记忆"));
             spans.add(spanV2(++seq, "tool", "recall_personal_memory", t0, dur, "ok", null, null, intentSeq, "TOOL_DISPATCH", null, memories.size()));
-        } else if ("DANMU_METRICS".equals(intent) && !cleanVid.isEmpty() && db != null) {
+        }
+        if (!followupReused && "NONE".equals(retrievalMode) && "DANMU_METRICS".equals(intent) && !cleanVid.isEmpty() && db != null) {
             long t0 = elapsedMs(runStartNanos);
             Optional<Long> verifiedVersion = resolvePublishedVideoVersionStrict(cleanVid, resolvedSourceVersion);
             if (verifiedVersion.isPresent()) {
@@ -852,7 +947,8 @@ public final class CompanionAssistantService {
             }
             spans.add(spanV2(++seq, "tool", "memory_recall", elapsedMs(runStartNanos), 1L,
                     memories.isEmpty() ? "skipped" : "ok", null, null, intentSeq, "TOOL_DISPATCH", null, memories.size()));
-        } else if ("INTERVIEW_COACH".equals(intent) && !cleanMid.isEmpty() && db != null) {
+        }
+        if (!followupReused && "NONE".equals(retrievalMode) && "INTERVIEW_COACH".equals(intent) && !cleanMid.isEmpty() && db != null) {
             // S14 fix: dual-context (videoId + mediaId) respects INTERVIEW_COACH intent instead of hijacking to video search.
             long t0 = elapsedMs(runStartNanos);
             citations.addAll(searchPrivateInterviewSegments(ownerId, cleanMid, effectiveQuery, playedMs));
@@ -867,7 +963,8 @@ public final class CompanionAssistantService {
                 long mDur = Math.max(1L, elapsedMs(runStartNanos) - m0);
                 spans.add(spanV2(++seq, "tool", "memory_recall", m0, mDur, memories.isEmpty() ? "skipped" : "ok", null, null, intentSeq, "TOOL_DISPATCH", null, memories.size()));
             }
-        } else if (!cleanVid.isEmpty() && retrieval != null) {
+        }
+        if (!followupReused && "NONE".equals(retrievalMode) && !cleanVid.isEmpty() && retrieval != null) {
             long t0 = elapsedMs(runStartNanos);
             effectiveVideoVersion = resolvePublishedVideoVersion(cleanVid, resolvedSourceVersion);
             RetrievalPort.HybridSearchResult hybrid = retrieval.searchHybrid(new RetrievalPort.HybridSearchRequest(
@@ -883,7 +980,8 @@ public final class CompanionAssistantService {
             spans.add(spanV2(++seq, "tool", "hybrid_course_retrieve", t0, dur, "ok", null, null, intentSeq, "TOOL_DISPATCH", null, citations.size()));
             spans.add(spanV2(++seq, "tool", "memory_recall", elapsedMs(runStartNanos), 1L,
                     memories.isEmpty() ? "skipped" : "ok", null, null, intentSeq, "TOOL_DISPATCH", null, memories.size()));
-        } else if (!cleanMid.isEmpty() && db != null) {
+        }
+        if (!followupReused && "NONE".equals(retrievalMode) && !cleanMid.isEmpty() && db != null) {
             long t0 = elapsedMs(runStartNanos);
             citations.addAll(searchPrivateInterviewSegments(ownerId, cleanMid, effectiveQuery, playedMs));
             retrievalMode = "PRIVATE_TRANSCRIPT_LOCAL";
@@ -897,7 +995,8 @@ public final class CompanionAssistantService {
                 long mDur = Math.max(1L, elapsedMs(runStartNanos) - m0);
                 spans.add(spanV2(++seq, "tool", "memory_recall", m0, mDur, memories.isEmpty() ? "skipped" : "ok", null, null, intentSeq, "TOOL_DISPATCH", null, memories.size()));
             }
-        } else if (memory != null) {
+        }
+        if (!followupReused && "NONE".equals(retrievalMode) && memory != null) {
             long t0 = elapsedMs(runStartNanos);
             memories = memory.recallActiveByQuery(ownerId, effectiveQuery, MAX_MEMORY_BYTES);
             long dur = Math.max(1L, elapsedMs(runStartNanos) - t0);
@@ -955,6 +1054,14 @@ public final class CompanionAssistantService {
                 ? List.of()
                 : memory.extractSuggestions(ownerId, rawMessage, !cleanVid.isEmpty() ? cleanVid : cleanMid);
 
+        PrefixMetrics prefixMetrics = modelOutcome != null && modelOutcome.prefixMetrics() != null
+                ? modelOutcome.prefixMetrics()
+                : measurePrefix(rawMessage + effectiveQuery + String.valueOf(sessionSummary)
+                        + String.valueOf(citations) + String.valueOf(memories) + String.valueOf(danmuMetrics)
+                        + String.valueOf(structuredToolData), null);
+        spans.add(spanV2(++seq, "gate", "prefix_stability", elapsedMs(runStartNanos), 1L, "ok", null,
+                (long) prefixMetrics.stablePrefixBytes(), intentSeq, "SEQUENCE",
+                prefixMetrics.stablePrefixHash(), prefixMetrics.dynamicTailBytes()));
         spans.add(spanV2(++seq, "turn", "run_end", elapsedMs(runStartNanos), 1L, "ok", null, null, null, "SEQUENCE", null, null));
         long totalMs = Math.max(1L, elapsedMs(runStartNanos));
         recordCompanionTraceBestEffort(attemptId, ownerId, spans, totalMs, contextBreakdown, modelOutcome);
@@ -1026,6 +1133,16 @@ public final class CompanionAssistantService {
         if (structuredToolData != null) {
             out.put("tool_data", structuredToolData);
         }
+        Map<String, Object> meta = preparationMeta(preparation);
+        meta.put("stable_prefix_hash", prefixMetrics.stablePrefixHash());
+        meta.put("stable_prefix_bytes", prefixMetrics.stablePrefixBytes());
+        meta.put("dynamic_tail_bytes", prefixMetrics.dynamicTailBytes());
+        meta.put("prefix_cache_estimate_ratio", prefixMetrics.prefixCacheEstimateRatio());
+        meta.put("provider_cached_tokens", prefixMetrics.providerCachedTokens());
+        if (followupReuseRejectedReason != null) {
+            meta.put("followup_reuse_rejected_reason", followupReuseRejectedReason);
+        }
+        out.put("meta", meta);
         return out;
     }
 
@@ -1149,8 +1266,23 @@ public final class CompanionAssistantService {
                 Map.of("label", "查看我的个人记忆", "prompt", "你记得我的哪些学习偏好和目标？"));
     }
 
+    private static Map<String, Object> preparationMeta(PreparationCoordinator.PreparationResult preparation) {
+        Map<String, Object> preparationView = new LinkedHashMap<>();
+        preparationView.put("snapshot_hash", preparation.snapshotHash());
+        preparationView.put("mood_status", preparation.moodStatus().name());
+        preparationView.put("degraded_branches", preparation.degradedBranches());
+        preparationView.put("parallel_elapsed_ms", preparation.parallelElapsedMs());
+        Map<String, Object> meta = new LinkedHashMap<>();
+        meta.put("preparation", preparationView);
+        meta.put("preparation.snapshot_hash", preparation.snapshotHash());
+        meta.put("preparation.mood_status", preparation.moodStatus().name());
+        meta.put("preparation.degraded_branches", preparation.degradedBranches());
+        return meta;
+    }
+
     private Map<String, Object> toolCompareVideos(String boundVideoId, String query) {
         List<Map<String, Object>> rows;
+        String degradedReason = null;
         try {
             rows = db.queryForList(
                     "SELECT v.id AS video_id, v.title, v.duration_ms, "
@@ -1164,11 +1296,18 @@ public final class CompanionAssistantService {
                     boundVideoId);
         } catch (Exception ex) {
             rows = List.of();
+            degradedReason = "DATABASE_QUERY_FAILED";
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("tool", "compare_videos");
         out.put("count", rows.size());
         out.put("videos", rows);
+        if (degradedReason != null) {
+            out.put("status", "DEGRADED");
+            out.put("degraded_reason", degradedReason);
+        } else {
+            out.put("status", "OK");
+        }
         return out;
     }
 
@@ -1176,6 +1315,7 @@ public final class CompanionAssistantService {
         long dueCount = 0L;
         long totalCount = 0L;
         List<Map<String, Object>> preview = List.of();
+        String degradedReason = null;
         try {
             Long due = db.queryForObject(
                     "SELECT COUNT(*) FROM pf_learning_card WHERE owner_id=? AND status='ACTIVE' "
@@ -1192,19 +1332,22 @@ public final class CompanionAssistantService {
                             + "ORDER BY next_review_at ASC, id ASC LIMIT 5",
                     ownerId);
         } catch (Exception ignored) {
-            // Optional table in minimal unit stubs.
+            degradedReason = "DATABASE_QUERY_FAILED";
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("tool", "query_learning_card_schedule");
         out.put("due_count", dueCount);
         out.put("total_active_count", totalCount);
         out.put("due_preview", preview);
+        out.put("status", degradedReason == null ? "OK" : "DEGRADED");
+        if (degradedReason != null) out.put("degraded_reason", degradedReason);
         return out;
     }
 
     private Map<String, Object> toolCreatorInsights(long ownerId) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("tool", "query_creator_video_insights");
+        out.put("status", "OK");
         try {
             List<Map<String, Object>> agg = db.queryForList(
                     "SELECT COUNT(*) AS video_count, COALESCE(SUM(COALESCE(s.play_total, 0)), 0) AS total_plays, "
@@ -1223,6 +1366,8 @@ public final class CompanionAssistantService {
                     Long.class, ownerId);
             out.put("pending_watch_comments", pending == null ? 0L : pending);
         } catch (Exception ignored) {
+            out.put("status", "DEGRADED");
+            out.put("degraded_reason", "DATABASE_QUERY_FAILED");
             out.put("published_videos", 0L);
             out.put("total_plays", 0L);
             out.put("total_danmu", 0L);
@@ -1448,6 +1593,36 @@ public final class CompanionAssistantService {
         return Optional.of(current);
     }
 
+    private record FollowupReuseCheck(boolean accepted, String reason) {}
+
+    private FollowupReuseCheck verifyFollowupReuse(String videoId, @Nullable Long expectedVersion) {
+        if (videoId == null || videoId.isBlank()) {
+            return new FollowupReuseCheck(true, "NO_BOUND_VIDEO");
+        }
+        if (db == null) {
+            // Legacy deterministic unit constructors have no persistence boundary to re-check.
+            // Production Spring wiring always supplies the owner-scoped database gateway.
+            return new FollowupReuseCheck(true, "NO_DATABASE_GATEWAY");
+        }
+        try {
+            List<Map<String, Object>> rows = db.queryForList(
+                    "SELECT status, source_version FROM pf_public_video WHERE id=? LIMIT 1", videoId);
+            if (rows.size() != 1 || !"PUBLISHED".equalsIgnoreCase(String.valueOf(rows.getFirst().get("status")))) {
+                return new FollowupReuseCheck(false, "VIDEO_NOT_PUBLISHED");
+            }
+            Object rawVersion = rows.getFirst().get("source_version");
+            if (!(rawVersion instanceof Number current)) {
+                return new FollowupReuseCheck(false, "VIDEO_SOURCE_VERSION_MISSING");
+            }
+            if (expectedVersion != null && expectedVersion > 0L && expectedVersion.longValue() != current.longValue()) {
+                return new FollowupReuseCheck(false, "VIDEO_SOURCE_VERSION_CHANGED");
+            }
+            return new FollowupReuseCheck(true, "VERIFIED");
+        } catch (Exception unavailable) {
+            return new FollowupReuseCheck(false, "VIDEO_STATE_UNAVAILABLE");
+        }
+    }
+
     private List<Map<String, String>> loadPersistedHistory(long ownerId, String sessionId) {
         try {
             List<Map<String, Object>> rows;
@@ -1643,7 +1818,7 @@ public final class CompanionAssistantService {
             List<PersonalMemoryService.RecalledMemory> memories,
             @Nullable Map<String, Object> danmuMetrics) {
         Map<String, Integer> out = new LinkedHashMap<>();
-        out.put("system_prompt", estimateTokens(SYSTEM_PROMPT));
+        out.put("system_prompt", estimateTokens(stablePrefixText()));
         out.put("user_message", estimateTokens(message));
         int histTok = 0;
         for (Map<String, String> turn : history) {
@@ -1779,6 +1954,7 @@ public final class CompanionAssistantService {
         if (sessionSummary != null && !sessionSummary.isBlank()) {
             userPrompt.append("<session_compacted_summary>\n").append(escapeXmlData(sessionSummary)).append("\n</session_compacted_summary>\n");
         }
+        userPrompt.append("<current_time>").append(Instant.now()).append("</current_time>\n");
         userPrompt.append("<evidence_snippets>\n");
         for (Citation c : citations) {
             userPrompt.append('[').append(c.id()).append(" @ ").append(c.startMs()).append("ms] ")
@@ -1808,11 +1984,16 @@ public final class CompanionAssistantService {
         userPrompt.append("<user_question>").append(escapeXmlData(message)).append("</user_question>");
 
         List<Map<String, String>> messages = new ArrayList<>();
-        messages.add(Map.of("role", "system", "content", SYSTEM_PROMPT));
+        messages.add(Map.of("role", "system", "content", stablePrefixText()));
         for (Map<String, String> turn : history) {
             messages.add(turn);
         }
         messages.add(Map.of("role", "user", "content", userPrompt.toString()));
+        StringBuilder dynamicTail = new StringBuilder(userPrompt);
+        for (Map<String, String> turn : history) {
+            dynamicTail.append(turn.getOrDefault("role", "")).append(':').append(turn.getOrDefault("content", ""));
+        }
+        PrefixMetrics promptMetrics = measurePrefix(dynamicTail.toString(), null);
 
         String callId = null;
         boolean settled = false;
@@ -1908,7 +2089,7 @@ public final class CompanionAssistantService {
                 String fullText = assembled.toString().trim();
                 String clipped = fullText.length() > 1_200 ? fullText.substring(0, 1_200) : fullText;
                 return new ModelOutcome(clipped, ttftMs, durationMs, inTok, outTok, cachedTok, uStatus,
-                        responseBytes, respModel);
+                        responseBytes, respModel, promptMetrics.withProviderCachedTokens(cachedTok));
             }
 
             HttpResponse<String> response = outbound.send(httpReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8), Duration.ofMillis(timeoutMs));
@@ -1941,7 +2122,7 @@ public final class CompanionAssistantService {
             }
             String clipped = content.length() > 1_200 ? content.substring(0, 1_200) : content;
             return new ModelOutcome(clipped, null, durationMs, inTok, outTok, cachedTok, uStatus,
-                    respBody.getBytes(StandardCharsets.UTF_8).length, respModel);
+                    respBody.getBytes(StandardCharsets.UTF_8).length, respModel, promptMetrics.withProviderCachedTokens(cachedTok));
         } catch (Exception ex) {
             if (ex instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
@@ -1994,6 +2175,10 @@ public final class CompanionAssistantService {
                 "PREFERENCE".equals(m.category()) && (m.content().contains("简洁") || m.content().contains("分点")));
 
         if ("COMPARE_VIDEOS".equals(intent) && structuredToolData != null) {
+            if ("DEGRADED".equals(structuredToolData.get("status"))) {
+                return "公开课程对比数据暂时不可用（status=DEGRADED，原因："
+                        + structuredToolData.getOrDefault("degraded_reason", "UNKNOWN") + "），请稍后重试。";
+            }
             List<Map<String, Object>> vids = structuredToolData.get("videos") instanceof List<?> l
                     ? (List<Map<String, Object>>) l : List.of();
             if (vids.isEmpty()) {
@@ -2010,12 +2195,20 @@ public final class CompanionAssistantService {
             return sb.toString().trim();
         }
         if ("LEARNING_CARDS".equals(intent) && structuredToolData != null) {
+            if ("DEGRADED".equals(structuredToolData.get("status"))) {
+                return "学习卡计划暂时不可用（status=DEGRADED，原因："
+                        + structuredToolData.getOrDefault("degraded_reason", "UNKNOWN") + "），请稍后重试。";
+            }
             long due = structuredToolData.get("due_count") instanceof Number n ? n.longValue() : 0L;
             long total = structuredToolData.get("total_active_count") instanceof Number n ? n.longValue() : 0L;
             return "你当前共有 " + total + " 张生效学习卡，其中今日到期 " + due + " 张。"
                     + (due > 0 ? "建议优先打开「学习卡」完成间隔复习巩固薄弱项。" : "今日复习任务已全部清零，保持节奏！");
         }
         if ("CREATOR_INSIGHTS".equals(intent) && structuredToolData != null) {
+            if ("DEGRADED".equals(structuredToolData.get("status"))) {
+                return "创作者数据暂时不可用（status=DEGRADED，原因："
+                        + structuredToolData.getOrDefault("degraded_reason", "UNKNOWN") + "），请稍后重试。";
+            }
             return "你的创作者数据概览：已发布课程 " + structuredToolData.get("published_videos")
                     + " 门，累计播放 " + structuredToolData.get("total_plays")
                     + "、弹幕 " + structuredToolData.get("total_danmu")
@@ -2213,5 +2406,21 @@ public final class CompanionAssistantService {
         } catch (Exception ex) {
             throw new IllegalStateException(ex);
         }
+    }
+
+    private static String stablePrefixText() {
+        return SYSTEM_PROMPT + "\n" + TOOL_SCHEMA_SUMMARY;
+    }
+
+    private static PrefixMetrics measurePrefix(String dynamicTail, @Nullable Integer providerCachedTokens) {
+        int stableBytes = stablePrefixText().getBytes(StandardCharsets.UTF_8).length;
+        int dynamicBytes = dynamicTail == null ? 0 : dynamicTail.getBytes(StandardCharsets.UTF_8).length;
+        double ratio = stableBytes + dynamicBytes == 0 ? 0.0 : (double) stableBytes / (stableBytes + dynamicBytes);
+        return new PrefixMetrics(sha256(stablePrefixText()).substring(0, 16), stableBytes, dynamicBytes, ratio,
+                providerCachedTokens);
+    }
+
+    public static PrefixMetrics measureStablePrefix(String dynamicTail) {
+        return measurePrefix(dynamicTail, null);
     }
 }
