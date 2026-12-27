@@ -1,0 +1,117 @@
+{
+  "schema_version": "s14-benchmark-v1",
+  "generated_at": "2026-12-27T16:50:17.487569+00:00",
+  "environment": {
+    "infrastructure": "Docker MySQL 8.4.13 (Flyway V1-V48) + Redis 7.4 + MinIO + FFmpeg 9.1",
+    "live_paid_llm_asr_called": false,
+    "note": "All HTTP, SQL EXPLAIN, real media processing, SSE caps, and fault drills executed against real live services."
+  },
+  "real_media_pipeline": {
+    "mdn_cc0_mp4_upload": {
+      "size_bytes": 1128375,
+      "upload_ms": 401.22,
+      "throughput_mib_s": 2.68
+    },
+    "large_59mb_mp4_chunked_upload": {
+      "size_bytes": 61729293,
+      "parts": 15,
+      "upload_ms": 3356.27,
+      "throughput_mib_s": 17.54
+    },
+    "range_206_public_video_64kb_ms": 124.91,
+    "range_206_59mb_private_media_64kb_ms": 90.6,
+    "range_206_status": 206,
+    "ffmpeg_16khz_wav_extract_ms": 190.13,
+    "visual_dhash_keyframe_index": {
+      "elapsed_ms": 918.65,
+      "frames_scanned": 5,
+      "frames_kept_after_dhash": 3,
+      "dedup_ratio": 0.4
+    },
+    "private_wav_upload_ms": 191.52
+  },
+  "v48_index_and_pagination": {
+    "explain_hot_uses_idx_pf_video_stats_heat": true,
+    "explain_plays_uses_idx_pf_video_stats_plays": true,
+    "explain_danmu_uses_idx_pf_video_stats_danmu": true,
+    "using_filesort_count": 0,
+    "before_metric_pages_verified": 3,
+    "before_metric_unique_items": 30,
+    "hot_feed_40_runs": {
+      "count": 40,
+      "p50_ms": 11.5,
+      "p95_ms": 16.22,
+      "p99_ms": 18.48,
+      "mean_ms": 11.82
+    }
+  },
+  "s14_long_session_and_trace2": {
+    "turns_executed": 45,
+    "total_messages_written": 90,
+    "newest_window_returned": 80,
+    "newest_turn_45_preserved": true,
+    "compaction_summary_through_seq": 82,
+    "companion_45_turns_latency": {
+      "count": 45,
+      "p50_ms": 29.87,
+      "p95_ms": 47.48,
+      "p99_ms": 58.2,
+      "mean_ms": 31.45
+    },
+    "trace_compare_ms": 15.9,
+    "trace_analytics_sample_count": 30,
+    "trace_analytics_p50_ms": 5,
+    "trace_analytics_p95_ms": 11,
+    "creator_daily_trend_days": 7
+  },
+  "fault_injection_drills": {
+    "drill_1_outbox_dlq_admin_replay": {
+      "non_admin_http_status": 404,
+      "admin_replay_http_status": 200,
+      "job_status_after_replay": "QUEUED",
+      "rto_ms": 22.44,
+      "zero_duplicate_publish": true
+    },
+    "drill_2_cross_user_isolation": {
+      "endpoints_tested": {
+        "folder_read": 404,
+        "trace_detail": 404,
+        "trace_compare": 404,
+        "companion_session": 404
+      },
+      "zero_cross_user_leakage": true
+    },
+    "drill_3_danmu_sse_per_user_cap_and_release": {
+      "third_same_room_conn_status": 429,
+      "slot_released_after_disconnect": true,
+      "release_recovery_ms": 158.78,
+      "zero_slot_leak": true
+    },
+    "drill_4_redis_outage_graceful_fallback": {
+      "outage_read_statuses": [
+        200,
+        200,
+        200
+      ],
+      "degraded_3_reads_ms": 20.59,
+      "recovery_http_status": 200,
+      "recovery_rto_ms": 75.6,
+      "zero_5xx_errors": true
+    }
+  },
+  "offline_eval_gates": {
+    "l1_evidence_rules_version": "evidence-rules-3",
+    "boundary_92_cases": "92/92 (100.00%)",
+    "semantic_holdout_v1_72_cases": "70/72 (97.22%, Macro-F1=0.9722)",
+    "semantic_holdout_v2_120_cases": "118/120 (98.33%, Macro-F1=0.9833)",
+    "assistant_python_60_cases": "60/60 (100.00%)",
+    "assistant_python_100_cases": "100/100 (100.00%)",
+    "assistant_real_java_100_cases": "100/100 (100.00%)"
+  },
+  "frontend_bundle_optimization": {
+    "index_js_kb": 151.22,
+    "index_js_gzip_kb": 49.12,
+    "demo_data_chunk_kb": 82.36,
+    "demo_data_static_imports_in_prod": 0
+  }
+}
