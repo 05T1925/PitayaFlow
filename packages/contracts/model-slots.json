@@ -1,0 +1,124 @@
+{
+  "version": "model-slots-v1",
+  "reasoning_efforts": ["off", "low", "medium", "high"],
+  "tiers": {
+    "primary": {
+      "provider": "deepseek-official",
+      "model": "deepseek-flash",
+      "context_window": 65536,
+      "default_max_output_tokens": 4096,
+      "reasoning_efforts": ["off", "low", "medium", "high"]
+    },
+    "auxiliary": {
+      "provider": "deepseek-official",
+      "model": "deepseek-flash",
+      "context_window": 65536,
+      "default_max_output_tokens": 2048,
+      "reasoning_efforts": ["off", "low"]
+    }
+  },
+  "catalog": {
+    "deepseek-official/deepseek-flash": {
+      "provider": "deepseek-official",
+      "model": "deepseek-flash",
+      "context_window": 65536,
+      "max_output_tokens": 8192,
+      "reasoning_efforts": ["off", "low", "medium", "high"]
+    },
+    "deepseek-official/deepseek-reasoner": {
+      "provider": "deepseek-official",
+      "model": "deepseek-reasoner",
+      "context_window": 65536,
+      "max_output_tokens": 8192,
+      "reasoning_efforts": ["low", "medium", "high"]
+    },
+    "deepseek-official/deepseek-chat": {
+      "provider": "deepseek-official",
+      "model": "deepseek-chat",
+      "context_window": 65536,
+      "max_output_tokens": 4096,
+      "reasoning_efforts": ["off"]
+    },
+    "pf-scripted/pf-scripted": {
+      "provider": "pf-scripted",
+      "model": "pf-scripted",
+      "context_window": 32768,
+      "max_output_tokens": 4096,
+      "reasoning_efforts": ["off", "low", "medium", "high"]
+    }
+  },
+  "slots": {
+    "interview-review": {
+      "id": "interview-review",
+      "tier": "primary",
+      "purpose": "深度推理：面试逐题复盘与练习反馈",
+      "reasoning_effort": "high",
+      "effective_reasoning_effort": "high",
+      "delivery_enforced": true,
+      "enforced_request_fields": ["reasoningEffort"],
+      "declared_only_fields": ["configured_max_output_tokens", "context_window"],
+      "configured_max_output_tokens": 4096,
+      "context_window": 65536
+    },
+    "video-qa": {
+      "id": "video-qa",
+      "tier": "primary",
+      "purpose": "证据问答：公开视频时间轴证据问答",
+      "reasoning_effort": "high",
+      "effective_reasoning_effort": "high",
+      "delivery_enforced": true,
+      "enforced_request_fields": ["reasoningEffort", "maxTokens"],
+      "declared_only_fields": ["context_window"],
+      "configured_max_output_tokens": 1200,
+      "context_window": 65536
+    },
+    "comment-watch": {
+      "id": "comment-watch",
+      "tier": "auxiliary",
+      "purpose": "评论分流拟稿：创作者高频评论分类与草稿",
+      "reasoning_effort": "off",
+      "effective_reasoning_effort": null,
+      "delivery_enforced": true,
+      "enforced_request_fields": ["max_tokens"],
+      "declared_only_fields": ["reasoning_effort", "context_window"],
+      "configured_max_output_tokens": 1024,
+      "context_window": 32768
+    },
+    "timeline-report": {
+      "id": "timeline-report",
+      "tier": "auxiliary",
+      "purpose": "观众反馈汇总：按时间段聚合观众疑问与汇总报告",
+      "reasoning_effort": "low",
+      "effective_reasoning_effort": null,
+      "delivery_enforced": false,
+      "enforced_request_fields": [],
+      "declared_only_fields": ["reasoning_effort", "configured_max_output_tokens", "context_window"],
+      "configured_max_output_tokens": 2048,
+      "context_window": 32768
+    },
+    "session-title": {
+      "id": "session-title",
+      "tier": "auxiliary",
+      "purpose": "会话标题生成：短标题摘要",
+      "reasoning_effort": "off",
+      "effective_reasoning_effort": null,
+      "delivery_enforced": false,
+      "enforced_request_fields": [],
+      "declared_only_fields": ["reasoning_effort", "configured_max_output_tokens", "context_window"],
+      "configured_max_output_tokens": 128,
+      "context_window": 16384
+    },
+    "compaction": {
+      "id": "compaction",
+      "tier": "auxiliary",
+      "purpose": "长上下文摘要压缩：对话历史压缩与归档",
+      "reasoning_effort": "off",
+      "effective_reasoning_effort": null,
+      "delivery_enforced": false,
+      "enforced_request_fields": [],
+      "declared_only_fields": ["reasoning_effort", "configured_max_output_tokens", "context_window"],
+      "configured_max_output_tokens": 1024,
+      "context_window": 32768
+    }
+  }
+}
