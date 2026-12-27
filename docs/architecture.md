@@ -10,7 +10,7 @@ PitayaFlow 采用 **模块化单体业务后端（Java 21 + Spring Boot 3.5.9，
 flowchart TB
     Web["Vue 3 工作台 / 社区 / 值守 / Trace Studio"] --> API["Java 业务 API (PF_ROLE=api)"]
     Ext["Chrome MV3 全站视频侧边栏"] --> API
-    API --> DB[("MySQL 8.4.13 (Flyway V1-V40)")]
+    API --> DB[("MySQL 8.4.13 (Flyway V1-V41)")]
     API --> Redis[("Redis 7.4 (会话 / 限流 / 额度 Lua)")]
     API --> MinIO[("MinIO (私有媒体与不可变对象)")]
     API -->|无锁转写与实时弹幕 SSE| Web
@@ -28,17 +28,17 @@ flowchart TB
 ## 2. 核心控制权不变量
 
 1. **多用户隔离与严格分权**：
-   - `IdentityService` 支持 `OPEN` / `INVITE` / `ADMIN_ONLY` 三种可配置注册模式、`pf_invite_code` 原子邀请码、登出与全端 `token_epoch` 吊销、IP + 用户名组合限流（PBKDF2 哈希位于行锁事务外）。
-   - 私有面试录音、转写修订、背景材料与复盘报告严格按 `owner_id` 隔离，与公共视频/学习社区分表分权，绝不跨账号泄露。
-2. **轨 A 事实证据与轨 B AI 诊断显式分离（`question-review-17`）**：
+   - `IdentityService` 支持 `OPEN` / `INVITE` / `ADMIN_ONLY` 三种可配置注册模式、`pf_invite_code` 原子邀请码、登出与全端 `token_epoch` 吊销、密码修改与管理员禁用、可信代理感知的 IP + 用户名组合限流（PBKDF2 哈希位于行锁事务外），并由 `RequestIdFilter` + `SecurityHeadersFilter` 提供请求追踪 MDC 与基础安全响应头。
+   - 私有面试录音、转写修订、背景材料与复盘报告严格按 `owner_id` 隔离，与公共视频/学习社区分表分权，绝不跨账号泄露；`/internal/agent/**` 强制仅限回环访问（非回环返回 403）。
+2. **轨 A 事实证据与轨 B AI 诊断显式分离（`question-review-18`）**：
    - **轨 A**：录音是实际发言的唯一事实来源；五态（`no_answer` / `uncertain` / `declined` / `too_brief` / `answered`）由 Java 服务端确定性派生；结构化 `covered_points`（`{summary, segment_id, quote}`）必须命中绑定 `answer_refs` 中的精确 `segment_id` 且去标点引文命中原文。
-   - **轨 B**：`quality_diagnosis` 诊断卡完整 5 字段及枚举值由单源协议 `packages/contracts/s2-review-protocol.json` 自动编译进提示词，服务端强制追加只读 `ai_label="AI_SUGGESTION"` 与免责声明；配合自动预标（`AUTO_PRELABEL`）与 4 轮模拟追问教练。
-3. **统一出网、防 SSRF 与三账预算**：
-   - 全部 8 条外部调用路径（模型、ASR、向量、评论值守、课程笔记、L2 核验、追问教练、直喂网关）均收口于 `OutboundHttpGateway` + `OutboundUrlGuard` + `DurableCallLedgerService`，并受 `ArchRules`（ArchUnit）静态守护。
+   - **轨 B**：`quality_diagnosis` 诊断卡完整 5 字段及枚举值与 `## 不可信数据` 防注入段由单源协议 `packages/contracts/s2-review-protocol.json` 自动编译进提示词，服务端强制追加只读 `ai_label="AI_SUGGESTION"` 与免责声明（Web 与 7 节纯文本导出文案同源一致）；配合自动预标（`AUTO_PRELABEL`）与接入个人记忆召回的 4 轮模拟追问教练。
+3. **统一出网、IP 钉扎防 SSRF 与三账预算**：
+   - 全部 8 条外部调用路径均收口于 `OutboundHttpGateway`（`OutboundUrlGuard.validateAndResolve()` 单次解析 + 泛型 `Flow.Subscription` IP 钉扎消除 DNS Rebinding TOCTOU）+ `DurableCallLedgerService`，并受 `ArchRules`（ArchUnit）静态守护。
    - MySQL 原生预算三账（`pf_budget_ledger`、`pf_agent_call_ledger`、`pf_agent_usage_slot`）配合按 `(owner_id, scope)` 惰性周期重置、`SKIP LOCKED` 对账与非任务域滞留 `UNKNOWN` 自动结转，确保并发不超扣且不永久泄漏预留额度。
-4. **最小环境白名单子进程与零原文观测**：
+4. **最小环境白名单子进程与诚实 `NULL` 观测**：
    - 全部子进程（Node 受控运行时与 FFmpeg/FFprobe 媒体工具）均清空父进程环境并仅注入最小系统白名单，阻断数据库、Redis、MinIO、BYOK 主密钥与供应商密钥透传；POSIX 进程组终止后轮询确认。
-   - Trace Studio 仅落盘 8 字段脱敏结构化 Span 与耗时/Token 计数，桥接失败日志自动脱敏 URL 与凭据，绝不落盘原始逐字稿、提示词或密钥。
+   - Trace Studio 仅落盘 8 字段脱敏结构化 Span 与数值指标（Flyway **V41** 解除未上报列伪零，未上报用量与上限收缩保持真实 SQL `NULL`），桥接失败日志自动脱敏 URL 与凭据，绝不落盘原始逐字稿、提示词或密钥。
 
 ## 3. 受控运行时与开源工程参考
 
@@ -48,10 +48,10 @@ flowchart TB
 
 ## 4. 代码目录结构
 
-- `apps/web/`：Vue 3.5 + Vite 7 前端（路由按需懒加载，首屏 JS 主包 `<220 kB`）
+- `apps/web/`：Vue 3.5 + Vite 7 前端（`manualChunks` 代码分割，首屏主入口 JS `92.95 kB` / gzip `32.26 kB`）
 - `apps/extension/`：零打包依赖 Chrome MV3 扩展（最小权限 `sidePanel / activeTab / storage / scripting`，无泛化 `host_permissions`）
-- `services/backend/`：Java 21 Spring Boot 业务服务、Flyway V1–V40 迁移与单元/集成测试
-- `services/agent-runtime/`：Node 受控运行时、隔离桥接与结构化 Trace 采集
-- `packages/contracts/`：Java / JS / Python 跨语言共享 JSON 契约、错误码与协议版本锁
-- `evals/`：L1/L2 证据评测、E2 架构对照、双轨复盘配对评测与 k6 压测套件
-- `deploy/` & 根目录 `Dockerfile` / `docker-compose.yml`：跨平台容器编排与隔离环境模板
+- `services/backend/`：Java 21 Spring Boot 业务服务、Flyway V1–V41 迁移、MDC 关联日志、优雅停机与单元/集成测试
+- `services/agent-runtime/`：Node 受控运行时、隔离桥接、8 模型槽位与真实 `NULL` 语义 Trace 采集
+- `packages/contracts/`：Java / JS / Python 跨语言共享 JSON 契约、错误码与协议版本锁（`question-review-18`）
+- `evals/`：L1（88.89%）/L2 证据评测、12 用例 E2 架构对照、双轨复盘配对评测与 k6 压测套件
+- `deploy/` & 根目录 `Dockerfile` / `docker-compose.yml`：跨平台容器编排、Nginx SSE 反代模板与隔离环境模板
