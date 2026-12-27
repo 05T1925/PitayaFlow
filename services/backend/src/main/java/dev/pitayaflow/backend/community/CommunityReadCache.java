@@ -2,27 +2,45 @@ package dev.pitayaflow.backend.community;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.pitayaflow.backend.ApiError;
 import dev.pitayaflow.backend.observability.PitayaMetrics;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.HttpStatus;
 import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 
 /**
- * Redis read-through cache for hot public community endpoints (channels, page-1 feed,
- * trending leaderboard, creator spaces, and danmaku density curves) with explicit write-path
- * invalidation and graceful fallback when Redis is disabled or unavailable.
+ * Redis read-through cache for hot public community endpoints (channels, page-1/channel/search feeds,
+ * trending leaderboard, creator spaces, comments, related recommendations, search suggestions, and
+ * danmaku density curves) fortified with:
+ * <ul>
+ *   <li>In-process SingleFlight request coalescing (prevents cache-stampede DB thundering herds);</li>
+ *   <li>Short-TTL negative caching for 404 lookups (prevents cache-penetration DB floods);</li>
+ *   <li>Positive random TTL jitter (prevents synchronized cache-avalanche expirations);</li>
+ *   <li>Single-RTT batch invalidation and graceful fallback when Redis is disabled or unavailable.</li>
+ * </ul>
  */
 @Component
 public final class CommunityReadCache {
     private static final Logger log = LoggerFactory.getLogger(CommunityReadCache.class);
     private static final String PREFIX = "pf:cache:v1:";
+    private static final String MISSING_SENTINEL = "__PF_404__";
+    private static final Duration NEGATIVE_TTL = Duration.ofSeconds(15);
+    private static final long SINGLEFLIGHT_WAIT_MS = 3_000L;
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
     private static final TypeReference<List<Map<String, Object>>> LIST_MAP_TYPE = new TypeReference<>() {};
 
@@ -32,76 +50,192 @@ public final class CommunityReadCache {
     private final ObjectMapper mapper;
     @Nullable
     private final PitayaMetrics metrics;
+    private final int ttlJitterPercent;
+    private final ConcurrentHashMap<String, CompletableFuture<Object>> inFlight = new ConcurrentHashMap<>();
 
     @Autowired
     public CommunityReadCache(
             @Nullable StringRedisTemplate redis,
             @Nullable ObjectMapper mapper,
-            @Nullable PitayaMetrics metrics) {
+            @Nullable PitayaMetrics metrics,
+            @Value("${pf.cache.ttl-jitter-percent:20}") int ttlJitterPercent) {
         this.redis = redis;
         this.mapper = mapper;
         this.metrics = metrics;
+        this.ttlJitterPercent = Math.clamp(ttlJitterPercent, 0, 50);
+    }
+
+    /** Backwards-compatible constructor preserving deterministic zero-jitter TTL for unit tests. */
+    public CommunityReadCache(
+            @Nullable StringRedisTemplate redis,
+            @Nullable ObjectMapper mapper,
+            @Nullable PitayaMetrics metrics) {
+        this(redis, mapper, metrics, 0);
     }
 
     public Map<String, Object> getOrLoadMap(String cacheName, String keySuffix, Duration ttl, Supplier<Map<String, Object>> loader) {
+        return getOrLoadMapInternal(cacheName, keySuffix, ttl, loader, false);
+    }
+
+    /**
+     * Same as {@link #getOrLoadMap} but caches 404 {@link ApiError} outcomes with a short negative sentinel
+     * to block cache-penetration scans against nonexistent user IDs or video IDs.
+     */
+    public Map<String, Object> getOrLoadMapAllowMissing(
+            String cacheName, String keySuffix, Duration ttl, Supplier<Map<String, Object>> loader) {
+        return getOrLoadMapInternal(cacheName, keySuffix, ttl, loader, true);
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> getOrLoadMapInternal(
+            String cacheName,
+            String keySuffix,
+            Duration ttl,
+            Supplier<Map<String, Object>> loader,
+            boolean cacheMissing) {
         if (redis == null || mapper == null) {
             return loader.get();
         }
         String fullKey = PREFIX + cacheName + ":" + keySuffix;
-        try {
-            String cached = redis.opsForValue().get(fullKey);
-            if (cached != null && !cached.isBlank()) {
+        String cached = readRaw(cacheName, fullKey);
+        if (cached != null && !cached.isBlank()) {
+            if (cacheMissing && MISSING_SENTINEL.equals(cached)) {
+                if (metrics != null) {
+                    metrics.recordCacheNegativeHit(cacheName);
+                }
+                throw ApiError.missing();
+            }
+            try {
+                Map<String, Object> parsed = mapper.readValue(cached, MAP_TYPE);
                 if (metrics != null) {
                     metrics.recordCache(cacheName, true);
                 }
-                return mapper.readValue(cached, MAP_TYPE);
+                return parsed;
+            } catch (Exception ex) {
+                log.debug("cache_parse_skipped key={} type={}", cacheName, ex.getClass().getSimpleName());
             }
-        } catch (Exception ex) {
-            log.debug("cache_read_skipped key={} type={}", cacheName, ex.getClass().getSimpleName());
         }
-        if (metrics != null) {
-            metrics.recordCache(cacheName, false);
-        }
-        Map<String, Object> fresh = loader.get();
-        try {
-            if (fresh != null) {
-                redis.opsForValue().set(fullKey, mapper.writeValueAsString(fresh), ttl);
+        return (Map<String, Object>) runSingleFlight(cacheName, fullKey, () -> {
+            if (metrics != null) {
+                metrics.recordCache(cacheName, false);
             }
-        } catch (Exception ex) {
-            log.debug("cache_write_skipped key={} type={}", cacheName, ex.getClass().getSimpleName());
-        }
-        return fresh;
+            try {
+                Map<String, Object> fresh = loader.get();
+                if (fresh != null) {
+                    writeRaw(cacheName, fullKey, mapper.writeValueAsString(fresh), applyJitter(ttl));
+                }
+                return fresh;
+            } catch (ApiError err) {
+                if (cacheMissing && err.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
+                    writeRaw(cacheName, fullKey, MISSING_SENTINEL, applyJitter(NEGATIVE_TTL));
+                }
+                throw err;
+            } catch (Exception ex) {
+                throw new RuntimeException(ex);
+            }
+        });
     }
 
+    @SuppressWarnings("unchecked")
     public List<Map<String, Object>> getOrLoadList(
             String cacheName, String keySuffix, Duration ttl, Supplier<List<Map<String, Object>>> loader) {
         if (redis == null || mapper == null) {
             return loader.get();
         }
         String fullKey = PREFIX + cacheName + ":" + keySuffix;
-        try {
-            String cached = redis.opsForValue().get(fullKey);
-            if (cached != null && !cached.isBlank()) {
+        String cached = readRaw(cacheName, fullKey);
+        if (cached != null && !cached.isBlank()) {
+            try {
+                List<Map<String, Object>> parsed = mapper.readValue(cached, LIST_MAP_TYPE);
                 if (metrics != null) {
                     metrics.recordCache(cacheName, true);
                 }
-                return mapper.readValue(cached, LIST_MAP_TYPE);
+                return parsed;
+            } catch (Exception ex) {
+                log.debug("cache_parse_skipped key={} type={}", cacheName, ex.getClass().getSimpleName());
             }
+        }
+        return (List<Map<String, Object>>) runSingleFlight(cacheName, fullKey, () -> {
+            if (metrics != null) {
+                metrics.recordCache(cacheName, false);
+            }
+            try {
+                List<Map<String, Object>> fresh = loader.get();
+                if (fresh != null) {
+                    writeRaw(cacheName, fullKey, mapper.writeValueAsString(fresh), applyJitter(ttl));
+                }
+                return fresh;
+            } catch (Exception ex) {
+                throw new RuntimeException(ex);
+            }
+        });
+    }
+
+    private Object runSingleFlight(String cacheName, String fullKey, Supplier<Object> leaderAction) {
+        CompletableFuture<Object> created = new CompletableFuture<>();
+        CompletableFuture<Object> existing = inFlight.putIfAbsent(fullKey, created);
+        if (existing != null) {
+            if (metrics != null) {
+                metrics.recordCacheSingleflightCoalesced(cacheName);
+            }
+            try {
+                return existing.get(SINGLEFLIGHT_WAIT_MS, TimeUnit.MILLISECONDS);
+            } catch (Exception ex) {
+                Throwable cause = ex.getCause();
+                if (cause instanceof ApiError apiError) {
+                    throw apiError;
+                }
+                if (cause instanceof RuntimeException runtime) {
+                    throw runtime;
+                }
+                // Fallback direct load if leader timed out.
+                return leaderAction.get();
+            }
+        }
+        try {
+            Object value = leaderAction.get();
+            created.complete(value);
+            return value;
+        } catch (Throwable error) {
+            created.completeExceptionally(error);
+            if (error instanceof ApiError apiError) {
+                throw apiError;
+            }
+            if (error instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            throw new RuntimeException(error);
+        } finally {
+            inFlight.remove(fullKey, created);
+        }
+    }
+
+    @Nullable
+    private String readRaw(String cacheName, String fullKey) {
+        try {
+            return redis.opsForValue().get(fullKey);
         } catch (Exception ex) {
             log.debug("cache_read_skipped key={} type={}", cacheName, ex.getClass().getSimpleName());
+            return null;
         }
-        if (metrics != null) {
-            metrics.recordCache(cacheName, false);
-        }
-        List<Map<String, Object>> fresh = loader.get();
+    }
+
+    private void writeRaw(String cacheName, String fullKey, String payload, Duration ttl) {
         try {
-            if (fresh != null) {
-                redis.opsForValue().set(fullKey, mapper.writeValueAsString(fresh), ttl);
-            }
+            redis.opsForValue().set(fullKey, payload, ttl);
         } catch (Exception ex) {
             log.debug("cache_write_skipped key={} type={}", cacheName, ex.getClass().getSimpleName());
         }
-        return fresh;
+    }
+
+    Duration applyJitter(Duration baseTtl) {
+        if (ttlJitterPercent <= 0 || baseTtl == null || baseTtl.isZero() || baseTtl.isNegative()) {
+            return baseTtl;
+        }
+        long baseMs = baseTtl.toMillis();
+        long maxExtra = Math.max(1L, (baseMs * ttlJitterPercent) / 100L);
+        long extra = ThreadLocalRandom.current().nextLong(maxExtra + 1L);
+        return Duration.ofMillis(baseMs + extra);
     }
 
     public void evictKey(String cacheName, String keySuffix) {
@@ -118,14 +252,43 @@ public final class CommunityReadCache {
         }
     }
 
+    private void evictBatch(String cacheName, Collection<String> fullKeys) {
+        if (redis == null || fullKeys.isEmpty()) {
+            return;
+        }
+        try {
+            redis.delete(fullKeys);
+            if (metrics != null) {
+                metrics.recordCacheEvict(cacheName);
+            }
+        } catch (Exception ex) {
+            log.debug("cache_evict_batch_skipped key={} type={}", cacheName, ex.getClass().getSimpleName());
+        }
+    }
+
+    /** Single-RTT batch invalidation of default page-1 feeds and trending leaderboards. */
     public void evictFeedAndTrending() {
-        evictKey("community_feed", "default:latest:20");
-        evictKey("community_feed", "default:hot:20");
-        evictKey("community_feed", "default:plays:20");
-        evictKey("community_feed", "default:danmu:20");
-        evictKey("community_trending", "top6");
-        evictKey("community_trending", "top10");
-        evictKey("community_trending", "top20");
+        List<String> keys = List.of(
+                PREFIX + "community_feed:default:latest:20",
+                PREFIX + "community_feed:default:hot:20",
+                PREFIX + "community_feed:default:plays:20",
+                PREFIX + "community_feed:default:danmu:20",
+                PREFIX + "community_trending:top6",
+                PREFIX + "community_trending:top10",
+                PREFIX + "community_trending:top20");
+        evictBatch("community_feed", keys);
+    }
+
+    public void evictFeedChannel(@Nullable String channelSlug) {
+        if (channelSlug == null || channelSlug.isBlank()) {
+            return;
+        }
+        String slug = channelSlug.trim().toLowerCase(java.util.Locale.ROOT);
+        List<String> keys = new ArrayList<>(4);
+        for (String sort : List.of("latest", "hot", "plays", "danmu")) {
+            keys.add(PREFIX + "community_feed:ch:" + slug + ":" + sort + ":20");
+        }
+        evictBatch("community_feed", keys);
     }
 
     public void evictUserSpace(long userId) {
@@ -133,6 +296,23 @@ public final class CommunityReadCache {
     }
 
     public void evictDanmuDensity(String videoId, long sourceVersion) {
-        evictKey("danmu_density", videoId + ":v" + sourceVersion + ":b60");
+        List<String> keys = List.of(
+                PREFIX + "danmu_density:" + videoId + ":v" + sourceVersion + ":b40",
+                PREFIX + "danmu_density:" + videoId + ":v" + sourceVersion + ":b60");
+        evictBatch("danmu_density", keys);
+    }
+
+    public void evictComments(String videoId) {
+        List<String> keys = List.of(
+                PREFIX + "community_comments:" + videoId + ":latest",
+                PREFIX + "community_comments:" + videoId + ":hot");
+        evictBatch("community_comments", keys);
+    }
+
+    public void evictRelated(String videoId) {
+        List<String> keys = List.of(
+                PREFIX + "community_related:" + videoId + ":6",
+                PREFIX + "community_related:" + videoId + ":8");
+        evictBatch("community_related", keys);
     }
 }

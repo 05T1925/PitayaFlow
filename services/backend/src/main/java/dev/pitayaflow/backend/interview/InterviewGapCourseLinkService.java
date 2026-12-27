@@ -1,18 +1,15 @@
 package dev.pitayaflow.backend.interview;
 
 import dev.pitayaflow.backend.ApiError;
-import java.text.Normalizer;
+import dev.pitayaflow.backend.retrieval.LexicalTokenizer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
@@ -25,13 +22,6 @@ public final class InterviewGapCourseLinkService {
     private static final int MAX_TERMS = 48;
     private static final int MAX_CANDIDATE_SCAN = 2000;
     private static final int MAX_SNIPPET_CHARS = 240;
-    private static final Pattern ASCII_TERM = Pattern.compile("[a-z0-9][a-z0-9_+#.-]{1,31}");
-    private static final Pattern CJK_RUN = Pattern.compile("[\\p{IsHan}]+");
-    private static final Set<String> STOP_BIGRAMS = Set.of(
-            "什么", "怎么", "如何", "为什", "为什么", "问题", "具体", "情况", "进行", "方式",
-            "过程", "方面", "相关", "可以", "没有", "缺少", "补充", "需要", "以及", "或者");
-    private static final Set<String> STOP_ASCII = Set.of(
-            "the", "and", "for", "with", "from", "this", "that", "what", "how", "why", "please");
 
     @Nullable
     private final JdbcTemplate db;
@@ -89,27 +79,13 @@ public final class InterviewGapCourseLinkService {
     }
 
     private static List<String> extractTerms(String raw) {
-        String normalized = Normalizer.normalize(raw == null ? "" : raw, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
-        LinkedHashSet<String> terms = new LinkedHashSet<>();
-        Matcher ascii = ASCII_TERM.matcher(normalized);
-        while (ascii.find() && terms.size() < MAX_TERMS) {
-            String term = ascii.group();
-            if (!STOP_ASCII.contains(term)) terms.add(term);
-        }
-        Matcher cjk = CJK_RUN.matcher(normalized);
-        while (cjk.find() && terms.size() < MAX_TERMS) {
-            String run = cjk.group();
-            for (int i = 0; i + 1 < run.length() && terms.size() < MAX_TERMS; i++) {
-                String bigram = run.substring(i, i + 2);
-                if (!STOP_BIGRAMS.contains(bigram)) terms.add(bigram);
-            }
-        }
-        return List.copyOf(terms);
+        return LexicalTokenizer.extractBigramsAndTerms(raw, MAX_TERMS);
     }
 
     private List<Map<String, Object>> rankCandidates(List<String> terms, int limit) {
         List<Map<String, Object>> rows = List.of();
-        String booleanQuery = String.join(" ", terms.stream().limit(8).toList());
+        boolean fulltextExecuted = false;
+        String booleanQuery = LexicalTokenizer.toOptionalBooleanQuery(terms, 8);
         if (!booleanQuery.isBlank()) {
             try {
                 rows = db.queryForList(
@@ -118,14 +94,19 @@ public final class InterviewGapCourseLinkService {
                                 + "FROM pf_public_video v JOIN pf_video_segment s ON s.video_id=v.id "
                                 + "AND s.source_version=v.source_version "
                                 + "WHERE v.status='PUBLISHED' AND s.source_type IN ('NARRATION','VISUAL','OCR','ASR') "
-                                + "AND MATCH(s.text_content) AGAINST(? IN BOOLEAN MODE) "
-                                + "ORDER BY MATCH(s.text_content) AGAINST(? IN BOOLEAN MODE) DESC, s.start_ms ASC LIMIT 200",
-                        booleanQuery, booleanQuery);
-            } catch (Exception ignored) {
+                                + "AND (MATCH(s.text_content) AGAINST(? IN BOOLEAN MODE) "
+                                + "OR MATCH(v.title) AGAINST(? IN BOOLEAN MODE)) "
+                                + "ORDER BY (MATCH(s.text_content) AGAINST(? IN BOOLEAN MODE) "
+                                + "+ MATCH(v.title) AGAINST(? IN BOOLEAN MODE)) DESC, s.start_ms ASC LIMIT 200",
+                        booleanQuery, booleanQuery, booleanQuery, booleanQuery);
+                fulltextExecuted = true;
+            } catch (DataAccessException ignored) {
                 rows = List.of();
             }
         }
-        if (rows.isEmpty()) {
+        // Only fall back to bounded table scan when FULLTEXT is unavailable (stub DB / syntax fallback),
+        // never on legitimate 0-hit FULLTEXT queries!
+        if (!fulltextExecuted) {
             rows = db.queryForList(
                     "SELECT v.id AS video_id,v.title AS video_title,v.source_version,s.id AS segment_id,"
                             + "s.start_ms,s.end_ms,s.source_type,s.text_content AS snippet "
@@ -134,14 +115,31 @@ public final class InterviewGapCourseLinkService {
                             + "WHERE v.status='PUBLISHED' AND s.source_type IN ('NARRATION','VISUAL','OCR','ASR') "
                             + "ORDER BY v.id,s.start_ms,s.id LIMIT " + MAX_CANDIDATE_SCAN);
         }
-        List<Scored> scored = new ArrayList<>();
-        for (Map<String, Object> row : rows) {
-            String haystack = (String.valueOf(row.get("video_title")) + " " + String.valueOf(row.get("snippet")))
-                    .toLowerCase(Locale.ROOT);
-            List<String> matched = terms.stream().filter(haystack::contains).toList();
-            if (!matched.isEmpty()) scored.add(new Scored(row, matched));
+        if (rows.isEmpty()) {
+            return List.of();
         }
-        scored.sort(Comparator.comparingInt((Scored item) -> item.matched().size()).reversed()
+        List<String> docs = new ArrayList<>(rows.size());
+        long totalLen = 0L;
+        for (Map<String, Object> row : rows) {
+            String hay = String.valueOf(row.get("video_title")) + " " + String.valueOf(row.get("snippet"));
+            docs.add(hay);
+            totalLen += hay.length();
+        }
+        double avgDocLen = Math.max(1.0, totalLen / (double) docs.size());
+        Map<String, Integer> df = LexicalTokenizer.documentFrequencies(terms, docs);
+
+        List<Scored> scored = new ArrayList<>();
+        for (int i = 0; i < rows.size(); i++) {
+            Map<String, Object> row = rows.get(i);
+            String haystack = docs.get(i).toLowerCase(Locale.ROOT);
+            List<String> matched = terms.stream().filter(haystack::contains).toList();
+            if (!matched.isEmpty()) {
+                double bm25 = LexicalTokenizer.bm25Score(terms, docs.get(i), df, docs.size(), avgDocLen);
+                scored.add(new Scored(row, matched, bm25));
+            }
+        }
+        scored.sort(Comparator.comparingDouble(Scored::bm25).reversed()
+                .thenComparingInt((Scored item) -> item.matched().size()).reversed()
                 .thenComparing(item -> String.valueOf(item.row().get("video_id")))
                 .thenComparingLong(item -> ((Number) item.row().get("start_ms")).longValue())
                 .thenComparingLong(item -> ((Number) item.row().get("segment_id")).longValue()));
@@ -169,5 +167,5 @@ public final class InterviewGapCourseLinkService {
         return text.substring(0, MAX_SNIPPET_CHARS - 1) + "…";
     }
 
-    private record Scored(Map<String, Object> row, List<String> matched) {}
+    private record Scored(Map<String, Object> row, List<String> matched, double bm25) {}
 }

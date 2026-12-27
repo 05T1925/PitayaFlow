@@ -142,13 +142,14 @@ public final class ArtifactCleanupService {
                 if (!objectKey.isBlank()) {
                     int mediaReferences = countActiveMediaReferences(objectKey);
                     int publicVideoReferences = countActivePublicVideoReferences(objectKey);
-                    if (mediaReferences > 0 || publicVideoReferences > 0) {
+                    int keyframeReferences = countActiveKeyframeReferences(objectKey);
+                    if (mediaReferences > 0 || publicVideoReferences > 0 || keyframeReferences > 0) {
                         db.update(
                                 "UPDATE pf_media_cleanup SET completed_at = NOW(3), claim_token = NULL, claim_until = NULL, last_error = ? "
                                         + "WHERE id = ? AND claim_token = ? AND completed_at IS NULL",
                                 "SKIPPED_ACTIVE_REFERENCE", id, claimToken);
-                        log.warn("artifact_cleanup_skipped_active_reference id={} media_refs={} public_video_refs={}",
-                                id, mediaReferences, publicVideoReferences);
+                        log.warn("artifact_cleanup_skipped_active_reference id={} media_refs={} public_video_refs={} keyframe_refs={}",
+                                id, mediaReferences, publicVideoReferences, keyframeReferences);
                         completed++;
                         continue;
                     }
@@ -193,6 +194,22 @@ public final class ArtifactCleanupService {
                 "SELECT COUNT(*) FROM pf_public_video WHERE status <> 'WITHDRAWN' AND (object_key = ? OR cover_key = ?)",
                 Integer.class, objectKey, objectKey);
         return count == null ? 0 : count;
+    }
+
+    private int countActiveKeyframeReferences(String objectKey) {
+        if (objectKey == null || !objectKey.contains("/keyframes/")) {
+            return 0;
+        }
+        try {
+            Integer count = db.queryForObject(
+                    "SELECT COUNT(*) FROM pf_video_segment s "
+                            + "JOIN pf_public_video v ON v.id = s.video_id AND v.source_version = s.source_version "
+                            + "WHERE s.thumbnail_object_key = ? AND v.status <> 'WITHDRAWN'",
+                    Integer.class, objectKey);
+            return count == null ? 0 : count;
+        } catch (Exception ignored) {
+            return 0;
+        }
     }
 
     private static String sanitizeError(Exception ex) {

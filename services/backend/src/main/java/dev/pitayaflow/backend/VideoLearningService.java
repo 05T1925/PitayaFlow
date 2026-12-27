@@ -159,7 +159,6 @@ final class VideoLearningService {
             if(broadcaster!=null&&created!=null)broadcaster.publish(send.videoId(),created);
             if(readCache!=null){
                 readCache.evictDanmuDensity(send.videoId(),send.version());
-                readCache.evictFeedAndTrending();
             }
             return created;
         } catch(RateLimited|DuplicateKeyException lost) {
