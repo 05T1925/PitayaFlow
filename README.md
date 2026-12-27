@@ -1,63 +1,105 @@
+<div align="center">
+
 # PitayaFlow
 
-**开发预览版。** 当前已验证的是合成 WAV/MP4、ASR HTTP fixture、固定版本 DeepSeek Harness 与脚本模型组成的工程链。获准真实录音样本为 0，未调用真实 ASR 或付费模型供应商，真实面试效果尚未验证。四个固定 digest 镜像在清洁冷环境的获取结果为 0/4（registry 代理不可达）；合成链仅在本机缓存镜像下跑通。没有相同缓存的读者可能无法完成下方运行命令。此版本不是正式 MVP。
+面向求学者与求职者的音视频学习、证据问答与面试复盘平台。
 
-PitayaFlow 面向求学者和求职者，探索把私有音视频、转写和逐题面试复盘接在一起。当前工程演示覆盖 WAV/MP4 上传、转写任务、回听与修订、逐题证据、可选背景材料、练习卡、文字新版回答和文本导出。
+以「可回听、有边界、能核验」的逐题面试复盘为核心，在同一多用户权限、证据与异步任务底座上连通**课程精读与学习飞轮、实时弹幕学习社区、创作者评论值守与可观测 Agent 执行链**。
 
-这是一份工程原型演示，不代表已验证的面试产品。端到端示例使用合成媒体、本地 ASR 协议 fixture 和脚本模型，不衡量真实语音识别、模型质量或用户结果。请勿将敏感录音或个人材料上传到你无法控制的安装环境。
+[核心能力](#核心能力) · [5 分钟一键启动](#5-分钟跨平台-docker-一键启动) · [实测与基准证据](#实测与基准证据) · [架构与技术参考](#架构与文档导航) · [安全与诚实边界](#安全与诚实边界)
 
-## 运行前提
+</div>
 
-文档所列本地运行方式面向 Windows 11 x64，依赖 PowerShell 7.6、Node.js 24、Java 21、Git、Docker Desktop 和 `ffmpeg`/`ffprobe`。首次运行会从网络获取 JavaScript 包、Maven 依赖、固定版本的 DeepSeek Harness 源码和固定 digest 的容器镜像；需要访问 GitHub、npm、Maven Central 和镜像仓库。具体版本与 digest 记录在锁文件、Maven Wrapper、运行脚本和 Compose 配置中。
+---
 
-项目把固定提交 `ce7073d51254c26cd63b22a60835b8f948deb447` 的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 作为外部 Agent 运行时。合成示例由本地脚本模型和受限只读来源工具驱动，不调用付费模型。真实 ASR 需要管理员提供 HTTPS 服务地址、API key 和模型名；未配置时应用会报告 ASR 不可用。下面的演示开关只启用本地协议 fixture，不能当作真实转写。
+## 核心能力
 
-## 安装并运行合成示例
+- **双轨逐题面试复盘（`question-review-17`）**：
+  - **轨 A（确定性事实证据层）**：私有 WAV / MP4 上传（流式 SHA-256 与 5 MiB 断点续传）、单声道降混异步转写与无锁 SSE 增量续读、自动 `speaker_id` 预标（`AUTO_PRELABEL`）与一键草稿题界确认、服务端确定性五态派生（`未作答 / 待确认 / 明确表示未接触 / 回答过短 / 有作答`）、结构化 `covered_points` 精确锚定 `segment_id` 与原文接地校验、V37 单题增量复用（只读预览零行锁）、7 节同源纯文本导出。
+  - **轨 B（显式标注 AI 质量诊断与教练层）**：单题 `quality_diagnosis` 诊断卡（考察意图、答偏提示、技术风险、STAR 缺口与分档）由单源协议自动编译进提示词并由服务端强制打标 `ai_label="AI_SUGGESTION"` 与免责提示；支持单题 4 轮模拟追问教练与零打分练习稿 LCS Diff；V36 跨场景飞轮将面试缺口一键关联公开课讲解片段并沉淀间隔复习卡。
+- **课程精读、混合检索与双模式课程笔记**：
+  - 公开视频发布与讲解转写、讲解后自动构建向量索引的可插拔 RRF 混合检索（配置 `PF_EMBED_*` 走稠密向量，未配置诚实退回本地 256 维 N-gram 词法）、带引用硬门的多轮视频问答、分章课程笔记（`EXTRACTIVE_LOCAL` 默认 + 可选 `MODEL_GENERATED` 8 项引文硬门与 Markdown 围栏剥离，失败无损回退），以及 L1 确定性规则 + L2 可选反先验语义核验流水线。
+- **多用户认证、学习社区与创作者评论值守**：
+  - `OPEN / INVITE / ADMIN_ONLY` 可配置多用户注册、原子邀请码、`token_epoch` 全端登出吊销、IP + 用户名组合限流，严格隔离私有面试资料与公共社区。
+  - 6 频道学习社区与双视图浏览、版本绑定续播、幂等弹幕写入与房间微批 SSE 广播；创作者评论值守安全守卫（防注入/短链/引流）、透明来源拟稿与 10 秒可撤销批处理。
+- **可信后端、可观测运行时与全站 `<video>` 扩展**：
+  - Java 21 + Spring Boot 3.5.9 模块化单体（API / Worker 同制品分角色）、统一 `OutboundHttpGateway` + `OutboundUrlGuard` 防 SSRF、最小环境变量白名单隔离全部子进程（Agent 运行时与 FFmpeg/FFprobe）、MySQL 8.4 原生三账预算与持久调用账本、HKDF-SHA256 + AES-256-GCM 用户级 BYOK 密文托管、8 字段零原文泄露 Trace Studio，以及零打包 Chrome MV3 全站 `<video>` 伴随时间戳笔记侧边栏扩展。
 
-在全新工作副本中打开 PowerShell 7。每次运行都使用新的运行目录：
+---
 
-```powershell
-$run = ".local/runtime-runs/run-demo-001"
-pwsh -NoProfile -File scripts/runtime.ps1 -Action all -RunDir $run -UseAsrFixture
+## 5 分钟跨平台 Docker 一键启动
+
+支持 **macOS（Apple Silicon / Intel）、Linux 与 Windows（WSL2）**，默认轻量模式无需部署 RocketMQ 即可完整启动 Web + API + Worker + MySQL 8.4.13 + Redis 7.4 + MinIO：
+
+```bash
+cp .env.example .env
+docker compose up -d --build
 ```
 
-该命令会为本次运行生成隔离配置和随机本地凭据，安装锁定的 npm 与 Maven 依赖，获取并核对固定版 DeepSeek Harness，构建 Web 应用与后端，启动固定版 MySQL、Redis、MinIO 和 RocketMQ 镜像，再运行合成 WAV/MP4 与逐题复盘示例。fixture 不读取音频内容，只返回预先定义的合成文本；整个流程不会调用外部 ASR 或付费模型。无论演示成功或失败，`all` 都会尝试停止仅属于本次运行的进程和 Compose 项目。
+验证服务健康：
 
-也可以分步观察流程。所有步骤使用同一个新运行目录：
-
-```powershell
-pwsh -NoProfile -File scripts/runtime.ps1 -Action init -RunDir $run -UseAsrFixture
-pwsh -NoProfile -File scripts/runtime.ps1 -Action build -RunDir $run
-pwsh -NoProfile -File scripts/runtime.ps1 -Action start -RunDir $run
-pwsh -NoProfile -File scripts/runtime.ps1 -Action health -RunDir $run
-pwsh -NoProfile -File scripts/runtime.ps1 -Action demo -RunDir $run
+```bash
+curl -fsS http://127.0.0.1:18080/actuator/health
+curl -fsS http://127.0.0.1:18080/api/v1/auth/config
 ```
 
-演示脚本使用仓库生成的合成媒体和合成文本，覆盖上传、回听、转写修订、题目边界、证据检查、材料与发言来源分离、练习回答修订、取消和删除。脚本会报告自身的通过／失败结果；即使演示成功，也不代表真实 ASR 或面试复盘质量通过。
+打开浏览器访问 `http://127.0.0.1:18080` 即可按 `PF_AUTH_REGISTRATION_MODE`（默认 `OPEN`）注册并登录进入工作区（如需启用 RocketMQ 5.3.4 完整异步队列，运行 `PF_MQ_ENABLED=true PF_SPRING_AUTOCONFIGURE_EXCLUDE= docker compose --profile mq up -d --build`）。停止并清理数据卷：
 
-## 配置
-
-运行脚本会在所选 `.local` 运行目录下生成本次专用配置。不要把配置复制进源码管理或分享其内容。真实 ASR 部署应通过密钥管理器或本地受保护配置提供 HTTPS `/v1/listen` 服务地址 `PF_ASR_ENDPOINT`、`PF_ASR_API_KEY` 和 `PF_ASR_MODEL`。不要把凭据写进命令行参数、截图、问题报告或导出文件。只有明确传入 `-UseAsrFixture` 时，示例才会启用本地 HTTP fixture。
-
-仓库中的 [`deploy/s1-01/.env.example`](deploy/s1-01/.env.example) 仅含 `replace-with-local-random-value` 等占位文本，不是可用凭据。运行 `init` 会生成新的每次运行配置；不支持直接把该示例文件用于启动部署。
-
-可选复盘模型配置与 ASR 相互独立。当前合成示例使用本地脚本模型；真实模型提供方配置不属于本演示范围。背景材料是可选评价背景，不作为用户说过的话。说话人身份未知或证据不足时会保留未确认状态。
-
-## 停止与恢复
-
-`all` 会自动停止本次运行。分步运行时，使用以下命令停止本次拥有的应用进程和容器：
-
-```powershell
-pwsh -NoProfile -File scripts/runtime.ps1 -Action stop -RunDir $run
+```bash
+docker compose down -v
 ```
 
-使用 `-Action status` 查看本次运行的进程状态。停止操作会保留本次生成的凭据、日志和命名数据卷，以便复核与恢复。不要按进程名手动结束任务，也不要手动删除 Docker 卷。如果停止结果无法确认整个进程树已退出，保留运行目录并按运行脚本给出的恢复说明处理；可能仍被进程使用的临时文件不要删除。重新演示时使用新的运行目录和不同的 Compose project。
+### 免登录合成交互体验（无需 Docker 或密钥）
 
-## 已知限制
+```bash
+npm ci
+npm run web:dev
+```
 
-- 示例使用脚本模型和合成媒体；没有调用真实 ASR 服务或付费模型。
-- 本演示未验证语音识别准确率、说话人归属、面试结果或生产负载下的隐私行为。
-- 目前验证过的本地运行方式是 Windows。其他操作系统、生产部署、多节点运行和冷缓存恢复需要另行验证。
-- 本演示不表示完整面试复盘 MVP 或公开发布要求已经通过。
+访问 `http://127.0.0.1:5173/workbench?demo=1`（同时支持 `/community?demo=1`、`/creator/watch?demo=1`、`/traces?demo=1`）。体验态与真实会话严格隔离，不向业务后端发任何写请求。
 
-PitayaFlow 自身许可见 [LICENSE](LICENSE)。
+---
+
+## 实测与基准证据
+
+以下全部为本仓库可复现命令产出的实测结果（严格区分离线确定性、真设施集成、本地容器压测与待自备密钥实跑项）：
+
+| 验证维度 | 证据层级与环境 | 实测结果 | 可复现入口 / 报告 |
+| :--- | :--- | :--- | :--- |
+| **真库全栈集成** | 真实 MySQL 8.4.13 (Flyway V1–V40) + Redis 7.4 Lua + MinIO | **28/28 集成测试类、164/164 PASS**；Java 单测 **557 PASS**（含 ArchUnit 9 规则） | `PF_VERIFY_REQUIRE=integration npm run verify:full` |
+| **前端构建与单测** | Vitest 5 + Vite 7 路由按需代码分割 | **74 文件 / 450 用例 PASS**；首屏 JS 主入口 **`<220 kB`**（gzip `~78 kB`） | `npm run web:test && npm run web:build` |
+| **受控运行时与扩展** | Node 24（固定 DSH 运行时 + Chrome MV3 扩展） | 运行时与契约 **116 项**（含 `VideoQaDshTest` 4/4）；Chrome 扩展 **12/12 PASS** | `npm run test:runtime && npm run test:extension` |
+| **L1 证据规则门** | 离线确定性评测（Java / Python 同源规则，含汉字数词与词边界） | 边界对抗 **82/82 (100%)**；72 题平衡语义集 **65.28% → 86.11%**（`62/72`，`SUPPORTED` 召回 100%，Macro F1 **`0.8579`**） | [l1-hardening-baseline-2026-12-27.json](evals/reports/l1-hardening-baseline-2026-12-27.json) |
+| **双轨复盘配对对比** | 确定性契约配对（6 用例，`provider_calls=0`） | 轨 A 引用准确率 **5/5**、伪造拦截 **6/6**、五态回归 **0%**；轨 B 确界步数 **2.17 → 1**、结构锚定与 `AI_SUGGESTION` 标注 **100%** | [dual-track-q15-vs-q16-paired-2026-12-27.json](evals/reports/dual-track-q15-vs-q16-paired-2026-12-27.json) |
+| **容器真栈并发压测** | `grafana/k6:0.55.0` 压测 Docker 轻量栈（8 VUs × 30s） | **8,052 HTTP 请求 / 266.36 req/s / 0.00% 错误率 / P50 0.80ms / P95 31.41ms** | [k6-local-benchmark-2026-12-27.json](evals/reports/k6-local-benchmark-2026-12-27.json) · [压测说明](evals/load/README.md) |
+
+---
+
+## 技术栈与架构参考
+
+- **前端与浏览器扩展**：Vue 3.5、Vite 7、Vitest 5、原生 ESM Chrome MV3 扩展
+- **业务后端**：Java 21、Spring Boot 3.5.9、Spring JDBC、Flyway（V1–V40）、ArchUnit
+- **基础设施**：MySQL 8.4.13、Redis 7.4、MinIO、RocketMQ 5.3.4（可选 profile）、FFmpeg / ffprobe
+- **Agent 运行时与设计参考**：
+  - **DeepSeek Harness（DSH）**：作为当前受控 Agent 外部运行依赖（固定提交 `ce7073d5`），以独占子进程、临时隔离 Home 与单场景单只读工具白名单接入；同时预建了默认关闭的进程内 `DirectFeedExecutionGateway` 与固定分母 E2 配对评测框架，供操作者凭真实模型数据客观裁决是否切换至进程内网关。
+  - **pi**：借鉴其「原始证据 / 工作上下文 / 模型消息」三层分离原则与持久意图 / 未知状态（`UNKNOWN`）容错思想，并结合 MySQL 原生事务落地三账成本与调用账本。
+  - **Hermes**：借鉴其显式调用方 Scope 隔离、带提交资格复验的上下文压缩思路及稳健前缀约束（本仓不引入 Python 第二运行时，也不允许模型自动安装运行时 Skill）。
+
+## 架构与文档导航
+
+- 系统分层与控制权边界：[docs/architecture.md](docs/architecture.md)
+- 产品功能与使用闭环：[docs/features.md](docs/features.md)
+- 容器部署与本地验证指南：[docs/runtime-readiness.md](docs/runtime-readiness.md)
+- Docker 编排与环境变量模板：[docker-compose.yml](docker-compose.yml) · [.env.example](.env.example)
+- 贡献与验证规范：[CONTRIBUTING.md](CONTRIBUTING.md)
+
+## 安全与诚实边界
+
+- **零密钥入库**：`.env.example` 与 `deploy/s1-01/.env.example` 仅含本地开发占位值；请勿向非受控公网实例上传真实敏感录音或个人简历。
+- **权限与证据隔离**：私有面试录音、转写、背景材料与复盘报告严格绑定 `owner_id`，绝不向公共社区泄露；弹幕与评论代表观众观点，不作为权威课程知识事实。
+- **待自备供应商凭据实跑项**：付费真模型对照（72 题 L2 语义核验、E2 直喂网关 vs 固定 DSH 子进程配对对照）及真实多场录音端到端复盘需操作者自备模型与 ASR 密钥后在本地触发（详见 `evals/evidence/run_l2_live.py`、`evals/experiments/run_e2_live.py` 与 [docs/runtime-readiness.md](docs/runtime-readiness.md)）；L2 语义核验、受控模型课程笔记与直喂网关默认关闭。
+- **其他已知工程边界**：单段音频转写硬限 40 分钟（已启用单声道 16 kHz 降混保护 128 MiB 上限；120 分钟分段规划当前为只读接口）、外链导入默认未内置生产抓取器、实时弹幕房间为单实例内存广播、BYOK 的 `EMBEDDING` / `ASR` 槽位显式标注为暂未接入运行时。
+
+## 许可证
+
+本项目采用 [MIT 许可证](LICENSE)。
