@@ -164,10 +164,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="rootRef" class="bili-search-root" :class="{ 'is-mobile-open': mobileOpen }" data-global-search>
+  <div ref="rootRef" class="pf-ui-search-root" :class="{ 'is-mobile-open': mobileOpen }" data-global-search>
     <button
       type="button"
-      class="btn btn-ghost btn-sm bili-mobile-search-btn"
+      class="btn btn-ghost btn-sm pf-ui-mobile-search-btn"
       aria-label="展开全站搜索"
       title="全站搜索"
       @click="toggleMobileSearch"
@@ -175,7 +175,7 @@ onBeforeUnmount(() => {
       <Icon :name="mobileOpen ? 'x' : 'search'" :size="17" />
     </button>
 
-    <form class="bili-search-bar" role="search" @submit.prevent="submit">
+    <form class="pf-ui-search-bar" role="search" @submit.prevent="submit">
       <input
         ref="inputRef"
         :value="modelValue"
@@ -186,73 +186,73 @@ onBeforeUnmount(() => {
         @input="onInput"
         @focus="modelValue?.trim() && (open = true)"
       />
-      <button type="submit" class="bili-search-bar__btn" aria-label="搜索">
+      <button type="submit" class="pf-ui-search-bar__btn" aria-label="搜索">
         <Icon name="search" :size="16" />
       </button>
     </form>
 
-    <div v-if="open && (loading || results || errorText)" class="bili-search-dropdown" role="listbox" data-global-search-dropdown>
-      <div class="bili-search-dropdown__head">
+    <div v-if="open && (loading || results || errorText)" class="pf-ui-search-dropdown" role="listbox" data-global-search-dropdown>
+      <div class="pf-ui-search-dropdown__head">
         <span>全站双语检索</span>
         <span v-if="results?.engine" class="pf-badge pf-badge--muted">
           {{ results.engine === 'MYSQL_NGRAM_FULLTEXT' ? 'ngram 全文索引' : results.engine === 'DEMO_LOCAL' ? '体验检索' : '精确匹配' }}
         </span>
       </div>
 
-      <p v-if="loading" class="bili-search-dropdown__state muted">正在检索课程、讲解原文与面试场次…</p>
-      <p v-else-if="errorText" class="bili-search-dropdown__state is-err">{{ errorText }}</p>
+      <p v-if="loading" class="pf-ui-search-dropdown__state muted">正在检索课程、讲解原文与面试场次…</p>
+      <p v-else-if="errorText" class="pf-ui-search-dropdown__state is-err">{{ errorText }}</p>
       <template v-else-if="results">
-        <p v-if="!results.total_hits" class="bili-search-dropdown__state muted">
+        <p v-if="!results.total_hits" class="pf-ui-search-dropdown__state muted">
           未命中「{{ results.query }}」，按回车在广场尝试筛选或换个关键词。
         </p>
 
-        <div v-if="results.videos?.length" class="bili-search-group">
-          <small class="bili-search-group__title">公开课程 ({{ results.videos.length }})</small>
+        <div v-if="results.videos?.length" class="pf-ui-search-group">
+          <small class="pf-ui-search-group__title">公开课程 ({{ results.videos.length }})</small>
           <button
             v-for="v in results.videos"
             :key="v.video_id"
             type="button"
-            class="bili-search-item"
+            class="pf-ui-search-item"
             @click="pickVideo(v)"
           >
             <Icon name="video" :size="14" />
-            <span class="bili-search-item__main">
+            <span class="pf-ui-search-item__main">
               <strong>{{ v.title }}</strong>
               <small>{{ v.author_name || '学习社区' }} · {{ formatDuration(v.duration_ms || 0) }}</small>
             </span>
           </button>
         </div>
 
-        <div v-if="results.segments?.length" class="bili-search-group">
-          <small class="bili-search-group__title">原文时间戳命中 ({{ results.segments.length }})</small>
+        <div v-if="results.segments?.length" class="pf-ui-search-group">
+          <small class="pf-ui-search-group__title">原文时间戳命中 ({{ results.segments.length }})</small>
           <button
             v-for="seg in results.segments"
             :key="seg.segment_id"
             type="button"
-            class="bili-search-item"
+            class="pf-ui-search-item"
             @click="pickSegment(seg)"
           >
             <span class="pf-time-pill pf-tabular">{{ formatStamp(seg.start_ms || 0) }}</span>
-            <span class="bili-search-item__main">
+            <span class="pf-ui-search-item__main">
               <strong>{{ seg.video_title }}</strong>
-              <small class="bili-search-item__snip">{{ seg.snippet }}</small>
+              <small class="pf-ui-search-item__snip">{{ seg.snippet }}</small>
             </span>
           </button>
         </div>
 
-        <div v-if="results.interviews?.length" class="bili-search-group">
-          <small class="bili-search-group__title">我的私有面试场次 ({{ results.interviews.length }})</small>
+        <div v-if="results.interviews?.length" class="pf-ui-search-group">
+          <small class="pf-ui-search-group__title">我的私有面试场次 ({{ results.interviews.length }})</small>
           <button
             v-for="item in results.interviews"
             :key="item.media_id"
             type="button"
-            class="bili-search-item"
+            class="pf-ui-search-item"
             @click="pickInterview(item)"
           >
             <Icon name="mic" :size="14" />
-            <span class="bili-search-item__main">
+            <span class="pf-ui-search-item__main">
               <strong>{{ item.filename }}</strong>
-              <small v-if="item.matched_snippet" class="bili-search-item__snip">{{ item.matched_snippet }}</small>
+              <small v-if="item.matched_snippet" class="pf-ui-search-item__snip">{{ item.matched_snippet }}</small>
               <small v-else>{{ item.kind }} · {{ formatDuration(item.duration_ms || 0) }}</small>
             </span>
           </button>
@@ -263,15 +263,15 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.bili-search-root {
+.pf-ui-search-root {
   position: relative;
   width: 100%;
   min-width: 0;
 }
-.bili-mobile-search-btn {
+.pf-ui-mobile-search-btn {
   display: none;
 }
-.bili-search-dropdown {
+.pf-ui-search-dropdown {
   position: absolute;
   top: calc(100% + 8px);
   left: 0;
@@ -288,7 +288,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 8px;
 }
-.bili-search-dropdown__head {
+.pf-ui-search-dropdown__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -298,25 +298,25 @@ onBeforeUnmount(() => {
   padding: 2px 6px 6px;
   border-bottom: 1px solid var(--border-1);
 }
-.bili-search-dropdown__state {
+.pf-ui-search-dropdown__state {
   margin: 4px 6px;
   font-size: 12.5px;
 }
-.bili-search-dropdown__state.is-err {
+.pf-ui-search-dropdown__state.is-err {
   color: var(--danger-600);
 }
-.bili-search-group {
+.pf-ui-search-group {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
-.bili-search-group__title {
+.pf-ui-search-group__title {
   padding: 2px 6px;
   font-size: 11px;
   font-weight: 700;
   color: var(--text-faint);
 }
-.bili-search-item {
+.pf-ui-search-item {
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -329,29 +329,29 @@ onBeforeUnmount(() => {
   text-align: left;
   cursor: pointer;
 }
-.bili-search-item:hover {
+.pf-ui-search-item:hover {
   background: var(--surface-2);
   color: var(--accent-sky-fg);
 }
-.bili-search-item__main {
+.pf-ui-search-item__main {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
   flex: 1;
 }
-.bili-search-item__main strong {
+.pf-ui-search-item__main strong {
   font-size: 13px;
   color: var(--text-strong);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.bili-search-item__main small {
+.pf-ui-search-item__main small {
   font-size: 11.5px;
   color: var(--text-muted);
 }
-.bili-search-item__snip {
+.pf-ui-search-item__snip {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -359,16 +359,16 @@ onBeforeUnmount(() => {
   white-space: normal;
 }
 @media (max-width: 640px) {
-  .bili-mobile-search-btn {
+  .pf-ui-mobile-search-btn {
     display: inline-flex;
     padding: 0 6px;
     min-width: 30px;
     height: 32px;
   }
-  .bili-search-root:not(.is-mobile-open) .bili-search-bar {
+  .pf-ui-search-root:not(.is-mobile-open) .pf-ui-search-bar {
     display: none;
   }
-  .bili-search-root.is-mobile-open .bili-search-bar {
+  .pf-ui-search-root.is-mobile-open .pf-ui-search-bar {
     display: flex;
     position: fixed;
     top: 56px;
@@ -379,7 +379,7 @@ onBeforeUnmount(() => {
     box-shadow: var(--shadow-overlay);
     background: var(--surface-elevated);
   }
-  .bili-search-root.is-mobile-open .bili-search-dropdown {
+  .pf-ui-search-root.is-mobile-open .pf-ui-search-dropdown {
     position: fixed;
     top: 102px;
     left: 10px;

@@ -82,9 +82,9 @@ function submitReply() {
 <template>
   <section class="pf-comments" aria-label="楼中楼评论区" data-comment-thread>
     <header class="pf-comments__head">
-      <div class="bili-comment-toolbar">
+      <div class="pf-ui-comment-toolbar">
         <h3><Icon name="message" :size="16" />学习讨论 · 楼中楼评论（<span class="pf-tabular" data-comment-total>{{ totalActive }}</span>）</h3>
-        <div class="bili-comment-sort" role="group" aria-label="评论排序">
+        <div class="pf-ui-comment-sort" role="group" aria-label="评论排序">
           <button
             type="button"
             :class="{ 'is-active': sort === 'hot' }"
@@ -120,7 +120,7 @@ function submitReply() {
         <button type="submit" class="btn btn-primary btn-sm" :disabled="busy || !rootBody.trim()" data-comment-submit>
           发表评论
         </button>
-        <span class="bili-char-counter pf-tabular">{{ rootBody.length }} / 1000</span>
+        <span class="pf-ui-char-counter pf-tabular">{{ rootBody.length }} / 1000</span>
       </div>
     </form>
     <p v-else class="muted pf-comment-login-hint" data-comment-login-hint>
@@ -133,17 +133,17 @@ function submitReply() {
 
     <ul v-else class="pf-comment-list">
       <li v-for="node in comments" :key="node.comment_id" class="pf-comment-node" :data-comment-id="node.comment_id">
-        <div class="pf-comment-card bili-comment-row">
-          <span class="bili-comment-avatar" aria-hidden="true">{{ avatarLetter(node.author_name, node.author_id) }}</span>
-          <div class="bili-comment-main">
+        <div class="pf-comment-card pf-ui-comment-row">
+          <span class="pf-ui-comment-avatar" aria-hidden="true">{{ avatarLetter(node.author_name, node.author_id) }}</span>
+          <div class="pf-ui-comment-main">
             <div class="pf-comment-card__meta">
-              <span v-if="node.is_pinned" class="bili-pin-badge">置顶</span>
+              <span v-if="node.is_pinned" class="pf-ui-pin-badge">置顶</span>
               <strong>{{ node.author_name || `用户 #${node.author_id}` }}</strong>
-              <span v-if="isUpAuthor(node.author_id)" class="bili-up-tag">UP</span>
+              <span v-if="isUpAuthor(node.author_id)" class="pf-ui-up-tag">UP</span>
               <span class="muted pf-tabular">{{ node.created_at ? formatDateTime(node.created_at) : '' }}</span>
               <button
                 type="button"
-                class="bili-comment-like-btn pf-tabular"
+                class="pf-ui-comment-like-btn pf-tabular"
                 :class="{ 'is-liked': node.viewer_liked }"
                 :data-comment-like="node.comment_id"
                 @click="emit('toggle-like', node)"
@@ -166,17 +166,17 @@ function submitReply() {
         </div>
 
         <ul v-if="node.replies?.length" class="pf-reply-list">
-          <li v-for="reply in visibleReplies(node)" :key="reply.comment_id" class="pf-reply-card bili-comment-row" :data-comment-id="reply.comment_id">
-            <span class="bili-comment-avatar is-sm" aria-hidden="true">{{ avatarLetter(reply.author_name, reply.author_id) }}</span>
-            <div class="bili-comment-main">
+          <li v-for="reply in visibleReplies(node)" :key="reply.comment_id" class="pf-reply-card pf-ui-comment-row" :data-comment-id="reply.comment_id">
+            <span class="pf-ui-comment-avatar is-sm" aria-hidden="true">{{ avatarLetter(reply.author_name, reply.author_id) }}</span>
+            <div class="pf-ui-comment-main">
               <div class="pf-comment-card__meta">
                 <strong>{{ reply.author_name || `用户 #${reply.author_id}` }}</strong>
-                <span v-if="isUpAuthor(reply.author_id)" class="bili-up-tag">UP</span>
+                <span v-if="isUpAuthor(reply.author_id)" class="pf-ui-up-tag">UP</span>
                 <span v-if="reply.reply_to_username" class="pf-reply-at">回复 @{{ reply.reply_to_username }}</span>
                 <span class="muted pf-tabular">{{ reply.created_at ? formatDateTime(reply.created_at) : '' }}</span>
                 <button
                   type="button"
-                  class="bili-comment-like-btn pf-tabular"
+                  class="pf-ui-comment-like-btn pf-tabular"
                   :class="{ 'is-liked': reply.viewer_liked }"
                   :data-comment-like="reply.comment_id"
                   @click="emit('toggle-like', reply)"

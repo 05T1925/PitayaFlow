@@ -5,18 +5,30 @@ import CommentThread from './CommentThread.vue';
 import {formatCount, formatDuration, formatStamp} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
 import {createDemoState} from '../demo/demoData.js';
+import {BANNER_DARK, BANNER_LIGHT} from '../demo/demoCovers.js';
 
 const props = defineProps({
   token: { type: String, default: '' },
   demoMode: { type: Boolean, default: false },
   initialQuery: { type: String, default: '' },
+  initialFeedScope: { type: String, default: 'all' },
+  resolvedTheme: { type: String, default: 'light' },
 });
 
-const emit = defineEmits(['open-workbench', 'open-space']);
+const emit = defineEmits([
+  'open-workbench',
+  'open-space',
+  'open-traces',
+  'open-assistant',
+  'open-workbench-tab',
+  'open-creator',
+  'feed-scope-change',
+]);
 
 const demoState = createDemoState();
 const channels = ref([]);
 const activeChannel = ref('');
+const feedScope = ref(props.initialFeedScope === 'following' ? 'following' : 'all'); // 'all' | 'following'
 const sortBy = ref('latest'); // 'latest' | 'hot' | 'plays' | 'danmu'
 const searchQuery = ref(props.initialQuery || '');
 const viewMode = ref('grid'); // 'grid' | 'immersive'
@@ -24,6 +36,8 @@ const videos = ref([]);
 const trendingVideos = ref([]);
 const showAllHistory = ref(false);
 const hasMore = ref(false);
+const heroPaused = ref(false);
+let heroTimer = null;
 
 const SORT_OPTIONS = [
   { id: 'latest', label: '最新上传' },
@@ -72,6 +86,8 @@ const COVER_THEME_BY_CHANNEL = {
   'frontend-eng': { theme: 'fe', tag: 'RENDER · UX', headline: '渲染流水线与状态架构' },
 };
 
+const bannerImage = computed(() => (props.resolvedTheme === 'dark' ? BANNER_DARK : BANNER_LIGHT));
+
 const historyMap = computed(() => {
   const map = new Map();
   for (const item of historyItems.value) {
@@ -87,11 +103,35 @@ const heroVideo = computed(() => {
   return list[Math.min(heroIndex.value, list.length - 1)] || list[0];
 });
 
+const showHeroMosaic = computed(() =>
+  viewMode.value === 'grid'
+  && !activeChannel.value
+  && !searchQuery.value.trim()
+  && feedScope.value === 'all'
+  && videos.value.length >= 6,
+);
+
+const heroSideVideos = computed(() => (showHeroMosaic.value ? videos.value.slice(0, 6) : []));
+const discoveryVideos = computed(() => (showHeroMosaic.value ? videos.value.slice(6) : videos.value));
+
 const immersiveVideo = computed(() => {
   if (!videos.value.length) return null;
   const idx = Math.max(0, Math.min(immersiveIndex.value, videos.value.length - 1));
   return videos.value[idx] || videos.value[0];
 });
+
+function stepHero(delta) {
+  const len = heroCandidates.value.length;
+  if (len <= 1) return;
+  heroIndex.value = (heroIndex.value + delta + len) % len;
+}
+
+function formatShortDate(iso) {
+  if (!iso) return '';
+  const str = String(iso);
+  if (str.length >= 10) return str.slice(5, 10);
+  return str;
+}
 
 function coverMetaFor(video) {
   return COVER_THEME_BY_CHANNEL[video?.channel_slug] || {
@@ -196,8 +236,10 @@ function countCommentTree(list) {
 const filteredDemoVideos = computed(() => {
   const q = searchQuery.value.trim().toLowerCase();
   const filtered = demoState.videos.filter(v => {
+    if (feedScope.value === 'following' && !followedAuthors.value.has(v.owner_id)) return false;
     if (activeChannel.value && v.channel_slug !== activeChannel.value) return false;
-    return !q || v.title.toLowerCase().includes(q) || String(v.channel_name || '').toLowerCase().includes(q);
+    return !q || v.title.toLowerCase().includes(q) || String(v.channel_name || '').toLowerCase().includes(q)
+      || String(v.author_name || '').toLowerCase().includes(q);
   });
   const list = [...filtered];
   if (sortBy.value === 'plays') {
@@ -218,6 +260,17 @@ const visibleHistoryItems = computed(() =>
 function selectSort(mode) {
   if (sortBy.value === mode) return;
   sortBy.value = mode;
+  void loadFeed(false);
+}
+
+function setFeedScope(scope) {
+  if (scope === 'following' && !props.demoMode && !props.token) {
+    requireSignedIn('查看已关注 UP 主的动态更新需要先登录工作区，或开启「免登录体验」试玩关注动态流。');
+    return;
+  }
+  feedScope.value = scope;
+  if (scope === 'all') activeChannel.value = '';
+  emit('feed-scope-change', scope);
   void loadFeed(false);
 }
 
@@ -265,19 +318,34 @@ async function loadFeed(append = false) {
   errorText.value = '';
   try {
     if (props.demoMode) {
-      videos.value = filteredDemoVideos.value;
-      const nextLiked = new Set(likedIds.value);
-      const nextFav = new Set(favoritedIds.value);
-      const nextFollow = new Set(followedAuthors.value);
-      for (const v of demoState.videos) {
-        if (v.liked) nextLiked.add(v.video_id);
-        if (v.favorited) nextFav.add(v.video_id);
-        if (v.following) nextFollow.add(v.owner_id);
-        v.comment_count = countCommentTree(v.comments);
+      if (!followedAuthors.value.size) {
+        const nextLiked = new Set(likedIds.value);
+        const nextFav = new Set(favoritedIds.value);
+        const nextFollow = new Set(followedAuthors.value);
+        for (const v of demoState.videos) {
+          if (v.liked) nextLiked.add(v.video_id);
+          if (v.favorited) nextFav.add(v.video_id);
+          if (v.following) nextFollow.add(v.owner_id);
+          v.comment_count = countCommentTree(v.comments);
+        }
+        likedIds.value = nextLiked;
+        favoritedIds.value = nextFav;
+        followedAuthors.value = nextFollow;
       }
-      likedIds.value = nextLiked;
-      favoritedIds.value = nextFav;
-      followedAuthors.value = nextFollow;
+      videos.value = filteredDemoVideos.value;
+      hasMore.value = false;
+      nextCursor.value = null;
+      if (!selectedVideo.value && videos.value.length) {
+        await openVideo(videos.value[0]);
+      }
+      return;
+    }
+
+    if (feedScope.value === 'following' && props.token) {
+      const page = await apiJson('/community/feed/following?limit=24', { token: props.token });
+      if (request !== feedRequest) return;
+      const incoming = Array.isArray(page?.items) ? page.items : [];
+      videos.value = incoming;
       hasMore.value = false;
       nextCursor.value = null;
       if (!selectedVideo.value && videos.value.length) {
@@ -300,7 +368,6 @@ async function loadFeed(append = false) {
     const incoming = Array.isArray(page?.items) ? page.items : [];
     videos.value = append ? [...videos.value, ...incoming] : incoming;
 
-    // 消费后端 viewer_liked / viewer_favorited / viewer_following 实现刷新持久化
     const nextLiked = append ? new Set(likedIds.value) : new Set();
     const nextFav = append ? new Set(favoritedIds.value) : new Set();
     const nextFollow = append ? new Set(followedAuthors.value) : new Set();
@@ -557,9 +624,7 @@ async function onDeleteComment(commentId) {
   if (props.demoMode) {
     const nextComments = [];
     for (const node of comments.value) {
-      if (node.comment_id === commentId) {
-        continue;
-      }
+      if (node.comment_id === commentId) continue;
       const nextReplies = (node.replies || []).filter(r => r.comment_id !== commentId);
       nextComments.push({
         ...node,
@@ -591,6 +656,8 @@ async function onDeleteComment(commentId) {
 }
 
 function selectChannel(slug) {
+  feedScope.value = 'all';
+  emit('feed-scope-change', 'all');
   activeChannel.value = slug;
   void loadFeed(false);
 }
@@ -645,13 +712,27 @@ watch(() => props.initialQuery, next => {
   }
 });
 
+watch(() => props.initialFeedScope, next => {
+  const normalized = next === 'following' ? 'following' : 'all';
+  if (normalized !== feedScope.value) {
+    feedScope.value = normalized;
+    void loadFeed(false);
+  }
+});
+
 onMounted(async () => {
   window.addEventListener('keydown', onWindowKeydown);
+  heroTimer = setInterval(() => {
+    if (!heroPaused.value && showHeroMosaic.value && heroCandidates.value.length > 1) {
+      stepHero(1);
+    }
+  }, 6000);
   await Promise.all([loadChannels(), loadFeed(false), loadTrending(), loadHistory()]);
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onWindowKeydown);
+  if (heroTimer) clearInterval(heroTimer);
   for (const timer of popTimers.values()) clearTimeout(timer);
   popTimers.clear();
 });
@@ -659,13 +740,51 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="pf-community" aria-label="学习社区" data-community-hub>
-    <!-- B站式顶部分区栏 + 网格/沉浸视图切换（全站搜索已提升至顶部统一搜索栏） -->
-    <div class="pf-community-toolbar bili-channel-strip">
-      <nav class="pf-channel-bar" aria-label="求学求职频道">
+    <!-- 1. 全景插画顶图（自适应浅色晴空 / 夜间极光深色主题） -->
+    <div class="pf-ui-pano-banner" data-pano-banner>
+      <img :src="bannerImage" alt="" class="pf-ui-pano-banner__img" aria-hidden="true" />
+      <div class="pf-ui-pano-banner__overlay">
+        <div class="pf-ui-pano-banner__brand">
+          <span class="pf-ui-pano-badge">视频精读 · 面试证据复盘</span>
+          <p class="pf-ui-pano-tagline">边看硬核课程发实时弹幕，边沉淀可追溯的逐题面试证据链</p>
+        </div>
+        <div class="pf-ui-pano-banner__pills pf-tabular">
+          <span>{{ videos.length }} 节精选公开课</span>
+          <span>轨 A 零幻觉 · 轨 B AI 建议</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. 现代视频社区经典三区频道导航条：左(动态/推荐圆标) · 中(频道矩阵) · 右(2×2 核心工作流直达) -->
+    <div class="pf-ui-bnav-3zone">
+      <div class="pf-ui-bnav-left" role="group" aria-label="信息流模式">
+        <button
+          type="button"
+          class="pf-ui-circle-nav"
+          :class="{ 'is-active': feedScope === 'following' }"
+          data-feed-scope="following"
+          @click="setFeedScope('following')"
+        >
+          <span class="pf-ui-circle-nav__icon is-pink"><Icon name="compass" :size="18" /></span>
+          <span>动态</span>
+        </button>
+        <button
+          type="button"
+          class="pf-ui-circle-nav"
+          :class="{ 'is-active': feedScope === 'all' && !activeChannel }"
+          data-feed-scope="all"
+          @click="setFeedScope('all')"
+        >
+          <span class="pf-ui-circle-nav__icon is-sky"><Icon name="flame" :size="18" /></span>
+          <span>推荐</span>
+        </button>
+      </div>
+
+      <nav class="pf-ui-bnav-channels" aria-label="求学求职频道">
         <button
           type="button"
           class="pf-chip-btn"
-          :class="{ 'is-active': activeChannel === '' }"
+          :class="{ 'is-active': feedScope === 'all' && activeChannel === '' }"
           @click="selectChannel('')"
         >
           全部频道
@@ -675,7 +794,7 @@ onBeforeUnmount(() => {
           :key="ch.slug"
           type="button"
           class="pf-chip-btn"
-          :class="{ 'is-active': activeChannel === ch.slug }"
+          :class="{ 'is-active': feedScope === 'all' && activeChannel === ch.slug }"
           :data-channel-slug="ch.slug"
           @click="selectChannel(ch.slug)"
         >
@@ -683,13 +802,39 @@ onBeforeUnmount(() => {
         </button>
       </nav>
 
-      <div class="bili-toolbar-right">
-        <div class="bili-sort-pills" role="group" aria-label="排序方式" data-community-sort>
+      <div class="pf-ui-bnav-tools" aria-label="核心工作流快捷直达">
+        <button type="button" class="pf-ui-bnav-tool" @click="emit('open-workbench-tab')">
+          <Icon name="target" :size="14" /><span>面试复盘</span>
+        </button>
+        <button type="button" class="pf-ui-bnav-tool" @click="emit('open-traces')">
+          <Icon name="activity" :size="14" /><span>运行追踪</span>
+        </button>
+        <button type="button" class="pf-ui-bnav-tool" @click="emit('open-assistant')">
+          <Icon name="sparkle" :size="14" /><span>个人助手</span>
+        </button>
+        <button type="button" class="pf-ui-bnav-tool" @click="emit('open-creator')">
+          <Icon name="layers" :size="14" /><span>创作中心</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 3. 推荐控制行：标题 + 排序 + 换一换 + 网格/沉浸视图切换 -->
+    <div class="pf-ui-feed-header">
+      <div class="pf-ui-feed-header__left">
+        <h2 class="pf-ui-feed-heading">{{ feedScope === 'following' ? '已关注 UP 动态' : '为你推荐' }}</h2>
+        <span v-if="searchQuery.trim()" class="pf-ui-active-query-pill" data-active-query-pill>
+          <span>关键词：{{ searchQuery.trim() }}</span>
+          <button type="button" aria-label="清除搜索筛选" @click="clearSearchQuery">×</button>
+        </span>
+      </div>
+
+      <div class="pf-ui-toolbar-right">
+        <div class="pf-ui-sort-pills" role="group" aria-label="排序方式" data-community-sort>
           <button
             v-for="opt in SORT_OPTIONS"
             :key="opt.id"
             type="button"
-            class="bili-sort-pill"
+            class="pf-ui-sort-pill"
             :class="{ 'is-active': sortBy === opt.id }"
             :data-sort-mode="opt.id"
             @click="selectSort(opt.id)"
@@ -697,13 +842,10 @@ onBeforeUnmount(() => {
             {{ opt.label }}
           </button>
         </div>
-        <span v-if="searchQuery.trim()" class="bili-active-query-pill" data-active-query-pill>
-          <span>关键词：{{ searchQuery.trim() }}</span>
-          <button type="button" aria-label="清除搜索筛选" @click="clearSearchQuery">×</button>
-        </span>
+
         <button
           type="button"
-          class="bili-shuffle-btn"
+          class="pf-ui-shuffle-btn"
           :class="{ 'is-spinning': shuffleSpinning }"
           :disabled="videos.length <= 1"
           data-community-shuffle
@@ -711,6 +853,7 @@ onBeforeUnmount(() => {
         >
           <Icon name="refresh" :size="14" /><span>换一换</span>
         </button>
+
         <div class="pf-view-switch" role="tablist" aria-label="课程浏览视图" data-community-view-switch>
           <button
             type="button"
@@ -745,523 +888,421 @@ onBeforeUnmount(() => {
       <button type="button" class="btn btn-ghost btn-sm" @click="authPrompt = ''">知道了</button>
     </div>
 
-    <!-- 精选推荐头图横幅卡（仅网格视图展示） -->
-    <section
-      v-if="viewMode === 'grid' && heroVideo"
-      class="pf-hero-banner"
-      :class="`is-theme-${coverMetaFor(heroVideo).theme}`"
-      aria-label="精选推荐课程"
-      data-community-hero
-    >
-      <div class="pf-hero-stage">
-        <img
-          v-if="heroVideo.cover_url"
-          :src="heroVideo.cover_url"
-          :alt="heroVideo.title"
-          class="pf-hero-stage__img"
-        />
-        <svg
-          v-else
-          class="pf-hero-stage__art"
-          viewBox="0 0 640 360"
-          preserveAspectRatio="xMidYMid slice"
-          aria-hidden="true"
-        >
-          <defs>
-            <pattern :id="`hero-grid-${heroVideo.video_id}`" width="28" height="28" patternUnits="userSpaceOnUse">
-              <path d="M 28 0 L 0 0 0 28" fill="none" stroke="var(--cover-grid)" stroke-width="1" />
-            </pattern>
-          </defs>
-          <rect width="640" height="360" :fill="`url(#hero-grid-${heroVideo.video_id})`" />
-          <circle cx="510" cy="110" r="130" fill="var(--cover-sys-accent)" opacity="0.16" />
-          <circle cx="430" cy="250" r="92" fill="var(--cover-sys-sub)" opacity="0.14" />
-          <line x1="390" y1="120" x2="510" y2="85" stroke="var(--cover-sys-sub)" stroke-width="2" stroke-dasharray="6 4" opacity="0.65" />
-          <line x1="390" y1="120" x2="480" y2="215" stroke="var(--cover-sys-accent)" stroke-width="2" opacity="0.7" />
-          <line x1="510" y1="85" x2="570" y2="175" stroke="var(--cover-ink)" stroke-width="1.5" opacity="0.35" />
-          <circle cx="390" cy="120" r="11" fill="var(--cover-sys-accent)" />
-          <circle cx="510" cy="85" r="8" fill="var(--cover-sys-sub)" />
-          <circle cx="480" cy="215" r="9" fill="var(--cover-sys-sub)" opacity="0.85" />
-          <circle cx="570" cy="175" r="6" fill="var(--cover-ink)" opacity="0.7" />
-        </svg>
-
-        <div class="pf-hero-content">
-          <div class="pf-hero-meta-row">
-            <span class="pf-hero-pill">{{ heroVideo.channel_name || '精选公开课' }}</span>
-            <span class="pf-hero-kicker pf-tabular">{{ coverMetaFor(heroVideo).tag }}</span>
-            <span class="pf-hero-stat pf-tabular">{{ formatDuration(heroVideo.duration_ms || 0) }}</span>
-          </div>
-
-          <h2 class="pf-hero-title">{{ heroVideo.title }}</h2>
-
-          <div class="pf-hero-author">
-            <span class="pf-avatar-badge" :class="`is-theme-${coverMetaFor(heroVideo).theme}`" aria-hidden="true">
-              {{ authorMonogram(heroVideo) }}
-            </span>
-            <strong>{{ heroVideo.author_name || `创作者 #${heroVideo.owner_id}` }}</strong>
-            <span class="pf-hero-dot">·</span>
-            <span class="pf-tabular">{{ formatCount(heroVideo.play_count || 0) }} 播放</span>
-            <span class="pf-hero-dot">·</span>
-            <span class="pf-tabular">{{ formatCount(heroVideo.danmu_count || 0) }} 弹幕</span>
-          </div>
-
-          <ul v-if="heroVideo.chapters?.length" class="pf-hero-chapters">
-            <li v-for="ch in heroVideo.chapters.slice(0, 2)" :key="ch.id">
-              <code class="pf-tabular">{{ formatStamp(ch.start_ms || 0) }}</code>
-              <span>{{ ch.title }}</span>
-            </li>
-          </ul>
-
-          <div class="pf-hero-actions">
-            <button
-              type="button"
-              class="btn btn-primary btn-sm"
-              data-hero-study-btn
-              @click="openWorkbench(heroVideo)"
-            >
-              <Icon name="play" :size="14" />{{ resumeMs(heroVideo) ? `从 ${formatDuration(resumeMs(heroVideo))} 立即精读` : '立即精读' }}
-            </button>
-            <button
-              type="button"
-              class="pf-hero-ghost-btn"
-              @click="openVideo(heroVideo); scrollToComments()"
-            >
-              <Icon name="message" :size="14" />查看讨论 ({{ formatCount(heroVideo.comment_count || 0) }})
-            </button>
-          </div>
-        </div>
+    <div v-if="loading && !videos.length" class="pf-ui-skeleton-grid" role="status" aria-label="正在载入课程">
+      <div v-for="n in 8" :key="`sk-${n}`" class="pf-ui-skeleton-card">
+        <div class="pf-ui-skeleton-box pf-ui-skeleton-cover"></div>
+        <div class="pf-ui-skeleton-box pf-ui-skeleton-line"></div>
+        <div class="pf-ui-skeleton-box pf-ui-skeleton-line is-short"></div>
       </div>
+    </div>
+    <div v-else-if="!videos.length && !errorText" class="panel empty">
+      <strong>{{ feedScope === 'following' ? '你关注的 UP 主暂未发布新公开课' : '当前频道暂无已发布课程视频' }}</strong>
+      <p>{{ feedScope === 'following' ? '先去推荐广场关注感兴趣的硬核技术创作者吧。' : '切换频道、清空搜索词，或开启「免登录体验」浏览完整示例课程。' }}</p>
+      <button v-if="feedScope === 'following'" type="button" class="btn btn-primary btn-sm" @click="setFeedScope('all')">回到为你推荐</button>
+    </div>
 
-      <div v-if="heroCandidates.length > 1" class="pf-hero-rail" role="tablist" aria-label="切换精选课程">
-        <header class="pf-hero-rail__head">
-          <span>精选焦点</span>
-          <small class="pf-tabular">{{ heroIndex + 1 }} / {{ heroCandidates.length }}</small>
-        </header>
-        <button
-          v-for="(item, idx) in heroCandidates"
-          :key="item.video_id"
-          type="button"
-          role="tab"
-          class="pf-hero-rail__item"
-          :class="{ 'is-active': heroIndex === idx }"
-          :aria-selected="heroIndex === idx ? 'true' : 'false'"
-          :data-hero-pick="item.video_id"
-          @click="heroIndex = idx; openVideo(item)"
+    <!-- 4. 视图 A：经典 现代视频社区非对称 Hero 拼图（左 2×2 轮播 + 右 3×2 六卡）+ 全宽 5 列发现流 -->
+    <div v-else-if="viewMode === 'grid'" class="pf-ui-feed-showcase" data-community-grid>
+      <section v-if="showHeroMosaic && heroVideo" class="pf-ui-hero-mosaic" aria-label="精选推荐首屏">
+        <!-- 左 2×2 大轮播焦点卡（经典 现代视频社区上 16:9 完整无裁切图 + 下深色信息底栏结构，彻底杜绝封面裁切与文字叠压） -->
+        <article
+          class="pf-ui-hero-carousel"
+          :class="`is-theme-${coverMetaFor(heroVideo).theme}`"
+          data-community-hero
+          @mouseenter="heroPaused = true"
+          @mouseleave="heroPaused = false"
         >
-          <span class="pf-hero-rail__ch">{{ item.channel_name || '精选' }}</span>
-          <strong class="pf-hero-rail__title">{{ item.title }}</strong>
-          <small class="pf-tabular">{{ formatCount(item.play_count || 0) }} 播放 · {{ formatDuration(item.duration_ms || 0) }}</small>
-        </button>
-      </div>
-    </section>
-
-    <div class="pf-community-layout">
-      <div class="pf-community-main">
-        <div v-if="loading && !videos.length" class="bili-skeleton-grid" role="status" aria-label="正在载入课程">
-          <div v-for="n in 4" :key="`sk-${n}`" class="bili-skeleton-card">
-            <div class="bili-skeleton-box bili-skeleton-cover"></div>
-            <div class="bili-skeleton-box bili-skeleton-line"></div>
-            <div class="bili-skeleton-box bili-skeleton-line is-short"></div>
+          <div class="pf-ui-hero-carousel__media" @click="openWorkbench(heroVideo)">
+            <img
+              v-if="heroVideo.cover_url"
+              :src="heroVideo.cover_url"
+              :alt="heroVideo.title"
+              class="pf-ui-hero-carousel__img"
+            />
+            <span class="pf-ui-hero-carousel__dur pf-tabular">{{ formatDuration(heroVideo.duration_ms || 0) }}</span>
           </div>
-        </div>
-        <div v-else-if="!videos.length && !errorText" class="empty">
-          <strong>当前频道暂无已发布课程视频</strong>
-          <p>切换频道、清空搜索词，或开启「免登录体验」浏览完整示例课程。</p>
-        </div>
+          <div class="pf-ui-hero-carousel__panel">
+            <div class="pf-ui-hero-carousel__meta">
+              <span class="pf-hero-pill">{{ heroVideo.channel_name || '精选公开课' }}</span>
+              <span class="pf-tabular">{{ formatCount(heroVideo.play_count || 0) }} 播放 · {{ formatCount(heroVideo.danmu_count || 0) }} 弹幕</span>
+            </div>
+            <h3 class="pf-ui-hero-carousel__title" @click="openWorkbench(heroVideo)">{{ heroVideo.title }}</h3>
+            <p class="pf-ui-hero-carousel__sub">{{ heroVideo.author_name }} · {{ heroVideo.chapters?.[0]?.summary || coverMetaFor(heroVideo).headline }}</p>
+            <div class="pf-ui-hero-carousel__foot">
+              <div class="pf-ui-hero-carousel__cta">
+                <button
+                  type="button"
+                  class="btn btn-primary btn-sm"
+                  data-hero-study-btn
+                  @click.stop="openWorkbench(heroVideo)"
+                >
+                  <Icon name="play" :size="14" />{{ resumeMs(heroVideo) ? `从 ${formatDuration(resumeMs(heroVideo))} 立即精读` : '立即精读' }}
+                </button>
+                <button
+                  type="button"
+                  class="pf-hero-ghost-btn"
+                  @click.stop="openVideo(heroVideo); scrollToComments()"
+                >
+                  <Icon name="message" :size="13" />讨论 ({{ formatCount(heroVideo.comment_count || 0) }})
+                </button>
+              </div>
+              <div class="pf-ui-hero-carousel__nav" @click.stop>
+                <div class="pf-ui-carousel-dots" role="tablist" aria-label="切换轮播课程">
+                  <button
+                    v-for="(item, idx) in heroCandidates"
+                    :key="item.video_id"
+                    type="button"
+                    role="tab"
+                    class="pf-ui-carousel-dot"
+                    :class="{ 'is-active': heroIndex === idx }"
+                    :aria-selected="heroIndex === idx ? 'true' : 'false'"
+                    :aria-label="`切换到第 ${idx + 1} 个精选：${item.title}`"
+                    :data-hero-pick="item.video_id"
+                    @click="heroIndex = idx; openVideo(item)"
+                  ></button>
+                </div>
+                <div class="pf-ui-carousel-arrows">
+                  <button type="button" class="pf-ui-carousel-arrow" aria-label="上一张焦点图" @click="stepHero(-1)">‹</button>
+                  <button type="button" class="pf-ui-carousel-arrow" aria-label="下一张焦点图" @click="stepHero(1)">›</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
 
-        <!-- 视图 A：高密度 3 列网格广场 -->
-        <div v-else-if="viewMode === 'grid'" class="pf-community-grid" data-community-grid>
+        <!-- 右 3×2 = 6 张清透 现代视频社区卡 -->
+        <div class="pf-ui-hero-cards">
           <article
-            v-for="video in videos"
+            v-for="video in heroSideVideos"
             :key="video.video_id"
-            class="pf-comm-card"
+            class="pf-comm-card pf-ui-feed-card"
             :class="{ 'is-selected': selectedVideo?.video_id === video.video_id }"
             :data-community-video="video.video_id"
           >
             <div
               class="pf-comm-card__cover"
               :class="[`is-theme-${coverMetaFor(video).theme}`, { 'is-previewing': Boolean(hoveredPreview[video.video_id]) }]"
-              @click="openVideo(video)"
+              @click="openWorkbench(video)"
               @mousemove="onCoverMouseMove(video, $event)"
               @mouseleave="onCoverMouseLeave(video)"
             >
-              <img
-                v-if="video.cover_url"
-                :src="video.cover_url"
-                :alt="video.title"
-                class="pf-comm-card__img"
-                loading="lazy"
-              />
-              <svg
-                v-else
-                class="pf-comm-card__art"
-                viewBox="0 0 320 180"
-                preserveAspectRatio="xMidYMid slice"
-                aria-hidden="true"
-              >
-                <defs>
-                  <pattern :id="`grid-${video.video_id}`" width="24" height="24" patternUnits="userSpaceOnUse">
-                    <path d="M 24 0 L 0 0 0 24" fill="none" stroke="var(--cover-grid)" stroke-width="1" />
-                  </pattern>
-                </defs>
-                <rect width="320" height="180" :fill="`url(#grid-${video.video_id})`" />
-                <!-- 系统设计：分布式共识节点拓扑 -->
-                <g v-if="coverMetaFor(video).theme === 'sys'">
-                  <circle cx="238" cy="54" r="56" fill="var(--cover-sys-accent)" opacity="0.16" />
-                  <circle cx="76" cy="146" r="46" fill="var(--cover-sys-sub)" opacity="0.14" />
-                  <line x1="176" y1="62" x2="246" y2="48" stroke="var(--cover-sys-sub)" stroke-width="1.6" stroke-dasharray="4 3" opacity="0.7" />
-                  <line x1="176" y1="62" x2="232" y2="112" stroke="var(--cover-sys-accent)" stroke-width="1.6" opacity="0.75" />
-                  <line x1="246" y1="48" x2="282" y2="96" stroke="var(--cover-sys-sub)" stroke-width="1.4" opacity="0.55" />
-                  <circle cx="176" cy="62" r="9" fill="var(--cover-sys-accent)" />
-                  <circle cx="246" cy="48" r="6" fill="var(--cover-sys-sub)" />
-                  <circle cx="232" cy="112" r="7" fill="var(--cover-sys-sub)" opacity="0.9" />
-                  <circle cx="282" cy="96" r="5" fill="var(--cover-ink)" opacity="0.75" />
-                </g>
-                <!-- 后端工程：性能吞吐柱状与延迟曲线 -->
-                <g v-else-if="coverMetaFor(video).theme === 'be'">
-                  <circle cx="250" cy="46" r="54" fill="var(--cover-be-accent)" opacity="0.15" />
-                  <rect x="176" y="96" width="14" height="44" rx="4" fill="var(--cover-be-accent)" opacity="0.5" />
-                  <rect x="198" y="74" width="14" height="66" rx="4" fill="var(--cover-be-accent)" opacity="0.72" />
-                  <rect x="220" y="56" width="14" height="84" rx="4" fill="var(--cover-be-accent)" opacity="0.9" />
-                  <rect x="242" y="82" width="14" height="58" rx="4" fill="var(--cover-be-sub)" opacity="0.82" />
-                  <rect x="264" y="66" width="14" height="74" rx="4" fill="var(--cover-be-accent)" opacity="0.65" />
-                  <path d="M168 112 Q204 62 238 80 T296 46" fill="none" stroke="var(--cover-be-sub)" stroke-width="2.2" />
-                </g>
-                <!-- AI 工程：上下文环与证据链节点 -->
-                <g v-else-if="coverMetaFor(video).theme === 'ai'">
-                  <circle cx="244" cy="86" r="52" fill="none" stroke="var(--cover-ai-accent)" stroke-width="10" stroke-dasharray="92 240" opacity="0.85" />
-                  <circle cx="244" cy="86" r="52" fill="none" stroke="var(--cover-ai-sub)" stroke-width="10" stroke-dasharray="64 260" stroke-dashoffset="-100" opacity="0.85" />
-                  <circle cx="244" cy="86" r="30" fill="var(--cover-ai-accent)" opacity="0.16" />
-                  <rect x="156" y="44" width="46" height="10" rx="5" fill="var(--cover-ai-sub)" opacity="0.65" />
-                  <rect x="156" y="62" width="32" height="8" rx="4" fill="var(--cover-ai-accent)" opacity="0.55" />
-                </g>
-                <!-- 算法精讲：最短路加权有向图 -->
-                <g v-else-if="coverMetaFor(video).theme === 'algo'">
-                  <circle cx="236" cy="76" r="54" fill="var(--cover-algo-accent)" opacity="0.14" />
-                  <path d="M162 114 L208 58 L266 72 L292 124" fill="none" stroke="var(--cover-algo-accent)" stroke-width="2.4" />
-                  <path d="M162 114 L224 126 L266 72" fill="none" stroke="var(--cover-algo-sub)" stroke-width="1.5" stroke-dasharray="4 3" opacity="0.7" />
-                  <circle cx="162" cy="114" r="7" fill="var(--cover-algo-accent)" />
-                  <circle cx="208" cy="58" r="8" fill="var(--cover-algo-sub)" />
-                  <circle cx="266" cy="72" r="9" fill="var(--cover-algo-accent)" />
-                  <circle cx="224" cy="126" r="5" fill="var(--cover-ink)" opacity="0.75" />
-                  <circle cx="292" cy="124" r="6" fill="var(--cover-algo-sub)" />
-                </g>
-                <!-- 前端工程：浏览器渲染合成层叠片 -->
-                <g v-else-if="coverMetaFor(video).theme === 'fe'">
-                  <circle cx="244" cy="64" r="50" fill="var(--cover-fe-accent)" opacity="0.14" />
-                  <rect x="172" y="92" width="112" height="44" rx="8" fill="var(--cover-fe-sub)" opacity="0.28" stroke="var(--cover-fe-sub)" stroke-width="1.4" />
-                  <rect x="184" y="70" width="112" height="44" rx="8" fill="var(--cover-fe-accent)" opacity="0.34" stroke="var(--cover-fe-accent)" stroke-width="1.5" />
-                  <rect x="196" y="48" width="102" height="40" rx="8" fill="var(--cover-card-glass)" stroke="var(--cover-ink)" stroke-width="1.2" opacity="0.85" />
-                  <line x1="210" y1="64" x2="262" y2="64" stroke="var(--cover-fe-accent)" stroke-width="3" stroke-linecap="round" />
-                  <line x1="210" y1="74" x2="244" y2="74" stroke="var(--cover-fe-sub)" stroke-width="2.4" stroke-linecap="round" />
-                </g>
-                <!-- 面试复盘：声波频谱与 STAR 锚点 -->
-                <g v-else>
-                  <circle cx="246" cy="54" r="50" fill="var(--cover-iv-accent)" opacity="0.16" />
-                  <rect x="172" y="84" width="6" height="28" rx="3" fill="var(--cover-iv-accent)" opacity="0.65" />
-                  <rect x="184" y="66" width="6" height="54" rx="3" fill="var(--cover-iv-sub)" opacity="0.85" />
-                  <rect x="196" y="76" width="6" height="38" rx="3" fill="var(--cover-iv-accent)" opacity="0.75" />
-                  <rect x="208" y="54" width="6" height="70" rx="3" fill="var(--cover-iv-accent)" />
-                  <rect x="220" y="70" width="6" height="44" rx="3" fill="var(--cover-iv-sub)" opacity="0.8" />
-                  <rect x="232" y="60" width="6" height="60" rx="3" fill="var(--cover-iv-accent)" opacity="0.9" />
-                  <rect x="244" y="78" width="6" height="36" rx="3" fill="var(--cover-iv-sub)" opacity="0.7" />
-                  <rect x="256" y="64" width="6" height="52" rx="3" fill="var(--cover-iv-accent)" opacity="0.85" />
-                  <rect x="268" y="82" width="6" height="28" rx="3" fill="var(--cover-iv-sub)" opacity="0.65" />
-                </g>
-              </svg>
-
-              <div v-if="!video.cover_url" class="pf-comm-card__motif">
-                <span class="pf-comm-card__kicker">{{ coverMetaFor(video).tag }}</span>
-                <strong class="pf-comm-card__headline">{{ coverMetaFor(video).headline }}</strong>
+              <img v-if="video.cover_url" :src="video.cover_url" :alt="video.title" class="pf-comm-card__img" loading="lazy" />
+              <div v-else class="pf-ui-card__cover-fallback">
+                <Icon name="video" :size="24" />
+                <span>{{ video.channel_name || '精选课程' }}</span>
               </div>
 
-              <span class="pf-comm-card__channel">{{ video.channel_name || '精选学习' }}</span>
-
-              <!-- 封面底部状态角标：播放量 / 弹幕数 / 时长 -->
               <div class="pf-comm-card__overlay-meta pf-tabular">
-                <span class="pf-comm-card__metric">{{ formatCount(video.play_count || 0) }} 播放</span>
-                <span class="pf-comm-card__metric">{{ formatCount(video.danmu_count || 0) }} 弹幕</span>
+                <span class="pf-comm-card__metric"><Icon name="play" :size="11" />{{ formatCount(video.play_count || 0) }}</span>
+                <span class="pf-comm-card__metric"><Icon name="message" :size="11" />{{ formatCount(video.danmu_count || 0) }}</span>
                 <span class="pf-comm-card__dur">{{ formatDuration(video.duration_ms || 0) }}</span>
               </div>
 
-              <!-- 悬停动态高亮章节时间点预览条 -->
-              <div
-                v-if="hoveredPreview[video.video_id]"
-                class="pf-comm-card__preview"
-                aria-hidden="true"
-              >
+              <div v-if="hoveredPreview[video.video_id]" class="pf-comm-card__preview" aria-hidden="true">
                 <span v-if="hoveredPreview[video.video_id].chapter" class="pf-comm-card__preview-tip">
                   <code class="pf-tabular">{{ formatStamp(hoveredPreview[video.video_id].chapter.start_ms || 0) }}</code>
                   {{ hoveredPreview[video.video_id].chapter.title }}
                 </span>
                 <div class="pf-comm-card__preview-rail">
                   <i :style="{ width: `${hoveredPreview[video.video_id].pct}%` }"></i>
-                  <em
-                    v-for="ch in video.chapters || []"
-                    :key="ch.id"
-                    :style="{ left: chapterMarkerLeft(ch, video.duration_ms) }"
-                  ></em>
+                  <em v-for="ch in video.chapters || []" :key="ch.id" :style="{ left: chapterMarkerLeft(ch, video.duration_ms) }"></em>
                 </div>
               </div>
 
-              <span
-                v-if="progressRatioFor(video) > 0"
-                class="pf-comm-card__progress"
-                aria-hidden="true"
-              >
+              <span v-if="progressRatioFor(video) > 0" class="pf-comm-card__progress" aria-hidden="true">
                 <i :style="{ width: `${progressRatioFor(video)}%` }"></i>
               </span>
             </div>
 
-            <div class="pf-comm-card__body">
+            <div class="pf-ui-feed-card__body">
               <button type="button" class="pf-comm-card__title" @click="openVideo(video)">{{ video.title }}</button>
-              <div class="pf-comm-card__author">
+              <div class="pf-ui-feed-card__meta">
                 <button
                   type="button"
-                  class="pf-author-chip bili-author-link"
+                  class="pf-author-chip pf-ui-author-link"
                   :title="`查看 ${video.author_name || 'UP主'} 的个人空间`"
                   @click.stop="emit('open-space', video.owner_id)"
                 >
-                  <span class="bili-up-tag">UP</span>
+                  <span class="pf-ui-up-tag">UP</span>
                   <span class="pf-author-name">{{ video.author_name || `创作者 #${video.owner_id}` }}</span>
                 </button>
+                <span v-if="video.created_at" class="pf-ui-feed-card__date pf-tabular">· {{ formatShortDate(video.created_at) }}</span>
+                <span class="pf-ui-feed-card__cnum pf-tabular" :data-card-comment-count="video.video_id">{{ formatCount(video.comment_count || 0) }}评</span>
+              </div>
+              <div class="pf-ui-feed-card__bar">
                 <button
                   type="button"
-                  class="pf-link-btn"
-                  :data-follow-btn="video.owner_id"
-                  @click="toggleFollow(video)"
-                >
-                  {{ followedAuthors.has(video.owner_id) ? '已关注' : '+ 关注' }}
-                </button>
-              </div>
-              <div class="pf-comm-card__stats pf-tabular">
-                <span :data-card-comment-count="video.video_id">{{ formatCount(video.comment_count || 0) }} 评论</span>
-                <span>{{ video.channel_name || '技术精选' }}</span>
-              </div>
-              <div class="pf-comm-card__actions">
-                <button
-                  type="button"
-                  class="pf-comm-act pf-tabular"
+                  class="pf-ui-mini-act pf-tabular"
                   :class="{ 'is-active': likedIds.has(video.video_id), 'is-popping': poppingKeys.has(`LIKE:${video.video_id}`) }"
                   :data-like-btn="video.video_id"
-                  @click="toggleReaction(video, 'LIKE')"
+                  @click.stop="toggleReaction(video, 'LIKE')"
                 >
-                  <Icon name="heart" :size="13" /><span>赞 {{ video.like_count || 0 }}</span>
+                  <Icon name="heart" :size="12" />{{ video.like_count || 0 }}
                 </button>
                 <button
                   type="button"
-                  class="pf-comm-act pf-tabular"
+                  class="pf-ui-mini-act pf-tabular"
                   :class="{ 'is-active': favoritedIds.has(video.video_id), 'is-popping': poppingKeys.has(`FAVORITE:${video.video_id}`) }"
                   :data-fav-btn="video.video_id"
-                  @click="toggleReaction(video, 'FAVORITE')"
+                  @click.stop="toggleReaction(video, 'FAVORITE')"
                 >
-                  <Icon name="bookmark" :size="13" /><span>收藏 {{ video.favorite_count || 0 }}</span>
+                  <Icon name="bookmark" :size="12" />{{ video.favorite_count || 0 }}
                 </button>
-                <button type="button" class="pf-comm-act" :data-study-video="video.video_id" @click="openWorkbench(video)">
-                  <Icon name="play" :size="13" /><span>{{ resumeMs(video) ? '继续学习' : '开始学习' }}</span>
+                <button
+                  type="button"
+                  class="pf-ui-mini-act"
+                  :data-follow-btn="video.owner_id"
+                  @click.stop="toggleFollow(video)"
+                >
+                  {{ followedAuthors.has(video.owner_id) ? '已关注' : '+关注' }}
+                </button>
+                <button type="button" class="pf-ui-mini-act is-study" :data-study-video="video.video_id" @click.stop="openWorkbench(video)">
+                  {{ resumeMs(video) ? '续看' : '精读' }}
                 </button>
               </div>
             </div>
           </article>
         </div>
+      </section>
 
-        <!-- 视图 B：单列沉浸刷课流 -->
-        <section
-          v-else-if="viewMode === 'immersive' && immersiveVideo"
-          class="pf-immersive-shell"
-          aria-label="沉浸刷课信息流"
-          data-immersive-feed
+      <!-- 全宽 5 列发现视频网格 -->
+      <div v-if="discoveryVideos.length" class="pf-ui-discovery-grid">
+        <article
+          v-for="video in discoveryVideos"
+          :key="video.video_id"
+          class="pf-comm-card pf-ui-feed-card"
+          :class="{ 'is-selected': selectedVideo?.video_id === video.video_id }"
+          :data-community-video="video.video_id"
         >
-          <div class="pf-immersive-header">
-            <span class="pf-badge pf-badge--brand pf-tabular" data-immersive-counter>
-              第 {{ immersiveIndex + 1 }} / {{ videos.length }} 课
-            </span>
-            <span class="pf-kbd-hint">
-              <kbd>↑</kbd><kbd>↓</kbd> 快速切课
-            </span>
-            <div class="pf-immersive-nav">
-              <button
-                type="button"
-                class="btn btn-sm"
-                :disabled="videos.length <= 1"
-                aria-label="上一节课"
-                data-immersive-prev
-                @click="stepImmersive(-1)"
-              >
-                <Icon name="chevron-up" :size="15" />上一课
-              </button>
-              <button
-                type="button"
-                class="btn btn-sm"
-                :disabled="videos.length <= 1"
-                aria-label="下一节课"
-                data-immersive-next
-                @click="stepImmersive(1)"
-              >
-                <Icon name="chevron-down" :size="15" />下一课
-              </button>
-            </div>
-          </div>
-
-          <article
-            :key="immersiveVideo.video_id"
-            class="pf-immersive-card"
-            :class="[`is-theme-${coverMetaFor(immersiveVideo).theme}`, `is-slide-${immersiveSlideDir}`]"
-            :data-immersive-video="immersiveVideo.video_id"
+          <div
+            class="pf-comm-card__cover"
+            :class="[`is-theme-${coverMetaFor(video).theme}`, { 'is-previewing': Boolean(hoveredPreview[video.video_id]) }]"
+            @click="openWorkbench(video)"
+            @mousemove="onCoverMouseMove(video, $event)"
+            @mouseleave="onCoverMouseLeave(video)"
           >
-            <div class="pf-immersive-stage">
-              <img
-                v-if="immersiveVideo.cover_url"
-                :src="immersiveVideo.cover_url"
-                :alt="immersiveVideo.title"
-                class="pf-immersive-stage__img"
-              />
-              <div class="pf-immersive-stage__copy">
-                <div class="pf-immersive-top">
-                  <span class="pf-hero-pill">{{ immersiveVideo.channel_name || '精选学习' }}</span>
-                  <span class="pf-hero-kicker pf-tabular">{{ coverMetaFor(immersiveVideo).tag }}</span>
-                  <span class="pf-hero-stat pf-tabular">{{ formatDuration(immersiveVideo.duration_ms || 0) }}</span>
-                </div>
+            <img v-if="video.cover_url" :src="video.cover_url" :alt="video.title" class="pf-comm-card__img" loading="lazy" />
+            <div v-else class="pf-ui-card__cover-fallback">
+              <Icon name="video" :size="24" />
+              <span>{{ video.channel_name || '精选课程' }}</span>
+            </div>
 
-                <h2 class="pf-immersive-title" data-immersive-title>{{ immersiveVideo.title }}</h2>
-                <p class="pf-immersive-subtitle">{{ coverMetaFor(immersiveVideo).headline }} · {{ formatCount(immersiveVideo.play_count || 0) }} 播放 · {{ formatCount(immersiveVideo.danmu_count || 0) }} 弹幕</p>
+            <div class="pf-comm-card__overlay-meta pf-tabular">
+              <span class="pf-comm-card__metric"><Icon name="play" :size="11" />{{ formatCount(video.play_count || 0) }}</span>
+              <span class="pf-comm-card__metric"><Icon name="message" :size="11" />{{ formatCount(video.danmu_count || 0) }}</span>
+              <span class="pf-comm-card__dur">{{ formatDuration(video.duration_ms || 0) }}</span>
+            </div>
 
-                <ul v-if="immersiveVideo.chapters?.length" class="pf-immersive-chapters">
-                  <li v-for="ch in immersiveVideo.chapters" :key="ch.id">
-                    <code class="pf-tabular">{{ formatStamp(ch.start_ms || 0) }}</code>
-                    <div>
-                      <strong>{{ ch.title }}</strong>
-                      <p>{{ ch.summary }}</p>
-                    </div>
-                  </li>
-                </ul>
-
-                <div class="pf-immersive-foot">
-                  <div class="pf-hero-author">
-                    <span class="pf-avatar-badge" :class="`is-theme-${coverMetaFor(immersiveVideo).theme}`" aria-hidden="true">
-                      {{ authorMonogram(immersiveVideo) }}
-                    </span>
-                    <strong>{{ immersiveVideo.author_name || `创作者 #${immersiveVideo.owner_id}` }}</strong>
-                    <button
-                      type="button"
-                      class="pf-hero-ghost-btn"
-                      :data-follow-btn="immersiveVideo.owner_id"
-                      @click="toggleFollow(immersiveVideo)"
-                    >
-                      {{ followedAuthors.has(immersiveVideo.owner_id) ? '已关注' : '+ 关注作者' }}
-                    </button>
-                  </div>
-                </div>
+            <div v-if="hoveredPreview[video.video_id]" class="pf-comm-card__preview" aria-hidden="true">
+              <span v-if="hoveredPreview[video.video_id].chapter" class="pf-comm-card__preview-tip">
+                <code class="pf-tabular">{{ formatStamp(hoveredPreview[video.video_id].chapter.start_ms || 0) }}</code>
+                {{ hoveredPreview[video.video_id].chapter.title }}
+              </span>
+              <div class="pf-comm-card__preview-rail">
+                <i :style="{ width: `${hoveredPreview[video.video_id].pct}%` }"></i>
+                <em v-for="ch in video.chapters || []" :key="ch.id" :style="{ left: chapterMarkerLeft(ch, video.duration_ms) }"></em>
               </div>
-
-              <!-- 右侧悬浮竖排互动工具条 -->
-              <aside class="pf-immersive-rail" aria-label="课程快捷互动">
-                <button
-                  type="button"
-                  class="pf-immersive-action pf-tabular"
-                  :class="{ 'is-active': likedIds.has(immersiveVideo.video_id), 'is-popping': poppingKeys.has(`LIKE:${immersiveVideo.video_id}`) }"
-                  data-immersive-like
-                  @click="toggleReaction(immersiveVideo, 'LIKE')"
-                >
-                  <span class="pf-immersive-action__circle"><Icon name="heart" :size="19" /></span>
-                  <span>{{ formatCount(immersiveVideo.like_count || 0) }}</span>
-                </button>
-
-                <button
-                  type="button"
-                  class="pf-immersive-action pf-tabular"
-                  :class="{ 'is-active': favoritedIds.has(immersiveVideo.video_id), 'is-popping': poppingKeys.has(`FAVORITE:${immersiveVideo.video_id}`) }"
-                  data-immersive-fav
-                  @click="toggleReaction(immersiveVideo, 'FAVORITE')"
-                >
-                  <span class="pf-immersive-action__circle"><Icon name="bookmark" :size="19" /></span>
-                  <span>{{ formatCount(immersiveVideo.favorite_count || 0) }}</span>
-                </button>
-
-                <button
-                  type="button"
-                  class="pf-immersive-action pf-tabular"
-                  data-immersive-comments
-                  @click="openVideo(immersiveVideo); scrollToComments()"
-                >
-                  <span class="pf-immersive-action__circle"><Icon name="message" :size="19" /></span>
-                  <span>{{ formatCount(immersiveVideo.comment_count || 0) }}</span>
-                </button>
-
-                <button
-                  type="button"
-                  class="pf-immersive-action is-primary"
-                  data-immersive-study
-                  @click="openWorkbench(immersiveVideo)"
-                >
-                  <span class="pf-immersive-action__circle"><Icon name="split" :size="19" /></span>
-                  <span>双栏精读</span>
-                </button>
-              </aside>
             </div>
-          </article>
-        </section>
 
-        <div v-if="hasMore" class="pf-load-more">
-          <button type="button" class="btn btn-ghost btn-sm" :disabled="loading" @click="loadFeed(true)">加载更多课程</button>
-        </div>
+            <span v-if="progressRatioFor(video) > 0" class="pf-comm-card__progress" aria-hidden="true">
+              <i :style="{ width: `${progressRatioFor(video)}%` }"></i>
+            </span>
+          </div>
 
-        <section v-if="selectedVideo" ref="detailSectionRef" class="panel pf-community-detail">
-          <div class="panel-head">
-            <div>
-              <h2>{{ selectedVideo.title }}</h2>
-              <p class="muted">{{ selectedVideo.author_name }} · {{ selectedVideo.channel_name || '学习社区' }} · {{ formatDuration(selectedVideo.duration_ms || 0) }}</p>
+          <div class="pf-ui-feed-card__body">
+            <button type="button" class="pf-comm-card__title" @click="openVideo(video)">{{ video.title }}</button>
+            <div class="pf-ui-feed-card__meta">
+              <button
+                type="button"
+                class="pf-author-chip pf-ui-author-link"
+                :title="`查看 ${video.author_name || 'UP主'} 的个人空间`"
+                @click.stop="emit('open-space', video.owner_id)"
+              >
+                <span class="pf-ui-up-tag">UP</span>
+                <span class="pf-author-name">{{ video.author_name || `创作者 #${video.owner_id}` }}</span>
+              </button>
+              <span v-if="video.created_at" class="pf-ui-feed-card__date pf-tabular">· {{ formatShortDate(video.created_at) }}</span>
+              <span class="pf-ui-feed-card__cnum pf-tabular" :data-card-comment-count="video.video_id">{{ formatCount(video.comment_count || 0) }}评</span>
             </div>
-            <div class="panel-actions">
-              <button type="button" class="btn btn-primary btn-sm" data-open-workbench-btn @click="openWorkbench(selectedVideo)">
-                <Icon name="split" :size="15" />{{ resumeMs(selectedVideo) ? '从 ' + formatDuration(resumeMs(selectedVideo)) + ' 继续学习' : '在双栏工作台精读' }}
+            <div class="pf-ui-feed-card__bar">
+              <button
+                type="button"
+                class="pf-ui-mini-act pf-tabular"
+                :class="{ 'is-active': likedIds.has(video.video_id), 'is-popping': poppingKeys.has(`LIKE:${video.video_id}`) }"
+                :data-like-btn="video.video_id"
+                @click.stop="toggleReaction(video, 'LIKE')"
+              >
+                <Icon name="heart" :size="12" />{{ video.like_count || 0 }}
+              </button>
+              <button
+                type="button"
+                class="pf-ui-mini-act pf-tabular"
+                :class="{ 'is-active': favoritedIds.has(video.video_id), 'is-popping': poppingKeys.has(`FAVORITE:${video.video_id}`) }"
+                :data-fav-btn="video.video_id"
+                @click.stop="toggleReaction(video, 'FAVORITE')"
+              >
+                <Icon name="bookmark" :size="12" />{{ video.favorite_count || 0 }}
+              </button>
+              <button
+                type="button"
+                class="pf-ui-mini-act"
+                :data-follow-btn="video.owner_id"
+                @click.stop="toggleFollow(video)"
+              >
+                {{ followedAuthors.has(video.owner_id) ? '已关注' : '+关注' }}
+              </button>
+              <button type="button" class="pf-ui-mini-act is-study" :data-study-video="video.video_id" @click.stop="openWorkbench(video)">
+                {{ resumeMs(video) ? '续看' : '精读' }}
               </button>
             </div>
           </div>
-
-          <CommentThread
-            :key="selectedVideo.video_id + '-' + selectedVideo.source_version"
-            :comments="comments"
-            :total-active="totalActiveComments"
-            :busy="commentBusy"
-            :can-post="Boolean(token || demoMode)"
-            :video-owner-id="selectedVideo.owner_id"
-            :sort="commentSort"
-            @submit="onPostComment"
-            @delete="onDeleteComment"
-            @sort-change="onCommentSortChange"
-            @toggle-like="onToggleCommentLike"
-            @auth-required="requireSignedIn"
-          />
-        </section>
+        </article>
       </div>
 
+      <div v-if="hasMore" class="pf-load-more">
+        <button type="button" class="btn btn-ghost btn-sm" :disabled="loading" @click="loadFeed(true)">加载更多课程</button>
+      </div>
+    </div>
+
+    <!-- 5. 视图 B：单列沉浸刷课流（保留 PitayaFlow 特色） -->
+    <section
+      v-else-if="viewMode === 'immersive' && immersiveVideo"
+      class="pf-immersive-shell"
+      aria-label="沉浸刷课信息流"
+      data-immersive-feed
+    >
+      <div class="pf-immersive-header">
+        <span class="pf-badge pf-badge--brand pf-tabular" data-immersive-counter>
+          第 {{ immersiveIndex + 1 }} / {{ videos.length }} 课
+        </span>
+        <span class="pf-kbd-hint">
+          <kbd>↑</kbd><kbd>↓</kbd> 快速切课
+        </span>
+        <div class="pf-immersive-nav">
+          <button type="button" class="btn btn-sm" :disabled="videos.length <= 1" aria-label="上一节课" data-immersive-prev @click="stepImmersive(-1)">
+            <Icon name="chevron-up" :size="15" />上一课
+          </button>
+          <button type="button" class="btn btn-sm" :disabled="videos.length <= 1" aria-label="下一节课" data-immersive-next @click="stepImmersive(1)">
+            <Icon name="chevron-down" :size="15" />下一课
+          </button>
+        </div>
+      </div>
+
+      <article
+        :key="immersiveVideo.video_id"
+        class="pf-immersive-card"
+        :class="[`is-theme-${coverMetaFor(immersiveVideo).theme}`, `is-slide-${immersiveSlideDir}`]"
+        :data-immersive-video="immersiveVideo.video_id"
+      >
+        <div class="pf-immersive-stage">
+          <img v-if="immersiveVideo.cover_url" :src="immersiveVideo.cover_url" :alt="immersiveVideo.title" class="pf-immersive-stage__img" />
+          <div class="pf-immersive-stage__copy">
+            <div class="pf-immersive-top">
+              <span class="pf-hero-pill">{{ immersiveVideo.channel_name || '精选学习' }}</span>
+              <span class="pf-hero-kicker pf-tabular">{{ coverMetaFor(immersiveVideo).tag }}</span>
+              <span class="pf-hero-stat pf-tabular">{{ formatDuration(immersiveVideo.duration_ms || 0) }}</span>
+            </div>
+            <h2 class="pf-immersive-title" data-immersive-title>{{ immersiveVideo.title }}</h2>
+            <p class="pf-immersive-subtitle">{{ coverMetaFor(immersiveVideo).headline }} · {{ formatCount(immersiveVideo.play_count || 0) }} 播放 · {{ formatCount(immersiveVideo.danmu_count || 0) }} 弹幕</p>
+            <ul v-if="immersiveVideo.chapters?.length" class="pf-immersive-chapters">
+              <li v-for="ch in immersiveVideo.chapters" :key="ch.id">
+                <code class="pf-tabular">{{ formatStamp(ch.start_ms || 0) }}</code>
+                <div>
+                  <strong>{{ ch.title }}</strong>
+                  <p>{{ ch.summary }}</p>
+                </div>
+              </li>
+            </ul>
+            <div class="pf-immersive-foot">
+              <div class="pf-hero-author">
+                <span class="pf-avatar-badge" :class="`is-theme-${coverMetaFor(immersiveVideo).theme}`" aria-hidden="true">{{ authorMonogram(immersiveVideo) }}</span>
+                <strong>{{ immersiveVideo.author_name || `创作者 #${immersiveVideo.owner_id}` }}</strong>
+                <button type="button" class="pf-hero-ghost-btn" :data-follow-btn="immersiveVideo.owner_id" @click="toggleFollow(immersiveVideo)">
+                  {{ followedAuthors.has(immersiveVideo.owner_id) ? '已关注' : '+ 关注作者' }}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <aside class="pf-immersive-rail" aria-label="课程快捷互动">
+            <button type="button" class="pf-immersive-action pf-tabular" :class="{ 'is-active': likedIds.has(immersiveVideo.video_id), 'is-popping': poppingKeys.has(`LIKE:${immersiveVideo.video_id}`) }" data-immersive-like @click="toggleReaction(immersiveVideo, 'LIKE')">
+              <span class="pf-immersive-action__circle"><Icon name="heart" :size="19" /></span>
+              <span>{{ formatCount(immersiveVideo.like_count || 0) }}</span>
+            </button>
+            <button type="button" class="pf-immersive-action pf-tabular" :class="{ 'is-active': favoritedIds.has(immersiveVideo.video_id), 'is-popping': poppingKeys.has(`FAVORITE:${immersiveVideo.video_id}`) }" data-immersive-fav @click="toggleReaction(immersiveVideo, 'FAVORITE')">
+              <span class="pf-immersive-action__circle"><Icon name="bookmark" :size="19" /></span>
+              <span>{{ formatCount(immersiveVideo.favorite_count || 0) }}</span>
+            </button>
+            <button type="button" class="pf-immersive-action pf-tabular" data-immersive-comments @click="openVideo(immersiveVideo); scrollToComments()">
+              <span class="pf-immersive-action__circle"><Icon name="message" :size="19" /></span>
+              <span>{{ formatCount(immersiveVideo.comment_count || 0) }}</span>
+            </button>
+            <button type="button" class="pf-immersive-action is-primary" data-immersive-study @click="openWorkbench(immersiveVideo)">
+              <span class="pf-immersive-action__circle"><Icon name="split" :size="19" /></span>
+              <span>双栏精读</span>
+            </button>
+          </aside>
+        </div>
+      </article>
+    </section>
+
+    <!-- 6. 下方双栏探索区：左(当前选中课程讨论区) · 右(本周高能学习榜 + 最近学习记录) -->
+    <div v-if="selectedVideo || trendingVideos.length || historyItems.length" class="pf-ui-lower-shelf">
+      <section v-if="selectedVideo" ref="detailSectionRef" class="panel pf-community-detail">
+        <div class="panel-head">
+          <div>
+            <h2>{{ selectedVideo.title }}</h2>
+            <p class="muted">{{ selectedVideo.author_name }} · {{ selectedVideo.channel_name || '学习社区' }} · {{ formatDuration(selectedVideo.duration_ms || 0) }}</p>
+          </div>
+          <div class="panel-actions">
+            <button type="button" class="btn btn-primary btn-sm" data-open-workbench-btn @click="openWorkbench(selectedVideo)">
+              <Icon name="split" :size="15" />{{ resumeMs(selectedVideo) ? '从 ' + formatDuration(resumeMs(selectedVideo)) + ' 继续学习' : '在双栏工作台精读' }}
+            </button>
+          </div>
+        </div>
+
+        <CommentThread
+          :key="selectedVideo.video_id + '-' + selectedVideo.source_version"
+          :comments="comments"
+          :total-active="totalActiveComments"
+          :busy="commentBusy"
+          :can-post="Boolean(token || demoMode)"
+          :video-owner-id="selectedVideo.owner_id"
+          :sort="commentSort"
+          @submit="onPostComment"
+          @delete="onDeleteComment"
+          @sort-change="onCommentSortChange"
+          @toggle-like="onToggleCommentLike"
+          @auth-required="requireSignedIn"
+        />
+      </section>
+
       <aside class="pf-community-side" aria-label="热门榜与学习观看历史">
-        <!-- B站风本周高能学习榜 -->
-        <section v-if="trendingVideos.length" class="panel panel-compact bili-trending-card" data-community-trending>
+        <section v-if="trendingVideos.length" class="panel panel-compact pf-ui-trending-card" data-community-trending>
           <div class="panel-head">
             <div class="panel-title">
-              <span class="panel-icon bili-trending-icon"><Icon name="flame" /></span>
+              <span class="panel-icon pf-ui-trending-icon"><Icon name="flame" /></span>
               <div>
                 <h3>本周高能学习榜</h3>
                 <p class="muted">按播放与弹幕互动热度排序</p>
               </div>
             </div>
           </div>
-          <ol class="bili-trending-list">
-            <li v-for="(item, idx) in trendingVideos.slice(0, 6)" :key="item.video_id" class="bili-trending-item">
-              <button type="button" class="bili-trending-btn" @click="openWorkbench(item)">
-                <span class="bili-rank-badge pf-tabular" :class="`is-rank-${idx + 1}`">{{ idx + 1 }}</span>
-                <span v-if="idx === 0" class="bili-trending-hero">
-                  <span class="bili-trending-thumb">
+          <ol class="pf-ui-trending-list">
+            <li v-for="(item, idx) in trendingVideos.slice(0, 6)" :key="item.video_id" class="pf-ui-trending-item">
+              <button type="button" class="pf-ui-trending-btn" @click="openWorkbench(item)">
+                <span class="pf-ui-rank-badge pf-tabular" :class="`is-rank-${idx + 1}`">{{ idx + 1 }}</span>
+                <span v-if="idx === 0" class="pf-ui-trending-hero">
+                  <span class="pf-ui-trending-thumb">
                     <img v-if="item.cover_url" :src="item.cover_url" :alt="item.title" loading="lazy" />
                     <span v-else>TOP 1</span>
                   </span>
-                  <span class="bili-trending-copy">
+                  <span class="pf-ui-trending-copy">
                     <strong>{{ item.title }}</strong>
                     <small class="pf-tabular">{{ formatCount(item.play_count || 0) }} 播放 · {{ formatCount(item.danmu_count || 0) }} 弹幕</small>
                   </span>
                 </span>
-                <span v-else class="bili-trending-copy">
+                <span v-else class="pf-ui-trending-copy">
                   <strong>{{ item.title }}</strong>
                   <small class="pf-tabular">{{ formatCount(item.play_count || 0) }} 播放 · {{ formatCount(item.danmu_count || 0) }} 弹幕</small>
                 </span>
@@ -1276,7 +1317,7 @@ onBeforeUnmount(() => {
               <span class="panel-icon"><Icon name="clock" /></span>
               <div>
                 <h3>最近学习记录</h3>
-                <p class="muted">{{ demoMode ? "仅展示示例进度" : (token ? `共 ${historyItems.length} 条播放记录` : "登录后同步观看进度") }}</p>
+                <p class="muted">{{ demoMode ? '仅展示示例进度' : (token ? `共 ${historyItems.length} 条播放记录` : '登录后同步观看进度') }}</p>
               </div>
             </div>
           </div>
@@ -1293,15 +1334,10 @@ onBeforeUnmount(() => {
                   </span>
                 </div>
                 <div class="pf-bar-track" aria-hidden="true">
-                  <span
-                    class="pf-bar-fill"
-                    :style="{ width: `${entry.duration_ms ? Math.min(100, Math.round((entry.position_ms / entry.duration_ms) * 100)) : 0}%` }"
-                  ></span>
+                  <span class="pf-bar-fill" :style="{ width: `${entry.duration_ms ? Math.min(100, Math.round((entry.position_ms / entry.duration_ms) * 100)) : 0}%` }"></span>
                 </div>
                 <div class="history-action">
-                  <small class="muted pf-tabular">
-                    {{ formatDuration(entry.position_ms || 0) }} / {{ formatDuration(entry.duration_ms || 0) }}
-                  </small>
+                  <small class="muted pf-tabular">{{ formatDuration(entry.position_ms || 0) }} / {{ formatDuration(entry.duration_ms || 0) }}</small>
                   <button
                     v-if="availableHistory(entry)"
                     type="button"
@@ -1312,12 +1348,7 @@ onBeforeUnmount(() => {
                 </div>
               </li>
             </ul>
-            <button
-              v-if="historyItems.length > 5"
-              type="button"
-              class="btn btn-ghost btn-sm bili-history-more"
-              @click="showAllHistory = !showAllHistory"
-            >
+            <button v-if="historyItems.length > 5" type="button" class="btn btn-ghost btn-sm pf-ui-history-more" @click="showAllHistory = !showAllHistory">
               {{ showAllHistory ? '收起历史' : `展开全部 ${historyItems.length} 条记录` }}
             </button>
           </template>
@@ -1328,12 +1359,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.pf-comm-card__actions .pf-comm-act[data-study-video] {
-  flex: 1.3;
-  background: var(--brand-50);
-  color: var(--brand-600);
-  border-color: var(--brand-400);
-}
 .history-action {
   display: flex;
   align-items: center;

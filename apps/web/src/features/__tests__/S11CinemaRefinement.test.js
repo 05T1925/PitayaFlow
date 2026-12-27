@@ -23,23 +23,23 @@ afterEach(() => {
   app = null;
 });
 
-describe('S11 Bilibili-grade UI refinements', () => {
-  it('renders Bilibili shuffle button without duplicate inline search and rotates 6 demo cards', async () => {
+describe('S11 Cinema UI-grade UI refinements', () => {
+  it('renders Cinema UI shuffle button without duplicate inline search and rotates 6 demo cards', async () => {
     app = createApp(CommunityHub, { demoMode: true, token: '' });
     app.mount('#s11-root');
     await settle();
 
     const root = document.getElementById('s11-root');
-    expect(root.querySelector('.bili-inline-search')).toBeNull();
+    expect(root.querySelector('.pf-ui-inline-search')).toBeNull();
     const shuffleBtn = root.querySelector('[data-community-shuffle]');
     expect(shuffleBtn).not.toBeNull();
     const before = [...root.querySelectorAll('[data-community-video]')].map(el => el.getAttribute('data-community-video'));
-    expect(before.length).toBe(6);
+    expect(before.length).toBe(16);
 
     shuffleBtn.click();
     await settle();
     const after = [...root.querySelectorAll('[data-community-video]')].map(el => el.getAttribute('data-community-video'));
-    expect(after.length).toBe(6);
+    expect(after.length).toBe(16);
     expect(after[0]).toBe(before[2]);
   });
 
@@ -56,7 +56,7 @@ describe('S11 Bilibili-grade UI refinements', () => {
     select.dispatchEvent(new Event('change'));
     await settle();
 
-    // Cinema controls sit BEFORE white danmaku input bar (authentic Bilibili player anatomy)
+    // Cinema controls sit BEFORE white danmaku input bar (authentic Cinema UI player anatomy)
     const html = root.querySelector('[data-workbench-player]').innerHTML;
     expect(html.indexOf('pf-cinema-controls-slot')).toBeGreaterThan(-1);
     expect(html.indexOf('pf-cinema-controls-slot')).toBeLessThan(html.indexOf('data-danmu-composer'));
@@ -78,14 +78,14 @@ describe('S11 Bilibili-grade UI refinements', () => {
     expect(root.querySelector('[data-hotkey-modal]')).not.toBeNull();
   });
 
-  it('renders Bilibili 2-tier UP space with 5-dimension locally aggregated stats and tabs', async () => {
+  it('renders Cinema UI 2-tier UP space with 5-dimension locally aggregated stats and tabs', async () => {
     app = createApp(CreatorSpaceView, { userId: 1, demoMode: true, token: '' });
     app.mount('#s11-root');
     await settle();
 
     const root = document.getElementById('s11-root');
     expect(root.querySelector('[data-space-nav-bar]')).not.toBeNull();
-    expect(root.querySelectorAll('[data-space-stats] .bili-space__stat').length).toBe(5);
+    expect(root.querySelectorAll('[data-space-stats] .pf-ui-space__stat').length).toBe(5);
     root.querySelector('[data-space-tab="about"]').click();
     await settle();
     expect(root.querySelector('[data-space-about]')).not.toBeNull();
@@ -119,8 +119,8 @@ describe('S11 Bilibili-grade UI refinements', () => {
     await settle();
 
     const root = document.getElementById('s11-root');
-    expect(root.querySelector('.bili-pin-badge').textContent).toBe('置顶');
-    expect(root.querySelector('.bili-up-tag').textContent).toBe('UP');
+    expect(root.querySelector('.pf-ui-pin-badge').textContent).toBe('置顶');
+    expect(root.querySelector('.pf-ui-up-tag').textContent).toBe('UP');
     expect(root.querySelectorAll('.pf-reply-card').length).toBe(2);
     root.querySelector('.pf-reply-expand-row button').click();
     await settle();

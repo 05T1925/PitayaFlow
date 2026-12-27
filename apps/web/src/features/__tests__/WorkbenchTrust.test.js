@@ -44,7 +44,7 @@ test('signed-in demo entry isolates the bearer, private media, task responses an
   await settle();
   expect(document.body.textContent).toContain(media.filename);
   request.mockClear();
-  document.querySelector('.bili-avatar-btn').click();
+  document.querySelector('.pf-ui-avatar-btn').click();
   await settle();
   document.querySelector('[data-enter-demo]').click();
   await settle();
@@ -92,9 +92,9 @@ test.each([200, 401])('late media response %d cannot write into the next account
   }));
   mount(App);
   await settle();
-  document.querySelector('.bili-avatar-btn').click();
+  document.querySelector('.pf-ui-avatar-btn').click();
   await settle();
-  [...document.querySelectorAll('.bili-account-menu button')].find(btn => btn.textContent.includes('退出')).click();
+  [...document.querySelectorAll('.pf-ui-account-menu button')].find(btn => btn.textContent.includes('退出')).click();
   await settle();
   fire(document.querySelector('.auth-form'), 'submit');
   await settle();

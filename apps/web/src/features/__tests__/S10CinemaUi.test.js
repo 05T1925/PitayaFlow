@@ -147,7 +147,7 @@ test('GlobalSearchBox queries /api/v1/search with debounce and renders grouped v
   expect(dropdown.textContent).toContain('高并发一面复盘.wav');
   expect(dropdown.textContent).toContain('我们用 Redis 看门狗续期');
 
-  const items = dropdown.querySelectorAll('.bili-search-item');
+  const items = dropdown.querySelectorAll('.pf-ui-search-item');
   expect(items.length).toBe(3);
   items[2].click();
   await settle();
@@ -189,25 +189,25 @@ test('NotificationBell loads /api/v1/notifications, displays unread count, and s
   app.mount('#s10-root');
   await settle();
 
-  document.querySelector('[data-notification-bell] .bili-notif-btn').click();
+  document.querySelector('[data-notification-bell] .pf-ui-notif-btn').click();
   await settle();
 
-  expect(document.querySelector('.bili-notif-badge')?.textContent.trim()).toBe('2');
-  const firstItem = document.querySelector('.bili-notif-item');
+  expect(document.querySelector('.pf-ui-notif-badge')?.textContent.trim()).toBe('2');
+  const firstItem = document.querySelector('.pf-ui-notif-item');
   firstItem.click();
   await settle();
 
   expect(calls.some(c => c.method === 'POST' && c.path.endsWith('/notifications/n-1/read'))).toBe(true);
   expect(navigated).toEqual(['/creator']);
-  expect(document.querySelector('.bili-notif-badge')?.textContent.trim()).toBe('1');
+  expect(document.querySelector('.pf-ui-notif-badge')?.textContent.trim()).toBe('1');
 
-  document.querySelector('[data-notification-bell] .bili-notif-btn').click();
+  document.querySelector('[data-notification-bell] .pf-ui-notif-btn').click();
   await settle();
-  const markAllBtn = document.querySelector('.bili-notif-popover .pf-link-btn');
+  const markAllBtn = document.querySelector('.pf-ui-notif-popover .pf-link-btn');
   markAllBtn.click();
   await settle();
   expect(calls.some(c => c.method === 'POST' && c.path.endsWith('/notifications/read-all'))).toBe(true);
-  expect(document.querySelector('.bili-notif-badge')).toBeNull();
+  expect(document.querySelector('.pf-ui-notif-badge')).toBeNull();
 });
 
 test('CommentWatchWorkbench displays P1-B priority_score and risk_reason badges', async () => {

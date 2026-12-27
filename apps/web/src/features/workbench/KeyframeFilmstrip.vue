@@ -3,6 +3,7 @@ import {computed, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
 import {formatStamp} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
+import {makeKeyframeThumb} from '../demo/demoCovers.js';
 
 const props = defineProps({
   videoId: { type: String, required: true },
@@ -11,6 +12,7 @@ const props = defineProps({
   demoMode: { type: Boolean, default: false },
   isReal: { type: Boolean, default: false },
   chapters: { type: Array, default: () => [] },
+  keyframes: { type: Array, default: () => [] },
   currentMs: { type: Number, default: 0 },
 });
 
@@ -20,16 +22,26 @@ const loading = ref(false);
 const errorText = ref('');
 const remoteFrames = ref([]);
 
+const DEMO_PALETTES = ['ocean', 'emerald', 'indigo', 'sunset', 'amber', 'crimson'];
+
 const displayFrames = computed(() => {
   if (props.isReal && !props.demoMode && props.token) {
     return remoteFrames.value;
+  }
+  if (Array.isArray(props.keyframes) && props.keyframes.length) {
+    return props.keyframes;
   }
   return (props.chapters || []).slice(0, 8).map((ch, idx) => ({
     unit_key: `demo-kf-${idx + 1}`,
     start_ms: Number(ch.start_ms) || 0,
     text: ch.summary || ch.title || `关键画面 #${idx + 1}`,
     label: ch.title || `关键帧 ${idx + 1}`,
-    thumbnail_url: null,
+    thumbnail_url: makeKeyframeThumb({
+      palette: DEMO_PALETTES[idx % DEMO_PALETTES.length],
+      idx: idx + 1,
+      stamp: formatStamp(Number(ch.start_ms) || 0),
+      title: String(ch.title || `关键帧 ${idx + 1}`).replace(/^\d+\s*·\s*/, ''),
+    }),
   }));
 });
 
@@ -83,30 +95,30 @@ watch(() => [props.videoId, props.sourceVersion, props.isReal, props.demoMode, p
     <div v-else-if="!displayFrames.length" class="pf-empty-inline">
       <p class="muted">该视频版本暂未提取关键帧视觉索引，可由创作者触发 visual-index 后查看缩略图墙。</p>
     </div>
-    <div v-else class="bili-kf-grid">
+    <div v-else class="pf-ui-kf-grid">
       <button
         v-for="(frame, idx) in displayFrames"
         :key="frame.unit_key || frame.segment_id || idx"
         type="button"
-        class="bili-kf-card"
+        class="pf-ui-kf-card"
         :class="{ 'is-active': isCurrentFrame(frame, idx) }"
         :data-keyframe-item="frame.unit_key || idx"
         @click="emit('seek', frame.start_ms || 0)"
       >
-        <div class="bili-kf-thumb">
+        <div class="pf-ui-kf-thumb">
           <img
             v-if="frame.thumbnail_url"
             :src="frame.thumbnail_url"
             :alt="frame.text || `关键帧 ${idx + 1}`"
             loading="lazy"
           />
-          <div v-else class="bili-kf-thumb__placeholder">
+          <div v-else class="pf-ui-kf-thumb__placeholder">
             <Icon name="film" :size="20" />
             <div>{{ frame.label || `关键场景 #${idx + 1}` }}</div>
           </div>
-          <span class="bili-kf-stamp pf-tabular">{{ formatStamp(frame.start_ms || 0) }}</span>
+          <span class="pf-ui-kf-stamp pf-tabular">{{ formatStamp(frame.start_ms || 0) }}</span>
         </div>
-        <span class="bili-kf-caption">{{ frame.text }}</span>
+        <span class="pf-ui-kf-caption">{{ frame.text }}</span>
       </button>
     </div>
   </section>

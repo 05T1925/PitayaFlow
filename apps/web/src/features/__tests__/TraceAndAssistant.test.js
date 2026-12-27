@@ -501,7 +501,7 @@ describe('CommunityHub', () => {
     mount(CommunityHub, { token: '', demoMode: true });
     await settle();
 
-    expect(document.querySelectorAll('[data-community-video]')).toHaveLength(6);
+    expect(document.querySelectorAll('[data-community-video]')).toHaveLength(16);
     // Card comment count matches actual comment tree total (2 top-level + 1 reply = 3)
     expect(document.querySelector('[data-card-comment-count="demo-video-raft"]').textContent).toContain('3');
     expect(document.querySelector('[data-comment-total]').textContent).toBe('3');
@@ -509,7 +509,7 @@ describe('CommunityHub', () => {
     // Filter to system-design channel
     document.querySelector('[data-channel-slug="system-design"]').click();
     await settle();
-    expect(document.querySelectorAll('[data-community-video]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-community-video]')).toHaveLength(3);
 
     // Toggle LIKE reaction
     const likeBtn = document.querySelector('[data-like-btn="demo-video-raft"]');
@@ -617,7 +617,7 @@ describe('CommunityHub', () => {
     mount(CommunityHub, { token: 'accidental-token', demoMode: true });
     await settle();
 
-    expect(document.querySelectorAll('[data-community-video]')).toHaveLength(6);
+    expect(document.querySelectorAll('[data-community-video]')).toHaveLength(16);
     document.querySelector('[data-like-btn="demo-video-raft"]').click();
     document.querySelector('[data-fav-btn="demo-video-raft"]').click();
     document.querySelector('[data-follow-btn]').click();
