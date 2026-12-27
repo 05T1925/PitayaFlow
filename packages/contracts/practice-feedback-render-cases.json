@@ -1,0 +1,329 @@
+{
+  "note": "PF-MR2-05 B: the practice-feedback lines a report shows under the practice editor and prints after each 用户文字练习稿 line in the export. Java PracticeCardRules.feedbackLines and apps/web/src/lib/practice-feedback.js both render these cases; the page and the export therefore cannot differ. Synthetic only.",
+  "cases": [
+    {
+      "name": "recorded",
+      "question_id": "q-1",
+      "report": {
+        "report_schema": 7,
+        "practice_input": [
+          {
+            "question_id": "q-1",
+            "revision": 2,
+            "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "text": "合成练习稿：幂等键由业务单号与操作类型拼成。"
+          }
+        ],
+        "questions": [
+          {
+            "id": "q-1",
+            "status": "too_brief",
+            "gaps": [
+              "没有说明幂等键的生成规则",
+              "没有给出重试的上限",
+              "没有提到补偿失败后的处理"
+            ],
+            "practice_feedback": {
+              "draft_revision": 2,
+              "addressed_gaps": [
+                0,
+                2
+              ],
+              "remaining_gaps": [
+                1
+              ],
+              "unsupported": [
+                "练习稿称压测到十万 QPS，原回答与材料里都没有"
+              ],
+              "note": "合成反馈：仍缺重试上限。"
+            }
+          }
+        ],
+        "degradations": []
+      },
+      "lines": [
+        "练习稿反馈（对应练习稿修订 2，模型比较，待核查；不是评分）：",
+        "补上了：没有说明幂等键的生成规则；没有提到补偿失败后的处理",
+        "还缺：没有给出重试的上限",
+        "没有依据的说法：练习稿称压测到十万 QPS，原回答与材料里都没有",
+        "说明：合成反馈：仍缺重试上限。"
+      ]
+    },
+    {
+      "name": "recorded_empty_lists_no_note",
+      "question_id": "q-1",
+      "report": {
+        "report_schema": 7,
+        "practice_input": [
+          {
+            "question_id": "q-1",
+            "revision": 2,
+            "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "text": "合成练习稿：幂等键由业务单号与操作类型拼成。"
+          }
+        ],
+        "questions": [
+          {
+            "id": "q-1",
+            "status": "too_brief",
+            "gaps": [],
+            "practice_feedback": {
+              "draft_revision": 2,
+              "addressed_gaps": [],
+              "remaining_gaps": [],
+              "unsupported": [],
+              "note": ""
+            }
+          }
+        ],
+        "degradations": []
+      },
+      "lines": [
+        "练习稿反馈（对应练习稿修订 2，模型比较，待核查；不是评分）：",
+        "补上了：无",
+        "还缺：无",
+        "没有依据的说法：无"
+      ]
+    },
+    {
+      "name": "legacy_schema_6",
+      "question_id": "q-1",
+      "report": {
+        "report_schema": 6,
+        "practice_input": [
+          {
+            "question_id": "q-1",
+            "revision": 2,
+            "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "text": "合成练习稿：幂等键由业务单号与操作类型拼成。"
+          }
+        ],
+        "questions": [
+          {
+            "id": "q-1",
+            "status": "too_brief",
+            "gaps": [
+              "没有说明幂等键的生成规则",
+              "没有给出重试的上限",
+              "没有提到补偿失败后的处理"
+            ]
+          }
+        ],
+        "degradations": []
+      },
+      "lines": [
+        "练习稿反馈：未记录（旧版本报告）"
+      ]
+    },
+    {
+      "name": "legacy_schema_6_even_with_a_field",
+      "question_id": "q-1",
+      "report": {
+        "report_schema": 6,
+        "practice_input": [
+          {
+            "question_id": "q-1",
+            "revision": 2,
+            "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "text": "合成练习稿：幂等键由业务单号与操作类型拼成。"
+          }
+        ],
+        "questions": [
+          {
+            "id": "q-1",
+            "status": "too_brief",
+            "gaps": [
+              "没有说明幂等键的生成规则",
+              "没有给出重试的上限",
+              "没有提到补偿失败后的处理"
+            ],
+            "practice_feedback": {
+              "draft_revision": 2,
+              "addressed_gaps": [
+                0,
+                2
+              ],
+              "remaining_gaps": [
+                1
+              ],
+              "unsupported": [
+                "练习稿称压测到十万 QPS，原回答与材料里都没有"
+              ],
+              "note": "合成反馈：仍缺重试上限。"
+            }
+          }
+        ],
+        "degradations": []
+      },
+      "lines": [
+        "练习稿反馈：未记录（旧版本报告）"
+      ]
+    },
+    {
+      "name": "no_bound_draft",
+      "question_id": "q-1",
+      "report": {
+        "report_schema": 7,
+        "practice_input": [],
+        "questions": [
+          {
+            "id": "q-1",
+            "status": "too_brief",
+            "gaps": [
+              "没有说明幂等键的生成规则",
+              "没有给出重试的上限",
+              "没有提到补偿失败后的处理"
+            ]
+          }
+        ],
+        "degradations": []
+      },
+      "lines": []
+    },
+    {
+      "name": "missing",
+      "question_id": "q-1",
+      "report": {
+        "report_schema": 7,
+        "practice_input": [
+          {
+            "question_id": "q-1",
+            "revision": 2,
+            "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "text": "合成练习稿：幂等键由业务单号与操作类型拼成。"
+          }
+        ],
+        "questions": [
+          {
+            "id": "q-1",
+            "status": "too_brief",
+            "gaps": [
+              "没有说明幂等键的生成规则",
+              "没有给出重试的上限",
+              "没有提到补偿失败后的处理"
+            ]
+          }
+        ],
+        "degradations": [
+          {
+            "question_id": "q-1",
+            "status": "too_brief",
+            "reasons": [
+              "PRACTICE_FEEDBACK_MISSING"
+            ]
+          }
+        ]
+      },
+      "lines": [
+        "练习稿反馈：本次没有可用的比较（有练习稿但本次生成没有给出比较反馈）"
+      ]
+    },
+    {
+      "name": "invalid",
+      "question_id": "q-1",
+      "report": {
+        "report_schema": 7,
+        "practice_input": [
+          {
+            "question_id": "q-1",
+            "revision": 2,
+            "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "text": "合成练习稿：幂等键由业务单号与操作类型拼成。"
+          }
+        ],
+        "questions": [
+          {
+            "id": "q-1",
+            "status": "too_brief",
+            "gaps": [
+              "没有说明幂等键的生成规则",
+              "没有给出重试的上限",
+              "没有提到补偿失败后的处理"
+            ]
+          }
+        ],
+        "degradations": [
+          {
+            "question_id": "q-1",
+            "status": "too_brief",
+            "reasons": [
+              "coverage_ungrounded",
+              "PRACTICE_FEEDBACK_INVALID"
+            ]
+          }
+        ]
+      },
+      "lines": [
+        "练习稿反馈：本次没有可用的比较（练习稿比较反馈与练习稿修订或本题缺口对不上，已丢弃）"
+      ]
+    },
+    {
+      "name": "no_answer",
+      "question_id": "q-1",
+      "report": {
+        "report_schema": 7,
+        "practice_input": [
+          {
+            "question_id": "q-1",
+            "revision": 2,
+            "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "text": "合成练习稿：幂等键由业务单号与操作类型拼成。"
+          }
+        ],
+        "questions": [
+          {
+            "id": "q-1",
+            "status": "no_answer",
+            "gaps": [
+              "没有说明幂等键的生成规则",
+              "没有给出重试的上限",
+              "没有提到补偿失败后的处理"
+            ]
+          }
+        ],
+        "degradations": [
+          {
+            "question_id": "q-1",
+            "status": "no_answer",
+            "reasons": [
+              "NO_ANSWER_NO_PRACTICE"
+            ]
+          }
+        ]
+      },
+      "lines": [
+        "练习稿反馈：本题没有作答，未做比较"
+      ]
+    },
+    {
+      "name": "reason_unrecorded",
+      "question_id": "q-1",
+      "report": {
+        "report_schema": 7,
+        "practice_input": [
+          {
+            "question_id": "q-1",
+            "revision": 2,
+            "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "text": "合成练习稿：幂等键由业务单号与操作类型拼成。"
+          }
+        ],
+        "questions": [
+          {
+            "id": "q-1",
+            "status": "too_brief",
+            "gaps": [
+              "没有说明幂等键的生成规则",
+              "没有给出重试的上限",
+              "没有提到补偿失败后的处理"
+            ]
+          }
+        ],
+        "degradations": []
+      },
+      "lines": [
+        "练习稿反馈：本次没有可用的比较（原因未记录）"
+      ]
+    }
+  ]
+}

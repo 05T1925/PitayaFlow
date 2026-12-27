@@ -1,0 +1,16 @@
+{
+  "note": "PF-REPORT-01 r3 synthetic dates. created_at is result-row write time, not task/grant/download time. Calendar days are browser-local; expectations are hand-written.",
+  "task_created_at": "2026-11-09T03:00:00Z",
+  "grant_created_at": "2026-11-10T06:00:00Z",
+  "download_at": "2026-11-13T04:00:00Z",
+  "task_elapsed_seconds": 349200,
+  "grant_elapsed_seconds": 252000,
+  "cases": [
+    {"name": "shanghai_after_midnight", "result_created_at": "2026-11-11T16:30:00.123Z", "expected": {"UTC": "20261111", "Asia/Shanghai": "20261112"}},
+    {"name": "utc_after_midnight", "result_created_at": "2026-11-12T00:15:00.456Z", "expected": {"UTC": "20261112", "Asia/Shanghai": "20261112"}},
+    {"name": "shanghai_before_midnight", "result_created_at": "2026-11-12T15:59:59.999Z", "expected": {"UTC": "20261112", "Asia/Shanghai": "20261112"}},
+    {"name": "shanghai_midnight", "result_created_at": "2026-11-12T16:00:00Z", "expected": {"UTC": "20261112", "Asia/Shanghai": "20261113"}},
+    {"name": "missing", "result_created_at": null, "expected": {"UTC": "日期未记录", "Asia/Shanghai": "日期未记录"}},
+    {"name": "invalid", "result_created_at": "not a date", "expected": {"UTC": "日期未记录", "Asia/Shanghai": "日期未记录"}}
+  ]
+}

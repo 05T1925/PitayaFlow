@@ -1,20 +1,148 @@
 {
-  "version": "s2-review-script-2",
+  "version": "s2-review-script-3",
   "review_draft": {
     "required": {
-      "source_id": "string", "source_revision": "integer", "outline_revision": "integer",
-      "questions": "array", "unassigned_refs": "array"
+      "source_id": "string",
+      "source_revision": "integer",
+      "outline_revision": "integer",
+      "questions": "array",
+      "unassigned_refs": "array"
     },
     "reference_required": {
-      "segment_id": "string", "start_ms": "integer", "end_ms": "integer", "text": "string"
+      "segment_id": "string"
     },
     "question_required": {
-      "id": "string", "question_refs": "array", "answer_refs": "array", "status": "string",
-      "covered_points": "array", "gaps": "array", "advice": "string", "reason": "string"
+      "id": "string",
+      "question_refs": "array",
+      "answer_refs": "array",
+      "covered_points": "array",
+      "gaps": "array",
+      "advice": "text",
+      "reason": "text"
     },
-    "source_fields": {"material_background":"array", "practice_card":"object", "revised_answer":"text"}
+    "field_limits": {
+      "advice": {"max_chars": 500},
+      "reason": {"max_chars": 500},
+      "covered_points": {"max_items": 100, "item_max_chars": 300},
+      "covered_point_summary": {"max_chars": 300},
+      "covered_point_quote": {"max_chars": 300},
+      "gaps": {"max_items": 100, "item_max_chars": 300},
+      "material_background": {"max_items": 20},
+      "material_quote": {"max_chars": 300},
+      "practice_goal": {"max_chars": 500},
+      "practice_evidence_gap": {"max_chars": 500},
+      "practice_next_step": {"max_chars": 500},
+      "practice_follow_up": {"max_chars": 500},
+      "practice_follow_up_deeper": {"max_chars": 500},
+      "practice_targets": {"max_items": 20},
+      "practice_reference_answer": {"max_chars": 1000},
+      "practice_to_verify": {"max_items": 100, "item_max_chars": 300},
+      "practice_practice_kind": {"max_chars": 32},
+      "practice_not_repeat_of": {"max_chars": 64},
+      "revised_answer": {"max_chars": 2000},
+      "practice_feedback_addressed_gaps": {"max_items": 100},
+      "practice_feedback_remaining_gaps": {"max_items": 100},
+      "practice_feedback_unsupported": {"max_items": 5, "item_max_chars": 300},
+      "practice_feedback_note": {"max_chars": 500}
+      ,"quality_question_intent": {"max_chars": 300}
+      ,"quality_technical_risks": {"max_items": 5, "item_max_chars": 240}
+      ,"quality_star_gaps": {"max_items": 5, "item_max_chars": 240}
+    },
+    "practice_card_required": {
+      "goal": "string",
+      "evidence_gap": "string",
+      "next_step": "string",
+      "to_verify": "array",
+      "follow_up": "string",
+      "follow_up_deeper": "string",
+      "practice_targets": "array",
+      "reference_answer": "string",
+      "practice_kind": "string",
+      "not_repeat_of": "string"
+    },
+    "practice_kinds": {
+      "variant": "变体",
+      "counterfactual": "反事实",
+      "failure": "故障",
+      "evidence": "证据",
+      "compression": "压缩"
+    },
+    "practice_feedback_required": {
+      "draft_revision": "integer",
+      "addressed_gaps": "array",
+      "remaining_gaps": "array",
+      "unsupported": "array",
+      "note": "text"
+    },
+    "conditional_fields": {
+      "note": "PF-MR2-05 B (D21): only a question whose id appears as question_id in the tool result's practice_answers carries practice_feedback. The server degrades only that question when the field is absent, unexpected or inconsistent.",
+      "practice_feedback": "object"
+    },
+    "source_fields": {
+      "material_background": "array",
+      "practice_card": "object",
+      "revised_answer": "text",
+      "quality_diagnosis": "object"
+    },
+    "covered_point_object": {
+      "summary": "string",
+      "segment_id": "string",
+      "quote": "string"
+    },
+    "quality_diagnosis_required": {
+      "question_intent": "string",
+      "relevance_flag": "string",
+      "technical_risks": "array",
+      "star_gaps": "array",
+      "diagnostic_tier": "string"
+    },
+    "quality_relevance_flags": [
+      "ON_TOPIC",
+      "PARTIALLY_OFF_TOPIC",
+      "OFF_TOPIC",
+      "UNCERTAIN"
+    ],
+    "quality_diagnostic_tiers": [
+      "SOLID",
+      "NEEDS_DEPTH",
+      "HIGH_RISK",
+      "INSUFFICIENT_EVIDENCE"
+    ],
+    "derived_status": {
+      "source": "server",
+      "inputs": [
+        "transcript",
+        "outline"
+      ],
+      "note": "模型不输出 status。服务端只按转写与 outline 派生；覆盖点数量、gaps 条数等模型输出一律不参与。",
+      "values": [
+        "no_answer",
+        "uncertain",
+        "declined",
+        "too_brief",
+        "answered"
+      ],
+      "priority": [
+        "no_answer",
+        "uncertain",
+        "declined",
+        "too_brief",
+        "answered"
+      ],
+      "labels": {
+        "no_answer": "未作答",
+        "uncertain": "待确认",
+        "declined": "明确表示未接触",
+        "too_brief": "回答过短",
+        "answered": "有作答"
+      }
+    }
   },
   "review_result": {
-    "source_kinds": ["spoken_quote", "material_background", "practice_suggestion"]
+    "source_kinds": [
+      "spoken_quote",
+      "material_background",
+      "practice_suggestion"
+    ]
   }
 }

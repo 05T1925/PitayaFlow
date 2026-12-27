@@ -1,5 +1,5 @@
 {
-  "version": "s1-int-1",
+  "version": "s1-int-2",
   "run_spec": {
     "required": {
       "task_id": "string", "run_id": "string", "attempt_id": "string", "execution_epoch": "integer",
@@ -7,7 +7,8 @@
       "source_revision": "integer", "source_sha256": "string", "speaker_revision": "integer",
       "rule_version": "string", "tool_version": "string", "deadline_ms": "integer", "dsh_source": "string",
       "bridge_url": "string", "grant_token": "string"
-    }
+    },
+    "review_required": {"execution_policy":"object","policy_hash":"string"}
   },
   "draft": {
     "required": {"case_id": "string", "transcript_revision": "string", "assessment": "string", "citation": "object"},
@@ -15,6 +16,8 @@
   },
   "bridge_result": {
     "required": {"task_id": "string", "run_id": "string", "attempt_id": "string", "execution_epoch": "integer",
+      "provider": "string", "model": "string",
+      "response_model": "string", "delivery_usable": "boolean", "delivery_reason": "string", "execution": "object",
       "draft": "object", "registered_tools": "array", "validation": "object", "cleanup": "object"}
   }
 }

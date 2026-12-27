@@ -3,6 +3,17 @@
   "transcript_revision": "rev-b1",
   "speaker_status": "confirmed",
   "segments": [
-    { "id": "seg-b1", "speaker": "candidate", "start_ms": 700, "end_ms": 2500, "text": "I added an index to the query." }
+    {
+      "id": "seg-b1",
+      "speaker": "candidate",
+      "start_ms": 700,
+      "end_ms": 2500,
+      "text": "I added an index to the query."
+    }
+  ],
+  "does_not_prove": [
+    "不代表真实语音识别效果",
+    "对话为项目自编，不是真实面试",
+    "不证明模型质量或产品可用"
   ]
 }

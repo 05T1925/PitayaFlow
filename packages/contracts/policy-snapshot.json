@@ -1,0 +1,46 @@
+{
+  "version": "policy-snapshot-v1",
+  "schemaVersion": "1.0",
+  "reviewExecution": {
+    "version": "review-execution-1",
+    "max_model_requests": 8,
+    "max_tool_calls": 12,
+    "output_limit_bytes": 2000000,
+    "request_scope": "agent/request"
+  },
+  "videoQaExecution": {
+    "version": "video-qa-execution-1",
+    "request_scope": "agent/request",
+    "max_model_requests": 6,
+    "max_tool_calls": 8,
+    "max_query_calls": 2,
+    "output_limit_bytes": 4800,
+    "max_output_tokens": 1200
+  },
+  "hash": {
+    "algorithm": "sha256",
+    "encoding": "hex",
+    "canonicalization": "JSON with recursively sorted keys, contentHash excluded"
+  },
+  "windowReasons": ["PREPARATION", "STANDARD", "FEEDBACK"],
+  "pinnedVersions": [
+    "semanticsVersion",
+    "context.envelopeVersion",
+    "context.projectionVersion",
+    "context.slotPolicyVersion",
+    "business.conditionsVersion",
+    "business.completionVersion",
+    "model.adapterVersion"
+  ],
+  "limits": {
+    "initialDeadlineMaxMillis": 1200000,
+    "reportWindowMinMillis": 60000,
+    "reportWindowMaxMillis": 21600000,
+    "maxCalls": [1, 500],
+    "tokenReservation": [1, 1000000000],
+    "configuredTurns": [1, 100],
+    "effectiveTurns": [1, 100],
+    "consecutiveFailures": [1, 10],
+    "maxInputBytes": [1024, 4194304]
+  }
+}

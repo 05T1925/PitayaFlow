@@ -1,0 +1,30 @@
+{
+  "source": "packages/dsh-tools/pf-tools.mjs",
+  "base": {
+    "handlers": {
+      "read_synthetic_transcript": {"exposure": "GENERAL", "descriptor": {"name": "read_synthetic_transcript"}},
+      "read_review_transcript": {"exposure": "SKILL", "descriptor": {"name": "read_review_transcript"}}
+    },
+    "catalog": {
+      "read_synthetic_transcript": {"name": "read_synthetic_transcript", "version": "1.0.0"},
+      "read_review_transcript": {"name": "read_review_transcript", "version": "1.0.0"}
+    },
+    "skills": {
+      "synthetic": {"tools": ["read_synthetic_transcript"]},
+      "review": {"tools": ["read_review_transcript"]}
+    }
+  },
+  "cases": [
+    {"name": "real-tool-list-is-consistent", "op": "validate", "expect": "ok"},
+    {"name": "admit-general-tool", "op": "admit", "tool": "read_synthetic_transcript", "snapshotTools": ["read_synthetic_transcript", "read_review_transcript"], "activeSkills": [], "expect": "ok"},
+    {"name": "admit-business-tool-with-active-skill", "op": "admit", "tool": "read_review_transcript", "snapshotTools": ["read_synthetic_transcript", "read_review_transcript"], "activeSkills": ["review"], "expect": "ok"},
+    {"name": "reject-handler-without-descriptor", "op": "dropHandler", "name": "read_review_transcript", "expect": "invalid", "errorIncludes": "handlers/catalog mismatch"},
+    {"name": "reject-extra-handler", "op": "addHandler", "name": "shell", "expect": "invalid", "errorIncludes": "handlers/catalog mismatch"},
+    {"name": "reject-skill-referencing-unknown-tool", "op": "skillUnknown", "skill": "review", "tool": "read_denied_transcript", "expect": "invalid", "errorIncludes": "references unknown tool"},
+    {"name": "reject-business-tool-without-skill", "op": "undeclare", "skill": "review", "expect": "invalid", "errorIncludes": "business tool not declared by any skill: read_review_transcript"},
+    {"name": "reject-renamed-descriptor", "op": "renameDescriptor", "name": "read_synthetic_transcript", "renamed": "read_transcript_v2", "expect": "invalid", "errorIncludes": "cannot rename tool descriptor"},
+    {"name": "reject-tool-outside-run-snapshot", "op": "admit", "tool": "read_synthetic_transcript", "snapshotTools": [], "activeSkills": ["synthetic"], "expect": "invalid", "errorIncludes": "tool not in run snapshot"},
+    {"name": "reject-business-tool-without-active-skill", "op": "admit", "tool": "read_review_transcript", "snapshotTools": ["read_synthetic_transcript", "read_review_transcript"], "activeSkills": ["synthetic"], "expect": "invalid", "errorIncludes": "skill not active for tool"},
+    {"name": "reject-unregistered-tool", "op": "admit", "tool": "pwsh", "snapshotTools": ["pwsh"], "activeSkills": ["review"], "expect": "invalid", "errorIncludes": "tool not registered"}
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "snapshot": {
+    "schemaVersion": "1.0",
+    "semanticsVersion": "s1-semantics-v1",
+    "acceptedAt": "2026-11-09T02:00:00.000Z",
+    "initialDeadline": "2026-11-09T02:10:00.000Z",
+    "effectiveDeadline": "2026-11-09T02:10:00.000Z",
+    "windowReason": "STANDARD",
+    "foreground": {
+      "maxCalls": 8,
+      "tokenLimit": 120000,
+      "tokenReservation": 4000,
+      "configuredTurns": 6,
+      "effectiveTurns": 6,
+      "consecutiveFailures": 3,
+      "finalizeEnabled": true,
+      "turnRuleVersion": "analysis-turns-v1"
+    },
+    "timeouts": {
+      "modelMillis": 60000,
+      "toolMillis": 30000,
+      "finalizeMillis": 30000,
+      "videoToolMillis": 20000,
+      "faqMillis": 5000,
+      "understandingMillis": 5000,
+      "emotionMillis": 5000,
+      "intentMillis": 5000,
+      "deterministicRouting": true,
+      "emotionEnabled": false
+    },
+    "context": {
+      "maxInputBytes": 262144,
+      "maxHistoryBytes": 131072,
+      "recentMessages": 24,
+      "recentBytes": 32768,
+      "envelopeVersion": "1.0",
+      "projectionVersion": "chat_native_v1",
+      "slotPolicyVersion": "slots-v1"
+    },
+    "business": {
+      "reportWindowMillis": 3600000,
+      "conditionsVersion": "conditions-v1",
+      "completionVersion": "completion-v1",
+      "resources": {
+        "source": "src-1:r1",
+        "outline": "outline:r1",
+        "operation": "REVIEW"
+      }
+    },
+    "model": {
+      "id": "deepseek-chat",
+      "name": "DeepSeek Chat",
+      "revision": "2026-11-01",
+      "adapterVersion": "chat-native-v1",
+      "preparationRevision": "prep-r2",
+      "provider": "deepseek-official"
+    },
+    "reviewExecution": {
+      "version": "review-execution-1",
+      "max_model_requests": 8,
+      "max_tool_calls": 12,
+      "output_limit_bytes": 2000000,
+      "request_scope": "agent/request",
+      "deadline_ms": 600000
+    },
+    "contentHash": "67edddd022d52a1c0443b8399e5e6ac93c0da95d59ec218f347a848b459d492b"
+  }
+}

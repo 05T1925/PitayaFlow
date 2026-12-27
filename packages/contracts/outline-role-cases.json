@@ -1,0 +1,313 @@
+{
+  "note": "PF-MR2-06 A-2: outline role cases. segments carry only id and role; groups are a save body. Java (OutlineRoleCasesTest → QuestionReviewService.validateOutlineGroups) and JS (apps/web/src/lib/outline-role-cases.test.js → outlineGroupsProblem) read this file and must reach the same verdict, including which group and segment fail first. code: question_role | answer_role | duplicate | no_question | unknown_segment. Synthetic ids only.",
+  "segments": [
+    {
+      "id": "i1",
+      "role": "INTERVIEWER"
+    },
+    {
+      "id": "m1",
+      "role": "ME"
+    },
+    {
+      "id": "i2",
+      "role": "INTERVIEWER"
+    },
+    {
+      "id": "m2",
+      "role": "ME"
+    },
+    {
+      "id": "u1",
+      "role": "UNKNOWN"
+    },
+    {
+      "id": "u2",
+      "role": "UNKNOWN"
+    }
+  ],
+  "cases": [
+    {
+      "name": "interviewer_question_me_answer",
+      "note": "the ordinary case",
+      "groups": [
+        {
+          "id": "q-1",
+          "question_ids": [
+            "i1"
+          ],
+          "answer_ids": [
+            "m1"
+          ]
+        },
+        {
+          "id": "q-2",
+          "question_ids": [
+            "i2"
+          ],
+          "answer_ids": [
+            "m2"
+          ]
+        }
+      ],
+      "accepted": true,
+      "code": null,
+      "group_id": null,
+      "segment_id": null,
+      "server_message": null
+    },
+    {
+      "name": "unknown_as_answer",
+      "note": "an answer the user could not attribute stays 待确认 inside the group",
+      "groups": [
+        {
+          "id": "q-1",
+          "question_ids": [
+            "i1"
+          ],
+          "answer_ids": [
+            "m1",
+            "u1"
+          ]
+        }
+      ],
+      "accepted": true,
+      "code": null,
+      "group_id": null,
+      "segment_id": null,
+      "server_message": null
+    },
+    {
+      "name": "unknown_as_question",
+      "note": "a question the user could not attribute stays 待确认 inside the group",
+      "groups": [
+        {
+          "id": "q-1",
+          "question_ids": [
+            "u1"
+          ],
+          "answer_ids": [
+            "m1"
+          ]
+        }
+      ],
+      "accepted": true,
+      "code": null,
+      "group_id": null,
+      "segment_id": null,
+      "server_message": null
+    },
+    {
+      "name": "only_unknown_answer",
+      "note": "the answer slot holds only 待确认; the status becomes uncertain, not no_answer",
+      "groups": [
+        {
+          "id": "q-1",
+          "question_ids": [
+            "i1"
+          ],
+          "answer_ids": [
+            "u1"
+          ]
+        }
+      ],
+      "accepted": true,
+      "code": null,
+      "group_id": null,
+      "segment_id": null,
+      "server_message": null
+    },
+    {
+      "name": "empty_answer_slot",
+      "note": "a question without any answer is a legal boundary (no_answer)",
+      "groups": [
+        {
+          "id": "q-1",
+          "question_ids": [
+            "i1"
+          ],
+          "answer_ids": []
+        }
+      ],
+      "accepted": true,
+      "code": null,
+      "group_id": null,
+      "segment_id": null,
+      "server_message": null
+    },
+    {
+      "name": "me_as_question",
+      "note": "“我”不能当问题",
+      "groups": [
+        {
+          "id": "q-1",
+          "question_ids": [
+            "i1"
+          ],
+          "answer_ids": [
+            "m1"
+          ]
+        },
+        {
+          "id": "q-2",
+          "question_ids": [
+            "m2"
+          ],
+          "answer_ids": []
+        }
+      ],
+      "accepted": false,
+      "code": "question_role",
+      "group_id": "q-2",
+      "segment_id": "m2",
+      "server_message": "invalid question assignment"
+    },
+    {
+      "name": "interviewer_as_answer",
+      "note": "“面试官”不能当回答",
+      "groups": [
+        {
+          "id": "q-1",
+          "question_ids": [
+            "i1"
+          ],
+          "answer_ids": [
+            "m1",
+            "i2"
+          ]
+        }
+      ],
+      "accepted": false,
+      "code": "answer_role",
+      "group_id": "q-1",
+      "segment_id": "i2",
+      "server_message": "invalid answer assignment"
+    },
+    {
+      "name": "segment_twice",
+      "note": "one segment, one place",
+      "groups": [
+        {
+          "id": "q-1",
+          "question_ids": [
+            "i1"
+          ],
+          "answer_ids": [
+            "m1"
+          ]
+        },
+        {
+          "id": "q-2",
+          "question_ids": [
+            "i2"
+          ],
+          "answer_ids": [
+            "m1"
+          ]
+        }
+      ],
+      "accepted": false,
+      "code": "duplicate",
+      "group_id": "q-2",
+      "segment_id": "m1",
+      "server_message": "invalid answer assignment"
+    },
+    {
+      "name": "unknown_twice_question_then_answer",
+      "note": "待确认 is accepted in both slots but still only once",
+      "groups": [
+        {
+          "id": "q-1",
+          "question_ids": [
+            "u1"
+          ],
+          "answer_ids": [
+            "m1"
+          ]
+        },
+        {
+          "id": "q-2",
+          "question_ids": [
+            "i2"
+          ],
+          "answer_ids": [
+            "u1"
+          ]
+        }
+      ],
+      "accepted": false,
+      "code": "duplicate",
+      "group_id": "q-2",
+      "segment_id": "u1",
+      "server_message": "invalid answer assignment"
+    },
+    {
+      "name": "group_without_question",
+      "note": "every group needs a question",
+      "groups": [
+        {
+          "id": "q-1",
+          "question_ids": [
+            "i1"
+          ],
+          "answer_ids": [
+            "m1"
+          ]
+        },
+        {
+          "id": "q-2",
+          "question_ids": [],
+          "answer_ids": [
+            "m2"
+          ]
+        }
+      ],
+      "accepted": false,
+      "code": "no_question",
+      "group_id": "q-2",
+      "segment_id": null,
+      "server_message": "invalid outline group"
+    },
+    {
+      "name": "segment_not_in_transcript",
+      "note": "a missing id never passes",
+      "groups": [
+        {
+          "id": "q-1",
+          "question_ids": [
+            "i1"
+          ],
+          "answer_ids": [
+            "m1",
+            "ghost"
+          ]
+        }
+      ],
+      "accepted": false,
+      "code": "unknown_segment",
+      "group_id": "q-1",
+      "segment_id": "ghost",
+      "server_message": "invalid answer assignment"
+    },
+    {
+      "name": "missing_question_segment",
+      "note": "a missing id never passes, question slot",
+      "groups": [
+        {
+          "id": "q-1",
+          "question_ids": [
+            "ghost"
+          ],
+          "answer_ids": [
+            "m1"
+          ]
+        }
+      ],
+      "accepted": false,
+      "code": "unknown_segment",
+      "group_id": "q-1",
+      "segment_id": "ghost",
+      "server_message": "invalid question assignment"
+    }
+  ]
+}

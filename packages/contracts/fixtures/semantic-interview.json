@@ -1,0 +1,3061 @@
+{
+  "notice": "合成语义夹具（synthetic-semantic）：对话由项目自行编写，用于检验提示词与抽检质量，不代表任何真实候选人或真实面试效果。",
+  "synthetic": true,
+  "scale": "synthetic-semantic",
+  "source_id": "semantic-fixture-source",
+  "revision": 1,
+  "speaker_revision": 1,
+  "duration_ms": 1851600,
+  "segment_count": 288,
+  "duration_minutes": 31,
+  "segments": [
+    {
+      "id": "sem-0001",
+      "start_ms": 0,
+      "end_ms": 7480,
+      "text": "第 1 个问题。先介绍一下你最近一年负责的系统，以及你在里面的角色。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0002",
+      "start_ms": 7740,
+      "end_ms": 15880,
+      "text": "我负责一个面向企业的素材协作平台，团队六个人，我是后端主程，兼一半的排期。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0003",
+      "start_ms": 16140,
+      "end_ms": 24060,
+      "text": "核心链路是上传、转码、检索三段，日活大约两万，峰值每分钟上传四百个文件。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0004",
+      "start_ms": 24320,
+      "end_ms": 33340,
+      "text": "我接手时上传失败率 3.1%，主要卡在分片合并和对象存储重试，后来降到 0.4%。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0005",
+      "start_ms": 33600,
+      "end_ms": 40200,
+      "text": "这件事我从头跟到尾，包括把重试策略从整片重传改成按分片补齐。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0006",
+      "start_ms": 40460,
+      "end_ms": 51240,
+      "text": "第 2 个问题。上传失败率从 3.1% 降到 0.4%，具体做了什么？怎么证明不是流量变化带来的？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0007",
+      "start_ms": 51500,
+      "end_ms": 61840,
+      "text": "先按失败码分组，发现 62% 是分片合并超时，21% 是对象存储 5xx 后整片重传导致超时。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0008",
+      "start_ms": 62100,
+      "end_ms": 71560,
+      "text": "第一步把合并从同步改成异步任务，前端拿到 upload_id 就返回，合并完成再回调。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0009",
+      "start_ms": 71820,
+      "end_ms": 79520,
+      "text": "第二步把重试粒度降到分片，记录每个分片的 etag，只补失败的那几片。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0010",
+      "start_ms": 79780,
+      "end_ms": 87260,
+      "text": "第三步给对象存储客户端加了抖动退避，最大重试三次，超过就落补偿队列。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0011",
+      "start_ms": 87520,
+      "end_ms": 96980,
+      "text": "验证上我做了两周 A/B，按用户哈希分桶，实验组失败率 0.42%，对照组 2.9%。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0012",
+      "start_ms": 97240,
+      "end_ms": 104940,
+      "text": "流量结构那两周没变，上传文件大小分布也做了卡方检验，p 值 0.31。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0013",
+      "start_ms": 105200,
+      "end_ms": 115100,
+      "text": "第 3 个问题。异步合并之后，用户看到\"上传成功\"但文件其实还没合并，这个状态你怎么处理？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0014",
+      "start_ms": 115360,
+      "end_ms": 123940,
+      "text": "上传接口返回的是 pending，前端轮询合并状态，超过三十秒展示\"处理中\"。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0015",
+      "start_ms": 124200,
+      "end_ms": 135640,
+      "text": "合并任务写一张状态表，状态机是 pending、merging、ready、failed，失败可以重试。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0016",
+      "start_ms": 135900,
+      "end_ms": 142280,
+      "text": "列表页只展示 ready 的文件，避免用户点进去 404。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0017",
+      "start_ms": 142540,
+      "end_ms": 151780,
+      "text": "这块上线后有过一次事故，合并 worker 挂了两个小时，状态卡在 merging。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0018",
+      "start_ms": 152040,
+      "end_ms": 157760,
+      "text": "后来加了租约和超时回收，超过十分钟没心跳就重新入队。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0019",
+      "start_ms": 158020,
+      "end_ms": 165500,
+      "text": "第 4 个问题。那次两小时的事故，你当时怎么发现的，复盘结论是什么？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0020",
+      "start_ms": 165760,
+      "end_ms": 173900,
+      "text": "是客服先反馈的，用户说文件一直在处理中，我们才发现监控只覆盖了接口成功率。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0021",
+      "start_ms": 174160,
+      "end_ms": 182960,
+      "text": "根因是 worker 的线程池被一批超大文件占满，队列没有上限，新任务一直排队。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0022",
+      "start_ms": 183220,
+      "end_ms": 191360,
+      "text": "直接原因是单个 8G 文件的分片数量超过了我们假设的上限，合并时内存翻倍。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0023",
+      "start_ms": 191620,
+      "end_ms": 198880,
+      "text": "止血是扩容 worker 并把队列按文件大小分优先级，小文件先走。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0024",
+      "start_ms": 199140,
+      "end_ms": 208160,
+      "text": "复盘结论有三条：监控补队列深度和合并时长，给分片数量设上限，大文件单独走离线通道。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0025",
+      "start_ms": 208420,
+      "end_ms": 215900,
+      "text": "我负责第二条，分片上限设成两千，超出的直接拒绝并提示用户压缩后再传。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0026",
+      "start_ms": 216160,
+      "end_ms": 222760,
+      "text": "这次之后我们把\"处理中超过十分钟\"做成了告警，不再依赖客服。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0027",
+      "start_ms": 223020,
+      "end_ms": 231820,
+      "text": "第 5 个问题。你刚说大文件走离线通道，这个通道和在线链路怎么隔离？资源怎么算？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0028",
+      "start_ms": 232080,
+      "end_ms": 240220,
+      "text": "离线通道是独立的一组 worker，消费单独的队列，对象存储用不同的前缀。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0029",
+      "start_ms": 240480,
+      "end_ms": 248840,
+      "text": "资源上按历史峰值留了 30% 余量，平时只开两个实例，队列积压超过阈值再扩。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0030",
+      "start_ms": 249100,
+      "end_ms": 255040,
+      "text": "数据库还是同一套，但只写状态表，不碰在线链路的元数据。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0031",
+      "start_ms": 255300,
+      "end_ms": 262120,
+      "text": "这里我做得不够好的是容量模型，主要靠拍脑袋，没有做排队论估算。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0032",
+      "start_ms": 262380,
+      "end_ms": 269200,
+      "text": "第 6 个问题。检索这块你做了什么？为什么不用现成的搜索服务？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0033",
+      "start_ms": 269460,
+      "end_ms": 275620,
+      "text": "检索要支持中文分词加标签过滤，数据量不大，四千万条左右。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0034",
+      "start_ms": 275880,
+      "end_ms": 282260,
+      "text": "一开始用数据库 like，慢查询很明显，后来上了倒排索引。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0035",
+      "start_ms": 282520,
+      "end_ms": 289120,
+      "text": "评估过外部搜索服务，主要是成本和数据出域两个顾虑，最后自建。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0036",
+      "start_ms": 289380,
+      "end_ms": 295540,
+      "text": "索引按天增量构建，历史索引只保留九十天，冷数据走归档表。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0037",
+      "start_ms": 295800,
+      "end_ms": 305480,
+      "text": "查询侧做了结果缓存，热点查询命中率 78%，P99 从 900 毫秒降到 180 毫秒。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0038",
+      "start_ms": 305740,
+      "end_ms": 315640,
+      "text": "第 7 个问题。四千万条、九十天索引，写入和查询的隔离怎么做？有没有出现过索引延迟被投诉？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0039",
+      "start_ms": 315900,
+      "end_ms": 323380,
+      "text": "写入是异步的，业务表变更发消息，索引构建消费消息，正常延迟三到五秒。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0040",
+      "start_ms": 323640,
+      "end_ms": 329580,
+      "text": "大促期间延迟到过四十秒，有用户投诉搜不到刚上传的文件。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0041",
+      "start_ms": 329840,
+      "end_ms": 336880,
+      "text": "当时的处理是在查询侧做补偿，最近十分钟的数据直接查业务表再合并。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0042",
+      "start_ms": 337140,
+      "end_ms": 344400,
+      "text": "这个方案不优雅，但把投诉压下去了，后面我们改成双写索引加异步校正。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0043",
+      "start_ms": 344660,
+      "end_ms": 353680,
+      "text": "第 8 个问题。双写之后一致性怎么保证？如果索引写成功、业务写失败，或者反过来呢？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0044",
+      "start_ms": 353940,
+      "end_ms": 360760,
+      "text": "业务写是主，索引写是副，先写业务再写索引，索引失败进重试队列。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0045",
+      "start_ms": 361020,
+      "end_ms": 368060,
+      "text": "业务失败但索引成功的情况理论上不会出现，因为顺序是先业务后索引。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0046",
+      "start_ms": 368320,
+      "end_ms": 374920,
+      "text": "如果业务回滚了，索引这边靠补偿任务比对，发现孤儿文档就删掉。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0047",
+      "start_ms": 375180,
+      "end_ms": 381340,
+      "text": "补偿任务每天凌晨跑一次，扫最近二十四小时的差异，量不大。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0048",
+      "start_ms": 381600,
+      "end_ms": 387320,
+      "text": "这里有个已知缺口，跨天边界可能漏，我们接受这个风险。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0049",
+      "start_ms": 387580,
+      "end_ms": 395720,
+      "text": "第 9 个问题。你说接受这个风险，依据是什么？如果真漏了，用户会看到什么？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0050",
+      "start_ms": 395980,
+      "end_ms": 402580,
+      "text": "漏的是删除操作的索引残留，用户搜到的文件点进去会提示已删除。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0051",
+      "start_ms": 402840,
+      "end_ms": 408780,
+      "text": "影响面估计每天不超过个位数，优先级排在一致性校验之后。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0052",
+      "start_ms": 409040,
+      "end_ms": 416080,
+      "text": "如果要彻底解决，需要把业务表和索引放进同一个事务边界，代价太大。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0053",
+      "start_ms": 416340,
+      "end_ms": 423380,
+      "text": "我的判断是先用可观测性兜住，把残留数量做成指标，超过阈值再处理。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0054",
+      "start_ms": 423640,
+      "end_ms": 432000,
+      "text": "第 10 个问题。换个方向，团队协作上有没有你主导推动、但结果不理想的事情？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0055",
+      "start_ms": 432260,
+      "end_ms": 440840,
+      "text": "有，我推过一次接口契约先行，要求所有跨服务改动先写 OpenAPI 再写代码。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0056",
+      "start_ms": 441100,
+      "end_ms": 447260,
+      "text": "推了两个月，落地率大概一半，前端同事觉得文档维护成本高。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0057",
+      "start_ms": 447520,
+      "end_ms": 454120,
+      "text": "我复盘过，问题在于我把文档当成流程，没有解决他们真实的痛点。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0058",
+      "start_ms": 454380,
+      "end_ms": 460980,
+      "text": "后来改成只对新增接口强制，存量接口不追溯，落地率反而上去了。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0059",
+      "start_ms": 461240,
+      "end_ms": 467180,
+      "text": "这件事让我意识到，规范要贴着工作流走，不能靠行政要求。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0060",
+      "start_ms": 467440,
+      "end_ms": 473380,
+      "text": "第 11 个问题。如果让你重来一次，你会怎么推这件事？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0061",
+      "start_ms": 473640,
+      "end_ms": 480680,
+      "text": "我会先找两个愿意配合的小组做样板，把 mock 和代码生成打通。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0062",
+      "start_ms": 480940,
+      "end_ms": 486220,
+      "text": "让文档直接产出前端调用代码，收益可见，再谈推广。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0063",
+      "start_ms": 486480,
+      "end_ms": 493520,
+      "text": "另外我会把检查放进 CI，只对新增接口卡，避免一上来就对抗存量。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0064",
+      "start_ms": 493780,
+      "end_ms": 500820,
+      "text": "第 12 个问题。技术深度方面，挑一个你最近读过源码的组件聊聊。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0065",
+      "start_ms": 501080,
+      "end_ms": 508560,
+      "text": "最近读的是对象存储的分片上传实现，主要看它怎么做并发控制和断点续传。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0066",
+      "start_ms": 508820,
+      "end_ms": 517400,
+      "text": "它的分片列表是强一致的，合并时按 part number 排序，缺片直接失败。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0067",
+      "start_ms": 517660,
+      "end_ms": 526900,
+      "text": "断点续传依赖客户端记录 upload_id 和已完成的 part，服务端不保存进度。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0068",
+      "start_ms": 527160,
+      "end_ms": 534860,
+      "text": "这个设计对我们有启发，我们把客户端记录改成了服务端记录，失败了也能续。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0069",
+      "start_ms": 535120,
+      "end_ms": 543700,
+      "text": "第 13 个问题。服务端记录进度，多实例并发上传同一个文件，怎么避免互相覆盖？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0070",
+      "start_ms": 543960,
+      "end_ms": 550340,
+      "text": "我们按 upload_id 加乐观锁，版本号不匹配就拒绝。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0071",
+      "start_ms": 550600,
+      "end_ms": 558080,
+      "text": "同一个文件的多个上传会话是隔离的，最后合并时按会话取，不会互相覆盖。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0072",
+      "start_ms": 558340,
+      "end_ms": 565820,
+      "text": "如果用户重复上传同一个文件，我们做内容哈希去重，只保留一个物理对象。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0073",
+      "start_ms": 566080,
+      "end_ms": 573780,
+      "text": "去重这里有个坑，哈希计算是流式的，大文件要在上传过程中算，不能等传完。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0074",
+      "start_ms": 574040,
+      "end_ms": 579760,
+      "text": "第 14 个问题。流式哈希在分片重传时怎么保证一致？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0075",
+      "start_ms": 580020,
+      "end_ms": 585740,
+      "text": "每个分片单独算哈希，合并时按顺序拼接再算一次总哈希。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0076",
+      "start_ms": 586000,
+      "end_ms": 591940,
+      "text": "重传的分片会覆盖原来的哈希记录，所以最终结果是一致的。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0077",
+      "start_ms": 592200,
+      "end_ms": 602100,
+      "text": "这块我们踩过一个坑，分片乱序到达时拼接顺序错了，后来按 part number 排序解决。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0078",
+      "start_ms": 602360,
+      "end_ms": 610940,
+      "text": "第 15 个问题。最后一个问题，如果让你设计一个跨区域的素材同步，你会怎么做？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0079",
+      "start_ms": 611200,
+      "end_ms": 617360,
+      "text": "我会先明确一致性要求，是最终一致还是强一致，这决定架构。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0080",
+      "start_ms": 617620,
+      "end_ms": 624660,
+      "text": "素材这种场景最终一致就够，可以用对象存储的跨区域复制加事件驱动。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0081",
+      "start_ms": 624920,
+      "end_ms": 633500,
+      "text": "元数据这边按区域分片，写入本地，异步同步到其他区域，冲突按时间戳加来源优先级。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0082",
+      "start_ms": 633760,
+      "end_ms": 640580,
+      "text": "读路径优先本地，本地没有回源，回源要限流，避免跨区域带宽打满。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0083",
+      "start_ms": 640840,
+      "end_ms": 648100,
+      "text": "故障场景要考虑区域隔离，一个区域挂了，另一个区域要能独立提供服务。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0084",
+      "start_ms": 648360,
+      "end_ms": 654740,
+      "text": "具体的冲突解决策略我还没有想得很细，需要再做一轮设计评审。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0085",
+      "start_ms": 655000,
+      "end_ms": 662480,
+      "text": "第 16 个问题。冲突解决这块你说没想细，如果现在必须给一个方案呢？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0086",
+      "start_ms": 662740,
+      "end_ms": 670880,
+      "text": "我会用 last-write-wins 加版本向量，简单但可能丢并发更新。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0087",
+      "start_ms": 671140,
+      "end_ms": 680160,
+      "text": "对素材这种以整文件为单位的场景，LWW 基本够用，因为很少有两人同时改同一个文件。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0088",
+      "start_ms": 680420,
+      "end_ms": 686140,
+      "text": "如果真出现并发，保留两个版本让用户选，比静默覆盖好。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0089",
+      "start_ms": 686400,
+      "end_ms": 691680,
+      "text": "再往下我就需要查资料了，这块我确实没有实战经验。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0090",
+      "start_ms": 691940,
+      "end_ms": 701620,
+      "text": "第 17 个问题。回到检索，热点查询缓存命中率 78%，剩下 22% 是什么？怎么处理？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0091",
+      "start_ms": 701880,
+      "end_ms": 708480,
+      "text": "剩下的是长尾组合条件查询，标签组合太多，缓存 key 爆炸。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0092",
+      "start_ms": 708740,
+      "end_ms": 715560,
+      "text": "我们对标签做了归一化，超过三个标签的组合走倒排直查，不进缓存。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0093",
+      "start_ms": 715820,
+      "end_ms": 723300,
+      "text": "另外把排序字段限制在四个白名单里，避免 order by 任意字段。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0094",
+      "start_ms": 723560,
+      "end_ms": 730820,
+      "text": "长尾查询的 P99 是 400 毫秒，还在可接受范围，暂时不优化。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0095",
+      "start_ms": 731080,
+      "end_ms": 736360,
+      "text": "如果以后要优化，我会考虑把标签组合预聚合成宽表。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0096",
+      "start_ms": 736620,
+      "end_ms": 744320,
+      "text": "第 18 个问题。数据管道这块，你做过回填吗？回填怎么保证不影响线上？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0097",
+      "start_ms": 744580,
+      "end_ms": 750080,
+      "text": "做过一次索引字段变更的回填，涉及四千万条历史数据。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0098",
+      "start_ms": 750340,
+      "end_ms": 756940,
+      "text": "方案是分片扫描，每批五千条，限速在每秒两百条，避开业务高峰。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0099",
+      "start_ms": 757200,
+      "end_ms": 763360,
+      "text": "回填任务有断点，按主键区间记录进度，失败可以从断点继续。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0100",
+      "start_ms": 763620,
+      "end_ms": 770660,
+      "text": "线上影响主要看数据库 IO，我们盯着慢查询数和主从延迟两个指标。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0101",
+      "start_ms": 770920,
+      "end_ms": 776420,
+      "text": "主从延迟超过十秒就自动降速，这个阈值是压测出来的。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0102",
+      "start_ms": 776680,
+      "end_ms": 782840,
+      "text": "回填总共跑了十九个小时，中间降速三次，没有影响线上写入。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0103",
+      "start_ms": 783100,
+      "end_ms": 791680,
+      "text": "第 19 个问题。灰度发布你们怎么做？如果新版本有问题，回滚的判断标准是什么？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0104",
+      "start_ms": 791940,
+      "end_ms": 799200,
+      "text": "按用户哈希灰度，先 1% 再 10% 再 50%，每档观察半小时。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0105",
+      "start_ms": 799460,
+      "end_ms": 804960,
+      "text": "观察指标是错误率、P99、以及业务侧的上传成功率。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0106",
+      "start_ms": 805220,
+      "end_ms": 812700,
+      "text": "回滚标准写死在发布单里，错误率超过基线两倍或者 P99 翻倍就回滚。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0107",
+      "start_ms": 812960,
+      "end_ms": 820220,
+      "text": "有一次新版本把合并超时从三十秒改成十秒，错误率没变但用户投诉变多。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0108",
+      "start_ms": 820480,
+      "end_ms": 826860,
+      "text": "后来我们加了一个\"处理中超时\"的体验指标，不只看技术指标。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0109",
+      "start_ms": 827120,
+      "end_ms": 835040,
+      "text": "第 20 个问题。测试策略上，你们单测覆盖率多少？集成测试跑在什么环境？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0110",
+      "start_ms": 835300,
+      "end_ms": 841240,
+      "text": "后端行覆盖率大概 68%，核心链路的存储层有集成测试。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0111",
+      "start_ms": 841500,
+      "end_ms": 848760,
+      "text": "集成测试跑在真实 MySQL 和对象存储上，不 mock 数据库。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0112",
+      "start_ms": 849020,
+      "end_ms": 855620,
+      "text": "之前这些测试一直跳过，因为没有可用的数据库实例，最近才补上。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0113",
+      "start_ms": 855880,
+      "end_ms": 862260,
+      "text": "前端主要是组件测试，关键交互用真实 DOM，不做快照测试。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0114",
+      "start_ms": 862520,
+      "end_ms": 868020,
+      "text": "我的观点是覆盖率不是目标，失败路径有没有测到才是。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0115",
+      "start_ms": 868280,
+      "end_ms": 873340,
+      "text": "第 21 个问题。监控告警方面，你踩过什么坑？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0116",
+      "start_ms": 873600,
+      "end_ms": 879100,
+      "text": "最大的坑是告警只覆盖接口层，后台任务挂了没人知道。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0117",
+      "start_ms": 879360,
+      "end_ms": 884420,
+      "text": "后来补了队列深度、任务时长、租约过期三类指标。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0118",
+      "start_ms": 884680,
+      "end_ms": 890400,
+      "text": "告警阈值一开始拍得太敏感，一天几百条，大家开始忽略。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0119",
+      "start_ms": 890660,
+      "end_ms": 896600,
+      "text": "改成按历史分位数设阈值，并且合并同类告警，才稳定下来。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0120",
+      "start_ms": 896860,
+      "end_ms": 902800,
+      "text": "还有个教训是告警要带上下文，只写\"任务失败\"没法定位。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0121",
+      "start_ms": 903060,
+      "end_ms": 909220,
+      "text": "第 22 个问题。成本方面你做过什么优化？效果怎么量化？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0122",
+      "start_ms": 909480,
+      "end_ms": 916520,
+      "text": "对象存储的冷热分层，九十天以上的素材转到低频，成本降了 27%。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0123",
+      "start_ms": 916780,
+      "end_ms": 923600,
+      "text": "计算侧把常驻实例从十二台降到八台，靠的是把离线任务挪到弹性池。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0124",
+      "start_ms": 923860,
+      "end_ms": 930680,
+      "text": "数据库读副本从三个减到一个，读请求走缓存，月成本省了四千左右。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0125",
+      "start_ms": 930940,
+      "end_ms": 934680,
+      "text": "量化上我们按账单分项对比，不估算。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0126",
+      "start_ms": 934940,
+      "end_ms": 941320,
+      "text": "代价是冷数据的读取延迟变高，产品上加了\"正在取回\"的提示。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0127",
+      "start_ms": 941580,
+      "end_ms": 948180,
+      "text": "第 23 个问题。安全上，你们怎么防越权？举一个具体的设计。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0128",
+      "start_ms": 948440,
+      "end_ms": 954820,
+      "text": "所有资源查询都带 owner_id 条件，不依赖前端传参。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0129",
+      "start_ms": 955080,
+      "end_ms": 962340,
+      "text": "对象存储的 key 里带 owner 前缀，下载链接是短时效签名。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0130",
+      "start_ms": 962600,
+      "end_ms": 969860,
+      "text": "内部服务之间的调用有单独的 token，和用户 token 隔离。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0131",
+      "start_ms": 970120,
+      "end_ms": 978040,
+      "text": "有一次审计发现某个导出接口漏了 owner 条件，被我们自己的测试抓到。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0132",
+      "start_ms": 978300,
+      "end_ms": 986220,
+      "text": "修复是把权限校验下沉到 repository 层，避免每个接口各写一遍。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0133",
+      "start_ms": 986480,
+      "end_ms": 993960,
+      "text": "第 24 个问题。带新人方面，你带过几个人？怎么保证他们能独立交付？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0134",
+      "start_ms": 994220,
+      "end_ms": 997300,
+      "text": "带过三个，两个校招一个社招。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0135",
+      "start_ms": 997560,
+      "end_ms": 1004160,
+      "text": "我的做法是第一个月只派有明确边界的小需求，从改文案到改接口。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0136",
+      "start_ms": 1004420,
+      "end_ms": 1010360,
+      "text": "第二个月开始让他们负责一个完整的小模块，我做设计评审。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0137",
+      "start_ms": 1010620,
+      "end_ms": 1015240,
+      "text": "每周有一次半小时的一对一，聊卡点不聊进度。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0138",
+      "start_ms": 1015500,
+      "end_ms": 1022760,
+      "text": "有一个新人前两个月很慢，后来发现是环境搭建耗了太久，我们补了文档。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0139",
+      "start_ms": 1023020,
+      "end_ms": 1026100,
+      "text": "现在其中两个已经能独立值班。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0140",
+      "start_ms": 1026360,
+      "end_ms": 1032740,
+      "text": "第 25 个问题。跨团队协作上，有没有遇到过推不动的情况？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0141",
+      "start_ms": 1033000,
+      "end_ms": 1038500,
+      "text": "有，推统一日志规范的时候，另一个团队觉得改动量大。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0142",
+      "start_ms": 1038760,
+      "end_ms": 1044920,
+      "text": "我先在他们团队找一个痛点，用新规范解决，让他们看到收益。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0143",
+      "start_ms": 1045180,
+      "end_ms": 1049580,
+      "text": "然后把这个案例做成模板，推广成本就低了。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0144",
+      "start_ms": 1049840,
+      "end_ms": 1054680,
+      "text": "这件事花了三个月，比我预期长，但最后落地了。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0145",
+      "start_ms": 1054940,
+      "end_ms": 1059780,
+      "text": "我的经验是跨团队推动要靠共赢，不能靠上级压。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0146",
+      "start_ms": 1060040,
+      "end_ms": 1064660,
+      "text": "第 26 个问题。讲一次你判断失误的经历。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0147",
+      "start_ms": 1064920,
+      "end_ms": 1070640,
+      "text": "有一次我判断某个慢查询是索引问题，直接加了复合索引。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0148",
+      "start_ms": 1070900,
+      "end_ms": 1077500,
+      "text": "结果写入性能下降，因为索引维护成本高，而那是个写多读少的表。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0149",
+      "start_ms": 1077760,
+      "end_ms": 1082380,
+      "text": "后来回滚了索引，改成把查询拆成两次走主键。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0150",
+      "start_ms": 1082640,
+      "end_ms": 1087920,
+      "text": "这件事让我养成先看读写比再决定加不加索引的习惯。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0151",
+      "start_ms": 1088180,
+      "end_ms": 1092360,
+      "text": "我也把这条写进了团队的数据库评审清单。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0152",
+      "start_ms": 1092620,
+      "end_ms": 1098780,
+      "text": "第 27 个问题。如果给你三个月，你会怎么改进这套系统？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0153",
+      "start_ms": 1099040,
+      "end_ms": 1105200,
+      "text": "第一优先是把任务链路的可观测性补齐，现在只知道成功失败。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0154",
+      "start_ms": 1105460,
+      "end_ms": 1111180,
+      "text": "第二是把大文件通道的容量模型做出来，不能一直拍脑袋。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0155",
+      "start_ms": 1111440,
+      "end_ms": 1116940,
+      "text": "第三是补一致性校验，索引和业务的差异要能自动修复。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0156",
+      "start_ms": 1117200,
+      "end_ms": 1121820,
+      "text": "我不会优先做架构重构，现在的瓶颈不在架构。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0157",
+      "start_ms": 1122080,
+      "end_ms": 1128900,
+      "text": "这三个月的结果要能用指标衡量，比如失败率、P99、残留文档数。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0158",
+      "start_ms": 1129160,
+      "end_ms": 1135980,
+      "text": "第 28 个问题。你们做过压测吗？压测结论怎么用到容量规划上？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0159",
+      "start_ms": 1136240,
+      "end_ms": 1141080,
+      "text": "做过一次全链路压测，用影子流量打在预发环境。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0160",
+      "start_ms": 1141340,
+      "end_ms": 1149480,
+      "text": "结论是上传接口单实例每秒能扛 35 个请求，合并任务单实例每秒 12 个。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0161",
+      "start_ms": 1149740,
+      "end_ms": 1155680,
+      "text": "按峰值四百个文件每分钟算，上传需要六台，合并需要两台。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0162",
+      "start_ms": 1155940,
+      "end_ms": 1161440,
+      "text": "这个数字后来写进了容量表，扩容按它来，不再拍脑袋。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0163",
+      "start_ms": 1161700,
+      "end_ms": 1167200,
+      "text": "压测也暴露了一个问题，数据库连接池在高压下会打满。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0164",
+      "start_ms": 1167460,
+      "end_ms": 1174280,
+      "text": "我们后来把连接池从 20 调到 40，同时限制了单实例的并发。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0165",
+      "start_ms": 1174540,
+      "end_ms": 1178940,
+      "text": "第 29 个问题。缓存击穿你们怎么防的？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0166",
+      "start_ms": 1179200,
+      "end_ms": 1185800,
+      "text": "热点 key 过期时用单飞模式，只有一个请求回源，其他等待。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0167",
+      "start_ms": 1186060,
+      "end_ms": 1191560,
+      "text": "回源失败返回旧值，配合短时间的空值缓存，避免穿透。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0168",
+      "start_ms": 1191820,
+      "end_ms": 1197980,
+      "text": "我们还加了一层本地缓存，热点数据不每次都走 Redis。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0169",
+      "start_ms": 1198240,
+      "end_ms": 1202860,
+      "text": "本地缓存的失效靠消息广播，延迟在一秒以内。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0170",
+      "start_ms": 1203120,
+      "end_ms": 1207740,
+      "text": "这块的坑是广播丢消息，后来加了版本号兜底。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0171",
+      "start_ms": 1208000,
+      "end_ms": 1211960,
+      "text": "第 30 个问题。深翻页怎么处理的？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0172",
+      "start_ms": 1212220,
+      "end_ms": 1217280,
+      "text": "列表接口限制最大页码，超过一百页只能按游标翻。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0173",
+      "start_ms": 1217540,
+      "end_ms": 1223260,
+      "text": "游标用创建时间加 id 的复合键，避免同一毫秒重复。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0174",
+      "start_ms": 1223520,
+      "end_ms": 1229460,
+      "text": "这个改动让 P99 从 1.2 秒降到 200 毫秒。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0175",
+      "start_ms": 1229720,
+      "end_ms": 1234780,
+      "text": "前端一开始不适应，我们加了\"加载更多\"的交互。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0176",
+      "start_ms": 1235040,
+      "end_ms": 1240320,
+      "text": "搜索结果的翻页没有改，因为那个场景很少翻过十页。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0177",
+      "start_ms": 1240580,
+      "end_ms": 1245420,
+      "text": "第 31 个问题。消息重复消费你们怎么处理？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0178",
+      "start_ms": 1245680,
+      "end_ms": 1249640,
+      "text": "消费端做幂等，靠业务唯一键加去重表。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0179",
+      "start_ms": 1249900,
+      "end_ms": 1254300,
+      "text": "去重表按天分区，保留七天，过期自动清理。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0180",
+      "start_ms": 1254560,
+      "end_ms": 1260280,
+      "text": "重复消费的日志我们单独统计，正常情况下每天不到十条。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0181",
+      "start_ms": 1260540,
+      "end_ms": 1265820,
+      "text": "如果去重表挂了，会退化成至少一次，业务上能接受。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0182",
+      "start_ms": 1266080,
+      "end_ms": 1271580,
+      "text": "我更倾向在设计上让操作天然幂等，而不是依赖去重表。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0183",
+      "start_ms": 1271840,
+      "end_ms": 1279100,
+      "text": "第 32 个问题。接口幂等你是怎么设计的？举一个创建类接口的例子。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0184",
+      "start_ms": 1279360,
+      "end_ms": 1288820,
+      "text": "创建类接口要求客户端带 Idempotency-Key，服务端存 key 和请求摘要。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0185",
+      "start_ms": 1289080,
+      "end_ms": 1295460,
+      "text": "同一个 key 重复请求，如果摘要一致就返回第一次的结果。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0186",
+      "start_ms": 1295720,
+      "end_ms": 1301660,
+      "text": "摘要不一致直接报冲突，避免用户改了参数还用旧 key。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0187",
+      "start_ms": 1301920,
+      "end_ms": 1307860,
+      "text": "key 的过期时间设成二十四小时，覆盖用户重试的窗口。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0188",
+      "start_ms": 1308120,
+      "end_ms": 1312740,
+      "text": "这个设计我们用了两年，没有出现过重复创建。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0189",
+      "start_ms": 1313000,
+      "end_ms": 1317840,
+      "text": "第 33 个问题。服务拆分的边界你怎么判断？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0190",
+      "start_ms": 1318100,
+      "end_ms": 1323160,
+      "text": "我优先看数据边界和变更频率，而不是看团队组织。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0191",
+      "start_ms": 1323420,
+      "end_ms": 1328920,
+      "text": "变更频繁且独立的模块优先拆，共享事务的模块先不拆。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0192",
+      "start_ms": 1329180,
+      "end_ms": 1335120,
+      "text": "我们拆过检索服务，因为它和主链路的数据库压力互相影响。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0193",
+      "start_ms": 1335380,
+      "end_ms": 1340880,
+      "text": "拆分之后检索的发布不再影响上传，这是最直接的收益。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0194",
+      "start_ms": 1341140,
+      "end_ms": 1346420,
+      "text": "代价是多了一次网络调用和一套部署，运维成本上升。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0195",
+      "start_ms": 1346680,
+      "end_ms": 1352620,
+      "text": "第 34 个问题。数据库迁移你们怎么做的？有过停机吗？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0196",
+      "start_ms": 1352880,
+      "end_ms": 1357940,
+      "text": "原则是只做加字段，不做改类型，先写双读再切换。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0197",
+      "start_ms": 1358200,
+      "end_ms": 1364580,
+      "text": "有一次改字段类型，用了影子表加双写，最后切换只停了三十秒。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0198",
+      "start_ms": 1364840,
+      "end_ms": 1370120,
+      "text": "停机窗口放在凌晨，提前一周公告，产品侧配合降级。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0199",
+      "start_ms": 1370380,
+      "end_ms": 1374560,
+      "text": "切换前做了三轮演练，回滚脚本也演练过。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0200",
+      "start_ms": 1374820,
+      "end_ms": 1380100,
+      "text": "这次之后我们把\"可回滚\"写进了迁移评审的必填项。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0201",
+      "start_ms": 1380360,
+      "end_ms": 1386300,
+      "text": "第 35 个问题。值班的时候遇到过最棘手的问题是什么？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0202",
+      "start_ms": 1386560,
+      "end_ms": 1392500,
+      "text": "有一次凌晨对象存储大面积超时，上传成功率掉到 40%。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0203",
+      "start_ms": 1392760,
+      "end_ms": 1398700,
+      "text": "第一反应是切备用区域，但签名配置没同步，切过去也失败。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0204",
+      "start_ms": 1398960,
+      "end_ms": 1404020,
+      "text": "最后是降级到单区域并加大重试，撑到云厂商恢复。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0205",
+      "start_ms": 1404280,
+      "end_ms": 1408680,
+      "text": "复盘发现备用区域的配置没有纳入发布流程。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0206",
+      "start_ms": 1408940,
+      "end_ms": 1413780,
+      "text": "后来我们把多区域配置做成同一次发布的一部分。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0207",
+      "start_ms": 1414040,
+      "end_ms": 1418660,
+      "text": "第 36 个问题。需求评审时你会关注什么？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0208",
+      "start_ms": 1418920,
+      "end_ms": 1424200,
+      "text": "我关注三件事：边界条件、失败提示、数据从哪里来。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0209",
+      "start_ms": 1424460,
+      "end_ms": 1428860,
+      "text": "边界条件包括空数据、超大数据、并发操作。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0210",
+      "start_ms": 1429120,
+      "end_ms": 1434840,
+      "text": "失败提示要能让用户知道下一步做什么，不能只提示失败。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0211",
+      "start_ms": 1435100,
+      "end_ms": 1440600,
+      "text": "数据来源不清楚的需求，我会要求产品先补埋点或调研。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0212",
+      "start_ms": 1440860,
+      "end_ms": 1446360,
+      "text": "我也会在评审时给出粗略的工作量，避免需求无限扩大。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0213",
+      "start_ms": 1446620,
+      "end_ms": 1453440,
+      "text": "第 37 个问题。技术选型上，你最近做过什么决定？依据是什么？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0214",
+      "start_ms": 1453700,
+      "end_ms": 1457880,
+      "text": "最近选了一个任务队列，比较了三个方案。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0215",
+      "start_ms": 1458140,
+      "end_ms": 1464080,
+      "text": "评估维度是运维成本、社区活跃度、以及是否支持延迟任务。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0216",
+      "start_ms": 1464340,
+      "end_ms": 1469620,
+      "text": "最后选了团队已经熟悉的那一个，虽然功能不是最全。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0217",
+      "start_ms": 1469880,
+      "end_ms": 1474940,
+      "text": "理由是运维成本比功能更重要，出问题时有人能修。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0218",
+      "start_ms": 1475200,
+      "end_ms": 1479820,
+      "text": "我把评估过程写成了一页文档，方便以后回溯。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0219",
+      "start_ms": 1480080,
+      "end_ms": 1487340,
+      "text": "第 38 个问题。如果这次面试让你给自己打分，你会打多少？为什么？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0220",
+      "start_ms": 1487600,
+      "end_ms": 1492880,
+      "text": "七十分。项目细节和取舍我能讲清楚，数据也记得住。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0221",
+      "start_ms": 1493140,
+      "end_ms": 1499300,
+      "text": "扣分的地方是跨区域设计那块，我没有实战经验，只能给方向。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0222",
+      "start_ms": 1499560,
+      "end_ms": 1504620,
+      "text": "另外我在表达上有点啰嗦，有时候一个点会说太久。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0223",
+      "start_ms": 1504880,
+      "end_ms": 1511040,
+      "text": "如果要做得好，我会提前把每个项目的指标和取舍整理成一页。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0224",
+      "start_ms": 1511300,
+      "end_ms": 1516140,
+      "text": "第 39 个问题。排期上你怎么估？估错过吗？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0225",
+      "start_ms": 1516400,
+      "end_ms": 1520800,
+      "text": "我按模块拆到半天粒度，再乘一点三的缓冲。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0226",
+      "start_ms": 1521060,
+      "end_ms": 1527440,
+      "text": "估错过，有一次把对象存储的重试改造估成三天，实际做了九天。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0227",
+      "start_ms": 1527700,
+      "end_ms": 1532540,
+      "text": "原因是我没算联调和灰度的时间，只算了写代码。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0228",
+      "start_ms": 1532800,
+      "end_ms": 1538520,
+      "text": "后来我在估算模板里强制加上联调、灰度和回滚演练三项。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0229",
+      "start_ms": 1538780,
+      "end_ms": 1541860,
+      "text": "现在偏差大概在正负两天以内。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0230",
+      "start_ms": 1542120,
+      "end_ms": 1546300,
+      "text": "第 40 个问题。你们做过故障演练吗？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0231",
+      "start_ms": 1546560,
+      "end_ms": 1550300,
+      "text": "做过，主要是演练依赖不可用的场景。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0232",
+      "start_ms": 1550560,
+      "end_ms": 1555840,
+      "text": "演练方式是断掉对象存储的网络，看系统能不能降级。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0233",
+      "start_ms": 1556100,
+      "end_ms": 1561820,
+      "text": "第一次演练就发现重试没有上限，请求堆积把线程池打满。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0234",
+      "start_ms": 1562080,
+      "end_ms": 1567800,
+      "text": "修复后第二次演练，系统能降级到只读，并给出明确提示。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0235",
+      "start_ms": 1568060,
+      "end_ms": 1572460,
+      "text": "我们把演练脚本固化下来，每个季度跑一次。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0236",
+      "start_ms": 1572720,
+      "end_ms": 1578660,
+      "text": "第 41 个问题。代码评审你关注什么？会不会卡得很严？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0237",
+      "start_ms": 1578920,
+      "end_ms": 1583980,
+      "text": "我关注正确性、边界和可读性，风格问题交给工具。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0238",
+      "start_ms": 1584240,
+      "end_ms": 1587760,
+      "text": "卡得最严的是错误处理和资源释放。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0239",
+      "start_ms": 1588020,
+      "end_ms": 1594400,
+      "text": "有一次我拦下一个 PR，因为它的重试没有退避，会放大故障。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0240",
+      "start_ms": 1594660,
+      "end_ms": 1598840,
+      "text": "但我也提醒自己不要把个人偏好当成规范。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0241",
+      "start_ms": 1599100,
+      "end_ms": 1604160,
+      "text": "现在团队的评审意见会区分\"必须改\"和\"建议\"。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0242",
+      "start_ms": 1604420,
+      "end_ms": 1610360,
+      "text": "第 42 个问题。文档方面你写过什么？怎么保证不过期？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0243",
+      "start_ms": 1610620,
+      "end_ms": 1614360,
+      "text": "写过架构说明、故障复盘和接口契约。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0244",
+      "start_ms": 1614620,
+      "end_ms": 1619020,
+      "text": "最容易过期的是架构图，改完代码没人改图。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0245",
+      "start_ms": 1619280,
+      "end_ms": 1624780,
+      "text": "我们的做法是把关键图放进代码仓库，改接口时一起改。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0246",
+      "start_ms": 1625040,
+      "end_ms": 1630540,
+      "text": "复盘文档要求三个月后回看一次，确认改进项是否落地。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0247",
+      "start_ms": 1630800,
+      "end_ms": 1633880,
+      "text": "文档不过期靠流程，不靠自觉。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0248",
+      "start_ms": 1634140,
+      "end_ms": 1639640,
+      "text": "第 43 个问题。你平时怎么读源码？最近读了什么？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0249",
+      "start_ms": 1639900,
+      "end_ms": 1644300,
+      "text": "我一般带着问题读，先看入口再看关键路径。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0250",
+      "start_ms": 1644560,
+      "end_ms": 1648740,
+      "text": "最近读的是一个任务队列的消费确认逻辑。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0251",
+      "start_ms": 1649000,
+      "end_ms": 1653400,
+      "text": "我关注它怎么处理重复消费和消费失败重试。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0252",
+      "start_ms": 1653660,
+      "end_ms": 1658720,
+      "text": "读完之后我把它的退避策略搬到我们自己的任务里。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0253",
+      "start_ms": 1658980,
+      "end_ms": 1664700,
+      "text": "我觉得读源码最大的收益是知道边界在哪，而不是背实现。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0254",
+      "start_ms": 1664960,
+      "end_ms": 1671780,
+      "text": "第 44 个问题。讲一个你把 CPU 打满的问题，怎么定位的？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0255",
+      "start_ms": 1672040,
+      "end_ms": 1678200,
+      "text": "有一次合并任务把 CPU 打到 100%，接口全部超时。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0256",
+      "start_ms": 1678460,
+      "end_ms": 1682860,
+      "text": "先看火焰图，发现大量时间在字符串拼接上。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0257",
+      "start_ms": 1683120,
+      "end_ms": 1689280,
+      "text": "根因是合并时把分片内容拼成一个大字符串，再一次性写文件。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0258",
+      "start_ms": 1689540,
+      "end_ms": 1694820,
+      "text": "改成流式写入之后，CPU 降了一半，内存也稳了。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0259",
+      "start_ms": 1695080,
+      "end_ms": 1701020,
+      "text": "这件事之后我们在合并任务上加了内存和 CPU 的限额。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0260",
+      "start_ms": 1701280,
+      "end_ms": 1706340,
+      "text": "第 45 个问题。慢 SQL 你是怎么治理的？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0261",
+      "start_ms": 1706600,
+      "end_ms": 1711000,
+      "text": "先开慢查询日志，按执行次数和总耗时排序。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0262",
+      "start_ms": 1711260,
+      "end_ms": 1715440,
+      "text": "优先处理总耗时高的，而不是单次最慢的。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0263",
+      "start_ms": 1715700,
+      "end_ms": 1721420,
+      "text": "常见问题是缺索引和索引失效，比如对字段做了函数运算。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0264",
+      "start_ms": 1721680,
+      "end_ms": 1727620,
+      "text": "我们加了 SQL 评审，新增查询必须 explain。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0265",
+      "start_ms": 1727880,
+      "end_ms": 1732060,
+      "text": "三个月后慢查询从每天两百条降到二十条。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0266",
+      "start_ms": 1732320,
+      "end_ms": 1737380,
+      "text": "第 46 个问题。连接池怎么配的？依据是什么？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0267",
+      "start_ms": 1737640,
+      "end_ms": 1743800,
+      "text": "连接池不是越大越好，我们按数据库最大连接数和实例数倒推。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0268",
+      "start_ms": 1744060,
+      "end_ms": 1751320,
+      "text": "单实例 40 个连接，八个实例就是 320，数据库上限是 500。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0269",
+      "start_ms": 1751580,
+      "end_ms": 1754440,
+      "text": "留出余量给运维和备份任务。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0270",
+      "start_ms": 1754700,
+      "end_ms": 1759980,
+      "text": "压测时观察等待时间，如果等待明显就说明池子小了。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0271",
+      "start_ms": 1760240,
+      "end_ms": 1766180,
+      "text": "这块我吃过亏，早期配了 100，结果数据库连接被打满。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0272",
+      "start_ms": 1766440,
+      "end_ms": 1771060,
+      "text": "第 47 个问题。限流和降级你们怎么配合？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0273",
+      "start_ms": 1771320,
+      "end_ms": 1775280,
+      "text": "限流放在网关，按用户和接口两个维度。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0274",
+      "start_ms": 1775540,
+      "end_ms": 1780380,
+      "text": "降级放在服务内部，依赖不可用时返回兜底数据。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0275",
+      "start_ms": 1780640,
+      "end_ms": 1787240,
+      "text": "两者要联动，限流触发后降级要跟着打开，否则请求还是打到下游。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0276",
+      "start_ms": 1787500,
+      "end_ms": 1791900,
+      "text": "我们有一次只限流没降级，下游照样被打挂。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0277",
+      "start_ms": 1792160,
+      "end_ms": 1796560,
+      "text": "后来把限流和降级的开关放在同一个配置里。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0278",
+      "start_ms": 1796820,
+      "end_ms": 1802100,
+      "text": "第 48 个问题。数据一致性上，你做过什么取舍？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0279",
+      "start_ms": 1802360,
+      "end_ms": 1806980,
+      "text": "大部分场景选最终一致，只有支付类走强一致。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0280",
+      "start_ms": 1807240,
+      "end_ms": 1810760,
+      "text": "最终一致的代价是要有补偿和对账。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0281",
+      "start_ms": 1811020,
+      "end_ms": 1816080,
+      "text": "我们的对账任务每天跑一次，差异超过阈值就告警。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0282",
+      "start_ms": 1816340,
+      "end_ms": 1821840,
+      "text": "强一致的代价是延迟和可用性，所以只在必要的地方用。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0283",
+      "start_ms": 1822100,
+      "end_ms": 1827380,
+      "text": "这个取舍我会写进设计文档，让后来的人知道为什么。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0284",
+      "start_ms": 1827640,
+      "end_ms": 1832040,
+      "text": "第 49 个问题。你还有什么想问我们的？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0285",
+      "start_ms": 1832300,
+      "end_ms": 1837360,
+      "text": "我想了解这个岗位接下来半年最重要的目标是什么。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0286",
+      "start_ms": 1837620,
+      "end_ms": 1842020,
+      "text": "另外想了解团队现在的技术债主要集中在哪。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0287",
+      "start_ms": 1842280,
+      "end_ms": 1846680,
+      "text": "还有值班和发布节奏，是每天发还是按周发。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "sem-0288",
+      "start_ms": 1846940,
+      "end_ms": 1851340,
+      "text": "这些会直接影响我怎么安排前三个月的工作。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    }
+  ],
+  "questions": [
+    {
+      "index": 1,
+      "topic": "项目定位与上传链路",
+      "start_ms": 0,
+      "end_ms": 157760,
+      "first_segment_id": "sem-0001",
+      "segments": 18
+    },
+    {
+      "index": 2,
+      "topic": "合并事故与离线通道",
+      "start_ms": 158020,
+      "end_ms": 305480,
+      "first_segment_id": "sem-0019",
+      "segments": 19
+    },
+    {
+      "index": 3,
+      "topic": "检索索引与一致性",
+      "start_ms": 305740,
+      "end_ms": 423380,
+      "first_segment_id": "sem-0038",
+      "segments": 16
+    },
+    {
+      "index": 4,
+      "topic": "团队推动与源码阅读",
+      "start_ms": 423640,
+      "end_ms": 534860,
+      "first_segment_id": "sem-0054",
+      "segments": 15
+    },
+    {
+      "index": 5,
+      "topic": "并发上传与跨区域同步",
+      "start_ms": 535120,
+      "end_ms": 654740,
+      "first_segment_id": "sem-0069",
+      "segments": 16
+    },
+    {
+      "index": 6,
+      "topic": "冲突方案与缓存长尾",
+      "start_ms": 655000,
+      "end_ms": 782840,
+      "first_segment_id": "sem-0085",
+      "segments": 18
+    },
+    {
+      "index": 7,
+      "topic": "回填、灰度与测试",
+      "start_ms": 783100,
+      "end_ms": 902800,
+      "first_segment_id": "sem-0103",
+      "segments": 18
+    },
+    {
+      "index": 8,
+      "topic": "告警、成本与安全",
+      "start_ms": 903060,
+      "end_ms": 1026100,
+      "first_segment_id": "sem-0121",
+      "segments": 19
+    },
+    {
+      "index": 9,
+      "topic": "带人、跨团队与失误",
+      "start_ms": 1026360,
+      "end_ms": 1128900,
+      "first_segment_id": "sem-0140",
+      "segments": 18
+    },
+    {
+      "index": 10,
+      "topic": "压测与缓存击穿",
+      "start_ms": 1129160,
+      "end_ms": 1207740,
+      "first_segment_id": "sem-0158",
+      "segments": 13
+    },
+    {
+      "index": 11,
+      "topic": "深翻页与重复消费",
+      "start_ms": 1208000,
+      "end_ms": 1271580,
+      "first_segment_id": "sem-0171",
+      "segments": 12
+    },
+    {
+      "index": 12,
+      "topic": "幂等与服务拆分",
+      "start_ms": 1271840,
+      "end_ms": 1346420,
+      "first_segment_id": "sem-0183",
+      "segments": 12
+    },
+    {
+      "index": 13,
+      "topic": "迁移与值班",
+      "start_ms": 1346680,
+      "end_ms": 1413780,
+      "first_segment_id": "sem-0195",
+      "segments": 12
+    },
+    {
+      "index": 14,
+      "topic": "需求评审与技术选型",
+      "start_ms": 1414040,
+      "end_ms": 1479820,
+      "first_segment_id": "sem-0207",
+      "segments": 12
+    },
+    {
+      "index": 15,
+      "topic": "自评与排期",
+      "start_ms": 1480080,
+      "end_ms": 1541860,
+      "first_segment_id": "sem-0219",
+      "segments": 11
+    },
+    {
+      "index": 16,
+      "topic": "演练与代码评审",
+      "start_ms": 1542120,
+      "end_ms": 1604160,
+      "first_segment_id": "sem-0230",
+      "segments": 12
+    },
+    {
+      "index": 17,
+      "topic": "文档与读源码",
+      "start_ms": 1604420,
+      "end_ms": 1664700,
+      "first_segment_id": "sem-0242",
+      "segments": 12
+    },
+    {
+      "index": 18,
+      "topic": "CPU 打满与慢 SQL",
+      "start_ms": 1664960,
+      "end_ms": 1732060,
+      "first_segment_id": "sem-0254",
+      "segments": 12
+    },
+    {
+      "index": 19,
+      "topic": "连接池与限流降级",
+      "start_ms": 1732320,
+      "end_ms": 1796560,
+      "first_segment_id": "sem-0266",
+      "segments": 12
+    },
+    {
+      "index": 20,
+      "topic": "一致性与反问",
+      "start_ms": 1796820,
+      "end_ms": 1851340,
+      "first_segment_id": "sem-0278",
+      "segments": 11
+    }
+  ],
+  "does_not_prove": [
+    "不代表真实语音识别效果",
+    "对话为项目自编，不是真实面试",
+    "不证明模型质量或产品可用",
+    "不证明追问强度、打断与噪声下的表现"
+  ]
+}

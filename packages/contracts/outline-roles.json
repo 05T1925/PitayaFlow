@@ -1,0 +1,5 @@
+{
+  "note": "PF-MR2-06（主审裁定 2026-11-19；依据 D28 局部身份不明时标待确认、D69 用户确认“我／面试官／未知”）：题目边界每个位置接受哪些转写角色。“我”永远不能当问题，“面试官”永远不能当回答；待确认句段只有用户手动归入才进组（proposeOutline 不替用户猜）。Java ReviewDraftContract.outlineRoles()（reviseOutline、normalizeRefs）与 JS apps/web/src/lib/outline-proposal.js 读同一份。",
+  "question": ["INTERVIEWER", "UNKNOWN"],
+  "answer": ["ME", "UNKNOWN"]
+}

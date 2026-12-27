@@ -1,27 +1,3100 @@
 {
-  "source": {"source_id":"source-a","source_revision":3,"outline_revision":0,"segments":[
-    {"id":"seg-q1","start_ms":100,"end_ms":300,"text":"Question one?","role":"INTERVIEWER"},
-    {"id":"seg-a1","start_ms":310,"end_ms":600,"text":"Answer one.","role":"ME"},
-    {"id":"seg-q2","start_ms":700,"end_ms":900,"text":"Question two?","role":"INTERVIEWER"},
-    {"id":"seg-a2","start_ms":910,"end_ms":1200,"text":"Answer two.","role":"ME"}
-  ]},
+  "source": {
+    "source_id": "source-a",
+    "source_revision": 3,
+    "outline_revision": 0,
+    "segments": [
+      {
+        "id": "seg-q1",
+        "start_ms": 100,
+        "end_ms": 300,
+        "text": "Question one?",
+        "role": "INTERVIEWER"
+      },
+      {
+        "id": "seg-a1",
+        "start_ms": 310,
+        "end_ms": 600,
+        "text": "Answer one.",
+        "role": "ME"
+      },
+      {
+        "id": "seg-q2",
+        "start_ms": 700,
+        "end_ms": 900,
+        "text": "Question two?",
+        "role": "INTERVIEWER"
+      },
+      {
+        "id": "seg-a2",
+        "start_ms": 910,
+        "end_ms": 1200,
+        "text": "Answer two.",
+        "role": "ME"
+      }
+    ]
+  },
   "cases": [
-    {"name":"complete","structurally_valid":true,"publish_valid":true,"draft":{"source_id":"source-a","source_revision":3,"outline_revision":0,"questions":[
-      {"id":"q-1","question_refs":[{"segment_id":"seg-q1","start_ms":100,"end_ms":300,"text":"Question one?"}],"answer_refs":[{"segment_id":"seg-a1","start_ms":310,"end_ms":600,"text":"Answer one."}],"status":"reviewed","covered_points":["Recorded answer"],"gaps":[],"advice":"Verify details.","reason":"Knowledge not checked"},
-      {"id":"q-2","question_refs":[{"segment_id":"seg-q2","start_ms":700,"end_ms":900,"text":"Question two?"}],"answer_refs":[{"segment_id":"seg-a2","start_ms":910,"end_ms":1200,"text":"Answer two."}],"status":"reviewed","covered_points":["Recorded answer"],"gaps":[],"advice":"Verify details.","reason":"Knowledge not checked"}
-    ],"unassigned_refs":[]}},
-    {"name":"missing_answer","structurally_valid":true,"publish_valid":false,"draft":{"source_id":"source-a","source_revision":3,"outline_revision":0,"questions":[
-      {"id":"q-1","question_refs":[{"segment_id":"seg-q1","start_ms":100,"end_ms":300,"text":"Question one?"}],"answer_refs":[{"segment_id":"seg-a1","start_ms":310,"end_ms":600,"text":"Answer one."}],"status":"reviewed","covered_points":[],"gaps":[],"advice":"Verify.","reason":"Check"},
-      {"id":"q-2","question_refs":[{"segment_id":"seg-q2","start_ms":700,"end_ms":900,"text":"Question two?"}],"answer_refs":[],"status":"insufficient_evidence","covered_points":[],"gaps":[],"advice":"Verify.","reason":"No answer"}
-    ],"unassigned_refs":[]}},
-    {"name":"forged_text","structurally_valid":true,"publish_valid":false,"draft":{"source_id":"source-a","source_revision":3,"outline_revision":0,"questions":[
-      {"id":"q-1","question_refs":[{"segment_id":"seg-q1","start_ms":100,"end_ms":300,"text":"Question one?"}],"answer_refs":[{"segment_id":"seg-a1","start_ms":310,"end_ms":600,"text":"Invented experience."}],"status":"reviewed","covered_points":[],"gaps":[],"advice":"Verify.","reason":"Check"},
-      {"id":"q-2","question_refs":[{"segment_id":"seg-q2","start_ms":700,"end_ms":900,"text":"Question two?"}],"answer_refs":[{"segment_id":"seg-a2","start_ms":910,"end_ms":1200,"text":"Answer two."}],"status":"reviewed","covered_points":[],"gaps":[],"advice":"Verify.","reason":"Check"}
-    ],"unassigned_refs":[]}},
-    {"name":"self_parent","structurally_valid":true,"publish_valid":false,"draft":{"source_id":"source-a","source_revision":3,"outline_revision":0,"questions":[
-      {"id":"q-1","parent_id":"q-1","question_refs":[{"segment_id":"seg-q1","start_ms":100,"end_ms":300,"text":"Question one?"}],"answer_refs":[{"segment_id":"seg-a1","start_ms":310,"end_ms":600,"text":"Answer one."}],"status":"reviewed","covered_points":[],"gaps":[],"advice":"Verify.","reason":"Check"},
-      {"id":"q-2","question_refs":[{"segment_id":"seg-q2","start_ms":700,"end_ms":900,"text":"Question two?"}],"answer_refs":[{"segment_id":"seg-a2","start_ms":910,"end_ms":1200,"text":"Answer two."}],"status":"reviewed","covered_points":[],"gaps":[],"advice":"Verify.","reason":"Check"}
-    ],"unassigned_refs":[]}},
-    {"name":"malformed","structurally_valid":false,"publish_valid":false,"draft":{"source_id":"source-a","source_revision":3,"questions":[],"unassigned_refs":[]}}
+    {
+      "name": "complete",
+      "structurally_valid": true,
+      "publish_valid": true,
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 1,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a1"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer one."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          },
+          {
+            "id": "q-2",
+            "question_refs": [
+              {
+                "segment_id": "seg-q2"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a2"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer two."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "expect": {
+        "refs_dropped": 0,
+        "points_dropped": 0,
+        "derived_statuses": [
+          "too_brief",
+          "too_brief"
+        ]
+      },
+      "groups": [
+        {
+          "id": "g-1",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": [
+            "seg-a1"
+          ]
+        },
+        {
+          "id": "g-2",
+          "question_ids": [
+            "seg-q2"
+          ],
+          "answer_ids": [
+            "seg-a2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "missing_answer",
+      "structurally_valid": true,
+      "publish_valid": true,
+      "note": "A content gap (one unreferenced segment) no longer voids the report; it is counted.",
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 1,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a1"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer one."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          },
+          {
+            "id": "q-2",
+            "question_refs": [
+              {
+                "segment_id": "seg-q2"
+              }
+            ],
+            "answer_refs": [],
+            "covered_points": [],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "expect": {
+        "refs_dropped": 0,
+        "points_dropped": 0,
+        "uncovered_segments": 1,
+        "derived_statuses": [
+          "too_brief",
+          "too_brief"
+        ]
+      },
+      "groups": [
+        {
+          "id": "g-1",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": [
+            "seg-a1"
+          ]
+        },
+        {
+          "id": "g-2",
+          "question_ids": [
+            "seg-q2"
+          ],
+          "answer_ids": [
+            "seg-a2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "forged_text",
+      "structurally_valid": true,
+      "publish_valid": true,
+      "note": "Model-supplied text is ignored; the server backfills the transcript row, so the grounded point matches the real answer.",
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 1,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1",
+                "text": "forged question"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a1",
+                "text": "Invented experience."
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer one."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          },
+          {
+            "id": "q-2",
+            "question_refs": [
+              {
+                "segment_id": "seg-q2"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a2"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer two."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "expect": {
+        "refs_dropped": 0,
+        "points_dropped": 0,
+        "backfilled_text": {
+          "seg-a1": "Answer one."
+        },
+        "derived_statuses": [
+          "too_brief",
+          "too_brief"
+        ]
+      },
+      "groups": [
+        {
+          "id": "g-1",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": [
+            "seg-a1"
+          ]
+        },
+        {
+          "id": "g-2",
+          "question_ids": [
+            "seg-q2"
+          ],
+          "answer_ids": [
+            "seg-a2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "partial_bad_ref",
+      "structurally_valid": true,
+      "publish_valid": true,
+      "note": "One bad reference is dropped; the question is judged on the remaining ones.",
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 1,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a1"
+              },
+              {
+                "segment_id": "seg-missing"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer one."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          },
+          {
+            "id": "q-2",
+            "question_refs": [
+              {
+                "segment_id": "seg-q2"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a2"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer two."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "expect": {
+        "refs_dropped": 1,
+        "points_dropped": 0,
+        "derived_statuses": [
+          "too_brief",
+          "too_brief"
+        ]
+      },
+      "groups": [
+        {
+          "id": "g-1",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": [
+            "seg-a1"
+          ]
+        },
+        {
+          "id": "g-2",
+          "question_ids": [
+            "seg-q2"
+          ],
+          "answer_ids": [
+            "seg-a2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unserved_ref",
+      "structurally_valid": true,
+      "publish_valid": true,
+      "served": [
+        "seg-q1",
+        "seg-a1",
+        "seg-q2"
+      ],
+      "note": "seg-a2 exists but this attempt never received it; both citations are rejected and both questions downgraded.",
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 1,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a2"
+              }
+            ],
+            "covered_points": [],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          },
+          {
+            "id": "q-2",
+            "question_refs": [
+              {
+                "segment_id": "seg-q2"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a2"
+              }
+            ],
+            "covered_points": [],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "expect": {
+        "refs_dropped": 2,
+        "points_dropped": 0,
+        "derived_statuses": [
+          "too_brief",
+          "too_brief"
+        ]
+      },
+      "groups": [
+        {
+          "id": "g-1",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": [
+            "seg-a1"
+          ]
+        },
+        {
+          "id": "g-2",
+          "question_ids": [
+            "seg-q2"
+          ],
+          "answer_ids": [
+            "seg-a2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unknown_segment",
+      "structurally_valid": true,
+      "publish_valid": true,
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 1,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-absent"
+              }
+            ],
+            "covered_points": [],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          },
+          {
+            "id": "q-2",
+            "question_refs": [
+              {
+                "segment_id": "seg-q2"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a2"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer two."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "expect": {
+        "refs_dropped": 1,
+        "points_dropped": 0,
+        "derived_statuses": [
+          "too_brief",
+          "too_brief"
+        ]
+      },
+      "groups": [
+        {
+          "id": "g-1",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": [
+            "seg-a1"
+          ]
+        },
+        {
+          "id": "g-2",
+          "question_ids": [
+            "seg-q2"
+          ],
+          "answer_ids": [
+            "seg-a2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "group_mismatch",
+      "structurally_valid": true,
+      "publish_valid": true,
+      "groups": [
+        {
+          "id": "g-1",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": [
+            "seg-a1"
+          ]
+        },
+        {
+          "id": "g-2",
+          "question_ids": [
+            "seg-q2"
+          ],
+          "answer_ids": [
+            "seg-a2"
+          ]
+        }
+      ],
+      "note": "The second answer belongs to group 2, so it cannot be cited by group 1.",
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 0,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a2"
+              }
+            ],
+            "covered_points": [],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          },
+          {
+            "id": "q-2",
+            "question_refs": [
+              {
+                "segment_id": "seg-q2"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a2"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer two."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "expect": {
+        "refs_dropped": 1,
+        "points_dropped": 0,
+        "derived_statuses": [
+          "too_brief",
+          "too_brief"
+        ]
+      }
+    },
+    {
+      "name": "question_count_mismatch",
+      "structurally_valid": true,
+      "publish_valid": false,
+      "groups": [
+        {
+          "id": "g-1",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": [
+            "seg-a1"
+          ]
+        },
+        {
+          "id": "g-2",
+          "question_ids": [
+            "seg-q2"
+          ],
+          "answer_ids": [
+            "seg-a2"
+          ]
+        }
+      ],
+      "reason": "QUESTION_COUNT_MISMATCH",
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 0,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a1"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer one."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          }
+        ],
+        "unassigned_refs": []
+      }
+    },
+    {
+      "name": "self_parent",
+      "structurally_valid": true,
+      "publish_valid": false,
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 1,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a1"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer one."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check",
+            "parent_id": "q-1"
+          },
+          {
+            "id": "q-2",
+            "question_refs": [
+              {
+                "segment_id": "seg-q2"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a2"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer two."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "groups": [
+        {
+          "id": "g-1",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": [
+            "seg-a1"
+          ]
+        },
+        {
+          "id": "g-2",
+          "question_ids": [
+            "seg-q2"
+          ],
+          "answer_ids": [
+            "seg-a2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "malformed",
+      "structurally_valid": false,
+      "publish_valid": false,
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "questions": [],
+        "unassigned_refs": []
+      }
+    },
+    {
+      "name": "model_status_rejected",
+      "structurally_valid": false,
+      "publish_valid": false,
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 1,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a1"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer one."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check",
+            "status": "answered"
+          },
+          {
+            "id": "q-2",
+            "question_refs": [
+              {
+                "segment_id": "seg-q2"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a2"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer two."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "note": "PF-STATUS-01 A: the model does not send status; a draft that carries one is rejected.",
+      "groups": [
+        {
+          "id": "g-1",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": [
+            "seg-a1"
+          ]
+        },
+        {
+          "id": "g-2",
+          "question_ids": [
+            "seg-q2"
+          ],
+          "answer_ids": [
+            "seg-a2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "empty_questions",
+      "structurally_valid": false,
+      "publish_valid": false,
+      "reason": "EMPTY_QUESTIONS",
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 0,
+        "questions": [],
+        "unassigned_refs": []
+      }
+    },
+    {
+      "name": "ungrounded_point",
+      "structurally_valid": true,
+      "publish_valid": true,
+      "note": "No materials selected and the point is not a quote: it is dropped and the question loses reviewed.",
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 1,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a1"
+              }
+            ],
+            "covered_points": [
+              "Recorded answer"
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          },
+          {
+            "id": "q-2",
+            "question_refs": [
+              {
+                "segment_id": "seg-q2"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a2"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer two."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "expect": {
+        "refs_dropped": 0,
+        "points_dropped": 1,
+        "derived_statuses": [
+          "too_brief",
+          "too_brief"
+        ]
+      },
+      "groups": [
+        {
+          "id": "g-1",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": [
+            "seg-a1"
+          ]
+        },
+        {
+          "id": "g-2",
+          "question_ids": [
+            "seg-q2"
+          ],
+          "answer_ids": [
+            "seg-a2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "grounded_punctuation",
+      "structurally_valid": true,
+      "publish_valid": true,
+      "note": "Whitespace and punctuation are ignored on both sides of the quote check.",
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 1,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a1"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer, one!"
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          },
+          {
+            "id": "q-2",
+            "question_refs": [
+              {
+                "segment_id": "seg-q2"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a2"
+              }
+            ],
+            "covered_points": [
+              "原回答提及: Answer two"
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "expect": {
+        "refs_dropped": 0,
+        "points_dropped": 0,
+        "derived_statuses": [
+          "too_brief",
+          "too_brief"
+        ]
+      },
+      "groups": [
+        {
+          "id": "g-1",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": [
+            "seg-a1"
+          ]
+        },
+        {
+          "id": "g-2",
+          "question_ids": [
+            "seg-q2"
+          ],
+          "answer_ids": [
+            "seg-a2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "served_set_lost",
+      "structurally_valid": true,
+      "publish_valid": false,
+      "served": [],
+      "reason": "SERVED_SET_LOST",
+      "note": "An empty served set with citations must fail, not publish an empty report.",
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 1,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a1"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer one."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "groups": [
+        {
+          "id": "g-1",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": [
+            "seg-a1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "empty_advice_allowed",
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 1,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a1"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer one."
+            ],
+            "gaps": [],
+            "advice": "",
+            "reason": "Check"
+          },
+          {
+            "id": "q-2",
+            "question_refs": [
+              {
+                "segment_id": "seg-q2"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a2"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer two."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "groups": [
+        {
+          "id": "g-1",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": [
+            "seg-a1"
+          ]
+        },
+        {
+          "id": "g-2",
+          "question_ids": [
+            "seg-q2"
+          ],
+          "answer_ids": [
+            "seg-a2"
+          ]
+        }
+      ],
+      "structurally_valid": true,
+      "publish_valid": true,
+      "cross_check": true,
+      "expect": {
+        "refs_dropped": 0,
+        "points_dropped": 0,
+        "derived_statuses": [
+          "too_brief",
+          "too_brief"
+        ]
+      }
+    },
+    {
+      "name": "empty_reason_allowed",
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 1,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a1"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer one."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": ""
+          },
+          {
+            "id": "q-2",
+            "question_refs": [
+              {
+                "segment_id": "seg-q2"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a2"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer two."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "groups": [
+        {
+          "id": "g-1",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": [
+            "seg-a1"
+          ]
+        },
+        {
+          "id": "g-2",
+          "question_ids": [
+            "seg-q2"
+          ],
+          "answer_ids": [
+            "seg-a2"
+          ]
+        }
+      ],
+      "structurally_valid": true,
+      "publish_valid": true,
+      "cross_check": true,
+      "expect": {
+        "refs_dropped": 0,
+        "points_dropped": 0,
+        "derived_statuses": [
+          "too_brief",
+          "too_brief"
+        ]
+      }
+    },
+    {
+      "name": "advice_too_long",
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 1,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a1"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer one."
+            ],
+            "gaps": [],
+            "advice": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "reason": "Check"
+          },
+          {
+            "id": "q-2",
+            "question_refs": [
+              {
+                "segment_id": "seg-q2"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a2"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer two."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check"
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "groups": [
+        {
+          "id": "g-1",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": [
+            "seg-a1"
+          ]
+        },
+        {
+          "id": "g-2",
+          "question_ids": [
+            "seg-q2"
+          ],
+          "answer_ids": [
+            "seg-a2"
+          ]
+        }
+      ],
+      "structurally_valid": false,
+      "publish_valid": false,
+      "cross_check": true,
+      "reason": "review draft question text invalid"
+    },
+    {
+      "name": "blank_covered_point_rejected",
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 1,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a1"
+              }
+            ],
+            "covered_points": [
+              " "
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check",
+            "material_background": [],
+            "revised_answer": "练习稿",
+            "practice_card": {
+              "goal": "表达清楚",
+              "evidence_gap": "缺量化",
+              "next_step": "练一遍",
+              "to_verify": [
+                "事实"
+              ],
+              "follow_up": "怎么验证",
+              "reference_answer": "参考表达",
+              "practice_kind": "evidence",
+              "not_repeat_of": "seg-q1",
+              "practice_targets": [],
+              "follow_up_deeper": "若第一条追问无法回答，先核查哪项证据？"
+            }
+          },
+          {
+            "id": "q-2",
+            "question_refs": [
+              {
+                "segment_id": "seg-q2"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a2"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer two."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check",
+            "material_background": [],
+            "revised_answer": "练习稿",
+            "practice_card": {
+              "goal": "表达清楚",
+              "evidence_gap": "缺量化",
+              "next_step": "练一遍",
+              "to_verify": [
+                "事实"
+              ],
+              "follow_up": "怎么验证",
+              "reference_answer": "参考表达",
+              "practice_kind": "evidence",
+              "not_repeat_of": "seg-q2",
+              "practice_targets": [],
+              "follow_up_deeper": "若第一条追问无法回答，先核查哪项证据？"
+            }
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "groups": [
+        {
+          "id": "g-1",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": [
+            "seg-a1"
+          ]
+        },
+        {
+          "id": "g-2",
+          "question_ids": [
+            "seg-q2"
+          ],
+          "answer_ids": [
+            "seg-a2"
+          ]
+        }
+      ],
+      "structurally_valid": false,
+      "publish_valid": false,
+      "cross_check": true,
+      "reason": "review draft question lists invalid"
+    },
+    {
+      "name": "long_revised_answer_rejected",
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 1,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a1"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer one."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check",
+            "material_background": [],
+            "revised_answer": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "practice_card": {
+              "goal": "表达清楚",
+              "evidence_gap": "缺量化",
+              "next_step": "练一遍",
+              "to_verify": [
+                "事实"
+              ],
+              "follow_up": "怎么验证",
+              "reference_answer": "参考表达",
+              "practice_kind": "evidence",
+              "not_repeat_of": "seg-q1",
+              "practice_targets": [],
+              "follow_up_deeper": "若第一条追问无法回答，先核查哪项证据？"
+            }
+          },
+          {
+            "id": "q-2",
+            "question_refs": [
+              {
+                "segment_id": "seg-q2"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a2"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer two."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check",
+            "material_background": [],
+            "revised_answer": "练习稿",
+            "practice_card": {
+              "goal": "表达清楚",
+              "evidence_gap": "缺量化",
+              "next_step": "练一遍",
+              "to_verify": [
+                "事实"
+              ],
+              "follow_up": "怎么验证",
+              "reference_answer": "参考表达",
+              "practice_kind": "evidence",
+              "not_repeat_of": "seg-q2",
+              "practice_targets": [],
+              "follow_up_deeper": "若第一条追问无法回答，先核查哪项证据？"
+            }
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "groups": [
+        {
+          "id": "g-1",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": [
+            "seg-a1"
+          ]
+        },
+        {
+          "id": "g-2",
+          "question_ids": [
+            "seg-q2"
+          ],
+          "answer_ids": [
+            "seg-a2"
+          ]
+        }
+      ],
+      "structurally_valid": false,
+      "publish_valid": false,
+      "cross_check": true,
+      "reason": "review draft revised answer invalid"
+    },
+    {
+      "name": "blank_to_verify_rejected",
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 1,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a1"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer one."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check",
+            "material_background": [],
+            "revised_answer": "练习稿",
+            "practice_card": {
+              "goal": "表达清楚",
+              "evidence_gap": "缺量化",
+              "next_step": "练一遍",
+              "to_verify": [
+                ""
+              ],
+              "follow_up": "怎么验证",
+              "reference_answer": "参考表达",
+              "practice_kind": "evidence",
+              "not_repeat_of": "seg-q1",
+              "practice_targets": [],
+              "follow_up_deeper": "若第一条追问无法回答，先核查哪项证据？"
+            }
+          },
+          {
+            "id": "q-2",
+            "question_refs": [
+              {
+                "segment_id": "seg-q2"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a2"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer two."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check",
+            "material_background": [],
+            "revised_answer": "练习稿",
+            "practice_card": {
+              "goal": "表达清楚",
+              "evidence_gap": "缺量化",
+              "next_step": "练一遍",
+              "to_verify": [
+                "事实"
+              ],
+              "follow_up": "怎么验证",
+              "reference_answer": "参考表达",
+              "practice_kind": "evidence",
+              "not_repeat_of": "seg-q2",
+              "practice_targets": [],
+              "follow_up_deeper": "若第一条追问无法回答，先核查哪项证据？"
+            }
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "groups": [
+        {
+          "id": "g-1",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": [
+            "seg-a1"
+          ]
+        },
+        {
+          "id": "g-2",
+          "question_ids": [
+            "seg-q2"
+          ],
+          "answer_ids": [
+            "seg-a2"
+          ]
+        }
+      ],
+      "structurally_valid": false,
+      "publish_valid": false,
+      "cross_check": true,
+      "reason": "review draft practice structure invalid"
+    },
+    {
+      "name": "empty_lists_and_revised_answer_allowed",
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 1,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a1"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer one."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check",
+            "material_background": [],
+            "revised_answer": "",
+            "practice_card": {
+              "goal": "表达清楚",
+              "evidence_gap": "缺量化",
+              "next_step": "练一遍",
+              "to_verify": [
+                "事实"
+              ],
+              "follow_up": "怎么验证",
+              "reference_answer": "参考表达",
+              "practice_kind": "evidence",
+              "not_repeat_of": "seg-q1",
+              "practice_targets": [],
+              "follow_up_deeper": "若第一条追问无法回答，先核查哪项证据？"
+            }
+          },
+          {
+            "id": "q-2",
+            "question_refs": [
+              {
+                "segment_id": "seg-q2"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a2"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer two."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check",
+            "material_background": [],
+            "revised_answer": "练习稿",
+            "practice_card": {
+              "goal": "表达清楚",
+              "evidence_gap": "缺量化",
+              "next_step": "练一遍",
+              "to_verify": [
+                "事实"
+              ],
+              "follow_up": "怎么验证",
+              "reference_answer": "参考表达",
+              "practice_kind": "evidence",
+              "not_repeat_of": "seg-q2",
+              "practice_targets": [],
+              "follow_up_deeper": "若第一条追问无法回答，先核查哪项证据？"
+            }
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "groups": [
+        {
+          "id": "g-1",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": [
+            "seg-a1"
+          ]
+        },
+        {
+          "id": "g-2",
+          "question_ids": [
+            "seg-q2"
+          ],
+          "answer_ids": [
+            "seg-a2"
+          ]
+        }
+      ],
+      "structurally_valid": true,
+      "publish_valid": true,
+      "cross_check": true,
+      "expect": {
+        "refs_dropped": 0,
+        "points_dropped": 0,
+        "derived_statuses": [
+          "too_brief",
+          "too_brief"
+        ]
+      }
+    },
+    {
+      "name": "card_without_material_and_revised",
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 1,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a1"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer one."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check",
+            "practice_card": {
+              "goal": "表达清楚",
+              "evidence_gap": "缺量化",
+              "next_step": "练一遍",
+              "to_verify": [
+                "事实"
+              ],
+              "follow_up": "怎么验证",
+              "reference_answer": "参考表达",
+              "practice_kind": "evidence",
+              "not_repeat_of": "seg-q1",
+              "practice_targets": [],
+              "follow_up_deeper": "若第一条追问无法回答，先核查哪项证据？"
+            }
+          },
+          {
+            "id": "q-2",
+            "question_refs": [
+              {
+                "segment_id": "seg-q2"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a2"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer two."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check",
+            "material_background": [],
+            "revised_answer": "练习稿",
+            "practice_card": {
+              "goal": "表达清楚",
+              "evidence_gap": "缺量化",
+              "next_step": "练一遍",
+              "to_verify": [
+                "事实"
+              ],
+              "follow_up": "怎么验证",
+              "reference_answer": "参考表达",
+              "practice_kind": "evidence",
+              "not_repeat_of": "seg-q2",
+              "practice_targets": [],
+              "follow_up_deeper": "若第一条追问无法回答，先核查哪项证据？"
+            }
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "groups": [
+        {
+          "id": "g-1",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": [
+            "seg-a1"
+          ]
+        },
+        {
+          "id": "g-2",
+          "question_ids": [
+            "seg-q2"
+          ],
+          "answer_ids": [
+            "seg-a2"
+          ]
+        }
+      ],
+      "structurally_valid": true,
+      "publish_valid": true,
+      "cross_check": true,
+      "expect": {
+        "refs_dropped": 0,
+        "points_dropped": 0,
+        "derived_statuses": [
+          "too_brief",
+          "too_brief"
+        ]
+      }
+    },
+    {
+      "name": "card_with_invalid_material_ref",
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 1,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a1"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer one."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check",
+            "practice_card": {
+              "goal": "表达清楚",
+              "evidence_gap": "缺量化",
+              "next_step": "练一遍",
+              "to_verify": [
+                "事实"
+              ],
+              "follow_up": "怎么验证",
+              "reference_answer": "参考表达",
+              "practice_kind": "evidence",
+              "not_repeat_of": "seg-q1",
+              "practice_targets": [],
+              "follow_up_deeper": "若第一条追问无法回答，先核查哪项证据？"
+            },
+            "material_background": [
+              {
+                "material_id": "unknown",
+                "revision": 1,
+                "quote": "unsupported"
+              }
+            ]
+          },
+          {
+            "id": "q-2",
+            "question_refs": [
+              {
+                "segment_id": "seg-q2"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a2"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer two."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check",
+            "material_background": [],
+            "revised_answer": "练习稿",
+            "practice_card": {
+              "goal": "表达清楚",
+              "evidence_gap": "缺量化",
+              "next_step": "练一遍",
+              "to_verify": [
+                "事实"
+              ],
+              "follow_up": "怎么验证",
+              "reference_answer": "参考表达",
+              "practice_kind": "evidence",
+              "not_repeat_of": "seg-q2",
+              "practice_targets": [],
+              "follow_up_deeper": "若第一条追问无法回答，先核查哪项证据？"
+            }
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "groups": [
+        {
+          "id": "g-1",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": [
+            "seg-a1"
+          ]
+        },
+        {
+          "id": "g-2",
+          "question_ids": [
+            "seg-q2"
+          ],
+          "answer_ids": [
+            "seg-a2"
+          ]
+        }
+      ],
+      "structurally_valid": false,
+      "publish_valid": false,
+      "cross_check": true,
+      "reason": "review draft material citation invalid"
+    },
+    {
+      "name": "practice_card_to_verify_single_string",
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 1,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a1"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer one."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check",
+            "material_background": [],
+            "revised_answer": "",
+            "practice_card": {
+              "goal": "表达清楚",
+              "evidence_gap": "缺量化",
+              "next_step": "练一遍",
+              "to_verify": "单个待核查事实",
+              "follow_up": "怎么验证",
+              "reference_answer": "参考表达",
+              "practice_kind": "evidence",
+              "not_repeat_of": "seg-q1",
+              "practice_targets": [],
+              "follow_up_deeper": "若第一条追问无法回答，先核查哪项证据？"
+            }
+          },
+          {
+            "id": "q-2",
+            "question_refs": [
+              {
+                "segment_id": "seg-q2"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a2"
+              }
+            ],
+            "covered_points": [
+              "原回答提及：Answer two."
+            ],
+            "gaps": [],
+            "advice": "Verify.",
+            "reason": "Check",
+            "material_background": [],
+            "revised_answer": "练习稿",
+            "practice_card": {
+              "goal": "表达清楚",
+              "evidence_gap": "缺量化",
+              "next_step": "练一遍",
+              "to_verify": [
+                "事实"
+              ],
+              "follow_up": "怎么验证",
+              "reference_answer": "参考表达",
+              "practice_kind": "evidence",
+              "not_repeat_of": "seg-q2",
+              "practice_targets": [],
+              "follow_up_deeper": "若第一条追问无法回答，先核查哪项证据？"
+            }
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "groups": [
+        {
+          "id": "g-1",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": [
+            "seg-a1"
+          ]
+        },
+        {
+          "id": "g-2",
+          "question_ids": [
+            "seg-q2"
+          ],
+          "answer_ids": [
+            "seg-a2"
+          ]
+        }
+      ],
+      "structurally_valid": false,
+      "publish_valid": false,
+      "cross_check": true,
+      "expect": {
+        "refs_dropped": 0,
+        "points_dropped": 0,
+        "derived_statuses": [
+          "too_brief",
+          "too_brief"
+        ]
+      },
+      "reason": "review draft practice structure invalid"
+    },
+    {
+      "name": "no_answer_practice_card_downgraded",
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 1,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1"
+              }
+            ],
+            "answer_refs": [],
+            "covered_points": [],
+            "gaps": [
+              "需要补充验证的证据"
+            ],
+            "advice": "Verify.",
+            "reason": "Check",
+            "material_background": [],
+            "revised_answer": "",
+            "practice_card": {
+              "goal": "表达清楚",
+              "evidence_gap": "缺量化",
+              "next_step": "练一遍",
+              "to_verify": [
+                "事实"
+              ],
+              "follow_up": "怎么验证",
+              "reference_answer": "参考表达",
+              "practice_kind": "evidence",
+              "not_repeat_of": "seg-q1",
+              "practice_targets": [
+                0
+              ],
+              "follow_up_deeper": "若第一条追问无法回答，先核查哪项证据？"
+            }
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "groups": [
+        {
+          "id": "g-no-answer",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": []
+        }
+      ],
+      "structurally_valid": true,
+      "publish_valid": true,
+      "cross_check": true,
+      "expect": {
+        "refs_dropped": 0,
+        "points_dropped": 0,
+        "derived_statuses": [
+          "no_answer"
+        ],
+        "practice_available": [
+          false
+        ]
+      },
+      "source_segments": [
+        {
+          "id": "seg-q1",
+          "start_ms": 100,
+          "end_ms": 300,
+          "text": "Question one?",
+          "role": "INTERVIEWER"
+        }
+      ]
+    },
+    {
+      "name": "answered_practice_card_remains_available",
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 1,
+        "questions": [
+          {
+            "id": "q-1",
+            "question_refs": [
+              {
+                "segment_id": "seg-q1"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-a1"
+              }
+            ],
+            "covered_points": [],
+            "gaps": [
+              "需要补充验证的证据"
+            ],
+            "advice": "Verify.",
+            "reason": "Check",
+            "material_background": [],
+            "revised_answer": "",
+            "practice_card": {
+              "goal": "表达清楚",
+              "evidence_gap": "缺量化",
+              "next_step": "练一遍",
+              "to_verify": [
+                "事实"
+              ],
+              "follow_up": "怎么验证",
+              "reference_answer": "参考表达",
+              "practice_kind": "evidence",
+              "not_repeat_of": "seg-q1",
+              "practice_targets": [
+                0
+              ],
+              "follow_up_deeper": "若第一条追问无法回答，先核查哪项证据？"
+            }
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "groups": [
+        {
+          "id": "g-answered",
+          "question_ids": [
+            "seg-q1"
+          ],
+          "answer_ids": [
+            "seg-a1"
+          ]
+        }
+      ],
+      "structurally_valid": true,
+      "publish_valid": true,
+      "cross_check": true,
+      "expect": {
+        "refs_dropped": 0,
+        "points_dropped": 0,
+        "derived_statuses": [
+          "answered"
+        ],
+        "practice_available": [
+          true
+        ]
+      },
+      "source_segments": [
+        {
+          "id": "seg-q1",
+          "start_ms": 100,
+          "end_ms": 300,
+          "text": "Question one?",
+          "role": "INTERVIEWER"
+        },
+        {
+          "id": "seg-a1",
+          "start_ms": 310,
+          "end_ms": 2200,
+          "text": "我负责设计请求校验和故障恢复流程。每次请求先检查身份与参数，再按幂等键确认是否处理过。状态写入数据库后通过事务提交，失败时记录可追踪原因并执行有限重试。上线前用并发测试验证重复请求不会造成重复写入，并持续观测错误率、延迟和恢复时间。遇到下游不可用时返回可解释状态，避免无界重试影响其他服务。 同时记录每次演练结果并复查失败样本，确保策略持续有效。",
+          "role": "ME"
+        }
+      ]
+    }
+  ],
+  "practice_cases": [
+    {
+      "name": "targets_two_gaps",
+      "gaps": [
+        "故障处理细节待核查",
+        "结果证据尚未核对"
+      ],
+      "patch": {
+        "practice_targets": [
+          0,
+          1
+        ]
+      },
+      "reason": null
+    },
+    {
+      "name": "target_out_of_range",
+      "gaps": [
+        "故障处理细节待核查"
+      ],
+      "patch": {
+        "practice_targets": [
+          1
+        ]
+      },
+      "reason": "PRACTICE_TARGET_OUT_OF_RANGE"
+    },
+    {
+      "name": "target_non_integer",
+      "gaps": [
+        "故障处理细节待核查"
+      ],
+      "patch": {
+        "practice_targets": [
+          "0"
+        ]
+      },
+      "reason": "PRACTICE_TARGET_OUT_OF_RANGE"
+    },
+    {
+      "name": "target_fractional",
+      "gaps": [
+        "故障处理细节待核查"
+      ],
+      "patch": {
+        "practice_targets": [
+          0.5
+        ]
+      },
+      "reason": "PRACTICE_TARGET_OUT_OF_RANGE"
+    },
+    {
+      "name": "target_empty_gaps",
+      "gaps": [],
+      "patch": {
+        "practice_targets": [
+          0
+        ]
+      },
+      "reason": "PRACTICE_TARGET_OUT_OF_RANGE"
+    },
+    {
+      "name": "deeper_same_follow_up",
+      "gaps": [
+        "故障处理细节待核查",
+        "结果证据尚未核对"
+      ],
+      "patch": {
+        "follow_up_deeper": "如果唯一约束暂时不可用，如何防止重复提交？"
+      },
+      "reason": "PRACTICE_FOLLOW_UP_NOT_DEEPER"
+    },
+    {
+      "name": "deeper_same_original",
+      "gaps": [
+        "故障处理细节待核查",
+        "结果证据尚未核对"
+      ],
+      "patch": {
+        "follow_up_deeper": "如何设计一个具备幂等与故障恢复能力的任务系统？"
+      },
+      "reason": "PRACTICE_FOLLOW_UP_NOT_DEEPER"
+    }
+  ],
+  "material_cases": {
+    "note": "PF-MR2-05 A: synthetic material citations. Structure errors still void the draft; a citation whose id/revision/sha256 or quote does not match the selected material is dropped with a reason and only that question is degraded. The quote is compared after the same whitespace/punctuation removal as transcript anchors. Java (MaterialCitationCasesTest) and JS (check-s2-review.mjs) read this block.",
+    "material": {
+      "material_id": "material-a",
+      "revision": 2,
+      "sha256": "bc10c6c2e1c158810a53d25b397cd180d3f1ce2ca9e24d4c2289f7484a0a443d",
+      "name": "合成岗位描述",
+      "kind": "PASTE",
+      "text": "负责交易链路的\n稳定性建设，\n  熟悉幂等、重试与补偿。\n加分项：有压测经验。"
+    },
+    "groups": [
+      {
+        "id": "g-1",
+        "question_ids": [
+          "seg-q1"
+        ],
+        "answer_ids": [
+          "seg-a1"
+        ]
+      },
+      {
+        "id": "g-2",
+        "question_ids": [
+          "seg-q2"
+        ],
+        "answer_ids": [
+          "seg-a2"
+        ]
+      }
+    ],
+    "draft": {
+      "source_id": "source-a",
+      "source_revision": 3,
+      "outline_revision": 1,
+      "questions": [
+        {
+          "id": "q-1",
+          "question_refs": [
+            {
+              "segment_id": "seg-q1"
+            }
+          ],
+          "answer_refs": [
+            {
+              "segment_id": "seg-a1"
+            }
+          ],
+          "covered_points": [
+            "原回答提及：Answer one."
+          ],
+          "gaps": [
+            "需要补充验证的证据"
+          ],
+          "advice": "Verify.",
+          "reason": "Check",
+          "material_background": [
+            {
+              "material_id": "material-a",
+              "revision": 2,
+              "sha256": "bc10c6c2e1c158810a53d25b397cd180d3f1ce2ca9e24d4c2289f7484a0a443d",
+              "quote": "熟悉幂等、重试与补偿"
+            }
+          ],
+          "practice_card": {
+            "goal": "表达清楚",
+            "evidence_gap": "缺量化",
+            "next_step": "练一遍",
+            "to_verify": [
+              "事实"
+            ],
+            "follow_up": "怎么验证",
+            "reference_answer": "参考表达",
+            "practice_kind": "evidence",
+            "not_repeat_of": "seg-q1",
+            "practice_targets": [
+              0
+            ],
+            "follow_up_deeper": "若第一条追问无法回答，先核查哪项证据？"
+          },
+          "revised_answer": ""
+        },
+        {
+          "id": "q-2",
+          "question_refs": [
+            {
+              "segment_id": "seg-q2"
+            }
+          ],
+          "answer_refs": [
+            {
+              "segment_id": "seg-a2"
+            }
+          ],
+          "covered_points": [
+            "原回答提及：Answer two."
+          ],
+          "gaps": [
+            "需要补充验证的证据"
+          ],
+          "advice": "Verify.",
+          "reason": "Check",
+          "material_background": [
+            {
+              "material_id": "material-a",
+              "revision": 2,
+              "sha256": "bc10c6c2e1c158810a53d25b397cd180d3f1ce2ca9e24d4c2289f7484a0a443d",
+              "quote": "加分项：有压测经验"
+            }
+          ],
+          "practice_card": {
+            "goal": "表达清楚",
+            "evidence_gap": "缺量化",
+            "next_step": "练一遍",
+            "to_verify": [
+              "事实"
+            ],
+            "follow_up": "怎么验证",
+            "reference_answer": "参考表达",
+            "practice_kind": "evidence",
+            "not_repeat_of": "seg-q2",
+            "practice_targets": [
+              0
+            ],
+            "follow_up_deeper": "若第一条追问无法回答，先核查哪项证据？"
+          },
+          "revised_answer": ""
+        }
+      ],
+      "unassigned_refs": []
+    },
+    "cases": [
+      {
+        "name": "exact_quote_kept",
+        "question": 0,
+        "patch": {},
+        "structurally_valid": true,
+        "publish_valid": true,
+        "kept": [
+          1,
+          1
+        ],
+        "reasons": [
+          [],
+          []
+        ]
+      },
+      {
+        "name": "newline_written_as_space",
+        "question": 0,
+        "patch": {
+          "quote": "负责交易链路的 稳定性建设"
+        },
+        "structurally_valid": true,
+        "publish_valid": true,
+        "kept": [
+          1,
+          1
+        ],
+        "reasons": [
+          [],
+          []
+        ]
+      },
+      {
+        "name": "spaces_and_punctuation_normalized",
+        "question": 0,
+        "patch": {
+          "quote": "负责交易链路的稳定性建设 熟悉幂等 重试与补偿"
+        },
+        "structurally_valid": true,
+        "publish_valid": true,
+        "kept": [
+          1,
+          1
+        ],
+        "reasons": [
+          [],
+          []
+        ]
+      },
+      {
+        "name": "forged_quote_dropped",
+        "question": 0,
+        "patch": {
+          "quote": "主导过千万级秒杀系统"
+        },
+        "structurally_valid": true,
+        "publish_valid": true,
+        "kept": [
+          0,
+          1
+        ],
+        "reasons": [
+          [
+            "material_quote_ungrounded",
+            "MATERIAL_NONE_CITED"
+          ],
+          []
+        ]
+      },
+      {
+        "name": "wrong_sha256_dropped",
+        "question": 0,
+        "patch": {
+          "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "structurally_valid": true,
+        "publish_valid": true,
+        "kept": [
+          0,
+          1
+        ],
+        "reasons": [
+          [
+            "material_ref_invalid",
+            "MATERIAL_NONE_CITED"
+          ],
+          []
+        ]
+      },
+      {
+        "name": "wrong_revision_dropped",
+        "question": 0,
+        "patch": {
+          "revision": 1
+        },
+        "structurally_valid": true,
+        "publish_valid": true,
+        "kept": [
+          0,
+          1
+        ],
+        "reasons": [
+          [
+            "material_ref_invalid",
+            "MATERIAL_NONE_CITED"
+          ],
+          []
+        ]
+      },
+      {
+        "name": "unselected_material_dropped",
+        "question": 0,
+        "patch": {
+          "material_id": "material-z"
+        },
+        "structurally_valid": true,
+        "publish_valid": true,
+        "kept": [
+          0,
+          1
+        ],
+        "reasons": [
+          [
+            "material_ref_invalid",
+            "MATERIAL_NONE_CITED"
+          ],
+          []
+        ]
+      },
+      {
+        "name": "one_of_two_forged",
+        "question": 0,
+        "patch": {},
+        "append": {
+          "material_id": "material-a",
+          "revision": 2,
+          "sha256": "bc10c6c2e1c158810a53d25b397cd180d3f1ce2ca9e24d4c2289f7484a0a443d",
+          "quote": "主导过千万级秒杀系统"
+        },
+        "structurally_valid": true,
+        "publish_valid": true,
+        "kept": [
+          1,
+          1
+        ],
+        "reasons": [
+          [
+            "material_quote_ungrounded"
+          ],
+          []
+        ]
+      },
+      {
+        "name": "unexpected_key_rejected",
+        "question": 0,
+        "patch": {
+          "page": 3
+        },
+        "structurally_valid": false,
+        "publish_valid": false,
+        "reason": "review draft material citation invalid"
+      },
+      {
+        "name": "revision_not_integer_rejected",
+        "question": 0,
+        "patch": {
+          "revision": "2"
+        },
+        "structurally_valid": false,
+        "publish_valid": false,
+        "reason": "review draft material citation invalid"
+      },
+      {
+        "name": "blank_quote_rejected",
+        "question": 0,
+        "patch": {
+          "quote": "  "
+        },
+        "structurally_valid": false,
+        "publish_valid": false,
+        "reason": "review draft material citation invalid"
+      },
+      {
+        "name": "too_many_refs_rejected",
+        "question": 0,
+        "patch": {},
+        "repeat": 21,
+        "structurally_valid": false,
+        "publish_valid": false,
+        "reason": "review draft material structure invalid"
+      },
+      {
+        "name": "not_an_array_rejected",
+        "question": 0,
+        "patch": {},
+        "replace": {},
+        "structurally_valid": false,
+        "publish_valid": false,
+        "reason": "review draft material structure invalid"
+      }
+    ]
+  },
+  "practice_feedback_cases": {
+    "note": "PF-MR2-05 B (D21): synthetic practice drafts and their comparison feedback. Structure errors void the draft (JS draftFieldProblems and Java ReviewDraftContract.practiceFeedback agree); a feedback that does not fit the saved draft or this question's gaps degrades only that question. Java (PracticeFeedbackCasesTest) and JS (check-s2-review.mjs) read this block. No real recording, practice draft or model output.",
+    "answers": [
+      {
+        "question_id": "q-1",
+        "revision": 2,
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "text": "合成练习稿：幂等键由业务单号与操作类型拼成；补偿失败会进入人工队列。"
+      }
+    ],
+    "groups": [
+      {
+        "id": "g-1",
+        "question_ids": [
+          "seg-q1"
+        ],
+        "answer_ids": [
+          "seg-a1"
+        ]
+      },
+      {
+        "id": "g-2",
+        "question_ids": [
+          "seg-q2"
+        ],
+        "answer_ids": [
+          "seg-a2"
+        ]
+      }
+    ],
+    "draft": {
+      "source_id": "source-a",
+      "source_revision": 3,
+      "outline_revision": 1,
+      "questions": [
+        {
+          "id": "q-1",
+          "question_refs": [
+            {
+              "segment_id": "seg-q1"
+            }
+          ],
+          "answer_refs": [
+            {
+              "segment_id": "seg-a1"
+            }
+          ],
+          "covered_points": [
+            "原回答提及：Answer one."
+          ],
+          "gaps": [
+            "没有说明幂等键的生成规则",
+            "没有给出重试的上限",
+            "没有提到补偿失败后的处理"
+          ],
+          "advice": "Verify.",
+          "reason": "Check",
+          "practice_card": {
+            "goal": "表达清楚",
+            "evidence_gap": "缺量化",
+            "next_step": "练一遍",
+            "to_verify": [
+              "事实"
+            ],
+            "follow_up": "怎么验证",
+            "reference_answer": "参考表达",
+            "practice_kind": "evidence",
+            "not_repeat_of": "seg-q1",
+            "practice_targets": [
+              0
+            ],
+            "follow_up_deeper": "若第一条追问无法回答，先核查哪项证据？"
+          },
+          "material_background": [],
+          "revised_answer": "",
+          "practice_feedback": {
+            "draft_revision": 2,
+            "addressed_gaps": [
+              0,
+              2
+            ],
+            "remaining_gaps": [
+              1
+            ],
+            "unsupported": [
+              "练习稿称压测到十万 QPS，原回答与材料里都没有"
+            ],
+            "note": "合成反馈：补上了两条缺口，仍缺重试上限。"
+          }
+        },
+        {
+          "id": "q-2",
+          "question_refs": [
+            {
+              "segment_id": "seg-q2"
+            }
+          ],
+          "answer_refs": [
+            {
+              "segment_id": "seg-a2"
+            }
+          ],
+          "covered_points": [
+            "原回答提及：Answer two."
+          ],
+          "gaps": [
+            "没有说明锁等待的观测方法"
+          ],
+          "advice": "Verify.",
+          "reason": "Check",
+          "practice_card": {
+            "goal": "表达清楚",
+            "evidence_gap": "缺量化",
+            "next_step": "练一遍",
+            "to_verify": [
+              "事实"
+            ],
+            "follow_up": "怎么验证",
+            "reference_answer": "参考表达",
+            "practice_kind": "evidence",
+            "not_repeat_of": "seg-q2",
+            "practice_targets": [
+              0
+            ],
+            "follow_up_deeper": "若第一条追问无法回答，先核查哪项证据？"
+          },
+          "material_background": [],
+          "revised_answer": ""
+        }
+      ],
+      "unassigned_refs": []
+    },
+    "cases": [
+      {
+        "name": "kept",
+        "structurally_valid": true,
+        "publish_valid": true,
+        "expect": [
+          {
+            "keep": true,
+            "reasons": []
+          },
+          {
+            "keep": false,
+            "reasons": []
+          }
+        ]
+      },
+      {
+        "name": "without_draft",
+        "question": 1,
+        "set_feedback": {
+          "draft_revision": 1,
+          "addressed_gaps": [
+            0
+          ],
+          "remaining_gaps": [],
+          "unsupported": [],
+          "note": ""
+        },
+        "structurally_valid": true,
+        "publish_valid": true,
+        "expect": [
+          {
+            "keep": true,
+            "reasons": []
+          },
+          {
+            "keep": false,
+            "reasons": [
+              "PRACTICE_FEEDBACK_WITHOUT_DRAFT"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "revision_mismatch",
+        "question": 0,
+        "patch": {
+          "draft_revision": 1
+        },
+        "structurally_valid": true,
+        "publish_valid": true,
+        "expect": [
+          {
+            "keep": false,
+            "reasons": [
+              "PRACTICE_FEEDBACK_INVALID"
+            ]
+          },
+          {
+            "keep": false,
+            "reasons": []
+          }
+        ]
+      },
+      {
+        "name": "index_out_of_range",
+        "question": 0,
+        "patch": {
+          "addressed_gaps": [
+            0,
+            3
+          ],
+          "remaining_gaps": [
+            1,
+            2
+          ]
+        },
+        "structurally_valid": true,
+        "publish_valid": true,
+        "expect": [
+          {
+            "keep": false,
+            "reasons": [
+              "PRACTICE_FEEDBACK_INVALID"
+            ]
+          },
+          {
+            "keep": false,
+            "reasons": []
+          }
+        ]
+      },
+      {
+        "name": "overlap",
+        "question": 0,
+        "patch": {
+          "addressed_gaps": [
+            0,
+            1
+          ],
+          "remaining_gaps": [
+            1,
+            2
+          ]
+        },
+        "structurally_valid": true,
+        "publish_valid": true,
+        "expect": [
+          {
+            "keep": false,
+            "reasons": [
+              "PRACTICE_FEEDBACK_INVALID"
+            ]
+          },
+          {
+            "keep": false,
+            "reasons": []
+          }
+        ]
+      },
+      {
+        "name": "union_incomplete",
+        "question": 0,
+        "patch": {
+          "addressed_gaps": [
+            0
+          ],
+          "remaining_gaps": [
+            1
+          ]
+        },
+        "structurally_valid": true,
+        "publish_valid": true,
+        "expect": [
+          {
+            "keep": false,
+            "reasons": [
+              "PRACTICE_FEEDBACK_INVALID"
+            ]
+          },
+          {
+            "keep": false,
+            "reasons": []
+          }
+        ]
+      },
+      {
+        "name": "duplicate_index",
+        "question": 0,
+        "patch": {
+          "addressed_gaps": [
+            0,
+            0,
+            2
+          ],
+          "remaining_gaps": [
+            1
+          ]
+        },
+        "structurally_valid": true,
+        "publish_valid": true,
+        "expect": [
+          {
+            "keep": false,
+            "reasons": [
+              "PRACTICE_FEEDBACK_INVALID"
+            ]
+          },
+          {
+            "keep": false,
+            "reasons": []
+          }
+        ]
+      },
+      {
+        "name": "non_integer_index",
+        "question": 0,
+        "patch": {
+          "addressed_gaps": [
+            "0",
+            2
+          ],
+          "remaining_gaps": [
+            1
+          ]
+        },
+        "structurally_valid": true,
+        "publish_valid": true,
+        "expect": [
+          {
+            "keep": false,
+            "reasons": [
+              "PRACTICE_FEEDBACK_INVALID"
+            ]
+          },
+          {
+            "keep": false,
+            "reasons": []
+          }
+        ]
+      },
+      {
+        "name": "missing",
+        "question": 0,
+        "remove_feedback": true,
+        "structurally_valid": true,
+        "publish_valid": true,
+        "expect": [
+          {
+            "keep": false,
+            "reasons": [
+              "PRACTICE_FEEDBACK_MISSING"
+            ]
+          },
+          {
+            "keep": false,
+            "reasons": []
+          }
+        ]
+      },
+      {
+        "name": "no_answer_cleared",
+        "question": 0,
+        "groups": [
+          {
+            "id": "g-1",
+            "question_ids": [
+              "seg-q1"
+            ],
+            "answer_ids": []
+          },
+          {
+            "id": "g-2",
+            "question_ids": [
+              "seg-q2"
+            ],
+            "answer_ids": [
+              "seg-a2"
+            ]
+          }
+        ],
+        "answer_refs": [],
+        "covered_points": [],
+        "statuses": [
+          "no_answer",
+          "too_brief"
+        ],
+        "structurally_valid": true,
+        "publish_valid": true,
+        "expect": [
+          {
+            "keep": false,
+            "reasons": [
+              "NO_ANSWER_NO_PRACTICE"
+            ]
+          },
+          {
+            "keep": false,
+            "reasons": []
+          }
+        ]
+      },
+      {
+        "name": "no_gaps_empty_lists_kept",
+        "question": 0,
+        "gaps": [],
+        "card_targets": [],
+        "patch": {
+          "addressed_gaps": [],
+          "remaining_gaps": []
+        },
+        "structurally_valid": true,
+        "publish_valid": true,
+        "expect": [
+          {
+            "keep": true,
+            "reasons": []
+          },
+          {
+            "keep": false,
+            "reasons": []
+          }
+        ]
+      },
+      {
+        "name": "unsupported_over_limit_rejected",
+        "question": 0,
+        "patch": {
+          "unsupported": [
+            "说法一",
+            "说法二",
+            "说法三",
+            "说法四",
+            "说法五",
+            "说法六"
+          ]
+        },
+        "structurally_valid": false,
+        "publish_valid": false,
+        "reason": "review draft practice feedback structure invalid"
+      },
+      {
+        "name": "score_key_rejected",
+        "question": 0,
+        "patch": {
+          "score": 5
+        },
+        "structurally_valid": false,
+        "publish_valid": false,
+        "reason": "review draft practice feedback structure invalid"
+      },
+      {
+        "name": "draft_revision_not_integer_rejected",
+        "question": 0,
+        "patch": {
+          "draft_revision": "2"
+        },
+        "structurally_valid": false,
+        "publish_valid": false,
+        "reason": "review draft practice feedback structure invalid"
+      },
+      {
+        "name": "note_too_long_rejected",
+        "question": 0,
+        "patch": {
+          "note": "长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长"
+        },
+        "structurally_valid": false,
+        "publish_valid": false,
+        "reason": "review draft practice feedback structure invalid"
+      },
+      {
+        "name": "not_an_object_rejected",
+        "question": 0,
+        "set_feedback": "补上了第一条",
+        "structurally_valid": false,
+        "publish_valid": false,
+        "reason": "review draft practice feedback structure invalid"
+      }
+    ]
+  },
+  "dual_track_cases": [
+    {
+      "name": "structured_covered_point_and_quality_diagnosis",
+      "draft": {
+        "source_id": "source-a",
+        "source_revision": 3,
+        "outline_revision": 1,
+        "questions": [{
+          "id": "q-1",
+          "question_refs": [{"segment_id": "seg-q1"}],
+          "answer_refs": [{"segment_id": "seg-a1"}],
+          "covered_points": [{"summary": "原回答提及：Answer one.", "segment_id": "seg-a1", "quote": "Answer one."}],
+          "gaps": [], "advice": "Verify.", "reason": "Check",
+          "quality_diagnosis": {"question_intent": "核对机制", "relevance_flag": "ON_TOPIC", "technical_risks": [], "star_gaps": [], "diagnostic_tier": "SOLID"}
+        }],
+        "unassigned_refs": []
+      },
+      "structurally_valid": true,
+      "quality_label": "AI_SUGGESTION"
+    },
+    {
+      "name": "invalid_quality_diagnosis_is_rejected_structurally",
+      "draft": {
+        "source_id": "source-a", "source_revision": 3, "outline_revision": 1,
+        "questions": [{"id": "q-1", "question_refs": [{"segment_id": "seg-q1"}], "answer_refs": [{"segment_id": "seg-a1"}], "covered_points": [], "gaps": [], "advice": "", "reason": "", "quality_diagnosis": {"relevance_flag": "WRONG"}}],
+        "unassigned_refs": []
+      },
+      "structurally_valid": false,
+      "quality_label": "quality_diagnosis_invalid"
+    }
   ]
 }

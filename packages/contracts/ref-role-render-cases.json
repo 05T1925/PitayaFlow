@@ -1,0 +1,520 @@
+{
+  "note": "PF-MR2-07 A/B: how a report marks 待确认 (UNKNOWN) segments. Java RefRoleCasesTest renders each report through QuestionReviewService.exportBody; apps/web/src/RefRoleRender.test.js mounts ReviewPanel with the same report. Both must show the same markers, the same legacy notice above the reference lists, and the same advice notice in front of the practice card. Texts come from pending-role-text.json; question_defaults fill the fields a report question always has. Synthetic only.",
+  "question_defaults": {
+    "covered_points": [],
+    "gaps": [
+      "合成缺口"
+    ],
+    "advice": "合成准备建议",
+    "reason": "合成原因",
+    "material_background": [],
+    "revised_answer": "合成文字新版回答",
+    "practice_card": {
+      "goal": "合成练习目标",
+      "evidence_gap": "合成证据缺口",
+      "next_step": "合成下一步",
+      "to_verify": [
+        "合成待核查"
+      ],
+      "follow_up": "合成追问",
+      "reference_answer": "合成参考表达"
+    }
+  },
+  "cases": [
+    {
+      "name": "new_me_answer",
+      "note": "新报告：面试官提问、我回答，都不带标记",
+      "report": {
+        "report_schema": 8,
+        "questions": [
+          {
+            "id": "q-1",
+            "status": "answered",
+            "question_refs": [
+              {
+                "segment_id": "seg-i1",
+                "start_ms": 0,
+                "end_ms": 2000,
+                "text": "合成提问：讲讲你负责的链路",
+                "role": "INTERVIEWER"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-m1",
+                "start_ms": 2100,
+                "end_ms": 6000,
+                "text": "合成回答：我负责下单链路",
+                "role": "ME"
+              }
+            ]
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "expect": {
+        "legacy_notice": null,
+        "advice_notice": null,
+        "question_markers": [
+          null
+        ],
+        "answer_markers": [
+          null
+        ],
+        "unassigned_markers": [],
+        "export_lines": [
+          "题 1 [有作答]",
+          "问题原文：",
+          "[00:00–00:02] 合成提问：讲讲你负责的链路",
+          "原回答：",
+          "[00:02–00:06] 合成回答：我负责下单链路"
+        ],
+        "export_unassigned_lines": []
+      }
+    },
+    {
+      "name": "new_pending_in_answer",
+      "note": "新报告：回答位“我＋待确认”，只有待确认那段带标记；练习区块前有提示",
+      "report": {
+        "report_schema": 8,
+        "questions": [
+          {
+            "id": "q-1",
+            "status": "uncertain",
+            "question_refs": [
+              {
+                "segment_id": "seg-i1",
+                "start_ms": 0,
+                "end_ms": 2000,
+                "text": "合成提问：讲讲你负责的链路",
+                "role": "INTERVIEWER"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-m1",
+                "start_ms": 2100,
+                "end_ms": 6000,
+                "text": "合成回答：我负责下单链路",
+                "role": "ME"
+              },
+              {
+                "segment_id": "seg-u1",
+                "start_ms": 6100,
+                "end_ms": 9000,
+                "text": "合成句段：这段听不清是谁说的",
+                "role": "UNKNOWN"
+              }
+            ]
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "expect": {
+        "legacy_notice": null,
+        "advice_notice": "本题含说话人待确认的句段：下面的建议可能用到了不是你说的内容，使用前核对。",
+        "question_markers": [
+          null
+        ],
+        "answer_markers": [
+          null,
+          "说话人待确认"
+        ],
+        "unassigned_markers": [],
+        "export_lines": [
+          "题 1 [待确认]",
+          "问题原文：",
+          "[00:00–00:02] 合成提问：讲讲你负责的链路",
+          "原回答：",
+          "[00:02–00:06] 合成回答：我负责下单链路",
+          "[00:06–00:09] 合成句段：这段听不清是谁说的（说话人待确认）"
+        ],
+        "export_unassigned_lines": []
+      }
+    },
+    {
+      "name": "new_only_pending_answer",
+      "note": "新报告：回答位只有待确认",
+      "report": {
+        "report_schema": 8,
+        "questions": [
+          {
+            "id": "q-1",
+            "status": "uncertain",
+            "question_refs": [
+              {
+                "segment_id": "seg-i1",
+                "start_ms": 0,
+                "end_ms": 2000,
+                "text": "合成提问：讲讲你负责的链路",
+                "role": "INTERVIEWER"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-u1",
+                "start_ms": 6100,
+                "end_ms": 9000,
+                "text": "合成句段：这段听不清是谁说的",
+                "role": "UNKNOWN"
+              }
+            ]
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "expect": {
+        "legacy_notice": null,
+        "advice_notice": "本题含说话人待确认的句段：下面的建议可能用到了不是你说的内容，使用前核对。",
+        "question_markers": [
+          null
+        ],
+        "answer_markers": [
+          "说话人待确认"
+        ],
+        "unassigned_markers": [],
+        "export_lines": [
+          "题 1 [待确认]",
+          "问题原文：",
+          "[00:00–00:02] 合成提问：讲讲你负责的链路",
+          "原回答：",
+          "[00:06–00:09] 合成句段：这段听不清是谁说的（说话人待确认）"
+        ],
+        "export_unassigned_lines": []
+      }
+    },
+    {
+      "name": "new_pending_as_question",
+      "note": "新报告：待确认句段作问题",
+      "report": {
+        "report_schema": 8,
+        "questions": [
+          {
+            "id": "q-1",
+            "status": "uncertain",
+            "question_refs": [
+              {
+                "segment_id": "seg-u0",
+                "start_ms": 0,
+                "end_ms": 2000,
+                "text": "合成句段：听不清是谁在提问",
+                "role": "UNKNOWN"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-m1",
+                "start_ms": 2100,
+                "end_ms": 6000,
+                "text": "合成回答：我负责下单链路",
+                "role": "ME"
+              }
+            ]
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "expect": {
+        "legacy_notice": null,
+        "advice_notice": "本题含说话人待确认的句段：下面的建议可能用到了不是你说的内容，使用前核对。",
+        "question_markers": [
+          "说话人待确认"
+        ],
+        "answer_markers": [
+          null
+        ],
+        "unassigned_markers": [],
+        "export_lines": [
+          "题 1 [待确认]",
+          "问题原文：",
+          "[00:00–00:02] 合成句段：听不清是谁在提问（说话人待确认）",
+          "原回答：",
+          "[00:02–00:06] 合成回答：我负责下单链路"
+        ],
+        "export_unassigned_lines": []
+      }
+    },
+    {
+      "name": "new_pending_unassigned",
+      "note": "新报告：未分配里的待确认句段带标记，“我”的不带；本题正常",
+      "report": {
+        "report_schema": 8,
+        "questions": [
+          {
+            "id": "q-1",
+            "status": "answered",
+            "question_refs": [
+              {
+                "segment_id": "seg-i1",
+                "start_ms": 0,
+                "end_ms": 2000,
+                "text": "合成提问：讲讲你负责的链路",
+                "role": "INTERVIEWER"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-m1",
+                "start_ms": 2100,
+                "end_ms": 6000,
+                "text": "合成回答：我负责下单链路",
+                "role": "ME"
+              }
+            ]
+          }
+        ],
+        "unassigned_refs": [
+          {
+            "segment_id": "seg-m9",
+            "start_ms": 9100,
+            "end_ms": 9900,
+            "text": "合成句段：我补充一句",
+            "role": "ME"
+          },
+          {
+            "segment_id": "seg-u9",
+            "start_ms": 10000,
+            "end_ms": 12000,
+            "text": "合成句段：未归组且听不清",
+            "role": "UNKNOWN"
+          }
+        ]
+      },
+      "expect": {
+        "legacy_notice": null,
+        "advice_notice": null,
+        "question_markers": [
+          null
+        ],
+        "answer_markers": [
+          null
+        ],
+        "unassigned_markers": [
+          null,
+          "说话人待确认"
+        ],
+        "export_lines": [
+          "题 1 [有作答]",
+          "问题原文：",
+          "[00:00–00:02] 合成提问：讲讲你负责的链路",
+          "原回答：",
+          "[00:02–00:06] 合成回答：我负责下单链路"
+        ],
+        "export_unassigned_lines": [
+          "[00:09–00:09] 合成句段：我补充一句",
+          "[00:10–00:12] 合成句段：未归组且听不清（说话人待确认）"
+        ]
+      }
+    },
+    {
+      "name": "new_no_answer",
+      "note": "新报告：未作答题没有提示行",
+      "report": {
+        "report_schema": 8,
+        "questions": [
+          {
+            "id": "q-1",
+            "status": "no_answer",
+            "question_refs": [
+              {
+                "segment_id": "seg-i1",
+                "start_ms": 0,
+                "end_ms": 2000,
+                "text": "合成提问：讲讲你负责的链路",
+                "role": "INTERVIEWER"
+              }
+            ],
+            "answer_refs": []
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "expect": {
+        "legacy_notice": null,
+        "advice_notice": null,
+        "question_markers": [
+          null
+        ],
+        "answer_markers": [],
+        "unassigned_markers": [],
+        "export_lines": [
+          "题 1 [未作答]",
+          "问题原文：",
+          "[00:00–00:02] 合成提问：讲讲你负责的链路",
+          "原回答："
+        ],
+        "export_unassigned_lines": []
+      }
+    },
+    {
+      "name": "legacy_pending_question",
+      "note": "旧报告（schema 7）待确认题：引用列表上方一行旧版说明，不逐段标；练习区块前仍有提示（由状态决定）",
+      "report": {
+        "report_schema": 7,
+        "questions": [
+          {
+            "id": "q-1",
+            "status": "uncertain",
+            "question_refs": [
+              {
+                "segment_id": "seg-i1",
+                "start_ms": 0,
+                "end_ms": 2000,
+                "text": "合成提问：讲讲你负责的链路"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-m1",
+                "start_ms": 2100,
+                "end_ms": 6000,
+                "text": "合成回答：我负责下单链路"
+              },
+              {
+                "segment_id": "seg-u1",
+                "start_ms": 6100,
+                "end_ms": 9000,
+                "text": "合成句段：这段听不清是谁说的"
+              }
+            ]
+          }
+        ],
+        "unassigned_refs": [
+          {
+            "segment_id": "seg-u9",
+            "start_ms": 10000,
+            "end_ms": 12000,
+            "text": "合成句段：未归组且听不清"
+          }
+        ]
+      },
+      "expect": {
+        "legacy_notice": "本题含说话人待确认的句段；旧版本报告未逐段标出",
+        "advice_notice": "本题含说话人待确认的句段：下面的建议可能用到了不是你说的内容，使用前核对。",
+        "question_markers": [
+          null
+        ],
+        "answer_markers": [
+          null,
+          null
+        ],
+        "unassigned_markers": [
+          null
+        ],
+        "export_lines": [
+          "题 1 [待确认]",
+          "本题含说话人待确认的句段；旧版本报告未逐段标出",
+          "问题原文：",
+          "[00:00–00:02] 合成提问：讲讲你负责的链路",
+          "原回答：",
+          "[00:02–00:06] 合成回答：我负责下单链路",
+          "[00:06–00:09] 合成句段：这段听不清是谁说的"
+        ],
+        "export_unassigned_lines": [
+          "[00:10–00:12] 合成句段：未归组且听不清"
+        ]
+      }
+    },
+    {
+      "name": "legacy_plain_question",
+      "note": "旧报告（schema 7）普通题：不显示任何标记",
+      "report": {
+        "report_schema": 7,
+        "questions": [
+          {
+            "id": "q-1",
+            "status": "too_brief",
+            "question_refs": [
+              {
+                "segment_id": "seg-i1",
+                "start_ms": 0,
+                "end_ms": 2000,
+                "text": "合成提问：讲讲你负责的链路"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-m1",
+                "start_ms": 2100,
+                "end_ms": 6000,
+                "text": "合成回答：我负责下单链路"
+              }
+            ]
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "expect": {
+        "legacy_notice": null,
+        "advice_notice": null,
+        "question_markers": [
+          null
+        ],
+        "answer_markers": [
+          null
+        ],
+        "unassigned_markers": [],
+        "export_lines": [
+          "题 1 [回答过短]",
+          "问题原文：",
+          "[00:00–00:02] 合成提问：讲讲你负责的链路",
+          "原回答：",
+          "[00:02–00:06] 合成回答：我负责下单链路"
+        ],
+        "export_unassigned_lines": []
+      }
+    },
+    {
+      "name": "legacy_ignores_role_field",
+      "note": "schema < 8 时即使引用里出现 role 也不逐段标（只有新报告的 role 由服务端回填）",
+      "report": {
+        "report_schema": 6,
+        "questions": [
+          {
+            "id": "q-1",
+            "status": "uncertain",
+            "question_refs": [
+              {
+                "segment_id": "seg-i1",
+                "start_ms": 0,
+                "end_ms": 2000,
+                "text": "合成提问：讲讲你负责的链路",
+                "role": "INTERVIEWER"
+              }
+            ],
+            "answer_refs": [
+              {
+                "segment_id": "seg-u1",
+                "start_ms": 6100,
+                "end_ms": 9000,
+                "text": "合成句段：这段听不清是谁说的",
+                "role": "UNKNOWN"
+              }
+            ]
+          }
+        ],
+        "unassigned_refs": []
+      },
+      "expect": {
+        "legacy_notice": "本题含说话人待确认的句段；旧版本报告未逐段标出",
+        "advice_notice": "本题含说话人待确认的句段：下面的建议可能用到了不是你说的内容，使用前核对。",
+        "question_markers": [
+          null
+        ],
+        "answer_markers": [
+          null
+        ],
+        "unassigned_markers": [],
+        "export_lines": [
+          "题 1 [待确认]",
+          "本题含说话人待确认的句段；旧版本报告未逐段标出",
+          "问题原文：",
+          "[00:00–00:02] 合成提问：讲讲你负责的链路",
+          "原回答：",
+          "[00:06–00:09] 合成句段：这段听不清是谁说的"
+        ],
+        "export_unassigned_lines": []
+      }
+    }
+  ]
+}

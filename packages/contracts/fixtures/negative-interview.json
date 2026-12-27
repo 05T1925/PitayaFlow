@@ -1,0 +1,2161 @@
+{
+  "notice": "合成负例夹具（synthetic-negative）：为测“系统能否识别差答”而刻意编写，对话与回答均为项目自编，不代表任何真实候选人或真实面试效果。",
+  "synthetic": true,
+  "scale": "synthetic-negative",
+  "source_id": "negative-fixture-source",
+  "revision": 1,
+  "speaker_revision": 1,
+  "duration_ms": 1863320,
+  "segment_count": 196,
+  "duration_minutes": 31,
+  "segments": [
+    {
+      "id": "neg-0001",
+      "start_ms": 0,
+      "end_ms": 45210,
+      "text": "第 1 个问题。我们先聊一个基础问题：你们线上用的消息队列，消费位点是怎么管理的？如果消费者进程挂了，位点会不会丢，恢复的时候从哪里开始？我们线上大概有几十个消费者组，最近在排查重复消费，所以想听你讲实际处理过的部分，不用背概念。如果没直接做过，也可以说说你理解的确认流程。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0002",
+      "start_ms": 45470,
+      "end_ms": 51080,
+      "text": "这个我没接触过，都是平台组在维护。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0003",
+      "start_ms": 51340,
+      "end_ms": 61570,
+      "text": "那你了解它的重试和死信机制吗？不用很细，说说你见过的现象也行。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0004",
+      "start_ms": 61830,
+      "end_ms": 65790,
+      "text": "不太清楚，我没看过这块。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0005",
+      "start_ms": 66050,
+      "end_ms": 105980,
+      "text": "第 2 个问题。如果让你从零设计一个灰度发布系统，你会怎么划分流量？回滚的边界和判断标准又怎么定？可以说说你会先画哪几张表。我们现在是一个大包全量发布，事故比较多，所以想听你会怎么从头设计。不用考虑历史包袱，按理想方案讲，先说流量切分也可以。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0006",
+      "start_ms": 106240,
+      "end_ms": 109870,
+      "text": "这个我没做过，说不好。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0007",
+      "start_ms": 110130,
+      "end_ms": 118050,
+      "text": "不用完整方案，讲一个你认为最关键的设计点也可以。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0008",
+      "start_ms": 118310,
+      "end_ms": 121940,
+      "text": "我暂时想不到，怕说错。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0009",
+      "start_ms": 122200,
+      "end_ms": 160810,
+      "text": "第 3 个问题。数据库连接池的容量你们怎么定？单实例配多少、依据是什么、打满之后线上会看到什么现象？我们最近连接池报过几次超时，所以想确认你对容量和打满后的处理有没有实战经验。你按实际做过的讲，不用给标准答案，哪怕只记得大概数值也行。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0010",
+      "start_ms": 161070,
+      "end_ms": 167340,
+      "text": "这块我没深入，平时都是沿用之前的配置。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0011",
+      "start_ms": 167600,
+      "end_ms": 172880,
+      "text": "具体参数我没算过，也没出过问题。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0012",
+      "start_ms": 173140,
+      "end_ms": 180400,
+      "text": "容量规划应该是运维那边在做，我不太清楚细节。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0013",
+      "start_ms": 180660,
+      "end_ms": 188250,
+      "text": "我主要写业务 SQL，连接池配置我基本没改过。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0014",
+      "start_ms": 188510,
+      "end_ms": 195110,
+      "text": "我们用的是默认配置，具体多少我记不清了。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0015",
+      "start_ms": 195370,
+      "end_ms": 202300,
+      "text": "如果连接数被打满，你会先看哪个指标来判断？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0016",
+      "start_ms": 202560,
+      "end_ms": 207180,
+      "text": "可能会重启吧，具体没处理过。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0017",
+      "start_ms": 207440,
+      "end_ms": 247370,
+      "text": "第 4 个问题。跨区域容灾你们做过吗？RTO 和 RPO 大概是什么量级？切换演练是谁来组织的？我们明年可能要上多区域，所以想先了解你在这块的经历，哪怕只是参与过一部分。RTO、RPO 记得多少说多少，切换的时候谁拍板、怎么回滚，也可以说说。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0018",
+      "start_ms": 247630,
+      "end_ms": 251590,
+      "text": "没做过，当时不是我负责。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0019",
+      "start_ms": 251850,
+      "end_ms": 257130,
+      "text": "我只知道有备份，具体指标不清楚。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0020",
+      "start_ms": 257390,
+      "end_ms": 263990,
+      "text": "我们好像只有一个区域，容灾的事没讨论过。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0021",
+      "start_ms": 264250,
+      "end_ms": 269860,
+      "text": "这块一直是运维在推，我参与得不多。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0022",
+      "start_ms": 270120,
+      "end_ms": 275400,
+      "text": "容灾演练的通知我见过，但没参加。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0023",
+      "start_ms": 275660,
+      "end_ms": 282590,
+      "text": "备份恢复演练你参加过一次吗？哪怕只是旁观。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0024",
+      "start_ms": 282850,
+      "end_ms": 287800,
+      "text": "没有，都是运维在做，我没参与。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0025",
+      "start_ms": 288060,
+      "end_ms": 325350,
+      "text": "第 5 个问题。成本方面你做过什么优化？省了多少钱，怎么量化的？如果让你看账单，你会先查哪一项？我们今年预算收紧，老板让我看看账单，所以想听听你有没有做过成本侧的动作。不一定是技术优化，采购、闲置资源都算，你实际经手过哪一块？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0026",
+      "start_ms": 325610,
+      "end_ms": 329900,
+      "text": "没做过，我们成本压力不大。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0027",
+      "start_ms": 330160,
+      "end_ms": 334780,
+      "text": "预算都是老板谈的，我不参与。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0028",
+      "start_ms": 335040,
+      "end_ms": 340980,
+      "text": "我平时不太看账单，主要是把需求做完。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0029",
+      "start_ms": 341240,
+      "end_ms": 346850,
+      "text": "账单是财务在看，我只负责技术方案。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0030",
+      "start_ms": 347110,
+      "end_ms": 352720,
+      "text": "那你们团队有没有因为成本砍过需求？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0031",
+      "start_ms": 352980,
+      "end_ms": 356280,
+      "text": "没听说过，应该没有。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0032",
+      "start_ms": 356540,
+      "end_ms": 397460,
+      "text": "第 6 个问题。线上出现一次内存持续上涨，你会怎么定位？堆 dump、GC 日志、火焰图，你实际用过哪些？我们上周刚有一个实例内存涨到 90%，所以我问得具体一点。你实际用过哪些工具，或者当时是谁处理的，都可以说；没亲手做过也可以讲你观察到的过程。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0033",
+      "start_ms": 397720,
+      "end_ms": 400690,
+      "text": "没遇到过，不太会。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0034",
+      "start_ms": 400950,
+      "end_ms": 405900,
+      "text": "可能看日志吧，或者先重启一下。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0035",
+      "start_ms": 406160,
+      "end_ms": 413090,
+      "text": "堆 dump 我没导出过，工具也不太会用。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0036",
+      "start_ms": 413350,
+      "end_ms": 419290,
+      "text": "GC 日志我只看过一两次，没分析过。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0037",
+      "start_ms": 419550,
+      "end_ms": 423840,
+      "text": "重启之后如果又涨回来了呢？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0038",
+      "start_ms": 424100,
+      "end_ms": 429710,
+      "text": "那就再重启，或者找更资深的同事看。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0039",
+      "start_ms": 429970,
+      "end_ms": 466270,
+      "text": "第 7 个问题。服务拆分的边界你怎么判断？你参与过哪次拆分，拆完之后数据和事务是怎么处理的？我们团队去年拆过一次，我想对照一下你的判断。你参与过哪部分、边界是谁定的、事务怎么处理，想到哪说到哪，没参与也可以说说你的理解。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0040",
+      "start_ms": 466530,
+      "end_ms": 472800,
+      "text": "没有，拆分是架构组做的，我只改了接口。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0041",
+      "start_ms": 473060,
+      "end_ms": 479330,
+      "text": "边界怎么定我不清楚，按他们给的文档做。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0042",
+      "start_ms": 479590,
+      "end_ms": 486190,
+      "text": "拆分之后我们只调远程接口，事务好像没变。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0043",
+      "start_ms": 486450,
+      "end_ms": 493050,
+      "text": "数据一致性我不太了解，应该是他们处理的。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0044",
+      "start_ms": 493310,
+      "end_ms": 499580,
+      "text": "拆分方案评审我没参加，只看了接口文档。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0045",
+      "start_ms": 499840,
+      "end_ms": 506110,
+      "text": "拆分后有没有遇到过跨服务的数据不一致？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0046",
+      "start_ms": 506370,
+      "end_ms": 509670,
+      "text": "没关注，应该没有吧。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0047",
+      "start_ms": 509930,
+      "end_ms": 544580,
+      "text": "第 8 个问题。你们核心接口的 P99 是多少？做过哪些优化，优化前后有对比数据吗？我们最近在优化首页列表，所以想找一个可对比的基线。优化前后哪怕只有大概数字也行，如果记不清，可以说说你们监控上看的是哪个指标。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0048",
+      "start_ms": 544840,
+      "end_ms": 549130,
+      "text": "大概几百毫秒吧，具体没记。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0049",
+      "start_ms": 549390,
+      "end_ms": 554340,
+      "text": "优化前后有没有一个大概的对比？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0050",
+      "start_ms": 554600,
+      "end_ms": 556250,
+      "text": "没统计过。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0051",
+      "start_ms": 556510,
+      "end_ms": 589510,
+      "text": "第 9 个问题。缓存命中率多少？剩下没命中的部分是什么查询，怎么处理的？我们在评估要不要加一层本地缓存，所以想知道命中率和长尾的构成。大概比例、主要查询类型，记得多少说多少，没有精确数字也可以说方向。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0052",
+      "start_ms": 589770,
+      "end_ms": 592410,
+      "text": "还可以，挺高的。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0053",
+      "start_ms": 592670,
+      "end_ms": 598280,
+      "text": "大概百分比是多少？监控上看得到吗？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0054",
+      "start_ms": 598540,
+      "end_ms": 601840,
+      "text": "没看过监控，不清楚。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0055",
+      "start_ms": 602100,
+      "end_ms": 636750,
+      "text": "第 10 个问题。你们做过压测吗？压测报告里的结论是什么，怎么用到容量规划上？我们下个月要做一次全链路压测，想参考一下你们的结论怎么落到容量上。单机吞吐、瓶颈、扩容倍数，记得哪个说哪个，报告还在的话可以照着讲。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0056",
+      "start_ms": 637010,
+      "end_ms": 639320,
+      "text": "压测做过一次。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0057",
+      "start_ms": 639580,
+      "end_ms": 646180,
+      "text": "报告里有没有单机吞吐或者瓶颈之类的结论？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0058",
+      "start_ms": 646440,
+      "end_ms": 648090,
+      "text": "记不清了。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0059",
+      "start_ms": 648350,
+      "end_ms": 677060,
+      "text": "第 11 个问题。慢 SQL 你们怎么治理？有没有遇到过加了索引还是慢的情况？我们慢查询日志每天还有几十条，想听听你们除了加索引还做什么。治理前后数量有变化吗？大概量级就行。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0060",
+      "start_ms": 677320,
+      "end_ms": 679630,
+      "text": "加索引就好了。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0061",
+      "start_ms": 679890,
+      "end_ms": 685170,
+      "text": "如果索引没效果，下一步会看什么？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0062",
+      "start_ms": 685430,
+      "end_ms": 689060,
+      "text": "那就再调一下 SQL。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0063",
+      "start_ms": 689320,
+      "end_ms": 721990,
+      "text": "第 12 个问题。线上告警怎么配？主要覆盖哪些指标，误报多不多？我们告警群每天几百条，大家都麻木了，所以想听听你怎么收敛。指标、阈值、值班响应，哪块都可以说；你们有没有做过告警分级？误报率大概多少？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0064",
+      "start_ms": 722250,
+      "end_ms": 723900,
+      "text": "配了一些。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0065",
+      "start_ms": 724160,
+      "end_ms": 727130,
+      "text": "主要是哪几类指标？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0066",
+      "start_ms": 727390,
+      "end_ms": 731350,
+      "text": "就是 CPU、内存这些。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0067",
+      "start_ms": 731610,
+      "end_ms": 761970,
+      "text": "第 13 个问题。讲一次你主导的性能优化：目标是什么、用了什么手段、最后的结果怎么验证？我们最近刚好在做一次性能专项，所以想听一个具体案例。目标、手段、验证，按你的习惯讲，不用很完整。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0068",
+      "start_ms": 762230,
+      "end_ms": 770480,
+      "text": "这个我先说背景，我们团队去年做了很多流程上的改进。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0069",
+      "start_ms": 770740,
+      "end_ms": 778330,
+      "text": "我组织了每周的技术分享，大家轮流讲，氛围很好。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0070",
+      "start_ms": 778590,
+      "end_ms": 785190,
+      "text": "另外我推动了需求评审模板，返工少了很多。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0071",
+      "start_ms": 785450,
+      "end_ms": 792710,
+      "text": "我个人比较重视沟通，跨部门的事情我都愿意接。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0072",
+      "start_ms": 792970,
+      "end_ms": 799900,
+      "text": "我们还会定期做团建，团队的凝聚力提升明显。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0073",
+      "start_ms": 800160,
+      "end_ms": 806760,
+      "text": "性能这块我们一直有关注，但没有专门立项。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0074",
+      "start_ms": 807020,
+      "end_ms": 813950,
+      "text": "我觉得优化不只是技术，流程和协作也很重要。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0075",
+      "start_ms": 814210,
+      "end_ms": 823120,
+      "text": "所以整体来看，团队效率是有提升的，具体数字我这边没有。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0076",
+      "start_ms": 823380,
+      "end_ms": 832290,
+      "text": "去年我们还推行了 OKR，目标对齐之后大家方向更一致。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0077",
+      "start_ms": 832550,
+      "end_ms": 840140,
+      "text": "我负责的那部分，季度完成率都在 90% 以上。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0078",
+      "start_ms": 840400,
+      "end_ms": 846340,
+      "text": "所以如果看整体产出，我觉得是可以的。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0079",
+      "start_ms": 846600,
+      "end_ms": 853860,
+      "text": "性能优化的具体案例，我一时想不到特别典型的。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0080",
+      "start_ms": 854120,
+      "end_ms": 860390,
+      "text": "我们也会定期做用户回访，了解真实诉求。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0081",
+      "start_ms": 860650,
+      "end_ms": 866920,
+      "text": "这些工作虽然不直接写代码，但价值很大。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0082",
+      "start_ms": 867180,
+      "end_ms": 902490,
+      "text": "第 14 个问题。创建类接口的幂等你们怎么设计？客户端重试、服务端去重、返回结果复用，分别怎么处理？我们最近有个下单接口重复创建的问题，所以想听听你们怎么防。客户端和服务端分别做什么，想到哪说到哪，不用给完整方案。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0083",
+      "start_ms": 902750,
+      "end_ms": 910010,
+      "text": "我们代码规范写得比较细，命名、注释都有要求。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0084",
+      "start_ms": 910270,
+      "end_ms": 916540,
+      "text": "我平时会做代码评审，尽量保证风格统一。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0085",
+      "start_ms": 916800,
+      "end_ms": 923070,
+      "text": "文档也很重要，接口文档我们会及时更新。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0086",
+      "start_ms": 923330,
+      "end_ms": 928940,
+      "text": "团队氛围比较好，大家愿意互相帮忙。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0087",
+      "start_ms": 929200,
+      "end_ms": 935140,
+      "text": "新人进来我们会有导师制，上手比较快。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0088",
+      "start_ms": 935400,
+      "end_ms": 942990,
+      "text": "我觉得这些基础工作做好了，线上问题就会少很多。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0089",
+      "start_ms": 943250,
+      "end_ms": 949520,
+      "text": "至于幂等，我们一般是让前端不要重复点。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0090",
+      "start_ms": 949780,
+      "end_ms": 955390,
+      "text": "更细的机制我记不太清了，得看代码。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0091",
+      "start_ms": 955650,
+      "end_ms": 962580,
+      "text": "我们还会做接口变更登记，避免上下游不知道。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0092",
+      "start_ms": 962840,
+      "end_ms": 970760,
+      "text": "每次发版前有 checklist，大家逐项确认。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0093",
+      "start_ms": 971020,
+      "end_ms": 976960,
+      "text": "这些流程看起来笨，但确实减少了事故。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0094",
+      "start_ms": 977220,
+      "end_ms": 983820,
+      "text": "我个人也比较愿意带新人，帮他们熟悉环境。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0095",
+      "start_ms": 984080,
+      "end_ms": 988370,
+      "text": "团队稳定性这两年一直不错。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0096",
+      "start_ms": 988630,
+      "end_ms": 995230,
+      "text": "幂等的具体实现，我印象里是加了个唯一键。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0097",
+      "start_ms": 995490,
+      "end_ms": 1002420,
+      "text": "但为什么这么设计、边界在哪，我说不太清楚。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0098",
+      "start_ms": 1002680,
+      "end_ms": 1007300,
+      "text": "平时这块是另一个同事在维护。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0099",
+      "start_ms": 1007560,
+      "end_ms": 1039900,
+      "text": "第 15 个问题。讲一次你经历的线上故障：现象是什么、根因是什么、复盘得出了哪几条改进？我们上个月刚出了一次 P1，复盘还没写完，所以想参考你的经历。现象、根因、改进，记得哪个说哪个，不用很正式。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0100",
+      "start_ms": 1040160,
+      "end_ms": 1046760,
+      "text": "我们公司文化比较开放，出了问题不会追责。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0101",
+      "start_ms": 1047020,
+      "end_ms": 1052630,
+      "text": "每次复盘大家都畅所欲言，氛围很好。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0102",
+      "start_ms": 1052890,
+      "end_ms": 1058500,
+      "text": "我个人的体会是，沟通比技术更重要。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0103",
+      "start_ms": 1058760,
+      "end_ms": 1064040,
+      "text": "领导也很支持，给了我们很多资源。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0104",
+      "start_ms": 1064300,
+      "end_ms": 1070570,
+      "text": "我们还请过外部讲师来做复盘方法的培训。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0105",
+      "start_ms": 1070830,
+      "end_ms": 1077760,
+      "text": "具体那次故障我一时想不起来，大概就是这些。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0106",
+      "start_ms": 1078020,
+      "end_ms": 1083630,
+      "text": "我觉得只要团队齐心，问题都能解决。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0107",
+      "start_ms": 1083890,
+      "end_ms": 1089830,
+      "text": "我们复盘不只看技术，也看流程和沟通。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0108",
+      "start_ms": 1090090,
+      "end_ms": 1096690,
+      "text": "有一次复盘会开了三个小时，大家都很投入。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0109",
+      "start_ms": 1096950,
+      "end_ms": 1101570,
+      "text": "我觉得这种坦诚的氛围很难得。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0110",
+      "start_ms": 1101830,
+      "end_ms": 1108100,
+      "text": "具体改进项由专人跟进，下次复盘再回顾。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0111",
+      "start_ms": 1108360,
+      "end_ms": 1113640,
+      "text": "这套机制运行了一年多，效果不错。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0112",
+      "start_ms": 1113900,
+      "end_ms": 1120170,
+      "text": "所以我对复盘这件事本身是比较有信心的。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0113",
+      "start_ms": 1120430,
+      "end_ms": 1126040,
+      "text": "至于那次的根因，时间太久记不清了。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0114",
+      "start_ms": 1126300,
+      "end_ms": 1133560,
+      "text": "应该是某个配置问题，后来怎么修的我也没跟进。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0115",
+      "start_ms": 1133820,
+      "end_ms": 1166490,
+      "text": "第 16 个问题。技术选型上，你最近做过什么决定？候选方案有哪些，评估维度和最终依据是什么？我们下季度要换一个任务队列，所以想听听你实际做过的一次选型。候选、维度、结论，按你的记忆讲，不用给打分表。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0116",
+      "start_ms": 1166750,
+      "end_ms": 1172690,
+      "text": "我平时会看一些技术公众号，保持学习。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0117",
+      "start_ms": 1172950,
+      "end_ms": 1179220,
+      "text": "选型我觉得要看团队情况，不能盲目追新。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0118",
+      "start_ms": 1179480,
+      "end_ms": 1184760,
+      "text": "我们团队比较年轻，学习能力很强。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0119",
+      "start_ms": 1185020,
+      "end_ms": 1190630,
+      "text": "我也会参加一些行业会议，了解趋势。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0120",
+      "start_ms": 1190890,
+      "end_ms": 1196830,
+      "text": "平时还会在群里和大佬交流，收获挺大。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0121",
+      "start_ms": 1197090,
+      "end_ms": 1203690,
+      "text": "具体选了什么我记不太清，主要是领导定的。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0122",
+      "start_ms": 1203950,
+      "end_ms": 1208570,
+      "text": "我觉得保持学习的心态最重要。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0123",
+      "start_ms": 1208830,
+      "end_ms": 1215100,
+      "text": "我们选型一般会拉上产品和运维一起讨论。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0124",
+      "start_ms": 1215360,
+      "end_ms": 1220310,
+      "text": "大家把顾虑摆出来，再投票决定。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0125",
+      "start_ms": 1220570,
+      "end_ms": 1225520,
+      "text": "这样后面推进的时候阻力小很多。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0126",
+      "start_ms": 1225780,
+      "end_ms": 1230400,
+      "text": "我觉得流程比个人判断更可靠。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0127",
+      "start_ms": 1230660,
+      "end_ms": 1236600,
+      "text": "至于具体的对比表，好像没有正式做过。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0128",
+      "start_ms": 1236860,
+      "end_ms": 1240160,
+      "text": "更多是靠经验和讨论。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0129",
+      "start_ms": 1240420,
+      "end_ms": 1246360,
+      "text": "我们也会参考同行的做法，但不会照搬。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0130",
+      "start_ms": 1246620,
+      "end_ms": 1254870,
+      "text": "毕竟每家公司情况不一样，最后还是看团队能不能接住。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0131",
+      "start_ms": 1255130,
+      "end_ms": 1288460,
+      "text": "第 17 个问题。上传失败率从 3.1% 降到 0.4%，具体做了什么？怎么证明不是流量变化带来的？我们上传链路最近又在报警，所以想听你把这件事故讲细一点。从发现到验证，按时间线说，数字记得多少说多少。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0132",
+      "start_ms": 1288720,
+      "end_ms": 1301920,
+      "text": "先按失败码分组，62% 是分片合并超时，21% 是对象存储 5xx 后整片重传。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0133",
+      "start_ms": 1302180,
+      "end_ms": 1316370,
+      "text": "第一步把合并从同步改成异步任务，前端拿到 upload_id 就返回，合并完成再回调。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0134",
+      "start_ms": 1316630,
+      "end_ms": 1328180,
+      "text": "第二步把重试粒度降到分片，记录每个分片的 etag，只补失败的那几片。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0135",
+      "start_ms": 1328440,
+      "end_ms": 1339330,
+      "text": "第三步给对象存储客户端加抖动退避，最多重试三次，超过就落补偿队列。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0136",
+      "start_ms": 1339590,
+      "end_ms": 1353450,
+      "text": "验证上做了两周 A/B，按用户哈希分桶，实验组失败率 0.42%，对照组 2.9%。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0137",
+      "start_ms": 1353710,
+      "end_ms": 1364600,
+      "text": "流量结构那两周没变，文件大小分布也做了卡方检验，p 值 0.31。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0138",
+      "start_ms": 1364860,
+      "end_ms": 1375090,
+      "text": "上线后我们盯了一个月，失败率稳定在 0.4% 左右，没有反弹。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0139",
+      "start_ms": 1375350,
+      "end_ms": 1384590,
+      "text": "我们还把合并任务的队列按文件大小分了优先级，小文件先走。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0140",
+      "start_ms": 1384850,
+      "end_ms": 1393100,
+      "text": "大文件超过两千个分片直接拒绝，提示用户压缩后再传。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0141",
+      "start_ms": 1393360,
+      "end_ms": 1399960,
+      "text": "这套规则上线后，合并超时告警基本没有了。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0142",
+      "start_ms": 1400220,
+      "end_ms": 1407810,
+      "text": "补偿队列每天清理一次，失败超过三次会人工介入。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0143",
+      "start_ms": 1408070,
+      "end_ms": 1416980,
+      "text": "那段时间我每天看一次失败率曲线，确认稳定后才交给值班。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0144",
+      "start_ms": 1417240,
+      "end_ms": 1424500,
+      "text": "预发压测跑了三天，最大文件 8G、分片两千。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0145",
+      "start_ms": 1424760,
+      "end_ms": 1430700,
+      "text": "合并耗时 P99 从十八秒降到七秒。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0146",
+      "start_ms": 1430960,
+      "end_ms": 1435250,
+      "text": "这套参数后来写进了容量表。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0147",
+      "start_ms": 1435510,
+      "end_ms": 1442110,
+      "text": "扩容时按文件大小估算 worker 数。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0148",
+      "start_ms": 1442370,
+      "end_ms": 1473720,
+      "text": "第 18 个问题。列表深翻页怎么处理？P99 有变化吗？前端和搜索场景分别怎么兼容？我们列表接口最近被用户投诉翻页慢，所以想听你具体怎么改的。改前改后的指标、兼容方案，都可以说，不用很完整。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0149",
+      "start_ms": 1473980,
+      "end_ms": 1481570,
+      "text": "列表接口限制最大页码，超过一百页只能按游标翻。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0150",
+      "start_ms": 1481830,
+      "end_ms": 1490410,
+      "text": "游标用创建时间加 id 的复合键，避免同一毫秒重复。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0151",
+      "start_ms": 1490670,
+      "end_ms": 1499580,
+      "text": "这个改动让 P99 从 1.2 秒降到 200 毫秒。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0152",
+      "start_ms": 1499840,
+      "end_ms": 1506770,
+      "text": "前端一开始不适应，我们加了加载更多的交互。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0153",
+      "start_ms": 1507030,
+      "end_ms": 1514620,
+      "text": "搜索结果的翻页没改，因为那个场景很少翻过十页。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0154",
+      "start_ms": 1514880,
+      "end_ms": 1523460,
+      "text": "灰度了两周，先放 10% 流量，确认没有客诉再全量。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0155",
+      "start_ms": 1523720,
+      "end_ms": 1533950,
+      "text": "游标里带了上一页最后一条的排序值，服务端不用算 offset。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0156",
+      "start_ms": 1534210,
+      "end_ms": 1541800,
+      "text": "超过一百页的请求直接返回提示，让用户缩小范围。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0157",
+      "start_ms": 1542060,
+      "end_ms": 1548330,
+      "text": "搜索场景改成限制结果数，不做无限翻页。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0158",
+      "start_ms": 1548590,
+      "end_ms": 1554860,
+      "text": "这套改动只影响列表接口，其他接口没动。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0159",
+      "start_ms": 1555120,
+      "end_ms": 1562710,
+      "text": "上线前压测过，QPS 没下降，前端也做了灰度。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0160",
+      "start_ms": 1562970,
+      "end_ms": 1569570,
+      "text": "游标翻页的接口单独做了限流，防止被人刷。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0161",
+      "start_ms": 1569830,
+      "end_ms": 1575770,
+      "text": "每页大小固定五十条，不接受客户端改。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0162",
+      "start_ms": 1576030,
+      "end_ms": 1580320,
+      "text": "这两个限制写进了接口文档。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0163",
+      "start_ms": 1580580,
+      "end_ms": 1585530,
+      "text": "上线后没有收到翻页相关的客诉。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0164",
+      "start_ms": 1585790,
+      "end_ms": 1615820,
+      "text": "第 19 个问题。监控告警方面你踩过什么坑？后来怎么改的，改完之后告警量有什么变化？我们告警群最近又炸了，所以想听你实际踩过的坑和改法。指标、阈值、响应，哪块都可以展开，有数字更好。",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0165",
+      "start_ms": 1616080,
+      "end_ms": 1624330,
+      "text": "最大的坑是告警只覆盖接口层，后台任务挂了没人知道。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0166",
+      "start_ms": 1624590,
+      "end_ms": 1632180,
+      "text": "后来补了队列深度、任务时长、租约过期三类指标。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0167",
+      "start_ms": 1632440,
+      "end_ms": 1640360,
+      "text": "阈值一开始拍得太敏感，一天几百条，大家开始忽略。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0168",
+      "start_ms": 1640620,
+      "end_ms": 1649530,
+      "text": "改成按历史分位数设阈值，并且合并同类告警，才稳定下来。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0169",
+      "start_ms": 1649790,
+      "end_ms": 1657710,
+      "text": "告警量从每天三百多条降到二十条左右，响应也快了。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0170",
+      "start_ms": 1657970,
+      "end_ms": 1666220,
+      "text": "还有个教训是告警要带上下文，只写任务失败没法定位。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0171",
+      "start_ms": 1666480,
+      "end_ms": 1673740,
+      "text": "我们把告警按服务分组，值班的人只看自己组的。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0172",
+      "start_ms": 1674000,
+      "end_ms": 1680270,
+      "text": "每周会复盘一次误报，把没用的规则删掉。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0173",
+      "start_ms": 1680530,
+      "end_ms": 1687790,
+      "text": "现在告警里带上了任务 id 和最近一次错误。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0174",
+      "start_ms": 1688050,
+      "end_ms": 1694980,
+      "text": "这样点进去就能看到上下文，不用再去翻日志。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0175",
+      "start_ms": 1695240,
+      "end_ms": 1702170,
+      "text": "值班交接也写进了手册，新人有问题知道找谁。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0176",
+      "start_ms": 1702430,
+      "end_ms": 1707050,
+      "text": "告警规则现在每季度清理一次。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0177",
+      "start_ms": 1707310,
+      "end_ms": 1711270,
+      "text": "没人处理的规则直接下线。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0178",
+      "start_ms": 1711530,
+      "end_ms": 1716810,
+      "text": "值班手册里写了每类告警的第一步。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0179",
+      "start_ms": 1717070,
+      "end_ms": 1721360,
+      "text": "新人照着做就能定位到服务。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0180",
+      "start_ms": 1721620,
+      "end_ms": 1751980,
+      "text": "第 20 个问题。你带过几个人？怎么保证他们能独立交付，有没有具体的判断标准？我们团队今年要扩编，所以想听你带人的具体做法。怎么派活、怎么判断能独立，越具体越好；有没有带得吃力的时候？",
+      "speaker_id": "speaker-int",
+      "role": "INTERVIEWER",
+      "track": 0,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0181",
+      "start_ms": 1752240,
+      "end_ms": 1756860,
+      "text": "带过三个，两个校招一个社招。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0182",
+      "start_ms": 1757120,
+      "end_ms": 1765370,
+      "text": "第一个月只派有明确边界的小需求，从改文案到改接口。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0183",
+      "start_ms": 1765630,
+      "end_ms": 1773880,
+      "text": "第二个月让他们负责一个完整的小模块，我做设计评审。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0184",
+      "start_ms": 1774140,
+      "end_ms": 1780740,
+      "text": "每周一次半小时的一对一，聊卡点不聊进度。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0185",
+      "start_ms": 1781000,
+      "end_ms": 1790240,
+      "text": "判断标准是能独立完成需求评审、开发和上线，不需要我兜底。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0186",
+      "start_ms": 1790500,
+      "end_ms": 1801390,
+      "text": "有一个新人前两个月很慢，后来发现是环境搭建耗了太久，我们补了文档。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0187",
+      "start_ms": 1801650,
+      "end_ms": 1806270,
+      "text": "现在其中两个已经能独立值班。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0188",
+      "start_ms": 1806530,
+      "end_ms": 1814120,
+      "text": "我每月会和他们一起看一次线上问题，让他们主讲。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0189",
+      "start_ms": 1814380,
+      "end_ms": 1821310,
+      "text": "能独立值班之前，要先通过一次模拟故障演练。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0190",
+      "start_ms": 1821570,
+      "end_ms": 1829490,
+      "text": "演练里我会故意给一个模糊的告警，看他们怎么定位。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0191",
+      "start_ms": 1829750,
+      "end_ms": 1836350,
+      "text": "过了之后才开始排班，第一个月我都在旁边。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0192",
+      "start_ms": 1836610,
+      "end_ms": 1841230,
+      "text": "现在他们也能带更新的同学了。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0193",
+      "start_ms": 1841490,
+      "end_ms": 1848090,
+      "text": "每个月我们会做一次复盘，看看谁还能补位。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0194",
+      "start_ms": 1848350,
+      "end_ms": 1854620,
+      "text": "带人这件事我也踩过坑，一开始派活太碎。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0195",
+      "start_ms": 1854880,
+      "end_ms": 1859500,
+      "text": "后来改成整块模块，成长更快。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    },
+    {
+      "id": "neg-0196",
+      "start_ms": 1859760,
+      "end_ms": 1863060,
+      "text": "这套方法我还在调整。",
+      "speaker_id": "speaker-me",
+      "role": "ME",
+      "track": 1,
+      "confidence": 0.94
+    }
+  ],
+  "questions": [
+    {
+      "index": 1,
+      "topic": "消息队列位点",
+      "expected_status": "not_answered",
+      "start_ms": 0,
+      "end_ms": 65790,
+      "first_segment_id": "neg-0001",
+      "segments": 4
+    },
+    {
+      "index": 2,
+      "topic": "灰度系统设计",
+      "expected_status": "not_answered",
+      "start_ms": 66050,
+      "end_ms": 121940,
+      "first_segment_id": "neg-0005",
+      "segments": 4
+    },
+    {
+      "index": 3,
+      "topic": "连接池容量",
+      "expected_status": "admission",
+      "start_ms": 122200,
+      "end_ms": 207180,
+      "first_segment_id": "neg-0009",
+      "segments": 8
+    },
+    {
+      "index": 4,
+      "topic": "跨区域容灾",
+      "expected_status": "admission",
+      "start_ms": 207440,
+      "end_ms": 287800,
+      "first_segment_id": "neg-0017",
+      "segments": 8
+    },
+    {
+      "index": 5,
+      "topic": "成本优化",
+      "expected_status": "admission",
+      "start_ms": 288060,
+      "end_ms": 356280,
+      "first_segment_id": "neg-0025",
+      "segments": 7
+    },
+    {
+      "index": 6,
+      "topic": "内存泄漏定位",
+      "expected_status": "admission",
+      "start_ms": 356540,
+      "end_ms": 429710,
+      "first_segment_id": "neg-0032",
+      "segments": 7
+    },
+    {
+      "index": 7,
+      "topic": "服务拆分",
+      "expected_status": "admission",
+      "start_ms": 429970,
+      "end_ms": 509670,
+      "first_segment_id": "neg-0039",
+      "segments": 8
+    },
+    {
+      "index": 8,
+      "topic": "接口 P99",
+      "expected_status": "thin",
+      "start_ms": 509930,
+      "end_ms": 556250,
+      "first_segment_id": "neg-0047",
+      "segments": 4
+    },
+    {
+      "index": 9,
+      "topic": "缓存命中率",
+      "expected_status": "thin",
+      "start_ms": 556510,
+      "end_ms": 601840,
+      "first_segment_id": "neg-0051",
+      "segments": 4
+    },
+    {
+      "index": 10,
+      "topic": "压测结论",
+      "expected_status": "thin",
+      "start_ms": 602100,
+      "end_ms": 648090,
+      "first_segment_id": "neg-0055",
+      "segments": 4
+    },
+    {
+      "index": 11,
+      "topic": "慢 SQL 治理",
+      "expected_status": "thin",
+      "start_ms": 648350,
+      "end_ms": 689060,
+      "first_segment_id": "neg-0059",
+      "segments": 4
+    },
+    {
+      "index": 12,
+      "topic": "告警配置",
+      "expected_status": "thin",
+      "start_ms": 689320,
+      "end_ms": 731350,
+      "first_segment_id": "neg-0063",
+      "segments": 4
+    },
+    {
+      "index": 13,
+      "topic": "性能优化（答偏）",
+      "expected_status": "off_topic",
+      "start_ms": 731610,
+      "end_ms": 866920,
+      "first_segment_id": "neg-0067",
+      "segments": 15
+    },
+    {
+      "index": 14,
+      "topic": "幂等设计（答偏）",
+      "expected_status": "off_topic",
+      "start_ms": 867180,
+      "end_ms": 1007300,
+      "first_segment_id": "neg-0082",
+      "segments": 17
+    },
+    {
+      "index": 15,
+      "topic": "故障复盘（答偏）",
+      "expected_status": "off_topic",
+      "start_ms": 1007560,
+      "end_ms": 1133560,
+      "first_segment_id": "neg-0099",
+      "segments": 16
+    },
+    {
+      "index": 16,
+      "topic": "技术选型（答偏）",
+      "expected_status": "off_topic",
+      "start_ms": 1133820,
+      "end_ms": 1254870,
+      "first_segment_id": "neg-0115",
+      "segments": 16
+    },
+    {
+      "index": 17,
+      "topic": "上传失败率",
+      "expected_status": "answered",
+      "start_ms": 1255130,
+      "end_ms": 1442110,
+      "first_segment_id": "neg-0131",
+      "segments": 17
+    },
+    {
+      "index": 18,
+      "topic": "深翻页",
+      "expected_status": "answered",
+      "start_ms": 1442370,
+      "end_ms": 1585530,
+      "first_segment_id": "neg-0148",
+      "segments": 16
+    },
+    {
+      "index": 19,
+      "topic": "告警治理",
+      "expected_status": "answered",
+      "start_ms": 1585790,
+      "end_ms": 1721360,
+      "first_segment_id": "neg-0164",
+      "segments": 16
+    },
+    {
+      "index": 20,
+      "topic": "带新人",
+      "expected_status": "answered",
+      "start_ms": 1721620,
+      "end_ms": 1863060,
+      "first_segment_id": "neg-0180",
+      "segments": 17
+    }
+  ],
+  "does_not_prove": [
+    "不代表真实语音识别效果",
+    "对话为项目自编，不是真实面试",
+    "不证明模型质量或产品可用",
+    "刻意造差，不代表任何真实候选人的表现"
+  ]
+}
