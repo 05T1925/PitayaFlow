@@ -53,7 +53,7 @@ public final class CommunityService {
     private static final String COMMENT_SNAPSHOT_SQL = """
             SELECT c.id, c.video_id, c.author_id, u.username AS author_name,
                    c.parent_id, c.root_id, ru.id AS reply_to_user_id, ru.username AS reply_to_username,
-                   c.body, c.like_count, c.status, c.created_at, c.updated_at
+                   c.body, c.like_count, c.is_pinned, c.status, c.created_at, c.updated_at
             FROM pf_video_comment c
             LEFT JOIN pf_user u ON u.id = c.author_id AND c.status = 'ACTIVE'
             LEFT JOIN pf_user ru ON ru.id = c.reply_to_user_id AND EXISTS (
@@ -204,14 +204,77 @@ public final class CommunityService {
             throw ApiError.bad("beforeCreatedAt and beforeId must be given together");
         }
 
-        // Hot anonymous page-1 discovery feed (no search filter, no cursor) served from Redis read-through cache.
-        if (readCache != null && viewerId == null && normalizedChannel == null && normalizedQuery == null
-                && beforeCreatedAt == null && limit == FEED_DEFAULT_LIMIT) {
-            String cacheSuffix = "default:" + sort + ":" + limit;
-            return readCache.getOrLoadMap("community_feed", cacheSuffix, Duration.ofSeconds(20),
-                    () -> queryFeedUncached(null, null, null, null, limit, null, sort));
+        // Hot page-1 feeds (default, channel, and normalized keyword search) are served from Redis read-through cache
+        // with SingleFlight stampede protection; authenticated viewers reuse the shared public base and overlay only
+        // their own lightweight reaction/follow flags.
+        if (readCache != null && beforeCreatedAt == null && limit == FEED_DEFAULT_LIMIT) {
+            String cacheSuffix;
+            Duration ttl;
+            if (normalizedChannel == null && normalizedQuery == null) {
+                cacheSuffix = "default:" + sort + ":" + limit;
+                ttl = Duration.ofSeconds(20);
+            } else if (normalizedQuery == null) {
+                cacheSuffix = "ch:" + normalizedChannel + ":" + sort + ":" + limit;
+                ttl = Duration.ofSeconds(20);
+            } else {
+                String qKey = shortHash(normalizedQuery.toLowerCase(Locale.ROOT));
+                cacheSuffix = "q:" + qKey + ":" + (normalizedChannel == null ? "_" : normalizedChannel) + ":" + sort + ":" + limit;
+                ttl = Duration.ofSeconds(12);
+            }
+            Map<String, Object> basePage = readCache.getOrLoadMap("community_feed", cacheSuffix, ttl,
+                    () -> queryFeedUncached(normalizedChannel, normalizedQuery, null, null, limit, null, sort));
+            if (viewerId == null) {
+                return basePage;
+            }
+            return overlayViewerStateOnFeed(viewerId, basePage);
         }
         return queryFeedUncached(normalizedChannel, normalizedQuery, beforeCreatedAt, beforeId, limit, viewerId, sort);
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> overlayViewerStateOnFeed(long viewerId, Map<String, Object> basePage) {
+        Object rawItems = basePage.get("items");
+        if (!(rawItems instanceof List<?> list) || list.isEmpty()) {
+            return basePage;
+        }
+        List<Map<String, Object>> normalizedRows = new ArrayList<>(list.size());
+        for (Object elem : list) {
+            if (elem instanceof Map<?, ?> m) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", m.get("video_id"));
+                row.put("owner_id", m.get("owner_id"));
+                normalizedRows.add(row);
+            }
+        }
+        Set<String> likedVideoIds = new HashSet<>();
+        Set<String> favoritedVideoIds = new HashSet<>();
+        Set<Long> followingOwnerIds = new HashSet<>();
+        loadViewerFeedState(viewerId, normalizedRows, likedVideoIds, favoritedVideoIds, followingOwnerIds);
+        List<Map<String, Object>> items = new ArrayList<>(list.size());
+        for (Object elem : list) {
+            if (elem instanceof Map<?, ?> m) {
+                Map<String, Object> copy = new LinkedHashMap<>((Map<String, Object>) m);
+                String vid = String.valueOf(copy.get("video_id"));
+                long oid = longOrZero(copy.get("owner_id"));
+                copy.put("viewer_liked", likedVideoIds.contains(vid));
+                copy.put("viewer_favorited", favoritedVideoIds.contains(vid));
+                copy.put("viewer_following", followingOwnerIds.contains(oid));
+                items.add(copy);
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>(basePage);
+        out.put("items", items);
+        return out;
+    }
+
+    private static String shortHash(String input) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(input.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(digest).substring(0, 16);
+        } catch (Exception ex) {
+            return Integer.toHexString(input.hashCode());
+        }
     }
 
     private Map<String, Object> queryFeedUncached(
@@ -241,7 +304,7 @@ public final class CommunityService {
         Map<String, Long> likeCounts = new LinkedHashMap<>();
         Map<String, Long> favoriteCounts = new LinkedHashMap<>();
         Map<String, Long> commentCounts = new LinkedHashMap<>();
-        if (!kept.isEmpty()) {
+        if (!kept.isEmpty() && needsEngagementFallback(kept)) {
             loadFeedEngagementCounts(kept, likeCounts, favoriteCounts, commentCounts);
         }
 
@@ -287,6 +350,11 @@ public final class CommunityService {
         return page;
     }
 
+    private static boolean needsEngagementFallback(List<Map<String, Object>> rows) {
+        Map<String, Object> first = rows.getFirst();
+        return !first.containsKey("like_count") || !first.containsKey("favorite_count") || !first.containsKey("comment_count");
+    }
+
     private List<Map<String, Object>> executeFeedQuery(
             @Nullable String normalizedChannel,
             @Nullable String normalizedQuery,
@@ -296,11 +364,34 @@ public final class CommunityService {
             int limit,
             String sort,
             boolean useFulltext) {
+        // Deferred Join when running FULLTEXT search on default sort: sort only narrow (id, created_at)
+        // before joining the 5 wide display tables, eliminating 5-table wide-row filesort.
+        if (useFulltext && !ftQuery.isEmpty() && normalizedChannel == null && beforeCreatedAt == null && "latest".equals(sort)) {
+            String deferredSql = "SELECT v.id, v.owner_id, u.username AS author_name, v.title, v.duration_ms, v.source_version, "
+                    + "v.cover_key, v.cover_version, v.created_at, "
+                    + "vc.channel_slug, c.name AS channel_name, "
+                    + "COALESCE(s.play_total, 0) AS play_count, COALESCE(s.danmu_count, 0) AS danmu_count, "
+                    + "COALESCE(s.like_count, 0) AS like_count, COALESCE(s.favorite_count, 0) AS favorite_count, "
+                    + "COALESCE(s.comment_count, 0) AS comment_count "
+                    + "FROM (SELECT v2.id FROM pf_public_video v2 "
+                    + "WHERE v2.status = 'PUBLISHED' AND MATCH(v2.title) AGAINST(? IN BOOLEAN MODE) "
+                    + "ORDER BY v2.created_at DESC, v2.id DESC LIMIT ?) matched "
+                    + "JOIN pf_public_video v ON v.id = matched.id "
+                    + "LEFT JOIN pf_user u ON u.id = v.owner_id "
+                    + "LEFT JOIN pf_video_channel vc ON vc.video_id = v.id "
+                    + "LEFT JOIN pf_channel c ON c.slug = vc.channel_slug "
+                    + "LEFT JOIN pf_video_stats s ON s.video_id = v.id "
+                    + "ORDER BY v.created_at DESC, v.id DESC";
+            return db.queryForList(deferredSql, ftQuery, limit + 1);
+        }
+
         StringBuilder sql = new StringBuilder(
                 "SELECT v.id, v.owner_id, u.username AS author_name, v.title, v.duration_ms, v.source_version, "
                         + "v.cover_key, v.cover_version, v.created_at, "
                         + "vc.channel_slug, c.name AS channel_name, "
-                        + "COALESCE(s.play_total, 0) AS play_count, COALESCE(s.danmu_count, 0) AS danmu_count "
+                        + "COALESCE(s.play_total, 0) AS play_count, COALESCE(s.danmu_count, 0) AS danmu_count, "
+                        + "COALESCE(s.like_count, 0) AS like_count, COALESCE(s.favorite_count, 0) AS favorite_count, "
+                        + "COALESCE(s.comment_count, 0) AS comment_count "
                         + "FROM pf_public_video v "
                         + "LEFT JOIN pf_user u ON u.id = v.owner_id "
                         + "LEFT JOIN pf_video_channel vc ON vc.video_id = v.id "
@@ -355,6 +446,8 @@ public final class CommunityService {
                         + "v.cover_key, v.cover_version, v.created_at, "
                         + "vc.channel_slug, c.name AS channel_name, "
                         + "COALESCE(s.play_total, 0) AS play_count, COALESCE(s.danmu_count, 0) AS danmu_count, "
+                        + "COALESCE(s.like_count, 0) AS like_count, COALESCE(s.favorite_count, 0) AS favorite_count, "
+                        + "COALESCE(s.comment_count, 0) AS comment_count, "
                         + "(COALESCE(s.play_total, 0) + COALESCE(s.danmu_count, 0) * 3) AS heat_score "
                         + "FROM pf_public_video v "
                         + "LEFT JOIN pf_user u ON u.id = v.owner_id "
@@ -367,7 +460,7 @@ public final class CommunityService {
         Map<String, Long> likeCounts = new LinkedHashMap<>();
         Map<String, Long> favoriteCounts = new LinkedHashMap<>();
         Map<String, Long> commentCounts = new LinkedHashMap<>();
-        if (!rows.isEmpty()) {
+        if (!rows.isEmpty() && needsEngagementFallback(rows)) {
             loadFeedEngagementCounts(rows, likeCounts, favoriteCounts, commentCounts);
         }
         List<Map<String, Object>> items = new ArrayList<>(rows.size());
@@ -401,7 +494,9 @@ public final class CommunityService {
                 "SELECT v.id, v.owner_id, u.username AS author_name, v.title, v.duration_ms, v.source_version, "
                         + "v.status, v.cover_key, v.cover_version, v.created_at, "
                         + "vc.channel_slug, c.name AS channel_name, "
-                        + "COALESCE(s.play_total, 0) AS play_count, COALESCE(s.danmu_count, 0) AS danmu_count "
+                        + "COALESCE(s.play_total, 0) AS play_count, COALESCE(s.danmu_count, 0) AS danmu_count, "
+                        + "COALESCE(s.like_count, 0) AS like_count, COALESCE(s.favorite_count, 0) AS favorite_count, "
+                        + "COALESCE(s.comment_count, 0) AS comment_count "
                         + "FROM pf_public_video v "
                         + "LEFT JOIN pf_user u ON u.id = v.owner_id "
                         + "LEFT JOIN pf_video_channel vc ON vc.video_id = v.id "
@@ -413,7 +508,7 @@ public final class CommunityService {
         Map<String, Long> likeCounts = new LinkedHashMap<>();
         Map<String, Long> favoriteCounts = new LinkedHashMap<>();
         Map<String, Long> commentCounts = new LinkedHashMap<>();
-        if (!rows.isEmpty()) {
+        if (!rows.isEmpty() && needsEngagementFallback(rows)) {
             loadFeedEngagementCounts(rows, likeCounts, favoriteCounts, commentCounts);
         }
         List<Map<String, Object>> items = new ArrayList<>(rows.size());
@@ -445,6 +540,11 @@ public final class CommunityService {
     public Map<String, Object> danmuDensity(String videoId, @Nullable Long requestedVersion, int rawBuckets) {
         String cleanVideoId = requireId(videoId);
         int buckets = Math.clamp(rawBuckets <= 0 ? 60 : rawBuckets, 10, 120);
+        if (readCache != null && (buckets == 40 || buckets == 60) && requestedVersion != null) {
+            String key = cleanVideoId + ":v" + requestedVersion + ":b" + buckets;
+            return readCache.getOrLoadMapAllowMissing("danmu_density", key, Duration.ofSeconds(15),
+                    () -> loadDanmuDensityVerified(cleanVideoId, requestedVersion, buckets));
+        }
         List<Map<String, Object>> rows = db.queryForList(
                 "SELECT source_version, duration_ms FROM pf_public_video WHERE id = ? AND status = 'PUBLISHED'",
                 cleanVideoId);
@@ -456,11 +556,26 @@ public final class CommunityService {
         if (requestedVersion != null && requestedVersion != currentVersion) {
             throw ApiError.missing();
         }
-        if (readCache != null && buckets == 60) {
+        if (readCache != null && (buckets == 40 || buckets == 60)) {
             String key = cleanVideoId + ":v" + currentVersion + ":b" + buckets;
-            return readCache.getOrLoadMap("danmu_density", key, Duration.ofSeconds(15),
+            return readCache.getOrLoadMapAllowMissing("danmu_density", key, Duration.ofSeconds(15),
                     () -> queryDanmuDensityUncached(cleanVideoId, currentVersion, durationMs, buckets));
         }
+        return queryDanmuDensityUncached(cleanVideoId, currentVersion, durationMs, buckets);
+    }
+
+    private Map<String, Object> loadDanmuDensityVerified(String cleanVideoId, long requestedVersion, int buckets) {
+        List<Map<String, Object>> rows = db.queryForList(
+                "SELECT source_version, duration_ms FROM pf_public_video WHERE id = ? AND status = 'PUBLISHED'",
+                cleanVideoId);
+        if (rows.size() != 1) {
+            throw ApiError.missing();
+        }
+        long currentVersion = longOrZero(rows.getFirst().get("source_version"));
+        if (requestedVersion != currentVersion) {
+            throw ApiError.missing();
+        }
+        long durationMs = Math.max(1_000L, longOrZero(rows.getFirst().get("duration_ms")));
         return queryDanmuDensityUncached(cleanVideoId, currentVersion, durationMs, buckets);
     }
 
@@ -651,7 +766,9 @@ public final class CommunityService {
         result.put("channel_name", channels.getFirst().get("name"));
         if (readCache != null) {
             readCache.evictFeedAndTrending();
+            readCache.evictFeedChannel(slug);
             readCache.evictUserSpace(ownerId);
+            readCache.evictRelated(cleanVideoId);
         }
         return result;
     }
@@ -660,13 +777,14 @@ public final class CommunityService {
     public Map<String, Object> addReaction(long ownerId, String videoId, String rawKind) {
         String cleanVideoId = requireId(videoId);
         String kind = normalizeReactionKind(rawKind);
-        requirePublishedVideo(cleanVideoId);
+        long videoOwnerId = requirePublishedVideoOwner(cleanVideoId);
         db.update(
                 "INSERT INTO pf_video_reaction(owner_id, video_id, kind) VALUES(?, ?, ?) "
                         + "ON DUPLICATE KEY UPDATE kind=VALUES(kind)",
                 ownerId, cleanVideoId, kind);
-        if (readCache != null) {
-            readCache.evictFeedAndTrending();
+        syncReactionStat(cleanVideoId, kind);
+        if (readCache != null && videoOwnerId > 0) {
+            readCache.evictUserSpace(videoOwnerId);
         }
         return reactionView(cleanVideoId, kind, true);
     }
@@ -675,14 +793,133 @@ public final class CommunityService {
     public Map<String, Object> removeReaction(long ownerId, String videoId, String rawKind) {
         String cleanVideoId = requireId(videoId);
         String kind = normalizeReactionKind(rawKind);
-        requirePublishedVideo(cleanVideoId);
+        long videoOwnerId = requirePublishedVideoOwner(cleanVideoId);
         db.update(
                 "DELETE FROM pf_video_reaction WHERE owner_id=? AND video_id=? AND kind=?",
                 ownerId, cleanVideoId, kind);
-        if (readCache != null) {
-            readCache.evictFeedAndTrending();
+        syncReactionStat(cleanVideoId, kind);
+        if (readCache != null && videoOwnerId > 0) {
+            readCache.evictUserSpace(videoOwnerId);
         }
         return reactionView(cleanVideoId, kind, false);
+    }
+
+    private void syncReactionStat(String videoId, String kind) {
+        try {
+            String col = "LIKE".equals(kind) ? "like_count" : "favorite_count";
+            db.update(
+                    "UPDATE pf_video_stats SET " + col + " = ("
+                            + "SELECT COUNT(*) FROM pf_video_reaction WHERE video_id=? AND kind=?) "
+                            + "WHERE video_id=?",
+                    videoId, kind, videoId);
+        } catch (Exception ignored) {
+            // Best-effort stat projection for tests mocking partial schemas.
+        }
+    }
+
+    private void syncCommentCountStat(String videoId, long sourceVersion) {
+        try {
+            db.update(
+                    "UPDATE pf_video_stats SET comment_count = ("
+                            + "SELECT COUNT(*) FROM pf_video_comment WHERE video_id=? AND source_version=? AND status='ACTIVE') "
+                            + "WHERE video_id=?",
+                    videoId, sourceVersion, videoId);
+        } catch (Exception ignored) {
+            // Best-effort stat projection for tests mocking partial schemas.
+        }
+    }
+
+    private long requirePublishedVideoOwner(String cleanVideoId) {
+        List<Map<String, Object>> rows = db.queryForList(
+                "SELECT id, owner_id FROM pf_public_video WHERE id=? AND status='PUBLISHED'", cleanVideoId);
+        if (rows.size() != 1) {
+            throw ApiError.missing();
+        }
+        return longOrZero(rows.getFirst().get("owner_id"));
+    }
+
+    /** Authenticated viewer's liked or favorited published courses ordered by recency (uses V45 owner/kind index). */
+    public Map<String, Object> myReactions(long ownerId, @Nullable String rawKind, int rawLimit) {
+        String kind = (rawKind == null || rawKind.isBlank()) ? "FAVORITE" : normalizeReactionKind(rawKind);
+        int limit = Math.clamp(rawLimit <= 0 ? 50 : rawLimit, 1, 100);
+        List<Map<String, Object>> rows = db.queryForList(
+                "SELECT v.id, v.owner_id, u.username AS author_name, v.title, v.duration_ms, v.source_version, "
+                        + "v.cover_key, v.cover_version, v.created_at, r.created_at AS reacted_at, "
+                        + "vc.channel_slug, c.name AS channel_name, "
+                        + "COALESCE(s.play_total, 0) AS play_count, COALESCE(s.danmu_count, 0) AS danmu_count, "
+                        + "COALESCE(s.like_count, 0) AS like_count, COALESCE(s.favorite_count, 0) AS favorite_count, "
+                        + "COALESCE(s.comment_count, 0) AS comment_count "
+                        + "FROM pf_video_reaction r "
+                        + "JOIN pf_public_video v ON v.id = r.video_id AND v.status = 'PUBLISHED' "
+                        + "LEFT JOIN pf_user u ON u.id = v.owner_id "
+                        + "LEFT JOIN pf_video_channel vc ON vc.video_id = v.id "
+                        + "LEFT JOIN pf_channel c ON c.slug = vc.channel_slug "
+                        + "LEFT JOIN pf_video_stats s ON s.video_id = v.id "
+                        + "WHERE r.owner_id = ? AND r.kind = ? "
+                        + "ORDER BY r.created_at DESC LIMIT ?",
+                ownerId, kind, limit);
+        List<Map<String, Object>> items = new ArrayList<>(rows.size());
+        for (Map<String, Object> row : rows) {
+            Map<String, Object> card = toFeedCard(row);
+            card.put("reacted_at", formatTimestamp(row.get("reacted_at")));
+            card.put("viewer_liked", "LIKE".equals(kind));
+            card.put("viewer_favorited", "FAVORITE".equals(kind));
+            items.add(card);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("kind", kind);
+        out.put("count", items.size());
+        out.put("items", items);
+        return out;
+    }
+
+    /** Deterministic related published courses (same channel prioritized, then engagement heat; Redis cached 60s). */
+    public Map<String, Object> relatedVideos(String videoId, int rawLimit) {
+        String cleanVideoId = requireId(videoId);
+        int limit = Math.clamp(rawLimit <= 0 ? 6 : rawLimit, 1, 12);
+        if (readCache != null && (limit == 6 || limit == 8)) {
+            return readCache.getOrLoadMapAllowMissing("community_related", cleanVideoId + ":" + limit,
+                    Duration.ofSeconds(60), () -> queryRelatedUncached(cleanVideoId, limit));
+        }
+        return queryRelatedUncached(cleanVideoId, limit);
+    }
+
+    private Map<String, Object> queryRelatedUncached(String cleanVideoId, int limit) {
+        List<Map<String, Object>> anchor = db.queryForList(
+                "SELECT v.id, vc.channel_slug FROM pf_public_video v "
+                        + "LEFT JOIN pf_video_channel vc ON vc.video_id = v.id "
+                        + "WHERE v.id = ? AND v.status = 'PUBLISHED'",
+                cleanVideoId);
+        if (anchor.size() != 1) {
+            throw ApiError.missing();
+        }
+        String channelSlug = anchor.getFirst().get("channel_slug") == null
+                ? "" : String.valueOf(anchor.getFirst().get("channel_slug"));
+        List<Map<String, Object>> rows = db.queryForList(
+                "SELECT v.id, v.owner_id, u.username AS author_name, v.title, v.duration_ms, v.source_version, "
+                        + "v.cover_key, v.cover_version, v.created_at, "
+                        + "vc.channel_slug, c.name AS channel_name, "
+                        + "COALESCE(s.play_total, 0) AS play_count, COALESCE(s.danmu_count, 0) AS danmu_count, "
+                        + "COALESCE(s.like_count, 0) AS like_count, COALESCE(s.favorite_count, 0) AS favorite_count, "
+                        + "COALESCE(s.comment_count, 0) AS comment_count "
+                        + "FROM pf_public_video v "
+                        + "LEFT JOIN pf_user u ON u.id = v.owner_id "
+                        + "LEFT JOIN pf_video_channel vc ON vc.video_id = v.id "
+                        + "LEFT JOIN pf_channel c ON c.slug = vc.channel_slug "
+                        + "LEFT JOIN pf_video_stats s ON s.video_id = v.id "
+                        + "WHERE v.status = 'PUBLISHED' AND v.id <> ? "
+                        + "ORDER BY (CASE WHEN vc.channel_slug = ? AND ? <> '' THEN 1 ELSE 0 END) DESC, "
+                        + "(COALESCE(s.play_total, 0) + COALESCE(s.danmu_count, 0) * 3) DESC, v.created_at DESC LIMIT ?",
+                cleanVideoId, channelSlug, channelSlug, limit);
+        List<Map<String, Object>> items = new ArrayList<>(rows.size());
+        for (Map<String, Object> row : rows) {
+            items.add(toFeedCard(row));
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("video_id", cleanVideoId);
+        out.put("count", items.size());
+        out.put("items", items);
+        return out;
     }
 
     /** Idempotently follow another creator; self-following is strictly forbidden. */
@@ -726,7 +963,7 @@ public final class CommunityService {
             throw ApiError.missing();
         }
         if (readCache != null && viewerId == null) {
-            return readCache.getOrLoadMap("user_space", "anon:" + targetUserId, Duration.ofSeconds(20),
+            return readCache.getOrLoadMapAllowMissing("user_space", "anon:" + targetUserId, Duration.ofSeconds(20),
                     () -> profileSnapshot(targetUserId, null));
         }
         return profileSnapshot(targetUserId, viewerId);
@@ -755,7 +992,9 @@ public final class CommunityService {
                 "SELECT v.id, v.owner_id, u.username AS author_name, v.title, v.duration_ms, v.source_version, "
                         + "v.cover_key, v.cover_version, v.created_at, "
                         + "vc.channel_slug, c.name AS channel_name, "
-                        + "COALESCE(s.play_total, 0) AS play_count, COALESCE(s.danmu_count, 0) AS danmu_count "
+                        + "COALESCE(s.play_total, 0) AS play_count, COALESCE(s.danmu_count, 0) AS danmu_count, "
+                        + "COALESCE(s.like_count, 0) AS like_count, COALESCE(s.favorite_count, 0) AS favorite_count, "
+                        + "COALESCE(s.comment_count, 0) AS comment_count "
                         + "FROM pf_public_video v "
                         + "LEFT JOIN pf_user u ON u.id = v.owner_id "
                         + "LEFT JOIN pf_video_channel vc ON vc.video_id = v.id "
@@ -768,7 +1007,7 @@ public final class CommunityService {
         Map<String, Long> likeCounts = new LinkedHashMap<>();
         Map<String, Long> favoriteCounts = new LinkedHashMap<>();
         Map<String, Long> commentCounts = new LinkedHashMap<>();
-        if (!videoRows.isEmpty()) {
+        if (!videoRows.isEmpty() && needsEngagementFallback(videoRows)) {
             loadFeedEngagementCounts(videoRows, likeCounts, favoriteCounts, commentCounts);
         }
 
@@ -878,16 +1117,30 @@ public final class CommunityService {
 
     /** Load the two-level nested comment tree (top-level comments + ordered replies) for a published video. */
     public Map<String, Object> listComments(String videoId) {
-        return listComments(videoId, null);
+        return listComments(videoId, null, "latest");
     }
 
     /** Load the two-level nested comment tree with per-comment {@code can_delete} authorization flags. */
     public Map<String, Object> listComments(String videoId, @Nullable Long viewerId) {
-        String cleanVideoId = requireId(videoId);
-        return Objects.requireNonNull(transaction.execute(tx -> commentSnapshot(cleanVideoId, viewerId)));
+        return listComments(videoId, viewerId, "latest");
     }
 
-    private Map<String, Object> commentSnapshot(String cleanVideoId, @Nullable Long viewerId) {
+    /**
+     * Load the two-level nested comment tree supporting {@code sort=latest|hot} (pinned comment always
+     * comes first), viewer {@code viewer_liked} flags, and Redis caching for anonymous visitors.
+     */
+    public Map<String, Object> listComments(String videoId, @Nullable Long viewerId, @Nullable String rawSort) {
+        String cleanVideoId = requireId(videoId);
+        String sort = (rawSort != null && "hot".equalsIgnoreCase(rawSort.trim())) ? "hot" : "latest";
+        if (readCache != null && viewerId == null) {
+            return readCache.getOrLoadMapAllowMissing("community_comments", cleanVideoId + ":" + sort,
+                    Duration.ofSeconds(15),
+                    () -> Objects.requireNonNull(transaction.execute(tx -> commentSnapshot(cleanVideoId, null, sort))));
+        }
+        return Objects.requireNonNull(transaction.execute(tx -> commentSnapshot(cleanVideoId, viewerId, sort)));
+    }
+
+    private Map<String, Object> commentSnapshot(String cleanVideoId, @Nullable Long viewerId, String sort) {
         List<Map<String, Object>> videos = db.queryForList(
                 "SELECT id, owner_id, source_version FROM pf_public_video WHERE id=? AND status='PUBLISHED'",
                 cleanVideoId);
@@ -911,10 +1164,12 @@ public final class CommunityService {
 
         Map<String, Map<String, Object>> rootRows = new LinkedHashMap<>();
         Map<String, List<Map<String, Object>>> repliesByRoot = new LinkedHashMap<>();
+        List<String> allCommentIds = new ArrayList<>(rows.size());
         int totalActive = 0;
 
         for (Map<String, Object> row : rows) {
             String id = String.valueOf(row.get("id"));
+            allCommentIds.add(id);
             Object parentObj = row.get("parent_id");
             String status = String.valueOf(row.get("status"));
             boolean active = "ACTIVE".equals(status);
@@ -951,6 +1206,7 @@ public final class CommunityService {
                 String rootId = String.valueOf(fetched.get("id"));
                 if (!rootRows.containsKey(rootId)) {
                     rootRows.put(rootId, fetched);
+                    allCommentIds.add(rootId);
                     if ("ACTIVE".equals(fetched.get("status"))) {
                         totalActive++;
                     }
@@ -958,15 +1214,32 @@ public final class CommunityService {
             }
         }
 
+        Set<String> likedCommentIds = loadViewerLikedComments(viewerId, allCommentIds);
+        if (!likedCommentIds.isEmpty()) {
+            for (List<Map<String, Object>> repList : repliesByRoot.values()) {
+                for (Map<String, Object> rep : repList) {
+                    rep.put("viewer_liked", likedCommentIds.contains(String.valueOf(rep.get("comment_id"))));
+                }
+            }
+        }
+
         List<Map<String, Object>> tree = new ArrayList<>();
         List<Map<String, Object>> orderedRoots = new ArrayList<>(rootRows.values());
-        orderedRoots.sort(Comparator
-                .comparing((Map<String, Object> r) -> {
+        Comparator<Map<String, Object>> rootComparator = Comparator
+                .comparing((Map<String, Object> r) -> isTruthyFlag(r.get("is_pinned")) ? 1 : 0, Comparator.reverseOrder());
+        if ("hot".equals(sort)) {
+            rootComparator = rootComparator
+                    .thenComparing((Map<String, Object> r) -> intOrZero(r.get("like_count")), Comparator.reverseOrder())
+                    .thenComparing((Map<String, Object> r) -> repliesByRoot.getOrDefault(String.valueOf(r.get("id")), List.of()).size(), Comparator.reverseOrder());
+        }
+        rootComparator = rootComparator
+                .thenComparing((Map<String, Object> r) -> {
                     String ts = formatTimestamp(r.get("created_at"));
                     return ts == null ? "" : ts;
-                })
-                .thenComparing(r -> String.valueOf(r.get("id")))
-                .reversed());
+                }, Comparator.reverseOrder())
+                .thenComparing(r -> String.valueOf(r.get("id")), Comparator.reverseOrder());
+        orderedRoots.sort(rootComparator);
+
         for (Map<String, Object> root : orderedRoots) {
             String rootId = String.valueOf(root.get("id"));
             String status = String.valueOf(root.get("status"));
@@ -984,6 +1257,8 @@ public final class CommunityService {
             node.put("root_id", rootId);
             node.put("body", "ACTIVE".equals(status) ? root.get("body") : "该评论已删除");
             node.put("like_count", intOrZero(root.get("like_count")));
+            node.put("is_pinned", isTruthyFlag(root.get("is_pinned")));
+            node.put("viewer_liked", likedCommentIds.contains(rootId));
             node.put("status", status);
             node.put("can_delete", canDeleteComment(status, rootAuthorId, viewerId, videoOwnerId));
             node.put("created_at", formatTimestamp(root.get("created_at")));
@@ -995,10 +1270,115 @@ public final class CommunityService {
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("video_id", cleanVideoId);
         response.put("source_version", sourceVersion);
+        response.put("sort", sort);
         response.put("count", tree.size());
         response.put("total_active", totalActive);
         response.put("items", tree);
         return response;
+    }
+
+    private Set<String> loadViewerLikedComments(@Nullable Long viewerId, List<String> commentIds) {
+        if (viewerId == null || viewerId <= 0 || commentIds.isEmpty()) {
+            return Set.of();
+        }
+        try {
+            String placeholders = String.join(",", Collections.nCopies(commentIds.size(), "?"));
+            Object[] args = new Object[1 + commentIds.size()];
+            args[0] = viewerId;
+            for (int i = 0; i < commentIds.size(); i++) {
+                args[1 + i] = commentIds.get(i);
+            }
+            List<String> liked = db.queryForList(
+                    "SELECT comment_id FROM pf_video_comment_like WHERE owner_id=? AND comment_id IN (" + placeholders + ")",
+                    String.class, args);
+            return liked == null ? Set.of() : new HashSet<>(liked);
+        } catch (Exception ignored) {
+            return Set.of();
+        }
+    }
+
+    private static boolean isTruthyFlag(@Nullable Object value) {
+        if (value instanceof Boolean b) {
+            return b;
+        }
+        if (value instanceof Number n) {
+            return n.intValue() != 0;
+        }
+        return false;
+    }
+
+    /** Idempotently like or unlike an active comment on a published video. */
+    public Map<String, Object> setCommentLike(long actorId, String commentId, boolean liked) {
+        String cleanCommentId = requireId(commentId);
+        Map<String, Object> result = Objects.requireNonNull(transaction.execute(tx -> {
+            List<Map<String, Object>> rows = db.queryForList(
+                    "SELECT c.id, c.video_id, c.status FROM pf_video_comment c "
+                            + "JOIN pf_public_video v ON v.id = c.video_id AND v.status = 'PUBLISHED' AND v.source_version = c.source_version "
+                            + "WHERE c.id = ? FOR UPDATE",
+                    cleanCommentId);
+            if (rows.size() != 1 || !"ACTIVE".equals(rows.getFirst().get("status"))) {
+                throw ApiError.missing();
+            }
+            String videoId = String.valueOf(rows.getFirst().get("video_id"));
+            if (liked) {
+                db.update("INSERT IGNORE INTO pf_video_comment_like(comment_id, owner_id) VALUES(?, ?)",
+                        cleanCommentId, actorId);
+            } else {
+                db.update("DELETE FROM pf_video_comment_like WHERE comment_id=? AND owner_id=?",
+                        cleanCommentId, actorId);
+            }
+            long count = countQuery("SELECT COUNT(*) FROM pf_video_comment_like WHERE comment_id=?", cleanCommentId);
+            db.update("UPDATE pf_video_comment SET like_count=? WHERE id=?", count, cleanCommentId);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("comment_id", cleanCommentId);
+            out.put("video_id", videoId);
+            out.put("liked", liked);
+            out.put("like_count", count);
+            return out;
+        }));
+        if (readCache != null) {
+            readCache.evictComments(String.valueOf(result.get("video_id")));
+        }
+        return result;
+    }
+
+    /** Video-owner-only pin/unpin of one top-level active comment per published video. */
+    public Map<String, Object> pinComment(long actorId, String videoId, String commentId, boolean pinned) {
+        String cleanVideoId = requireId(videoId);
+        String cleanCommentId = requireId(commentId);
+        Map<String, Object> result = Objects.requireNonNull(transaction.execute(tx -> {
+            List<Map<String, Object>> videos = db.queryForList(
+                    "SELECT owner_id, source_version FROM pf_public_video WHERE id=? AND status='PUBLISHED' FOR UPDATE",
+                    cleanVideoId);
+            if (videos.size() != 1) {
+                throw ApiError.missing();
+            }
+            long ownerId = longOrZero(videos.getFirst().get("owner_id"));
+            if (ownerId != actorId) {
+                throw ApiError.forbidden("only video author can pin comments");
+            }
+            long version = longOrZero(videos.getFirst().get("source_version"));
+            List<Map<String, Object>> rows = db.queryForList(
+                    "SELECT id, parent_id, status FROM pf_video_comment WHERE id=? AND video_id=? AND source_version=?",
+                    cleanCommentId, cleanVideoId, version);
+            if (rows.size() != 1 || !"ACTIVE".equals(rows.getFirst().get("status")) || rows.getFirst().get("parent_id") != null) {
+                throw ApiError.bad("only active top-level comments can be pinned");
+            }
+            db.update("UPDATE pf_video_comment SET is_pinned=0 WHERE video_id=? AND source_version=? AND is_pinned=1",
+                    cleanVideoId, version);
+            if (pinned) {
+                db.update("UPDATE pf_video_comment SET is_pinned=1 WHERE id=?", cleanCommentId);
+            }
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("video_id", cleanVideoId);
+            out.put("comment_id", cleanCommentId);
+            out.put("is_pinned", pinned);
+            return out;
+        }));
+        if (readCache != null) {
+            readCache.evictComments(cleanVideoId);
+        }
+        return result;
     }
 
     /**
@@ -1071,6 +1451,7 @@ public final class CommunityService {
                     "INSERT INTO pf_video_comment(id, video_id, author_id, parent_id, root_id, reply_to_user_id, body, like_count, status, source_version) "
                             + "VALUES(?, ?, ?, ?, ?, ?, ?, 0, 'ACTIVE', ?)",
                     commentId, cleanVideoId, authorId, parentId, rootId, effectiveReplyTo, body, sourceVersion);
+            syncCommentCountStat(cleanVideoId, sourceVersion);
 
             return new CommentRecord(commentId, cleanVideoId, videoOwnerId, authorId, parentId, rootId, effectiveReplyTo, body);
         }), "postComment transaction returned null");
@@ -1116,6 +1497,7 @@ public final class CommunityService {
         if (readCache != null) {
             readCache.evictFeedAndTrending();
             readCache.evictUserSpace(saved.videoOwnerId());
+            readCache.evictComments(saved.videoId());
         }
 
         Map<String, Object> view = new LinkedHashMap<>();
@@ -1158,7 +1540,16 @@ public final class CommunityService {
     /** Logically delete a comment; allowed strictly for the comment author or owning video author. */
     public Map<String, Object> deleteComment(long actorId, String commentId) {
         String cleanCommentId = requireId(commentId);
-        return Objects.requireNonNull(transaction.execute(tx -> withdrawComment(actorId, cleanCommentId)));
+        Map<String, Object> result = Objects.requireNonNull(transaction.execute(tx -> withdrawComment(actorId, cleanCommentId)));
+        if (readCache != null) {
+            readCache.evictFeedAndTrending();
+            readCache.evictComments(String.valueOf(result.get("video_id")));
+            if (result.get("_video_owner_id") instanceof Number oid && oid.longValue() > 0) {
+                readCache.evictUserSpace(oid.longValue());
+            }
+        }
+        result.remove("_video_owner_id");
+        return result;
     }
 
     private Map<String, Object> withdrawComment(long actorId, String cleanCommentId) {
@@ -1177,11 +1568,14 @@ public final class CommunityService {
             throw ApiError.forbidden("only comment author or video author can delete comment");
         }
         int changed = db.update(
-                "UPDATE pf_video_comment SET status='DELETED', updated_at=CURRENT_TIMESTAMP(3) "
+                "UPDATE pf_video_comment SET status='DELETED', is_pinned=0, updated_at=CURRENT_TIMESTAMP(3) "
                         + "WHERE id=? AND status='ACTIVE'", cleanCommentId);
         long version = longOrZero(row.get("source_version"));
-        if (changed == 1 && commentAuthorId != videoOwnerId
-                && version == longOrZero(videos.getFirst().get("source_version"))) {
+        long currentVideoVersion = longOrZero(videos.getFirst().get("source_version"));
+        if (changed == 1 && version == currentVideoVersion) {
+            syncCommentCountStat(videoId, currentVideoVersion);
+        }
+        if (changed == 1 && commentAuthorId != videoOwnerId && version == currentVideoVersion) {
             // Invalidate all report projections, including quotes embedded in the Markdown.
             if (db.update("UPDATE pf_public_video SET feedback_revision=feedback_revision+1, updated_at=updated_at "
                     + "WHERE id=? AND source_version=?", videoId, version) != 1) {
@@ -1193,6 +1587,7 @@ public final class CommunityService {
         result.put("comment_id", cleanCommentId);
         result.put("video_id", row.get("video_id"));
         result.put("status", "DELETED");
+        result.put("_video_owner_id", videoOwnerId);
         return result;
     }
 

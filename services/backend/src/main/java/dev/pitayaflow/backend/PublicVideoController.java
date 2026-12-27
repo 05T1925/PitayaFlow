@@ -132,18 +132,18 @@ final class PublicVideoController {
             @RequestHeader(value="If-None-Match",required=false) String ifNoneMatch){
         String key=videos.coverKey(id,sourceVersion);
         String etag="\"pf-cover-"+id+"-v"+sourceVersion+"\"";
-        if(ifNoneMatch!=null&&ifNoneMatch.trim().equals(etag)){
+        if(dev.pitayaflow.backend.visual.VideoVisualController.matchesIfNoneMatch(ifNoneMatch,etag)){
             if(metrics!=null){metrics.recordCoverEtag(true);}
             return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
                     .eTag(etag)
-                    .header(HttpHeaders.CACHE_CONTROL,"private, max-age=60, must-revalidate")
+                    .header(HttpHeaders.CACHE_CONTROL,"private, max-age=3600, must-revalidate")
                     .build();
         }
         if(metrics!=null){metrics.recordCoverEtag(false);}
         byte[] bytes=videos.coverBytes(key);
         return ResponseEntity.ok()
                 .eTag(etag)
-                .header(HttpHeaders.CACHE_CONTROL,"private, max-age=60, must-revalidate")
+                .header(HttpHeaders.CACHE_CONTROL,"private, max-age=3600, must-revalidate")
                 .header(HttpHeaders.CONTENT_DISPOSITION,"inline")
                 .contentType(MediaType.IMAGE_JPEG).contentLength(bytes.length).body(bytes);
     }

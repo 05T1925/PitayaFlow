@@ -9,6 +9,7 @@ import dev.pitayaflow.backend.credentials.UserCredentialService;
 import dev.pitayaflow.backend.memory.PersonalMemoryService;
 import dev.pitayaflow.backend.resilience.DurableCallLedgerService;
 import dev.pitayaflow.backend.retrieval.HybridRetrievalService;
+import dev.pitayaflow.backend.retrieval.LexicalTokenizer;
 import dev.pitayaflow.backend.retrieval.RetrievalPort;
 import java.net.URI;
 import java.net.http.HttpRequest;
@@ -233,26 +234,30 @@ public final class CompanionAssistantService {
         if (rows.isEmpty()) {
             return List.of();
         }
-        List<String> tokens = tokenize(query);
+        List<String> tokens = LexicalTokenizer.extractBigramsAndTerms(query, 32);
+        List<String> docs = new ArrayList<>(rows.size());
+        long totalLen = 0L;
+        for (Map<String, Object> row : rows) {
+            String text = row.get("text_content") == null ? "" : String.valueOf(row.get("text_content")).trim();
+            docs.add(text);
+            totalLen += text.length();
+        }
+        double avgLen = Math.max(1.0, totalLen / (double) Math.max(1, docs.size()));
+        Map<String, Integer> df = LexicalTokenizer.documentFrequencies(tokens, docs);
         record Scored(Citation citation, double score) {}
         List<Scored> scored = new ArrayList<>();
-        for (Map<String, Object> row : rows) {
+        for (int i = 0; i < rows.size(); i++) {
+            Map<String, Object> row = rows.get(i);
             String id = row.get("segment_id") == null ? "seg" : String.valueOf(row.get("segment_id"));
             long start = row.get("start_ms") instanceof Number n ? n.longValue() : 0L;
             long end = row.get("end_ms") instanceof Number n ? n.longValue() : start;
-            String text = row.get("text_content") == null ? "" : String.valueOf(row.get("text_content")).trim();
+            String text = docs.get(i);
             if (text.isEmpty()) {
                 continue;
             }
-            String lower = text.toLowerCase(Locale.ROOT);
-            double score = 0.0;
-            for (String token : tokens) {
-                if (lower.contains(token)) {
-                    score += token.length() >= 3 ? 2.5 : 1.5;
-                }
-            }
-            if (playedMs > 0 && Math.abs(start - playedMs) <= 30_000L) {
-                score += 1.5;
+            double score = LexicalTokenizer.bm25Score(tokens, text, df, docs.size(), avgLen);
+            if (playedMs > 0) {
+                score += 2.0 / (1.0 + Math.abs(start - playedMs) / 10_000.0);
             }
             if (score > 0.0) {
                 scored.add(new Scored(new Citation(id, start, end, text, "INTERVIEW_TRANSCRIPT"), score));
@@ -437,32 +442,6 @@ public final class CompanionAssistantService {
             out.add(Map.of("role", role, "content", content.length() > 400 ? content.substring(0, 400) : content));
         }
         return out;
-    }
-
-    private static List<String> tokenize(String text) {
-        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
-        String lower = clean(text).toLowerCase(Locale.ROOT);
-        var matcher = Pattern.compile("[a-z0-9_+#.-]{2,32}|[\\p{IsHan}]+").matcher(lower);
-        while (matcher.find() && out.size() < 32) {
-            String part = matcher.group();
-            if (part.codePoints().allMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN)) {
-                if (part.length() <= 2) {
-                    if (part.length() == 2) {
-                        out.add(part);
-                    }
-                } else {
-                    for (int i = 0; i < part.length() - 1 && out.size() < 32; i++) {
-                        out.add(part.substring(i, i + 2));
-                    }
-                }
-            } else {
-                out.add(part);
-            }
-        }
-        if (out.isEmpty() && !lower.isBlank()) {
-            out.add(lower);
-        }
-        return new ArrayList<>(out);
     }
 
     private static String clean(@Nullable String value) {

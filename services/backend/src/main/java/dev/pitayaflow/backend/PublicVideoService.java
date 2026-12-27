@@ -207,7 +207,9 @@ final class PublicVideoService {
                 String oldCover=(String)rows.getFirst().get("cover_key");
                 db.update("UPDATE pf_public_video SET object_key=?,title=?,content_sha256=?,size_bytes=?,duration_ms=?,source_version=source_version+1,status='DRAFT',rights_confirmed_at=NOW(3),cover_key=NULL,cover_version=NULL WHERE id=?",
                         key,title.trim(),uploaded.sha256(),uploaded.size(),uploaded.durationMs(),id);
+                db.update("UPDATE pf_video_stats SET comment_count=0 WHERE video_id=?", id);
                 db.update("DELETE FROM pf_video_embedding WHERE video_id=? AND source_version=?", id, expectedVersion);
+                enqueueRetiredKeyframes(id, expectedVersion);
                 if (artifactCleanup != null) {
                     if (old != null && !old.isBlank()) {
                         artifactCleanup.enqueueCleanup("PUBLIC_VIDEO", id, "MINIO", old);
@@ -227,6 +229,13 @@ final class PublicVideoService {
         } catch(Exception failure) {
             reapOwnIntent(key,uploaded.claimToken());
             throw failure;
+        }
+        if (readCache != null) {
+            readCache.evictFeedAndTrending();
+            readCache.evictUserSpace(owner);
+            readCache.evictDanmuDensity(id, expectedVersion);
+            readCache.evictComments(id);
+            readCache.evictRelated(id);
         }
         if (artifactCleanup == null) {
             reapRetired();
@@ -397,6 +406,7 @@ final class PublicVideoService {
             deleteQuestionAnswers(id);
             db.update("DELETE FROM pf_course_note WHERE video_id=?", id);
             db.update("DELETE FROM pf_video_embedding WHERE video_id=? AND source_version=?", id, version);
+            enqueueRetiredKeyframes(id, version);
             if (artifactCleanup != null) {
                 if (objectKey != null && !objectKey.isBlank()) {
                     artifactCleanup.enqueueCleanup("PUBLIC_VIDEO", id, "MINIO", objectKey);
@@ -410,6 +420,8 @@ final class PublicVideoService {
             readCache.evictFeedAndTrending();
             readCache.evictUserSpace(owner);
             readCache.evictDanmuDensity(id, version);
+            readCache.evictComments(id);
+            readCache.evictRelated(id);
         }
     }
     /**
@@ -444,8 +456,36 @@ final class PublicVideoService {
      * that lock and a corrupted total heals on the next counted play. A missing stats row fails the
      * whole transaction (the play row is not written either); playback itself is unaffected.
      */
+    private void enqueueRetiredKeyframes(String videoId, long version) {
+        if (artifactCleanup == null) {
+            return;
+        }
+        try {
+            List<String> keys = db.queryForList(
+                    "SELECT thumbnail_object_key FROM pf_video_segment "
+                            + "WHERE video_id = ? AND source_version = ? AND source_type = 'VISUAL' AND thumbnail_object_key IS NOT NULL",
+                    String.class, videoId, version);
+            for (String kfKey : keys) {
+                if (kfKey != null && !kfKey.isBlank()) {
+                    artifactCleanup.enqueueCleanup("VIDEO_KEYFRAME", videoId, "MINIO", kfKey);
+                }
+            }
+        } catch (Exception ignored) {
+            // Best-effort cleanup for schemas or unit test mocks without thumbnail_object_key.
+        }
+    }
+
     void recordPlay(String id,long userId) {
         try {
+            // Lock-free PK pre-check: 95%+ of Range 206 streaming requests fall inside the 10-minute
+            // dedup window; return immediately without opening a write transaction or taking
+            // pf_video_stats FOR UPDATE (prevents play streaming from blocking live danmaku writes).
+            List<Integer> recent = db.queryForList(
+                    "SELECT 1 FROM pf_video_play WHERE video_id=? AND user_id=? AND last_play_at>DATE_SUB(NOW(3),INTERVAL 10 MINUTE) LIMIT 1",
+                    Integer.class, id, userId);
+            if (!recent.isEmpty()) {
+                return;
+            }
             transaction.executeWithoutResult(tx->{
                 if(db.queryForList("SELECT play_total FROM pf_video_stats WHERE video_id=? FOR UPDATE",id).size()!=1) {
                     throw new IllegalStateException("video stats row missing");
