@@ -2,7 +2,6 @@
 import {computed, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
 import {apiJson} from '../shared/apiClient.js';
-import {DEMO_VIDEOS} from '../demo/demoData.js';
 import {formatStamp} from '../../lib/format.js';
 
 const props = defineProps({
@@ -15,7 +14,8 @@ const expanded = ref(false), loading = ref(false), saving = ref(''), errorText =
 const items = ref([]), loaded = ref(false);
 const gapText = computed(() => props.gaps.filter(Boolean).join('；').slice(0, 500));
 
-function demoLinks() {
+async function demoLinks() {
+  const {DEMO_VIDEOS} = await import('../demo/demoData.js');
   const terms = (props.questionText + ' ' + gapText.value).toLocaleLowerCase();
   return DEMO_VIDEOS.flatMap(video => (video.chapters || []).map(chapter => ({
     video_id: video.video_id, video_title: video.title, source_version: video.source_version,
@@ -29,7 +29,7 @@ async function loadLinks(force = false) {
   if (loading.value) return;
   expanded.value = true; errorText.value = ''; noticeText.value = '';
   if (loaded.value && !force) return;
-  if (props.demoMode || !props.isReal || !props.token) { items.value = demoLinks(); loaded.value = true; return; }
+  if (props.demoMode || !props.isReal || !props.token) { items.value = await demoLinks(); loaded.value = true; return; }
   loading.value = true;
   try {
     const data = await apiJson('/media/' + encodeURIComponent(props.mediaId) + '/review/gap-course-links', {

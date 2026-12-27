@@ -3,8 +3,8 @@ import {computed, onMounted, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
 import {formatCount, formatDuration} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
-import {DEMO_SERIES, getSharedDemoState} from '../demo/demoData.js';
 import {BANNER_DARK, BANNER_LIGHT} from '../demo/demoCovers.js';
+import {loadDemoModule} from '../demo/demoLoader.js';
 
 const props = defineProps({
   userId: { type: [String, Number], required: true },
@@ -26,6 +26,11 @@ const activeTab = ref('uploads'); // 'uploads' | 'popular' | 'series' | 'favorit
 const activeChannel = ref('');
 const creatorSeries = ref([]);
 const selfFavorites = ref([]);
+const selfFolders = ref([]);
+const activeFolderId = ref('');
+const folderVideos = ref([]);
+const newFolderName = ref('');
+const creatingFolder = ref(false);
 const selfLikes = ref([]);
 const selfFollowing = ref([]);
 const editingBio = ref(false);
@@ -76,6 +81,7 @@ async function loadSpace() {
   editingBio.value = false;
   try {
     if (props.demoMode) {
+      const {DEMO_SERIES, getSharedDemoState} = await loadDemoModule();
       const demo = getSharedDemoState();
       const targetId = Number(props.userId);
       const matched = demo.videos.filter(v => Number(v.owner_id) === targetId);
@@ -102,6 +108,11 @@ async function loadSpace() {
           items: s.video_ids.map(id => demo.videos.find(v => v.video_id === id)).filter(Boolean),
         }));
       selfFavorites.value = demo.videos.filter(v => v.favorited);
+      selfFolders.value = [
+        { folder_id: 'demo-folder-all', name: '秋招冲刺清单', description: '高频系统设计与分布式课程', item_count: selfFavorites.value.length },
+      ];
+      activeFolderId.value = '';
+      folderVideos.value = [];
       selfLikes.value = demo.videos.filter(v => v.liked);
       const seenAuthors = new Map();
       for (const v of demo.videos) {
@@ -122,20 +133,69 @@ async function loadSpace() {
     creatorSeries.value = Array.isArray(seriesRes?.items) ? seriesRes.items : [];
 
     if (props.token && (spaceRes?.is_self || (props.currentUser?.user_id && Number(props.currentUser.user_id) === Number(props.userId)))) {
-      const [favRes, likeRes, folRes] = await Promise.all([
+      const [favRes, likeRes, folRes, foldersRes] = await Promise.all([
         apiJson('/community/me/reactions?kind=FAVORITE&limit=24', { token: props.token }).catch(() => null),
         apiJson('/community/me/reactions?kind=LIKE&limit=24', { token: props.token }).catch(() => null),
         apiJson('/community/me/following?limit=30', { token: props.token }).catch(() => null),
+        apiJson('/community/me/folders', { token: props.token }).catch(() => null),
       ]);
       selfFavorites.value = Array.isArray(favRes?.items) ? favRes.items : [];
       selfLikes.value = Array.isArray(likeRes?.items) ? likeRes.items : [];
       selfFollowing.value = Array.isArray(folRes?.items) ? folRes.items : [];
+      selfFolders.value = Array.isArray(foldersRes?.items) ? foldersRes.items : [];
+      activeFolderId.value = '';
+      folderVideos.value = [];
     }
   } catch (err) {
     space.value = null;
     errorText.value = String(err?.message || err);
   } finally {
     loading.value = false;
+  }
+}
+
+async function selectFavoriteFolder(folderId) {
+  activeFolderId.value = folderId;
+  if (!folderId) {
+    folderVideos.value = [];
+    return;
+  }
+  if (props.demoMode || !props.token) {
+    folderVideos.value = selfFavorites.value;
+    return;
+  }
+  try {
+    const res = await apiJson(`/community/me/folders/${encodeURIComponent(folderId)}/videos`, { token: props.token });
+    folderVideos.value = Array.isArray(res?.items) ? res.items : [];
+  } catch (err) {
+    errorText.value = String(err?.message || err);
+  }
+}
+
+async function createFavoriteFolder() {
+  const clean = newFolderName.value.trim();
+  if (!clean || creatingFolder.value) return;
+  creatingFolder.value = true;
+  errorText.value = '';
+  try {
+    if (props.demoMode || !props.token) {
+      selfFolders.value = [...selfFolders.value, { folder_id: `demo-f-${Date.now()}`, name: clean, item_count: 0 }];
+      newFolderName.value = '';
+      profileNotice.value = `已新建收藏夹「${clean}」（体验态）`;
+      return;
+    }
+    const created = await apiJson('/community/me/folders', {
+      token: props.token,
+      method: 'POST',
+      body: { name: clean, description: '' },
+    });
+    selfFolders.value = [created, ...selfFolders.value];
+    newFolderName.value = '';
+    profileNotice.value = `已新建收藏夹「${clean}」`;
+  } catch (err) {
+    errorText.value = String(err?.message || err);
+  } finally {
+    creatingFolder.value = false;
   }
 }
 
@@ -208,7 +268,7 @@ onMounted(() => { void loadSpace(); });
 <template>
   <section class="pf-ui-space" aria-label="UP主个人空间" data-creator-space>
     <div class="pf-ui-space__card">
-      <div class="pf-ui-space__banner" :style="{ backgroundImage: `linear-gradient(125deg, rgba(16,24,48,0.82), rgba(24,38,68,0.72)), url(${bannerTexture})`, backgroundSize: 'cover', backgroundPosition: 'center' }">
+      <div class="pf-ui-space__banner" :style="{ backgroundImage: `var(--space-banner-overlay), url(${bannerTexture})`, backgroundSize: 'cover', backgroundPosition: 'center' }">
         <button type="button" class="pf-ui-space__back" @click="emit('back')">
           <Icon name="chevron" :size="15" />返回发现广场
         </button>
@@ -331,13 +391,34 @@ onMounted(() => { void loadSpace(); });
 
     <!-- 我的收藏 / 我的点赞 -->
     <section v-else-if="space && (activeTab === 'favorites' || activeTab === 'likes')" class="pf-ui-space__videos" :data-space-list="activeTab">
-      <h2>{{ activeTab === 'favorites' ? '我收藏的课程' : '我点赞的课程' }}</h2>
-      <div v-if="!(activeTab === 'favorites' ? selfFavorites : selfLikes).length" class="panel muted">
+      <div class="pf-ui-section-head">
+        <h2>{{ activeTab === 'favorites' ? '我收藏的课程' : '我点赞的课程' }}</h2>
+        <form v-if="activeTab === 'favorites' && isSelfSpace" class="pf-inline-actions" @submit.prevent="createFavoriteFolder">
+          <input v-model="newFolderName" type="text" maxlength="64" placeholder="新建自定义收藏夹…" aria-label="新收藏夹名称" data-new-folder-input />
+          <button type="submit" class="btn btn-primary btn-sm" :disabled="creatingFolder || !newFolderName.trim()" data-new-folder-submit>新建</button>
+        </form>
+      </div>
+      <div v-if="activeTab === 'favorites' && selfFolders.length" class="pf-channel-bar" data-favorite-folders>
+        <button type="button" class="pf-chip-btn" :class="{ 'is-active': !activeFolderId }" @click="selectFavoriteFolder('')">
+          全部收藏 ({{ selfFavorites.length }})
+        </button>
+        <button
+          v-for="f in selfFolders"
+          :key="f.folder_id"
+          type="button"
+          class="pf-chip-btn"
+          :class="{ 'is-active': activeFolderId === f.folder_id }"
+          @click="selectFavoriteFolder(f.folder_id)"
+        >
+          {{ f.name }} ({{ f.item_count || 0 }})
+        </button>
+      </div>
+      <div v-if="!(activeTab === 'favorites' ? (activeFolderId ? folderVideos : selfFavorites) : selfLikes).length" class="panel muted">
         暂无{{ activeTab === 'favorites' ? '收藏' : '点赞' }}记录。
       </div>
       <div v-else class="pf-ui-video-grid">
         <article
-          v-for="video in (activeTab === 'favorites' ? selfFavorites : selfLikes)"
+          v-for="video in (activeTab === 'favorites' ? (activeFolderId ? folderVideos : selfFavorites) : selfLikes)"
           :key="video.video_id"
           class="pf-ui-card"
           @click="emit('open-workbench', video)"

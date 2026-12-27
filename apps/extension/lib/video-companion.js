@@ -1,8 +1,18 @@
 const NOTES_KEY = 'pf_video_companion_notes_v1';
+const OFFLINE_CARD_QUEUE_KEY = 'pf_offline_learning_card_queue_v1';
+const TRACKING_PARAMS = new Set([
+  'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content',
+  'spm_id_from', 'from_spmid', 'vd_source', 'buvid', 'share_source', 'share_medium', 'fbclid', 'gclid',
+]);
 
 export function normalizePageUrl(rawUrl) {
   const url = new URL(String(rawUrl || ''));
   url.hash = '';
+  for (const key of [...url.searchParams.keys()]) {
+    if (TRACKING_PARAMS.has(key.toLowerCase())) {
+      url.searchParams.delete(key);
+    }
+  }
   url.searchParams.sort();
   return url.toString();
 }
@@ -55,7 +65,7 @@ export function collectVideosDeep(rootDoc) {
 
 export async function readVideoContext(tabId) {
   if (!Number.isInteger(tabId)) throw new TypeError('tabId must be an integer');
-  const result = await chrome.scripting.executeScript({target: {tabId}, func: () => {
+  const results = await chrome.scripting.executeScript({target: {tabId, allFrames: true}, func: () => {
     const collect = rootDoc => {
       const found = [];
       const visited = new Set();
@@ -95,14 +105,25 @@ export async function readVideoContext(tabId) {
       title: document.title,
       url: location.href,
       hasVideo: Boolean(video),
+      playing: Boolean(chosen?.playing),
+      area: Number(chosen?.area || 0),
     };
   }});
-  return result?.[0]?.result || {currentTime: 0, title: '', url: '', hasVideo: false};
+  const candidates = (Array.isArray(results) ? results : []).map(r => r?.result).filter(Boolean);
+  const topFrame = candidates[0] || {currentTime: 0, title: '', url: '', hasVideo: false};
+  const withVideo = candidates.filter(c => c.hasVideo);
+  const best = pickPrimaryVideoDescriptor(withVideo) || topFrame;
+  return {
+    currentTime: Number(best.currentTime || 0),
+    title: topFrame.title || best.title || '',
+    url: topFrame.url || best.url || '',
+    hasVideo: Boolean(best.hasVideo),
+  };
 }
 
 export async function seekVideoInTab(tabId, seconds) {
   if (!Number.isInteger(tabId) || !Number.isFinite(seconds) || seconds < 0) throw new RangeError('invalid video seek');
-  const result = await chrome.scripting.executeScript({target: {tabId}, args: [seconds], func: value => {
+  const results = await chrome.scripting.executeScript({target: {tabId, allFrames: true}, args: [seconds], func: value => {
     const collect = rootDoc => {
       const found = [];
       const visited = new Set();
@@ -140,7 +161,7 @@ export async function seekVideoInTab(tabId, seconds) {
     chosen.video.currentTime = value;
     return true;
   }});
-  return result?.[0]?.result === true;
+  return Array.isArray(results) && results.some(item => item?.result === true);
 }
 
 async function readNotes() {
@@ -180,4 +201,30 @@ export async function deleteNote(pageUrl, createdAt) {
   return next;
 }
 
-export {NOTES_KEY};
+export async function enqueueOfflineCard(payload) {
+  const stored = await chrome.storage.local.get(OFFLINE_CARD_QUEUE_KEY);
+  const current = Array.isArray(stored?.[OFFLINE_CARD_QUEUE_KEY]) ? stored[OFFLINE_CARD_QUEUE_KEY] : [];
+  const next = [...current, { payload, queuedAt: new Date().toISOString() }].slice(-50);
+  await chrome.storage.local.set({[OFFLINE_CARD_QUEUE_KEY]: next});
+  return next.length;
+}
+
+export async function flushOfflineCards(submitFn) {
+  const stored = await chrome.storage.local.get(OFFLINE_CARD_QUEUE_KEY);
+  const current = Array.isArray(stored?.[OFFLINE_CARD_QUEUE_KEY]) ? stored[OFFLINE_CARD_QUEUE_KEY] : [];
+  if (!current.length) return { flushed: 0, remaining: 0 };
+  const remaining = [];
+  let flushed = 0;
+  for (const item of current) {
+    try {
+      await submitFn(item.payload);
+      flushed += 1;
+    } catch {
+      remaining.push(item);
+    }
+  }
+  await chrome.storage.local.set({[OFFLINE_CARD_QUEUE_KEY]: remaining});
+  return { flushed, remaining: remaining.length };
+}
+
+export {NOTES_KEY, OFFLINE_CARD_QUEUE_KEY};

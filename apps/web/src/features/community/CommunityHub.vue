@@ -4,8 +4,8 @@ import Icon from '../../Icon.vue';
 import CommentThread from './CommentThread.vue';
 import {formatCount, formatDuration, formatStamp} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
-import {getSharedDemoState} from '../demo/demoData.js';
 import {BANNER_DARK, BANNER_LIGHT} from '../demo/demoCovers.js';
+import {getLoadedDemoModule, loadDemoModule} from '../demo/demoLoader.js';
 
 const props = defineProps({
   token: { type: String, default: '' },
@@ -25,14 +25,66 @@ const emit = defineEmits([
   'feed-scope-change',
 ]);
 
-const demoState = getSharedDemoState();
+const demoModTick = ref(0);
+async function loadDemoState() {
+  const loaded = getLoadedDemoModule();
+  if (loaded) return loaded.getSharedDemoState();
+  const mod = await loadDemoModule();
+  demoModTick.value += 1;
+  return mod.getSharedDemoState();
+}
+
+function readInitialUrlParams() {
+  if (typeof window === 'undefined') return {};
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return {
+      channel: params.get('channel') || '',
+      sort: ['latest', 'hot', 'plays', 'danmu'].includes(params.get('sort')) ? params.get('sort') : 'latest',
+      q: params.get('q') || '',
+      view: params.get('view') === 'immersive' ? 'immersive' : 'grid',
+    };
+  } catch {
+    return {};
+  }
+}
+
+const initParams = readInitialUrlParams();
 const channels = ref([]);
 const hotSearches = ref([]);
-const activeChannel = ref('');
+const activeChannel = ref(initParams.channel || '');
 const feedScope = ref(props.initialFeedScope === 'following' ? 'following' : 'all'); // 'all' | 'following'
-const sortBy = ref('latest'); // 'latest' | 'hot' | 'plays' | 'danmu'
-const searchQuery = ref(props.initialQuery || '');
-const viewMode = ref('grid'); // 'grid' | 'immersive'
+const sortBy = ref(initParams.sort || 'latest'); // 'latest' | 'hot' | 'plays' | 'danmu'
+const searchQuery = ref(props.initialQuery || initParams.q || '');
+const viewMode = ref(initParams.view || 'grid'); // 'grid' | 'immersive'
+
+function syncFilterUrl() {
+  if (props.demoMode || typeof window === 'undefined' || !window.history?.replaceState) return;
+  try {
+    const url = new URL(window.location.href);
+    if (activeChannel.value) url.searchParams.set('channel', activeChannel.value);
+    else url.searchParams.delete('channel');
+    if (sortBy.value && sortBy.value !== 'latest') url.searchParams.set('sort', sortBy.value);
+    else url.searchParams.delete('sort');
+    if (searchQuery.value.trim()) url.searchParams.set('q', searchQuery.value.trim());
+    else url.searchParams.delete('q');
+    if (viewMode.value === 'immersive') url.searchParams.set('view', 'immersive');
+    else url.searchParams.delete('view');
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  } catch {
+    // ignore history errors in sandboxed frames
+  }
+}
+
+function resetFilters() {
+  activeChannel.value = '';
+  sortBy.value = 'latest';
+  searchQuery.value = '';
+  feedScope.value = 'all';
+  emit('feed-scope-change', 'all');
+  syncFilterUrl();
+  void loadFeed(false);
+}
 const videos = ref([]);
 const trendingVideos = ref([]);
 const showAllHistory = ref(false);
@@ -235,8 +287,12 @@ function countCommentTree(list) {
 }
 
 const filteredDemoVideos = computed(() => {
+  void demoModTick.value;
+  const mod = getLoadedDemoModule();
+  const demo = mod?.getSharedDemoState();
+  if (!demo?.videos) return [];
   const q = searchQuery.value.trim().toLowerCase();
-  const filtered = demoState.videos.filter(v => {
+  const filtered = demo.videos.filter(v => {
     if (feedScope.value === 'following' && !followedAuthors.value.has(v.owner_id)) return false;
     if (activeChannel.value && v.channel_slug !== activeChannel.value) return false;
     return !q || v.title.toLowerCase().includes(q) || String(v.channel_name || '').toLowerCase().includes(q)
@@ -261,6 +317,7 @@ const visibleHistoryItems = computed(() =>
 function selectSort(mode) {
   if (sortBy.value === mode) return;
   sortBy.value = mode;
+  syncFilterUrl();
   void loadFeed(false);
 }
 
@@ -277,11 +334,12 @@ function setFeedScope(scope) {
 
 async function loadTrending() {
   if (props.demoMode) {
-    trendingVideos.value = [...demoState.videos]
+    const demo = await loadDemoState();
+    trendingVideos.value = [...demo.videos]
       .sort((a, b) => ((Number(b.play_count) || 0) + (Number(b.danmu_count) || 0) * 3)
         - ((Number(a.play_count) || 0) + (Number(a.danmu_count) || 0) * 3))
       .slice(0, 6);
-    hotSearches.value = Array.isArray(demoState.hotSearches) ? demoState.hotSearches.slice(0, 6) : [];
+    hotSearches.value = Array.isArray(demo.hotSearches) ? demo.hotSearches.slice(0, 6) : [];
     return;
   }
   try {
@@ -305,7 +363,8 @@ function applyHotSearch(term) {
 
 async function loadChannels() {
   if (props.demoMode) {
-    channels.value = demoState.channels;
+    const demo = await loadDemoState();
+    channels.value = demo.channels;
     return;
   }
   try {
@@ -331,11 +390,12 @@ async function loadFeed(append = false) {
   errorText.value = '';
   try {
     if (props.demoMode) {
+      const demo = await loadDemoState();
       if (!followedAuthors.value.size) {
         const nextLiked = new Set(likedIds.value);
         const nextFav = new Set(favoritedIds.value);
         const nextFollow = new Set(followedAuthors.value);
-        for (const v of demoState.videos) {
+        for (const v of demo.videos) {
           if (v.liked) nextLiked.add(v.video_id);
           if (v.favorited) nextFav.add(v.video_id);
           if (v.following) nextFollow.add(v.owner_id);
@@ -371,9 +431,14 @@ async function loadFeed(append = false) {
     if (activeChannel.value) params.set('channel', activeChannel.value);
     if (searchQuery.value.trim()) params.set('q', searchQuery.value.trim());
     if (sortBy.value && sortBy.value !== 'latest') params.set('sort', sortBy.value);
-    if (append && nextCursor.value && sortBy.value === 'latest') {
-      params.set('beforeCreatedAt', nextCursor.value.createdAt);
-      params.set('beforeId', nextCursor.value.id);
+    if (append && nextCursor.value) {
+      if (sortBy.value === 'latest' && nextCursor.value.createdAt && nextCursor.value.id) {
+        params.set('beforeCreatedAt', nextCursor.value.createdAt);
+        params.set('beforeId', nextCursor.value.id);
+      } else if (sortBy.value !== 'latest' && nextCursor.value.metric !== undefined && nextCursor.value.id) {
+        params.set('beforeMetric', String(nextCursor.value.metric));
+        params.set('beforeId', nextCursor.value.id);
+      }
     }
     const qs = params.toString() ? `?${params.toString()}` : '';
     const page = await apiJson(`/community/feed${qs}`, { token: props.token });
@@ -398,10 +463,15 @@ async function loadFeed(append = false) {
     favoritedIds.value = nextFav;
     followedAuthors.value = nextFollow;
 
-    hasMore.value = sortBy.value === 'latest' && Boolean(page?.has_more);
-    nextCursor.value = hasMore.value && page?.next_before_created_at && page?.next_before_id
-      ? { createdAt: page.next_before_created_at, id: page.next_before_id }
-      : null;
+    hasMore.value = Boolean(page?.has_more);
+    if (hasMore.value && sortBy.value === 'latest' && page?.next_before_created_at && page?.next_before_id) {
+      nextCursor.value = { createdAt: page.next_before_created_at, id: page.next_before_id };
+    } else if (hasMore.value && sortBy.value !== 'latest' && page?.next_before_metric !== undefined && page?.next_before_id) {
+      nextCursor.value = { metric: page.next_before_metric, id: page.next_before_id };
+    } else {
+      hasMore.value = false;
+      nextCursor.value = null;
+    }
     if (!selectedVideo.value && videos.value.length) {
       await openVideo(videos.value[0]);
     }
@@ -414,9 +484,10 @@ async function loadFeed(append = false) {
 
 async function loadHistory() {
   if (props.demoMode) {
-    historyItems.value = demoState.history.map(entry => ({
+    const demo = await loadDemoState();
+    historyItems.value = demo.history.map(entry => ({
       ...entry,
-      source_version: demoState.videos.find(video => video.video_id === entry.video_id)?.source_version,
+      source_version: demo.videos.find(video => video.video_id === entry.video_id)?.source_version,
     }));
     return;
   }
@@ -457,7 +528,8 @@ async function openVideo(video, explicitSort = null) {
   comments.value = [];
   totalActiveComments.value = 0;
   if (props.demoMode) {
-    const found = demoState.videos.find(v => v.video_id === video.video_id);
+    const demo = await loadDemoState();
+    const found = demo.videos.find(v => v.video_id === video.video_id);
     const base = [...(found?.comments || [])];
     if ((explicitSort || commentSort.value) === 'hot') {
       base.sort((a, b) => (Number(b.like_count) || 0) - (Number(a.like_count) || 0));
@@ -617,7 +689,8 @@ async function onPostComment({ body, parentId, replyToUserId, replyToUsername })
       } else {
         comments.value = [created, ...comments.value];
       }
-      const demoVideo = demoState.videos.find(v => v.video_id === selectedVideo.value.video_id);
+      const demo = await loadDemoState();
+      const demoVideo = demo.videos.find(v => v.video_id === selectedVideo.value.video_id);
       if (demoVideo) demoVideo.comments = comments.value;
       const total = countCommentTree(comments.value);
       totalActiveComments.value = total;
@@ -657,7 +730,8 @@ async function onDeleteComment(commentId) {
       });
     }
     comments.value = nextComments;
-    const demoVideo = demoState.videos.find(v => v.video_id === selectedVideo.value.video_id);
+    const demo = await loadDemoState();
+    const demoVideo = demo.videos.find(v => v.video_id === selectedVideo.value.video_id);
     if (demoVideo) demoVideo.comments = nextComments;
     const total = countCommentTree(nextComments);
     totalActiveComments.value = total;
@@ -683,11 +757,13 @@ function selectChannel(slug) {
   feedScope.value = 'all';
   emit('feed-scope-change', 'all');
   activeChannel.value = slug;
+  syncFilterUrl();
   void loadFeed(false);
 }
 
 function setViewMode(mode) {
   viewMode.value = mode;
+  syncFilterUrl();
   if (mode === 'immersive' && immersiveVideo.value && selectedVideo.value?.video_id !== immersiveVideo.value.video_id) {
     void openVideo(immersiveVideo.value);
   }
@@ -932,10 +1008,13 @@ onBeforeUnmount(() => {
         <div class="pf-ui-skeleton-box pf-ui-skeleton-line is-short"></div>
       </div>
     </div>
-    <div v-else-if="!videos.length && !errorText" class="panel empty">
-      <strong>{{ feedScope === 'following' ? '你关注的 UP 主暂未发布新公开课' : '当前频道暂无已发布课程视频' }}</strong>
-      <p>{{ feedScope === 'following' ? '先去推荐广场关注感兴趣的硬核技术创作者吧。' : '切换频道、清空搜索词，或开启「免登录体验」浏览完整示例课程。' }}</p>
-      <button v-if="feedScope === 'following'" type="button" class="btn btn-primary btn-sm" @click="setFeedScope('all')">回到为你推荐</button>
+    <div v-else-if="!videos.length && !errorText" class="panel empty" data-community-empty>
+      <strong>{{ feedScope === 'following' ? '你关注的 UP 主暂未发布新公开课' : '当前筛选条件下暂无已发布课程视频' }}</strong>
+      <p>{{ feedScope === 'following' ? '先去推荐广场关注感兴趣的硬核技术创作者吧。' : '可一键重置频道/排序/搜索筛选，或开启「免登录体验」浏览完整示例课程。' }}</p>
+      <div class="pf-inline-actions pf-center-actions">
+        <button v-if="feedScope === 'following'" type="button" class="btn btn-primary btn-sm" @click="setFeedScope('all')">回到为你推荐</button>
+        <button v-if="activeChannel || searchQuery.trim() || sortBy !== 'latest'" type="button" class="btn btn-primary btn-sm" data-reset-feed-filters @click="resetFilters">重置筛选条件</button>
+      </div>
     </div>
 
     <!-- 4. 视图 A：经典 现代视频社区非对称 Hero 拼图（左 2×2 轮播 + 右 3×2 六卡）+ 全宽 5 列发现流 -->

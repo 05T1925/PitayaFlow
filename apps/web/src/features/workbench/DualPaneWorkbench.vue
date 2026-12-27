@@ -1,5 +1,5 @@
 <script setup>
-import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue';
+import {computed, onBeforeUnmount, onMounted, ref, shallowRef, watch} from 'vue';
 import Icon from '../../Icon.vue';
 import TimelineTrack from './TimelineTrack.vue';
 import EvidenceDiagnostics from './EvidenceDiagnostics.vue';
@@ -10,6 +10,8 @@ import PracticeDiffPanel from './PracticeDiffPanel.vue';
 import GapCourseLinksPanel from './GapCourseLinksPanel.vue';
 import MaterialExcerptDrawer from './MaterialExcerptDrawer.vue';
 import SpeechFlowRadarPanel from './SpeechFlowRadarPanel.vue';
+import CourseStudy from './CourseStudy.vue';
+import CommentThread from '../community/CommentThread.vue';
 import {apiJson} from '../shared/apiClient.js';
 import {formatCount, formatDuration, formatStamp} from '../../lib/format.js';
 import {readWorkbenchSource} from './workbenchSource.js';
@@ -17,9 +19,8 @@ import {useCoursePlayback} from './useCoursePlayback.js';
 import {isQuestionDanmu, useDanmuStream} from '../community/useDanmuStream.js';
 import {questionStatusLabel} from '../../lib/answer-status.js';
 import {readPracticeDrafts, writePracticeDrafts} from '../../lib/practice-drafts.js';
-import CourseStudy from './CourseStudy.vue';
-import {DEMO_INTERVIEW_SESSION, DEMO_SERIES, getSharedDemoState} from '../demo/demoData.js';
 import {read as readPrefs, update as updatePrefs} from '../../lib/prefs.js';
+import {getLoadedDemoModule, loadDemoModule} from '../demo/demoLoader.js';
 
 const props = defineProps({
   token: { type: String, default: '' },
@@ -90,10 +91,231 @@ const dockedSending = ref(false);
 const dockedMessages = ref([]);
 const showHotkeyModal = ref(false);
 const danmuDrawerOpen = ref(false);
+const danmuDrawerQuery = ref('');
 const stageCardRef = ref(null);
 const danmuStageRef = ref(null);
-const playbackRate = ref(1);
+const playbackRate = ref(Number(initialPrefs.playbackRate) || 1);
+const lightsOut = ref(Boolean(initialPrefs.lightsOut));
 const openPracticeId = ref(null);
+const demoModuleRef = shallowRef(getLoadedDemoModule());
+
+// S14: Progress scrubber hover preview + multi-P auto-next + canvas frame snapshot + watch-page comments
+const scrubPreview = ref(null); // { pct, ms, chapterTitle }
+const autoNextPart = ref(null);
+const autoNextSeconds = ref(0);
+let autoNextTimer = null;
+const capturedFrame = ref(null); // { dataUrl, stamp, ms }
+const watchComments = ref([]);
+const watchCommentsTotal = ref(0);
+const watchCommentSort = ref('hot');
+const watchCommentBusy = ref(false);
+
+async function ensureDemoModule() {
+  if (!demoModuleRef.value) {
+    demoModuleRef.value = getLoadedDemoModule() || await loadDemoModule();
+  }
+  return demoModuleRef.value;
+}
+
+const drawerDanmuItems = computed(() => {
+  const list = danmuStream.items.value || [];
+  const q = danmuDrawerQuery.value.trim().toLowerCase();
+  if (!q) return list.slice(0, 60);
+  return list.filter(it => String(it?.text || '').toLowerCase().includes(q)).slice(0, 60);
+});
+
+function toggleLightsOut() {
+  lightsOut.value = !lightsOut.value;
+  updatePrefs({ lightsOut: lightsOut.value });
+}
+
+function onScrubberMouseMove(event) {
+  const rect = event.currentTarget?.getBoundingClientRect?.();
+  if (!rect || rect.width <= 0) return;
+  const pct = Math.max(0, Math.min(100, ((event.clientX - rect.left) / rect.width) * 100));
+  const duration = Math.max(1_000, Number(currentSource.value?.duration_ms) || 1_000);
+  const ms = Math.round((pct / 100) * duration);
+  const chapters = currentSource.value?.chapters || [];
+  let chTitle = '';
+  for (const ch of chapters) {
+    if (ms >= (ch.start_ms || 0)) chTitle = ch.title || '';
+  }
+  scrubPreview.value = { pct, ms, chapterTitle: chTitle };
+}
+
+function onScrubberMouseLeave() {
+  scrubPreview.value = null;
+}
+
+function chapterDotLeft(ch) {
+  const duration = Math.max(1_000, Number(currentSource.value?.duration_ms) || 1_000);
+  return `${Math.min(98, Math.max(2, Math.round(((ch.start_ms || 0) / duration) * 100)))}%`;
+}
+
+function clearAutoNext() {
+  if (autoNextTimer !== null) {
+    clearInterval(autoNextTimer);
+    autoNextTimer = null;
+  }
+  autoNextPart.value = null;
+  autoNextSeconds.value = 0;
+}
+
+function maybeStartAutoNext() {
+  clearAutoNext();
+  const series = activeSeries.value;
+  if (!series?.items?.length || !currentSource.value?.id) return;
+  const idx = series.items.findIndex(ep => ep.video_id === currentSource.value.id);
+  if (idx < 0 || idx >= series.items.length - 1) return;
+  const nextEp = series.items[idx + 1];
+  autoNextPart.value = nextEp;
+  autoNextSeconds.value = 5;
+  autoNextTimer = setInterval(() => {
+    autoNextSeconds.value -= 1;
+    if (autoNextSeconds.value <= 0) {
+      const target = autoNextPart.value;
+      clearAutoNext();
+      if (target) selectRelatedVideo(target);
+    }
+  }, 1000);
+}
+
+function captureVideoFrame() {
+  const stamp = formatStamp(currentMs.value);
+  let dataUrl = '';
+  const el = mediaEl.value;
+  if (el && el.tagName === 'VIDEO' && el.videoWidth > 0 && el.videoHeight > 0) {
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.min(640, el.videoWidth);
+      canvas.height = Math.round((el.videoHeight / el.videoWidth) * canvas.width);
+      const ctx = canvas.getContext('2d');
+      ctx?.drawImage(el, 0, 0, canvas.width, canvas.height);
+      dataUrl = canvas.toDataURL('image/png');
+    } catch {
+      dataUrl = '';
+    }
+  }
+  capturedFrame.value = { dataUrl, stamp, ms: currentMs.value };
+}
+
+function countTreeComments(list) {
+  return (list || []).reduce((acc, c) => acc + 1 + (c.replies?.length || 0), 0);
+}
+
+async function loadWatchComments(videoId, sort = watchCommentSort.value) {
+  if (!videoId) {
+    watchComments.value = [];
+    watchCommentsTotal.value = 0;
+    return;
+  }
+  if (props.demoMode || !props.token || !currentSource.value?.isReal) {
+    const mod = await ensureDemoModule();
+    const demoVideo = (mod.getSharedDemoState().videos || []).find(v => v.video_id === videoId);
+    const base = [...(demoVideo?.comments || [])];
+    if (sort === 'hot') base.sort((a, b) => (Number(b.like_count) || 0) - (Number(a.like_count) || 0));
+    watchComments.value = base;
+    watchCommentsTotal.value = countTreeComments(base);
+    return;
+  }
+  try {
+    const res = await apiJson(`/community/videos/${encodeURIComponent(videoId)}/comments?sort=${encodeURIComponent(sort)}`, { token: props.token });
+    watchComments.value = Array.isArray(res?.items) ? res.items : [];
+    watchCommentsTotal.value = Number(res?.total_active ?? countTreeComments(watchComments.value));
+  } catch {
+    watchComments.value = [];
+    watchCommentsTotal.value = 0;
+  }
+}
+
+async function onWatchPostComment({ body, parentId, replyToUserId, replyToUsername }) {
+  const src = currentSource.value;
+  if (!src || src.kind !== 'VIDEO') return;
+  watchCommentBusy.value = true;
+  try {
+    if (props.demoMode || !props.token || !src.isReal) {
+      const mod = await ensureDemoModule();
+      const cid = `cm-w-${Date.now()}`;
+      const created = {
+        comment_id: cid, video_id: src.id, author_id: 999, author_name: '当前学习者',
+        parent_id: parentId || null, root_id: parentId || cid,
+        reply_to_user_id: replyToUserId || null, reply_to_username: replyToUsername || null,
+        body, like_count: 0, status: 'ACTIVE', can_delete: true, can_edit: true,
+        created_at: new Date().toISOString(), replies: [],
+      };
+      if (parentId) {
+        const root = watchComments.value.find(c => c.comment_id === parentId);
+        if (root) root.replies = [...(root.replies || []), created];
+      } else {
+        watchComments.value = [created, ...watchComments.value];
+      }
+      const demoVideo = (mod.getSharedDemoState().videos || []).find(v => v.video_id === src.id);
+      if (demoVideo) demoVideo.comments = watchComments.value;
+      watchCommentsTotal.value = countTreeComments(watchComments.value);
+      return;
+    }
+    await apiJson(`/community/videos/${encodeURIComponent(src.id)}/comments`, {
+      token: props.token, method: 'POST',
+      body: { body, source_version: src.source_version || 1, parent_id: parentId || null, reply_to_user_id: replyToUserId || null },
+    });
+    await loadWatchComments(src.id, watchCommentSort.value);
+  } finally {
+    watchCommentBusy.value = false;
+  }
+}
+
+async function onWatchEditComment({ commentId, body }) {
+  const src = currentSource.value;
+  if (!src || !commentId) return;
+  watchCommentBusy.value = true;
+  try {
+    if (props.demoMode || !props.token || !src.isReal) {
+      const nowIso = new Date().toISOString();
+      for (const node of watchComments.value) {
+        if (node.comment_id === commentId) { node.body = body; node.edited_at = nowIso; }
+        for (const rep of node.replies || []) {
+          if (rep.comment_id === commentId) { rep.body = body; rep.edited_at = nowIso; }
+        }
+      }
+      return;
+    }
+    await apiJson(`/community/comments/${encodeURIComponent(commentId)}`, {
+      token: props.token, method: 'PATCH', body: { body },
+    });
+    await loadWatchComments(src.id, watchCommentSort.value);
+  } finally {
+    watchCommentBusy.value = false;
+  }
+}
+
+async function onWatchDeleteComment(commentId) {
+  const src = currentSource.value;
+  if (!src || !commentId) return;
+  if (props.demoMode || !props.token || !src.isReal) {
+    watchComments.value = watchComments.value.filter(n => n.comment_id !== commentId).map(n => ({
+      ...n, replies: (n.replies || []).filter(r => r.comment_id !== commentId),
+    }));
+    watchCommentsTotal.value = countTreeComments(watchComments.value);
+    return;
+  }
+  await apiJson(`/community/comments/${encodeURIComponent(commentId)}`, { token: props.token, method: 'DELETE' });
+  await loadWatchComments(src.id, watchCommentSort.value);
+}
+
+async function onWatchToggleCommentLike(comment) {
+  if (!comment?.comment_id) return;
+  const liked = Boolean(comment.viewer_liked);
+  if (props.demoMode || !props.token || !currentSource.value?.isReal) {
+    comment.viewer_liked = !liked;
+    comment.like_count = Math.max(0, (Number(comment.like_count) || 0) + (liked ? -1 : 1));
+    return;
+  }
+  const res = await apiJson(`/community/comments/${encodeURIComponent(comment.comment_id)}/like`, {
+    token: props.token, method: liked ? 'DELETE' : 'POST',
+  });
+  comment.viewer_liked = Boolean(res?.liked);
+  comment.like_count = Number(res?.like_count ?? comment.like_count ?? 0);
+}
 
 /** Cinema-style 高能进度条：将当前弹幕列表聚合成 40 个时间桶 SVG 面积曲线（零额外网络请求）。 */
 const danmuSparklinePoints = computed(() => {
@@ -188,7 +410,8 @@ async function toggleCourseReaction(kind) {
   const isLike = kind === 'LIKE';
   const current = isLike ? courseLiked.value : courseFavorited.value;
   if (!source.isReal || props.demoMode || !props.token) {
-    const shared = getSharedDemoState();
+    const mod = await ensureDemoModule();
+    const shared = mod.getSharedDemoState();
     const demoItem = (shared.videos || []).find(v => v.video_id === source.id);
     if (isLike) {
       courseLiked.value = !current;
@@ -512,29 +735,39 @@ const SOURCES = computed(() => {
     return list;
   }
 
-  // 体验模式或独立单元测试默认样本
-  const sharedVideos = getSharedDemoState().videos || [];
+  // 体验模式或独立单元测试默认样本（惰性加载，严格实态下零引入 demoData 体积）
+  const mod = demoModuleRef.value;
+  if (!mod) {
+    void ensureDemoModule();
+    if (props.selectedVideo?.video_id) {
+      seen.add(props.selectedVideo.video_id);
+      list.push(mapDemoVideoToSource(props.selectedVideo));
+    }
+    return list;
+  }
+  const sharedVideos = mod.getSharedDemoState().videos || [];
+  const demoInterview = mod.DEMO_INTERVIEW_SESSION;
   if (props.selectedVideo?.video_id && !sharedVideos.some(v => v.video_id === props.selectedVideo.video_id)) {
     seen.add(props.selectedVideo.video_id);
     list.push(mapDemoVideoToSource(props.selectedVideo));
   }
-  if (!seen.has(DEMO_INTERVIEW_SESSION.media_id)) {
-    seen.add(DEMO_INTERVIEW_SESSION.media_id);
+  if (!seen.has(demoInterview.media_id)) {
+    seen.add(demoInterview.media_id);
     list.push({
-      id: DEMO_INTERVIEW_SESSION.media_id,
+      id: demoInterview.media_id,
       kind: 'INTERVIEW',
       mediaKind: 'WAV',
-      title: DEMO_INTERVIEW_SESSION.filename,
+      title: demoInterview.filename,
       subtitle: '技术面试合成样本 · 含五态逐题复盘与证据核验',
-      duration_ms: DEMO_INTERVIEW_SESSION.duration_ms,
+      duration_ms: demoInterview.duration_ms,
       source_version: 1,
       isReal: false,
       playbackUrl: null,
-      chapters: DEMO_INTERVIEW_SESSION.chapters,
-      segments: DEMO_INTERVIEW_SESSION.segments,
-      questions: DEMO_INTERVIEW_SESSION.questions,
-      materials: DEMO_INTERVIEW_SESSION.materials || [],
-      evidence_report: DEMO_INTERVIEW_SESSION.evidence_report,
+      chapters: demoInterview.chapters,
+      segments: demoInterview.segments,
+      questions: demoInterview.questions,
+      materials: demoInterview.materials || [],
+      evidence_report: demoInterview.evidence_report,
       hasReview: true,
     });
   }
@@ -580,10 +813,12 @@ const activeSeries = computed(() => {
   if (!isCourse.value) return null;
   if (remoteSeries.value?.items?.length) return remoteSeries.value;
   if (!currentSource.value?.isReal || props.demoMode) {
+    const mod = demoModuleRef.value;
+    if (!mod) return null;
     const curId = currentSource.value?.id;
-    const found = DEMO_SERIES.find(s => s.video_ids.includes(curId));
+    const found = mod.DEMO_SERIES.find(s => s.video_ids.includes(curId));
     if (!found) return null;
-    const allVids = getSharedDemoState().videos || [];
+    const allVids = mod.getSharedDemoState().videos || [];
     const items = found.video_ids
       .map((vid, idx) => {
         const v = allVids.find(entry => entry.video_id === vid);
@@ -835,8 +1070,12 @@ function onMediaTimeUpdate(event) {
 function onPause(event) {
   if (event.target !== mediaEl.value) return;
   playing.value = false;
-  if (event.type === 'ended') history.record(currentSource.value.duration_ms, true);
-  else history.flush();
+  if (event.type === 'ended') {
+    history.record(currentSource.value.duration_ms, true);
+    maybeStartAutoNext();
+  } else {
+    history.flush();
+  }
 }
 
 function selectSource(id) {
@@ -855,6 +1094,7 @@ watch(playbackRate, rate => {
   if (mediaEl.value) {
     mediaEl.value.playbackRate = rate;
   }
+  updatePrefs({ playbackRate: rate });
 });
 
 watch(isCourse, course => {
@@ -906,6 +1146,9 @@ watch([sourceKey, () => props.token, () => props.transcript?.revision, refreshTi
   emit('time-change', currentMs.value);
 
   if (source?.kind === 'VIDEO') {
+    clearAutoNext();
+    capturedFrame.value = null;
+    void loadWatchComments(source.id, watchCommentSort.value);
     danmuStream.connect({
       videoId: source.id,
       sourceVersion: source.source_version,
@@ -947,6 +1190,7 @@ watch([sourceKey, () => props.token, () => props.transcript?.revision, refreshTi
 }, { immediate: true });
 
 onBeforeUnmount(() => {
+  clearAutoNext();
   window.removeEventListener('keydown', onPlayerHotkey);
   danmuStream.disconnect();
   history.flush();
@@ -957,7 +1201,8 @@ defineExpose({ seekTo });
 </script>
 
 <template>
-  <section class="pf-dual-shell" aria-label="双栏联动工作台" data-dual-workbench>
+  <section class="pf-dual-shell" :class="{ 'is-lights-out': lightsOut }" aria-label="双栏联动工作台" data-dual-workbench>
+    <div v-if="lightsOut" class="pf-lights-out-backdrop" aria-hidden="true" @click="toggleLightsOut"></div>
     <header class="pf-page-bar">
       <div>
         <h1>{{ isCourse ? '课程精读' : '面试复盘' }}</h1>
@@ -1075,7 +1320,7 @@ defineExpose({ seekTo });
                 <button type="button" :disabled="currentSource.isReal && !playerReady" class="btn btn-primary btn-sm pf-play-btn" data-workbench-play @click="togglePlay">
                   <Icon :name="playing ? 'pause' : 'play'" :size="15" />{{ playing ? '暂停' : currentSource.isReal ? '播放' : '模拟播放' }}
                 </button>
-                <div class="pf-scrubber-wrap">
+                <div class="pf-scrubber-wrap" @mousemove="onScrubberMouseMove" @mouseleave="onScrubberMouseLeave">
                   <span v-if="bufferedPct > 0" class="pf-ui-buffered-bar" :style="{ width: `${bufferedPct}%` }" aria-hidden="true"></span>
                   <svg
                     v-if="danmuSparklinePoints"
@@ -1087,6 +1332,23 @@ defineExpose({ seekTo });
                   >
                     <polygon :points="danmuSparklinePoints" />
                   </svg>
+                  <span
+                    v-for="ch in (currentSource.chapters || [])"
+                    :key="`dot-${ch.id || ch.start_ms}`"
+                    class="pf-scrubber-chapter-dot"
+                    :style="{ left: chapterDotLeft(ch) }"
+                    :title="`${formatStamp(ch.start_ms || 0)} ${ch.title}`"
+                    aria-hidden="true"
+                  ></span>
+                  <div
+                    v-if="scrubPreview"
+                    class="pf-scrubber-preview pf-tabular"
+                    :style="{ left: `${Math.min(88, Math.max(12, scrubPreview.pct))}%` }"
+                    aria-hidden="true"
+                  >
+                    <strong>{{ formatStamp(scrubPreview.ms) }}</strong>
+                    <span v-if="scrubPreview.chapterTitle"> · {{ scrubPreview.chapterTitle }}</span>
+                  </div>
                   <input
                     type="range"
                     class="pf-scrubber"
@@ -1124,6 +1386,12 @@ defineExpose({ seekTo });
                 <button v-if="currentSource.playbackUrl && currentSource.mediaKind === 'MP4'" type="button" class="btn btn-ghost btn-sm pf-ui-player-icon-btn" aria-label="画中画" title="画中画" @click="togglePictureInPicture">
                   <Icon name="layers" :size="14" />
                 </button>
+                <button type="button" class="btn btn-ghost btn-sm pf-ui-player-icon-btn" :class="{ 'is-active': lightsOut }" :aria-label="lightsOut ? '开灯退出影院遮罩' : '关灯影院模式'" title="关灯模式" data-workbench-lights-out @click="toggleLightsOut">
+                  <Icon :name="lightsOut ? 'sun' : 'moon'" :size="15" />
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm pf-ui-player-icon-btn" aria-label="截帧记笔记" title="截帧并锚定当前时间码" data-workbench-snapshot @click="captureVideoFrame">
+                  <Icon name="camera" :size="15" />
+                </button>
                 <button type="button" class="btn btn-ghost btn-sm pf-ui-player-icon-btn" :class="{ 'is-active': widescreen }" :aria-label="widescreen ? '退出宽屏' : '宽屏模式'" title="宽屏模式 (T)" data-workbench-widescreen @click="widescreen = !widescreen">
                   <Icon name="columns" :size="15" />
                 </button>
@@ -1136,6 +1404,26 @@ defineExpose({ seekTo });
               </div>
             </template>
           </LiveDanmuStage>
+
+          <div v-if="autoNextPart" class="pf-auto-next-bar" role="status" data-auto-next-bar>
+            <span><strong class="pf-tabular">{{ autoNextSeconds }}s</strong> 后自动连播下一讲：{{ autoNextPart.title }}</span>
+            <div class="pf-inline-actions">
+              <button type="button" class="btn btn-primary btn-sm" @click="const t = autoNextPart; clearAutoNext(); selectRelatedVideo(t)">立即播放</button>
+              <button type="button" class="btn btn-ghost btn-sm" @click="clearAutoNext">取消连播</button>
+            </div>
+          </div>
+
+          <div v-if="capturedFrame" class="pf-snapshot-bar" data-captured-frame>
+            <img v-if="capturedFrame.dataUrl" :src="capturedFrame.dataUrl" :alt="`视频截帧 ${capturedFrame.stamp}`" class="pf-snapshot-thumb" />
+            <div class="pf-snapshot-meta">
+              <strong>已截取画面 · <span class="pf-tabular">{{ capturedFrame.stamp }}</span></strong>
+              <small class="muted">可下载截帧图片或在下方评论区输入 <code>{{ capturedFrame.stamp }}</code> 沉淀时间戳学习笔记。</small>
+            </div>
+            <div class="pf-inline-actions">
+              <a v-if="capturedFrame.dataUrl" :href="capturedFrame.dataUrl" :download="`pitayaflow-frame-${capturedFrame.stamp.replace(/:/g, '-')}.png`" class="btn btn-primary btn-sm">下载 PNG</a>
+              <button type="button" class="btn btn-ghost btn-sm" @click="capturedFrame = null">关闭</button>
+            </div>
+          </div>
 
           <div class="pf-ui-player-infobar" data-pf-ui-player-infobar>
             <div class="pf-ui-player-infobar__actions">
@@ -1251,6 +1539,25 @@ defineExpose({ seekTo });
             />
           </div>
         </div>
+
+        <!-- S14 P0 修复：课程播放页左列直挂楼中楼评论区（支持时间码点击跳播、编辑、点赞） -->
+        <div class="panel panel-compact pf-watch-comments-card" data-watch-comment-section>
+          <CommentThread
+            :comments="watchComments"
+            :total-active="watchCommentsTotal"
+            :busy="watchCommentBusy"
+            :can-post="Boolean(token || demoMode)"
+            :video-owner-id="currentSource.owner_id"
+            :max-ms="currentSource.duration_ms || undefined"
+            :sort="watchCommentSort"
+            @sort-change="s => { watchCommentSort = s; void loadWatchComments(currentSource.id, s); }"
+            @submit="onWatchPostComment"
+            @edit="onWatchEditComment"
+            @delete="onWatchDeleteComment"
+            @toggle-like="onWatchToggleCommentLike"
+            @seek="seekTo"
+          />
+        </div>
       </div>
 
       <!-- 右侧 380px 现代视频社区经典栏：UP主信息卡 · 伴随个人助手快捷卡 · 可折叠弹幕抽屉 · 竖排推荐缩略图 -->
@@ -1288,14 +1595,14 @@ defineExpose({ seekTo });
             <button type="button" class="pf-ui-docked-assistant__open" :title="dockedChatOpen ? '收起内嵌对话' : '原地展开对话'" @click="dockedChatOpen = !dockedChatOpen">
               {{ dockedChatOpen ? '−' : '+' }}
             </button>
-            <button type="button" class="pf-ui-docked-assistant__open" aria-label="打开全页个人助手" title="打开全页助手" @click="emit('open-assistant', '')">↗</button>
+            <button type="button" class="pf-ui-docked-assistant__open" aria-label="打开全页个人助手" title="打开全页助手" data-docked-open-full-assistant @click="emit('open-assistant', '__FULL__')">↗</button>
           </div>
           <p class="muted pf-ui-docked-assistant__sub">已自动锁定当前课程与播放时间锚点，点击一键提问或直接在下方对话：</p>
           <div class="pf-ui-docked-assistant__prompts">
-            <button type="button" class="pf-ui-docked-prompt" @click="emit('open-assistant', '这个视频弹幕有多少条，哪一段讨论最多？'); sendDockedPrompt('这个视频弹幕有多少条，哪一段讨论最多？')">
+            <button type="button" class="pf-ui-docked-prompt" @click="dockedChatOpen = true; emit('open-assistant', '这个视频弹幕有多少条，哪一段讨论最多？'); sendDockedPrompt('这个视频弹幕有多少条，哪一段讨论最多？')">
               查本视频弹幕高能区
             </button>
-            <button type="button" class="pf-ui-docked-prompt" @click="emit('open-assistant', '把当前片段整理成 60 秒面试口播复习卡'); sendDockedPrompt('把当前片段整理成 60 秒面试口播复习卡')">
+            <button type="button" class="pf-ui-docked-prompt" @click="dockedChatOpen = true; emit('open-assistant', '把当前片段整理成 60 秒面试口播复习卡'); sendDockedPrompt('把当前片段整理成 60 秒面试口播复习卡')">
               生成 60 秒面试口播卡
             </button>
           </div>
@@ -1374,8 +1681,16 @@ defineExpose({ seekTo });
             <small class="muted">{{ danmuDrawerOpen ? '收起' : '展开' }}</small>
           </button>
           <div v-if="danmuDrawerOpen" class="pf-ui-danmu-table" data-danmu-drawer-body>
+            <input
+              v-model="danmuDrawerQuery"
+              type="search"
+              class="pf-danmu-drawer-search"
+              placeholder="搜索弹幕关键字跳播…"
+              aria-label="过滤弹幕列表"
+              data-danmu-drawer-search
+            />
             <button
-              v-for="item in danmuStream.items.value.slice(0, 60)"
+              v-for="item in drawerDanmuItems"
               :key="`dr-${item.danmu_id}`"
               type="button"
               class="pf-ui-danmu-table__row"
@@ -1385,7 +1700,9 @@ defineExpose({ seekTo });
               <span class="pf-ui-danmu-table__text">{{ item.text }}</span>
               <span v-if="isQuestionDanmu(item.text)" class="pf-badge pf-badge--accent">问</span>
             </button>
-            <p v-if="!danmuStream.items.value.length" class="pf-empty-inline muted">暂无弹幕，可在播放器下方发射第一条。</p>
+            <p v-if="!drawerDanmuItems.length" class="pf-empty-inline muted">
+              {{ danmuDrawerQuery.trim() ? '未找到匹配关键字的弹幕。' : '暂无弹幕，可在播放器下方发射第一条。' }}
+            </p>
           </div>
         </section>
 

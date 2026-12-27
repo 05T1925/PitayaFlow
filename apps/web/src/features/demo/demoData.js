@@ -4,6 +4,7 @@
  */
 import {makeCourseCover, makeKeyframeThumb} from './demoCovers.js';
 import {formatStamp} from '../../lib/format.js';
+import {registerDemoModule} from './demoLoader.js';
 
 export const AUDIENCE_OPINION_DISCLAIMER =
   '以下内容汇总自观众弹幕与评论，仅代表观众观点与疑问，不代表原片事实，不污染视频事实库或个人面试数据。';
@@ -2185,3 +2186,23 @@ export function getSharedDemoState() {
 export function resetSharedDemoState() {
   sharedDemoInstance = null;
 }
+
+registerDemoModule({
+  AUDIENCE_OPINION_DISCLAIMER,
+  DEMO_CHANNELS,
+  DEMO_INTERVIEW_SESSION,
+  DEMO_VIDEOS,
+  DEMO_SERIES,
+  DEMO_HOT_SEARCHES,
+  DEMO_WATCH_HISTORY,
+  DEMO_WATCH_PORTAL,
+  DEMO_WATCH_ITEMS,
+  DEMO_FEEDBACK_REPORTS,
+  DEMO_TRACES,
+  DEMO_ASSISTANT_THREADS,
+  DEMO_ACTIVE_TASKS,
+  DEMO_MEMORIES,
+  createDemoState,
+  getSharedDemoState,
+  resetSharedDemoState,
+});

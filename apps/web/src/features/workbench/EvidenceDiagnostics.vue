@@ -86,7 +86,11 @@ const MODE_META = {
   CREATOR: { label: '创作者诊断', code: 'CREATOR' },
 };
 
-const report = ref(props.initialReport ? structuredClone(props.initialReport) : null);
+function clonePlain(value) {
+  return value ? JSON.parse(JSON.stringify(value)) : null;
+}
+
+const report = ref(clonePlain(props.initialReport));
 const claimSegmentId = ref(props.segments[0]?.segment_id || '');
 const claimQuote = ref('');
 const claimAssertion = ref('');
@@ -108,7 +112,7 @@ const routeBusy = ref(false);
 const routeError = ref('');
 
 watch(() => props.initialReport, next => {
-  report.value = next ? structuredClone(next) : null;
+  report.value = clonePlain(next);
 });
 watch(() => props.segments, list => {
   if (list?.length && !list.some(s => s.segment_id === claimSegmentId.value)) {

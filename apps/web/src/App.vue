@@ -12,13 +12,13 @@ const CreatorStudioView=lazy(()=>import('./features/creator/CreatorStudioView.vu
 const CompanionAssistant=lazy(()=>import('./features/assistant/CompanionAssistant.vue'));
 const AssistantStudioView=lazy(()=>import('./features/assistant/AssistantStudioView.vue'));
 const TraceStudioView=lazy(()=>import('./features/trace/TraceStudioView.vue'));
-import MediaPlayer from './MediaPlayer.vue';
-import SpeakerMapPanel from './SpeakerMapPanel.vue';
+const MediaPlayer=lazy(()=>import('./MediaPlayer.vue'));
+const SpeakerMapPanel=lazy(()=>import('./SpeakerMapPanel.vue'));
 import Icon from './Icon.vue';
 import VideoCard from './components/VideoCard.vue';
 import CardGrid from './components/CardGrid.vue';
 import SectionTabs from './components/SectionTabs.vue';
-import SettingsDrawer from './components/SettingsDrawer.vue';
+const SettingsDrawer=lazy(()=>import('./components/SettingsDrawer.vue'));
 import GlobalSearchBox from './components/GlobalSearchBox.vue';
 import NotificationBell from './components/NotificationBell.vue';
 import EmptyState from './ui/EmptyState.vue';
@@ -734,6 +734,9 @@ async function syncRoute(target=route.value){
           workbenchMode.value='dual';
         }
       }
+    }else if(resumeMs>0){
+      workbenchVideo.value={...workbenchVideo.value,resume_ms:resumeMs};
+      void nextTick(()=>workbenchRef.value?.seekTo?.(resumeMs));
     }
   }
   if(demoMode.value){
@@ -1011,6 +1014,12 @@ onBeforeUnmount(()=>{
             <button v-if="currentUser?.user_id" type="button" class="pf-ui-account-menu__item" @click="openSpace(currentUser.user_id)">
               <Icon name="users" :size="15" />个人空间
             </button>
+            <button type="button" class="pf-ui-account-menu__item" @click="userMenuOpen=false;toggleQuickPopover('favorites')">
+              <Icon name="bookmark" :size="15" />我的收藏
+            </button>
+            <button type="button" class="pf-ui-account-menu__item" @click="userMenuOpen=false;toggleQuickPopover('history')">
+              <Icon name="clock" :size="15" />观看历史
+            </button>
             <button type="button" class="pf-ui-account-menu__item" data-open-due-cards @click="openDueCards">
               <Icon name="layers" :size="15" />待复习学习卡
             </button>
@@ -1224,7 +1233,7 @@ onBeforeUnmount(()=>{
         @open-library="workbenchVideo=null;workbenchMode='library'"
         @open-community="goHome"
         @open-space="openSpace"
-        @open-assistant="prompt=>companionRef?.openDrawer?.(prompt)"
+        @open-assistant="prompt=>prompt==='__FULL__'?goAssistant():companionRef?.openDrawer?.(prompt)"
         @imported="onImported"
       />
 

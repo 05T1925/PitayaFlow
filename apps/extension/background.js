@@ -104,6 +104,22 @@ if (chrome?.tabs?.onUpdated) {
   });
 }
 
+if (chrome?.commands?.onCommand) {
+  chrome.commands.onCommand.addListener(async command => {
+    if (command !== 'capture-timestamp-note') return;
+    try {
+      const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+      const active = Array.isArray(tabs) ? tabs[0] : null;
+      if (chrome?.sidePanel?.open && active?.windowId !== undefined) {
+        await chrome.sidePanel.open({ windowId: active.windowId }).catch(() => {});
+      }
+      chrome.runtime.sendMessage({ type: 'PF_SHORTCUT_CAPTURE', tabId: active?.id ?? null }).catch(() => {});
+    } catch {
+      // ignore shortcut errors on restricted pages
+    }
+  });
+}
+
 if (chrome?.runtime?.onMessage) {
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     const type = message?.type;

@@ -1669,9 +1669,17 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.pf-ui-space__tabs::-webkit-scrollbar {
+  display: none;
 }
 .pf-ui-space__tab {
   position: relative;
+  flex-shrink: 0;
+  white-space: nowrap;
   padding: 8px 14px;
   border: 0;
   border-radius: var(--radius-8);
@@ -2367,7 +2375,7 @@
   align-items: center;
   justify-content: center;
   gap: 10px;
-  background: radial-gradient(circle, rgba(10, 12, 16, .22) 0%, rgba(10, 12, 16, .62) 100%);
+  background: var(--cinema-poster-scrim);
 }
 .pf-ui-cinema-play-fab {
   width: 64px;
@@ -3487,7 +3495,7 @@
 .pf-danmu-popover--up {
   top: auto !important;
   bottom: calc(100% + 10px) !important;
-  width: 320px;
+  width: min(320px, calc(100vw - 32px));
   max-height: min(460px, 72vh);
   overflow-y: auto;
   z-index: 65 !important;
@@ -3850,4 +3858,286 @@
   border-radius: var(--radius-8);
   flex-shrink: 0;
   cursor: pointer;
+}
+
+/* ---------- S14 影院精雕、Trace 2.0、助手 2.0 与创作者 7 天趋势图 ---------- */
+.pf-lights-out-backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--cinema-bg);
+  opacity: .84;
+  z-index: 44;
+}
+.pf-dual-shell.is-lights-out .pf-ui-cinema-card {
+  position: relative;
+  z-index: 46;
+}
+.pf-scrubber-chapter-dot {
+  position: absolute;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  background: var(--cover-ink);
+  box-shadow: 0 0 0 1.5px var(--cinema-bg);
+  pointer-events: none;
+  z-index: 3;
+}
+.pf-scrubber-preview {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border-radius: var(--radius-8);
+  background: var(--cinema-ctrl-bg);
+  color: var(--cinema-ctrl-fg);
+  font-size: 12px;
+  white-space: nowrap;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  z-index: 8;
+  box-shadow: var(--shadow-hover);
+}
+.pf-auto-next-bar,
+.pf-snapshot-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--surface-2);
+  border-top: 1px solid var(--border-1);
+  flex-wrap: wrap;
+}
+.pf-snapshot-thumb {
+  width: 104px;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: var(--radius-8);
+  border: 1px solid var(--border-1);
+}
+.pf-snapshot-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 180px;
+}
+.pf-watch-comments-card {
+  margin-top: 14px;
+}
+.pf-comment-edit-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+}
+.pf-danmu-drawer-search {
+  width: 100%;
+  height: 32px;
+  margin-bottom: 8px;
+  padding: 0 10px;
+  border-radius: var(--radius-8);
+  border: 1px solid var(--input-border);
+  background: var(--input-bg);
+  color: var(--text-strong);
+  font-size: 12.5px;
+}
+.pf-kpi-card--action {
+  text-align: left;
+  cursor: pointer;
+  border: 1px solid var(--brand-border);
+  transition: transform var(--dur-120) var(--ease-out), border-color var(--dur-120);
+}
+.pf-kpi-card--action:hover {
+  transform: translateY(-2px);
+  border-color: var(--brand-500);
+}
+.pf-trend-card {
+  margin-bottom: 16px;
+}
+.pf-trend-bars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+  padding-top: 12px;
+}
+.pf-trend-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.pf-trend-val {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-body);
+}
+.pf-trend-track {
+  width: 100%;
+  max-width: 34px;
+  height: 92px;
+  border-radius: var(--radius-8);
+  background: var(--surface-2);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+.pf-trend-fill {
+  width: 100%;
+  border-radius: var(--radius-8) var(--radius-8) 0 0;
+  background: linear-gradient(180deg, var(--brand-500), var(--accent-sky));
+  transition: height var(--dur-200) var(--ease-out);
+}
+.pf-trend-date {
+  font-size: 11px;
+}
+.pf-series-manager {
+  margin-top: 16px;
+  display: grid;
+  gap: 12px;
+}
+.pf-series-create-form {
+  display: grid;
+  gap: 10px;
+}
+.pf-series-create-form__inputs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.pf-series-create-form__inputs input {
+  flex: 1 1 200px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--radius-8);
+  border: 1px solid var(--input-border);
+  background: var(--input-bg);
+  color: var(--text-strong);
+}
+.pf-series-video-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 12.5px;
+}
+.pf-series-pick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  cursor: pointer;
+}
+.pf-trace-bottleneck-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-8);
+  border: 1px solid var(--warn-200);
+  background: var(--warn-100);
+  font-size: 12.5px;
+}
+.pf-gantt-row.is-bottleneck {
+  border-left: 3px solid var(--warn-500);
+  background: var(--warn-100);
+}
+.pf-trace-compare-panel {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.pf-trace-compare-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+}
+.pf-trace-compare-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+  flex: 1 1 200px;
+}
+.pf-trace-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+.pf-span-raw-json {
+  margin: 8px 0 0;
+  padding: 10px;
+  max-height: 220px;
+  overflow: auto;
+  border-radius: var(--radius-8);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+.pf-slash-palette {
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  margin-bottom: 6px;
+  border-radius: var(--radius-8);
+  border: 1px solid var(--border-1);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-hover);
+}
+.pf-slash-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-8);
+  background: transparent;
+  color: var(--text-body);
+  text-align: left;
+  cursor: pointer;
+}
+.pf-slash-item:hover {
+  background: var(--surface-2);
+}
+.pf-assistant-clarifications {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.pf-assistant-mobile-bar {
+  display: none;
+}
+@media (max-width: 820px) {
+  .topbar.pf-ui-header {
+    gap: 8px;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow-x: clip;
+  }
+  .pf-assistant-mobile-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border-1);
+    background: var(--surface-1);
+  }
+  .pf-assistant-studio:not(.is-rail-open) .pf-assistant-rail {
+    display: none;
+  }
 }

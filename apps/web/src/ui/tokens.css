@@ -67,14 +67,16 @@
   --brand-200: #ffc2d4;
   --brand-400: #e85582;
   --brand-500: #fb7299;
-  --brand-btn-bg: #d43d6b;
-  --brand-btn-hover: #bc305b;
-  --brand-600: #b8325c;
-  --brand-700: #9a244a;
-  --brand-800: #d94370;
+  --brand-btn-bg: #c93362;
+  --brand-btn-hover: #b22854;
+  --brand-600: #b22854;
+  --brand-700: #911d43;
+  --brand-800: #c93362;
   --brand-soft-bg: var(--brand-50);
   --brand-border: var(--brand-200);
   --space-banner-bg: linear-gradient(125deg, #162447 0%, #1f3c68 55%, #321d47 100%);
+  --space-banner-overlay: linear-gradient(125deg, rgba(16, 24, 48, .82), rgba(24, 38, 68, .72));
+  --cinema-poster-scrim: radial-gradient(circle, rgba(10, 12, 16, .22) 0%, rgba(10, 12, 16, .62) 100%);
   --space-banner-ink: #ffffff;
   --space-banner-muted: rgba(255, 255, 255, .82);
   --space-banner-glass: rgba(255, 255, 255, .14);
@@ -94,7 +96,7 @@
   --accent-sky-active: #008cc2;
   --accent-sky-soft: #e8f7fd;
   --accent-sky-border: #9bdcf7;
-  --accent-sky-fg: #006a94;
+  --accent-sky-fg: #00648c;
 
   /* 将原有次强调令牌平滑映射至晴空蓝，彻底告别旧暖陶土色调 */
   --accent-warm: var(--accent-sky);
@@ -303,14 +305,16 @@
   --brand-200: #632842;
   --brand-400: #fc8bab;
   --brand-500: #fb7299;
-  --brand-btn-bg: #e04d79;
-  --brand-btn-hover: #f25d8a;
+  --brand-btn-bg: #c93362;
+  --brand-btn-hover: #dd4272;
   --brand-600: #ff8aad;
   --brand-700: #ffd2e0;
   --brand-800: #e85c85;
   --brand-soft-bg: var(--brand-50);
   --brand-border: var(--brand-200);
   --space-banner-bg: linear-gradient(125deg, #0d162c 0%, #152b4c 55%, #261437 100%);
+  --space-banner-overlay: linear-gradient(125deg, rgba(10, 15, 30, .86), rgba(18, 28, 52, .78));
+  --cinema-poster-scrim: radial-gradient(circle, rgba(6, 8, 12, .28) 0%, rgba(6, 8, 12, .70) 100%);
   --space-banner-ink: #f4f5f7;
   --space-banner-muted: rgba(244, 245, 247, .78);
   --space-banner-glass: rgba(255, 255, 255, .12);

@@ -33,5 +33,14 @@
   },
   "side_panel": {
     "default_path": "sidepanel.html"
+  },
+  "commands": {
+    "capture-timestamp-note": {
+      "suggested_key": {
+        "default": "Alt+Shift+P",
+        "mac": "Alt+Shift+P"
+      },
+      "description": "抓取当前视频播放时间戳并聚焦 PitayaFlow 伴随笔记输入框"
+    }
   }
 }
