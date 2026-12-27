@@ -1,0 +1,186 @@
+package dev.pitayaflow.backend.community;
+
+import com.fasterxml.jackson.annotation.JsonAlias;
+import dev.pitayaflow.backend.ApiError;
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.lang.Nullable;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+/** REST protocol adapter for the public video learning community and real-time danmu rooms. */
+@RestController
+@ConditionalOnProperty(name = "pf.role", havingValue = "api", matchIfMissing = true)
+@RequestMapping("/api/v1/community")
+public final class CommunityController {
+    public record BindChannelRequest(
+            @JsonAlias({"channel_slug", "channelSlug", "slug"}) String channelSlug) {}
+
+    public record WatchHistoryRequest(
+            @JsonAlias("source_version") long sourceVersion,
+            @JsonAlias({"position_ms", "positionMs"}) long positionMs,
+            @JsonAlias({"duration_ms", "durationMs"}) @Nullable Long durationMs,
+            @Nullable Boolean completed) {}
+
+    public record CommentRequest(
+            @JsonAlias("source_version") long sourceVersion,
+            String body,
+            @JsonAlias({"parent_id", "parentId"}) @Nullable String parentId,
+            @JsonAlias({"reply_to_user_id", "replyToUserId"}) @Nullable Long replyToUserId) {}
+
+    private final CommunityService community;
+    private final DanmuRoomBroadcaster broadcaster;
+
+    public CommunityController(CommunityService community, DanmuRoomBroadcaster broadcaster) {
+        this.community = community;
+        this.broadcaster = broadcaster;
+    }
+
+    private static long requireUser(HttpServletRequest req) {
+        Object value = req.getAttribute("pf_user_id");
+        if (!(value instanceof Number num)) {
+            throw ApiError.unauthorized();
+        }
+        return num.longValue();
+    }
+
+    @Nullable
+    private static Long optionalUser(HttpServletRequest req) {
+        Object value = req == null ? null : req.getAttribute("pf_user_id");
+        return value instanceof Number num ? num.longValue() : null;
+    }
+
+    @GetMapping("/channels")
+    public Map<String, Object> channels() {
+        List<Map<String, Object>> items = community.listChannels();
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("count", items.size());
+        body.put("items", items);
+        return body;
+    }
+
+    @GetMapping("/feed")
+    public Map<String, Object> feed(
+            @RequestParam(required = false) String channel,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String beforeCreatedAt,
+            @RequestParam(required = false) String beforeId,
+            @RequestParam(defaultValue = "" + CommunityService.FEED_DEFAULT_LIMIT) int limit,
+            HttpServletRequest req) {
+        return community.feed(channel, q, beforeCreatedAt, beforeId, limit, optionalUser(req));
+    }
+
+    @PutMapping("/videos/{videoId}/channel")
+    public Map<String, Object> bindChannel(
+            @PathVariable String videoId,
+            @RequestBody BindChannelRequest input,
+            HttpServletRequest req) {
+        if (input == null) {
+            throw ApiError.bad("request body is required");
+        }
+        return community.bindVideoChannel(requireUser(req), videoId, input.channelSlug());
+    }
+
+    @PostMapping("/videos/{videoId}/reactions/{kind}")
+    public Map<String, Object> addReaction(
+            @PathVariable String videoId,
+            @PathVariable String kind,
+            HttpServletRequest req) {
+        return community.addReaction(requireUser(req), videoId, kind);
+    }
+
+    @DeleteMapping("/videos/{videoId}/reactions/{kind}")
+    public Map<String, Object> removeReaction(
+            @PathVariable String videoId,
+            @PathVariable String kind,
+            HttpServletRequest req) {
+        return community.removeReaction(requireUser(req), videoId, kind);
+    }
+
+    @PostMapping("/users/{targetUserId}/follow")
+    public Map<String, Object> follow(
+            @PathVariable long targetUserId,
+            HttpServletRequest req) {
+        return community.follow(requireUser(req), targetUserId);
+    }
+
+    @DeleteMapping("/users/{targetUserId}/follow")
+    public Map<String, Object> unfollow(
+            @PathVariable long targetUserId,
+            HttpServletRequest req) {
+        return community.unfollow(requireUser(req), targetUserId);
+    }
+
+    @GetMapping("/users/{targetUserId}/space")
+    public Map<String, Object> userSpace(
+            @PathVariable long targetUserId,
+            HttpServletRequest req) {
+        return community.userSpace(targetUserId, optionalUser(req));
+    }
+
+    @PutMapping("/history/{videoId}")
+    public Map<String, Object> upsertHistory(
+            @PathVariable String videoId,
+            @RequestBody WatchHistoryRequest input,
+            HttpServletRequest req) {
+        if (input == null) {
+            throw ApiError.bad("request body is required");
+        }
+        return community.upsertWatchHistory(
+                requireUser(req), videoId, input.sourceVersion(), input.positionMs(), input.durationMs(), input.completed());
+    }
+
+    @GetMapping("/history")
+    public Map<String, Object> history(HttpServletRequest req) {
+        List<Map<String, Object>> items = community.listWatchHistory(requireUser(req));
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("count", items.size());
+        body.put("items", items);
+        return body;
+    }
+
+    @GetMapping("/videos/{videoId}/comments")
+    public Map<String, Object> comments(@PathVariable String videoId, HttpServletRequest req) {
+        return community.listComments(videoId, optionalUser(req));
+    }
+
+    @PostMapping("/videos/{videoId}/comments")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String, Object> postComment(
+            @PathVariable String videoId,
+            @RequestBody CommentRequest input,
+            HttpServletRequest req) {
+        if (input == null) {
+            throw ApiError.bad("request body is required");
+        }
+        return community.postComment(
+                requireUser(req), videoId, input.sourceVersion(), input.body(), input.parentId(), input.replyToUserId());
+    }
+
+    @DeleteMapping("/comments/{commentId}")
+    public Map<String, Object> deleteComment(
+            @PathVariable String commentId,
+            HttpServletRequest req) {
+        return community.deleteComment(requireUser(req), commentId);
+    }
+
+    @GetMapping(value = "/videos/{videoId}/danmu/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter danmuStream(@PathVariable String videoId, HttpServletRequest req) {
+        community.requirePublishedVideo(videoId);
+        return broadcaster.subscribe(videoId, optionalUser(req), req == null ? null : req.getRemoteAddr());
+    }
+}

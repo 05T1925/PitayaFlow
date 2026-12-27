@@ -1,0 +1,326 @@
+<script setup>
+import {computed, onBeforeUnmount, onMounted, ref} from 'vue';
+import Icon from '../../Icon.vue';
+import MemoryManagerPanel from './MemoryManagerPanel.vue';
+import {formatStamp} from '../../lib/format.js';
+import {apiJson} from '../shared/apiClient.js';
+
+const props = defineProps({
+  token: { type: String, default: '' },
+  demoMode: { type: Boolean, default: false },
+  routeName: { type: String, default: 'library' },
+  playedMs: { type: Number, default: 0 },
+  activeTitle: { type: String, default: '' },
+  activeVideoId: { type: String, default: '' },
+  activeSourceVersion: { type: Number, default: 1 },
+});
+
+const open = ref(false);
+const minimized = ref(false);
+const activeTab = ref('chat'); // 'chat' | 'memory'
+const promptText = ref('');
+const sending = ref(false);
+const errorText = ref('');
+const messages = ref([
+  {
+    id: 'welcome',
+    role: 'assistant',
+    text: '我是 PitayaFlow 伴随式助手。我会自动感知你当前视图与播放时间戳，提供基于原文证据与你个人记忆的解读建议；不会篡改原片事实或私自改写记忆。',
+    modeLabel: '上下文就绪',
+    citations: [],
+    memories: [],
+  },
+]);
+
+const ROUTE_TITLES = {
+  library: '私有媒体库',
+  videos: '公开视频学习',
+  session: '单场面试复盘',
+  community: '学习社区',
+  workbench: '双栏联动工作台',
+  'creator-watch': '创作者评论值守',
+  traces: 'Trace Studio 诊断台',
+  run: '运行追踪',
+};
+
+const MODE_LABELS = {
+  GENERAL: '通用概览',
+  STUDY: '深度学习',
+  AUDIT: '事实核查',
+  CREATOR: '创作者诊断',
+  HYBRID: '混合检索',
+};
+
+const RETRIEVAL_MODE_LABELS = {
+  DENSE_VECTOR_HYBRID: '稠密向量混合检索',
+  LEXICAL_NGRAM_HYBRID: '本地 N-gram 降级检索',
+  LEXICAL_ONLY: '纯词法检索（无向量降级）',
+};
+
+function resolveHybridModeLabel(hybrid) {
+  const mode = hybrid?.retrieval_mode
+    || (hybrid?.degraded_mode === 'NONE' ? 'DENSE_VECTOR_HYBRID' : hybrid?.degraded_mode);
+  return RETRIEVAL_MODE_LABELS[mode] || RETRIEVAL_MODE_LABELS.LEXICAL_ONLY;
+}
+
+const QUICK_PROMPTS = [
+  '核查当前时间戳附近的论断是否存在数字冲突或否定截断',
+  '把当前片段整理成 60 秒面试口播复习卡',
+  '从创作者视角分析节奏与观众高频疑问',
+];
+
+const contextSummary = computed(() => {
+  const page = ROUTE_TITLES[props.routeName] || props.routeName;
+  const stamp = props.playedMs > 0 ? ` · ${formatStamp(props.playedMs)}` : '';
+  const subject = props.activeTitle ? ` · ${props.activeTitle}` : '';
+  return `${page}${subject}${stamp}`;
+});
+
+function toggleDrawer() {
+  minimized.value = false;
+  open.value = !open.value;
+}
+
+function minimizeLauncher() {
+  open.value = false;
+  minimized.value = true;
+}
+
+function onKeydown(event) {
+  if (open.value && event.key === 'Escape') {
+    open.value = false;
+  }
+}
+
+async function sendPrompt(text = promptText.value) {
+  const clean = String(text || '').trim();
+  if (!clean || sending.value) return;
+  errorText.value = '';
+  messages.value.push({ id: `u-${Date.now()}`, role: 'user', text: clean });
+  promptText.value = '';
+  sending.value = true;
+  try {
+    if (!props.demoMode && props.token) {
+      let hybrid = null;
+      let routed = null;
+      if (props.activeVideoId) {
+        hybrid = await apiJson('/retrieval/hybrid', {
+          token: props.token,
+          method: 'POST',
+          body: {
+            video_id: props.activeVideoId,
+            source_version: Math.max(1, Number(props.activeSourceVersion) || 1),
+            query: clean,
+            top_k: 4,
+            include_personal_memory: true,
+          },
+        });
+      } else {
+        routed = await apiJson('/evidence/route', {
+          token: props.token,
+          method: 'POST',
+          body: { prompt: clean, mode: null },
+        });
+      }
+
+      if (hybrid) {
+        const hits = Array.isArray(hybrid.video_hits) ? hybrid.video_hits : [];
+        const mems = Array.isArray(hybrid.guarded_memories) ? hybrid.guarded_memories : [];
+        const modeLabel = resolveHybridModeLabel(hybrid);
+        const reply = hits.length
+          ? `已结合【${contextSummary.value}】检索到 ${hits.length} 条原片证据片段${mems.length ? `，并参考了 ${mems.length} 条生效中的个人记忆` : ''}。以下引用均严格来自原文事实层：`
+          : `已在【${contextSummary.value}】完成检索，暂未命中直接匹配的原文片段${mems.length ? `（已参考 ${mems.length} 条个人记忆）` : ''}；建议换个关键词或定位到对应章节后重试。`;
+        messages.value.push({
+          id: `a-${Date.now() + 1}`,
+          role: 'assistant',
+          modeLabel,
+          text: reply,
+          citations: hits.slice(0, 3).map(h => ({
+            id: h.document_id,
+            stamp: Number.isFinite(h.start_ms) ? formatStamp(h.start_ms) : '',
+            text: h.text,
+          })),
+          memories: mems.slice(0, 2).map(m => m.content),
+        });
+        return;
+      }
+
+      const mode = routed?.mode || 'GENERAL';
+      const outlineTitles = (routed?.outline || []).map(s => s.title).join(' → ');
+      messages.value.push({
+        id: `a-${Date.now() + 1}`,
+        role: 'assistant',
+        modeLabel: MODE_LABELS[mode] || mode,
+        text: outlineTitles
+          ? `已基于【${contextSummary.value}】匹配「${MODE_LABELS[mode] || mode}」视角，建议按以下证据链展开：${outlineTitles}。（仅基于语音转写、画面文字与材料事实源）`
+          : `已关联【${contextSummary.value}】，建议先核对原文完整句边界与关键数值，再整理结构化结论。`,
+        citations: [],
+        memories: [],
+      });
+      return;
+    }
+
+    // 体验模式本地即时响应
+    const mode = /核查|核验|冲突|否定|audit/i.test(clean)
+      ? 'AUDIT'
+      : /创作者|节奏|观众|弹幕/i.test(clean)
+        ? 'CREATOR'
+        : /复习|口播|闪卡|考点/i.test(clean) ? 'STUDY' : 'GENERAL';
+    const stampHint = props.playedMs > 0 ? `时间锚点 ${formatStamp(props.playedMs)}` : '当前页面上下文';
+    messages.value.push({
+      id: `a-${Date.now() + 1}`,
+      role: 'assistant',
+      modeLabel: MODE_LABELS[mode] || mode,
+      text: `已关联 ${stampHint}（${MODE_LABELS[mode] || mode}）。建议先对照原文完整句确认边界与数字一致，再整理可复述的 60 秒结构化结论。`,
+      citations: [],
+      memories: [],
+    });
+  } catch (err) {
+    errorText.value = `检索或分析请求失败：${String(err?.message || err)}`;
+    messages.value.push({
+      id: `a-err-${Date.now() + 1}`,
+      role: 'assistant',
+      modeLabel: '请求受阻',
+      isError: true,
+      text: `未能获取服务端上下文结果（${String(err?.message || err)}）。请确认网络与登录状态后重试。`,
+      citations: [],
+      memories: [],
+    });
+  } finally {
+    sending.value = false;
+  }
+}
+
+onMounted(() => document.addEventListener('keydown', onKeydown));
+onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
+</script>
+
+<template>
+  <div class="pf-companion-root" data-companion-root>
+    <div class="pf-companion-dock" :class="{ 'is-minimized': minimized }">
+      <button
+        type="button"
+        class="pf-companion-launcher"
+        :class="{ 'is-minimized': minimized }"
+        :aria-expanded="open ? 'true' : 'false'"
+        :aria-label="minimized ? '展开 AI 伴随助手' : '打开 AI 伴随助手'"
+        aria-haspopup="dialog"
+        data-companion-launcher
+        @click="toggleDrawer"
+      >
+        <Icon name="sparkle" :size="15" />
+        <span v-if="!minimized">AI 助手</span>
+        <span v-if="!minimized && playedMs > 0" class="pf-companion-launcher__stamp pf-tabular">{{ formatStamp(playedMs) }}</span>
+      </button>
+      <button
+        v-if="!minimized && !open"
+        type="button"
+        class="pf-companion-min-btn"
+        aria-label="收起悬浮胶囊"
+        title="收起为小图标"
+        @click="minimizeLauncher"
+      >
+        <Icon name="x" :size="12" />
+      </button>
+    </div>
+
+    <aside
+      v-if="open"
+      class="pf-companion-drawer"
+      role="dialog"
+      aria-label="伴随式 AI 助手与个人记忆"
+      data-companion-drawer
+    >
+      <header class="pf-companion-head">
+        <div>
+          <h2><Icon name="sparkle" :size="16" />伴随式 AI 助手</h2>
+          <p class="pf-companion-context pf-tabular" data-companion-context>当前上下文：{{ contextSummary }}</p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" aria-label="关闭助手抽屉" @click="open = false">
+          <Icon name="x" :size="16" />
+        </button>
+      </header>
+
+      <div class="pf-companion-tabs" role="tablist" aria-label="助手功能切换">
+        <button
+          type="button"
+          role="tab"
+          class="pf-pane-tab"
+          :class="{ 'is-active': activeTab === 'chat' }"
+          :aria-selected="activeTab === 'chat' ? 'true' : 'false'"
+          data-assistant-tab="chat"
+          @click="activeTab = 'chat'"
+        >
+          <Icon name="message" :size="14" />上下文助手
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="pf-pane-tab"
+          :class="{ 'is-active': activeTab === 'memory' }"
+          :aria-selected="activeTab === 'memory' ? 'true' : 'false'"
+          data-assistant-tab="memory"
+          @click="activeTab = 'memory'"
+        >
+          <Icon name="brain" :size="14" />个人记忆
+        </button>
+      </div>
+
+      <div class="pf-companion-body">
+        <div v-if="activeTab === 'chat'" class="pf-chat-pane">
+          <div class="pf-quick-prompts">
+            <button
+              v-for="(q, idx) in QUICK_PROMPTS"
+              :key="idx"
+              type="button"
+              class="pf-chip-btn pf-chip-btn--compact"
+              @click="sendPrompt(q)"
+            >
+              {{ q }}
+            </button>
+          </div>
+
+          <div class="pf-chat-log" aria-live="polite" data-companion-messages>
+            <article
+              v-for="msg in messages"
+              :key="msg.id"
+              class="pf-chat-bubble"
+              :class="[`is-${msg.role}`, { 'is-error': msg.isError }]"
+            >
+              <div class="pf-chat-bubble__meta">
+                <strong>{{ msg.role === 'user' ? '你' : 'PitayaFlow 助手' }}</strong>
+                <span v-if="msg.modeLabel" class="pf-badge" :class="msg.isError ? 'pf-badge--conflict' : 'pf-badge--neutral'">{{ msg.modeLabel }}</span>
+              </div>
+              <p>{{ msg.text }}</p>
+              <ul v-if="msg.citations?.length" class="pf-chat-citations" data-companion-citations>
+                <li v-for="(cite, idx) in msg.citations" :key="cite.id || idx">
+                  <span v-if="cite.stamp" class="pf-badge pf-badge--brand pf-tabular">{{ cite.stamp }}</span>
+                  <span>「{{ cite.text }}」</span>
+                </li>
+              </ul>
+              <div v-if="msg.memories?.length" class="pf-chat-memories" data-companion-memories>
+                <small class="muted">参考个人记忆：{{ msg.memories.join('；') }}</small>
+              </div>
+            </article>
+          </div>
+
+          <p v-if="errorText" class="err-text" role="alert" data-companion-error>{{ errorText }}</p>
+
+          <form class="pf-chat-composer" @submit.prevent="sendPrompt()">
+            <input
+              v-model="promptText"
+              placeholder="围绕当前视图或播放时间戳提问…"
+              aria-label="向伴随助手提问"
+              data-companion-input
+            />
+            <button type="submit" class="btn btn-primary btn-sm" :disabled="sending || !promptText.trim()" data-companion-send>
+              发送
+            </button>
+          </form>
+        </div>
+
+        <MemoryManagerPanel v-else :token="token" :demo-mode="demoMode" />
+      </div>
+    </aside>
+  </div>
+</template>
