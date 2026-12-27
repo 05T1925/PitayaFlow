@@ -1,0 +1,115 @@
+{
+  "data_origin": "deterministic_contract_paired",
+  "provider_calls": 0,
+  "real_model": false,
+  "fixed_denominator": 6,
+  "rule_versions": [
+    "question-review-15",
+    "question-review-16"
+  ],
+  "contract_gate": {
+    "validator": "packages/contracts/s2-review-protocol.mjs",
+    "q15_structural_pass_rate": 1.0,
+    "q16_structural_pass_rate": 1.0,
+    "invalid_quality_diagnosis_rejection_rate": 1.0
+  },
+  "track_a": {
+    "citation_accuracy_q15": 1.0,
+    "citation_accuracy_q16": 1.0,
+    "forged_citation_interception_q15": 1.0,
+    "forged_citation_interception_q16": 1.0,
+    "five_state_derivation_regression": 0.0,
+    "verified_points_q15": "5/5",
+    "verified_points_q16": "5/5"
+  },
+  "track_b": {
+    "outline_confirmation_steps": {
+      "q15_manual_per_segment_avg": 2.17,
+      "q15_manual_per_segment_total": 13,
+      "q16_one_click_draft_confirm": 1
+    },
+    "structured_segment_anchor_rate": {
+      "q15": 0.0,
+      "q16": 1.0
+    },
+    "quality_diagnosis_coverage": {
+      "q15": 0.0,
+      "q16": 1.0
+    },
+    "ai_suggestion_label_rate": 1.0
+  },
+  "cases": [
+    {
+      "case_id": "paired-answered-detailed",
+      "expected_status": "answered",
+      "derived_status": "answered",
+      "segment_count": 2,
+      "q15_contract_ok": true,
+      "q16_contract_ok": true,
+      "invalid_diagnosis_rejected": true,
+      "q15_forged_intercepted": true,
+      "q16_forged_intercepted": true,
+      "q16_ai_label": "AI_SUGGESTION"
+    },
+    {
+      "case_id": "paired-too-brief",
+      "expected_status": "too_brief",
+      "derived_status": "too_brief",
+      "segment_count": 2,
+      "q15_contract_ok": true,
+      "q16_contract_ok": true,
+      "invalid_diagnosis_rejected": true,
+      "q15_forged_intercepted": true,
+      "q16_forged_intercepted": true,
+      "q16_ai_label": "AI_SUGGESTION"
+    },
+    {
+      "case_id": "paired-declined",
+      "expected_status": "declined",
+      "derived_status": "declined",
+      "segment_count": 2,
+      "q15_contract_ok": true,
+      "q16_contract_ok": true,
+      "invalid_diagnosis_rejected": true,
+      "q15_forged_intercepted": true,
+      "q16_forged_intercepted": true,
+      "q16_ai_label": "AI_SUGGESTION"
+    },
+    {
+      "case_id": "paired-no-answer",
+      "expected_status": "no_answer",
+      "derived_status": "no_answer",
+      "segment_count": 1,
+      "q15_contract_ok": true,
+      "q16_contract_ok": true,
+      "invalid_diagnosis_rejected": true,
+      "q15_forged_intercepted": true,
+      "q16_forged_intercepted": true,
+      "q16_ai_label": "AI_SUGGESTION"
+    },
+    {
+      "case_id": "paired-uncertain-role",
+      "expected_status": "uncertain",
+      "derived_status": "uncertain",
+      "segment_count": 2,
+      "q15_contract_ok": true,
+      "q16_contract_ok": true,
+      "invalid_diagnosis_rejected": true,
+      "q15_forged_intercepted": true,
+      "q16_forged_intercepted": true,
+      "q16_ai_label": "AI_SUGGESTION"
+    },
+    {
+      "case_id": "paired-multi-turn-cross-segment",
+      "expected_status": "answered",
+      "derived_status": "answered",
+      "segment_count": 4,
+      "q15_contract_ok": true,
+      "q16_contract_ok": true,
+      "invalid_diagnosis_rejected": true,
+      "q15_forged_intercepted": true,
+      "q16_forged_intercepted": true,
+      "q16_ai_label": "AI_SUGGESTION"
+    }
+  ]
+}

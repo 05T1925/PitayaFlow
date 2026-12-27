@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PitayaFlow 学习侧边栏</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <div class="pf-shell">
+      <header class="pf-header">
+        <div class="pf-brand">
+          <span class="pf-brand-dot" aria-hidden="true"></span>
+          <div>
+            <h1 class="pf-title">PitayaFlow</h1>
+            <p class="pf-subtitle">私有学习导入 · 时间戳回跳</p>
+          </div>
+        </div>
+        <div class="pf-header-actions">
+          <span id="network-badge" class="pf-pill pf-pill-ok" role="status">在线</span>
+          <button id="theme-toggle" type="button" class="pf-btn pf-btn-ghost" aria-label="切换明暗主题">
+            深色
+          </button>
+        </div>
+      </header>
+
+      <div id="status-banner" class="pf-banner" role="alert" hidden></div>
+
+      <section class="pf-card" aria-labelledby="auth-heading">
+        <div class="pf-card-head">
+          <h2 id="auth-heading" class="pf-card-title">服务连接与登录</h2>
+          <span id="auth-state" class="pf-pill pf-pill-muted">未登录</span>
+        </div>
+
+        <label class="pf-field">
+          <span class="pf-label">服务端地址</span>
+          <input
+            id="server-origin"
+            type="url"
+            class="pf-input"
+            placeholder="http://127.0.0.1:18080"
+            autocomplete="url"
+          />
+        </label>
+
+        <form id="login-form" class="pf-stack">
+          <div class="pf-grid-2">
+            <label class="pf-field">
+              <span class="pf-label">用户名</span>
+              <input id="login-username" type="text" class="pf-input" placeholder="username" autocomplete="username" />
+            </label>
+            <label class="pf-field">
+              <span class="pf-label">密码</span>
+              <input
+                id="login-password"
+                type="password"
+                class="pf-input"
+                placeholder="••••••••••••"
+                autocomplete="current-password"
+              />
+            </label>
+          </div>
+          <div class="pf-row">
+            <button id="login-btn" type="submit" class="pf-btn pf-btn-brand">账号登录</button>
+            <button id="logout-btn" type="button" class="pf-btn pf-btn-subtle" hidden>退出登录</button>
+          </div>
+        </form>
+
+        <details class="pf-details">
+          <summary>或直接配置 Bearer Token</summary>
+          <div class="pf-stack pf-mt-2">
+            <input
+              id="token-input"
+              type="password"
+              class="pf-input"
+              placeholder="粘贴已签发的 Bearer Token"
+              autocomplete="off"
+            />
+            <button id="save-token-btn" type="button" class="pf-btn pf-btn-subtle">保存 Token 并校验</button>
+          </div>
+        </details>
+      </section>
+
+      <section class="pf-card" aria-labelledby="capture-heading">
+        <div class="pf-card-head">
+          <h2 id="capture-heading" class="pf-card-title">当前标签页导入</h2>
+          <span id="provider-badge" class="pf-pill pf-pill-muted">未读取</span>
+        </div>
+
+        <p class="pf-hint">
+          仅在点击读取时获取当前标签页链接。仅支持 ocw.aca.ntu.edu.tw 和 ocw.mit.edu。
+        </p>
+        <p id="import-availability" class="pf-hint" role="status">请先登录以检查导入服务。</p>
+        <label class="pf-field">
+          <span><input type="checkbox" id="private-study-confirmed" disabled />
+          我确认仅供个人学习，不公开、不分享，已了解平台条款可能禁止下载。</span>
+        </label>
+
+        <div class="pf-row">
+          <button id="capture-tab-btn" type="button" class="pf-btn pf-btn-subtle">读取当前标签页</button>
+          <button id="submit-import-btn" type="button" class="pf-btn pf-btn-brand" disabled>
+            提交私有学习导入
+          </button>
+        </div>
+
+        <div class="pf-stack pf-mt-2">
+          <label class="pf-field">
+            <span class="pf-label">视频链接（仅支持白名单 HTTPS 站点）</span>
+            <input
+              id="video-url-input"
+              type="url"
+              class="pf-input pf-mono"
+              placeholder="https://ocw.mit.edu/courses/..."
+            />
+          </label>
+          <label class="pf-field">
+            <span class="pf-label">标题备注（可选）</span>
+            <input id="video-title-input" type="text" class="pf-input" placeholder="自动取自标签页标题" />
+          </label>
+          <p id="normalized-preview" class="pf-normalized pf-mono" hidden></p>
+        </div>
+      </section>
+
+      <section class="pf-card" aria-labelledby="tasks-heading">
+        <div class="pf-card-head">
+          <h2 id="tasks-heading" class="pf-card-title">活跃任务恢复</h2>
+          <div class="pf-row-tight">
+            <span id="sse-badge" class="pf-pill pf-pill-muted">SSE 空闲</span>
+            <button id="refresh-tasks-btn" type="button" class="pf-btn pf-btn-ghost">刷新</button>
+          </div>
+        </div>
+        <div id="tasks-empty" class="pf-empty">登录后自动拉取进行中与近期完成的导入和转写任务。</div>
+        <ul id="tasks-list" class="pf-list" hidden></ul>
+      </section>
+
+      <section class="pf-card" aria-labelledby="summary-heading">
+        <div class="pf-card-head">
+          <h2 id="summary-heading" class="pf-card-title">时间戳摘要回跳</h2>
+          <span id="summary-count" class="pf-pill pf-pill-muted">0 条</span>
+        </div>
+        <p class="pf-hint">点击时间码返回原课程页，时间定位取决于该站点的播放器。</p>
+        <div id="summary-empty" class="pf-empty">
+          选择已完成导入的媒体或订阅进行中的转写 SSE 后，将在此展示可点击的时间戳摘要。
+        </div>
+        <ul id="summary-list" class="pf-list" hidden></ul>
+      </section>
+
+      <section class="pf-card" aria-labelledby="study-heading">
+        <div class="pf-card-head">
+          <h2 id="study-heading" class="pf-card-title">课程笔记与学习卡</h2>
+          <span id="study-state" class="pf-pill pf-pill-muted">未读取</span>
+        </div>
+        <div class="pf-stack">
+          <label class="pf-field">
+            <span class="pf-label">视频 ID</span>
+            <input id="study-video-id" type="text" class="pf-input pf-mono" placeholder="登录后填入已授权课程视频 ID" maxlength="128" />
+            <select id="course-select" class="pf-input" aria-label="选择课程视频"><option value="">手动输入视频 ID</option></select>
+          </label>
+          <div class="pf-row">
+            <button id="load-notes-btn" type="button" class="pf-btn pf-btn-subtle">读取课程笔记</button>
+            <button id="generate-notes-btn" type="button" class="pf-btn pf-btn-brand">生成本地笔记</button>
+          </div>
+          <p id="study-summary" class="pf-hint">登录后读取当前账号的私有课程笔记。</p>
+          <ul id="study-citations" class="pf-list" hidden></ul>
+        </div>
+      </section>
+
+      <section class="pf-card" aria-labelledby="companion-heading">
+        <div class="pf-card-head"><h2 id="companion-heading" class="pf-card-title">全站 video 伴随笔记</h2><span id="companion-state" class="pf-pill pf-pill-muted">未读取</span></div>
+        <p class="pf-hint">在当前标签页读取 HTML5 video 的播放位置，笔记按页面地址私有保存。</p>
+        <div class="pf-row"><button id="companion-refresh-btn" type="button" class="pf-btn pf-btn-subtle">读取当前播放位置</button></div>
+        <textarea id="companion-note-text" class="pf-input" rows="2" placeholder="记录当前时间点的学习笔记"></textarea>
+        <button id="companion-save-btn" type="button" class="pf-btn pf-btn-brand">保存时间戳笔记</button>
+        <ul id="companion-list" class="pf-list"></ul>
+      </section>
+    </div>
+
+    <script type="module" src="sidepanel.js"></script>
+  </body>
+</html>

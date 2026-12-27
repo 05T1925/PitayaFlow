@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "PitayaFlow 学习侧边栏",
+  "version": "0.1.0",
+  "description": "按需抓取当前公开学习视频链接导入 PitayaFlow 私有工作台，同步任务状态并支持按时间戳精准回跳原播放页。",
+  "permissions": [
+    "sidePanel",
+    "activeTab",
+    "storage",
+    "scripting"
+  ],
+  "optional_host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "https://*/*"
+  ],
+  "action": {
+    "default_title": "打开 PitayaFlow 学习侧边栏"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  }
+}
