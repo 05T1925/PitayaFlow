@@ -143,10 +143,10 @@ public final class AttemptTraceService {
                     scenario,
                     null, // A span measures a whole call. Only the DSH stream can supply TTFT.
                     totalMs,
-                    0,
-                    0,
-                    0,
-                    0.0,
+                    null,
+                    null,
+                    null,
+                    null,
                     "UNREPORTED",
                     null));
         } catch (RuntimeException syncFailure) {

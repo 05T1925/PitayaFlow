@@ -46,30 +46,30 @@ public final class TraceStudioService {
             String scenario,
             @Nullable Long ttftMs,
             long totalMs,
-            int inputTokens,
-            int outputTokens,
-            int cachedTokens,
-            double prefixHitRatio,
+            @Nullable Integer inputTokens,
+            @Nullable Integer outputTokens,
+            @Nullable Integer cachedTokens,
+            @Nullable Double prefixHitRatio,
             String usageStatus,
             @Nullable Map<String, Integer> contextBreakdown,
             @Nullable String modelSlot,
             @Nullable String reasoningEffort,
             @Nullable Integer fittedOutputCap,
-            boolean capReduced) {
+            @Nullable Boolean capReduced) {
         public AttemptMetricsInput(
                 String attemptId,
                 long ownerId,
                 String scenario,
                 @Nullable Long ttftMs,
                 long totalMs,
-                int inputTokens,
-                int outputTokens,
-                int cachedTokens,
-                double prefixHitRatio,
+                @Nullable Integer inputTokens,
+                @Nullable Integer outputTokens,
+                @Nullable Integer cachedTokens,
+                @Nullable Double prefixHitRatio,
                 String usageStatus,
                 @Nullable Map<String, Integer> contextBreakdown) {
             this(attemptId, ownerId, scenario, ttftMs, totalMs, inputTokens, outputTokens, cachedTokens,
-                    prefixHitRatio, usageStatus, contextBreakdown, null, null, null, false);
+                    prefixHitRatio, usageStatus, contextBreakdown, null, null, null, null);
         }
     }
 
@@ -104,16 +104,19 @@ public final class TraceStudioService {
         if (!VALID_USAGE_STATUS.contains(usageStatus)) {
             throw ApiError.bad("usageStatus must be REPORTED, PARTIAL, or UNREPORTED");
         }
-        // The DB column is NOT NULL. Unknown ratios are represented by usage_status and
-        // masked on reads, including rows from older workers that wrote estimates.
-        double clampedRatio = "REPORTED".equals(usageStatus) && input.inputTokens() > 0
-                ? Math.clamp((double) input.cachedTokens() / input.inputTokens(), 0.0, 1.0) : 0.0;
+        // S8-04 (V41): unobserved usage and cap contraction persist as genuine SQL NULL.
+        boolean unreported = "UNREPORTED".equals(usageStatus);
+        Integer inputTokens = unreported || input.inputTokens() == null ? null : Math.max(0, input.inputTokens());
+        Integer outputTokens = unreported || input.outputTokens() == null ? null : Math.max(0, input.outputTokens());
+        Integer cachedTokens = unreported || input.cachedTokens() == null ? null : Math.max(0, input.cachedTokens());
+        Double clampedRatio = "REPORTED".equals(usageStatus) && inputTokens != null && inputTokens > 0 && cachedTokens != null
+                ? round4(Math.clamp((double) cachedTokens / inputTokens, 0.0, 1.0)) : null;
         String breakdownJson = serializeBreakdown(input.contextBreakdown());
         String modelSlot = normalizeModelSlot(input.modelSlot());
         String reasoningEffort = normalizeReasoningEffort(input.reasoningEffort());
         Integer fittedOutputCap = normalizeFittedOutputCap(input.fittedOutputCap());
-        boolean capReduced = input.capReduced();
-        boolean hasSlotMetadata = modelSlot != null || reasoningEffort != null || fittedOutputCap != null || capReduced;
+        Boolean capReduced = input.capReduced();
+        boolean hasSlotMetadata = modelSlot != null || reasoningEffort != null || fittedOutputCap != null || capReduced != null;
 
         if (!hasSlotMetadata) {
             db.update(
@@ -130,10 +133,10 @@ public final class TraceStudioService {
                     scenario,
                     input.ttftMs(),
                     Math.max(0L, input.totalMs()),
-                    Math.max(0, input.inputTokens()),
-                    Math.max(0, input.outputTokens()),
-                    Math.max(0, input.cachedTokens()),
-                    round4(clampedRatio),
+                    inputTokens,
+                    outputTokens,
+                    cachedTokens,
+                    clampedRatio,
                     usageStatus,
                     breakdownJson);
             return;
@@ -156,10 +159,10 @@ public final class TraceStudioService {
                 scenario,
                 input.ttftMs(),
                 Math.max(0L, input.totalMs()),
-                Math.max(0, input.inputTokens()),
-                Math.max(0, input.outputTokens()),
-                Math.max(0, input.cachedTokens()),
-                round4(clampedRatio),
+                inputTokens,
+                outputTokens,
+                cachedTokens,
+                clampedRatio,
                 usageStatus,
                 breakdownJson,
                 modelSlot,
@@ -205,17 +208,19 @@ public final class TraceStudioService {
             if (row.get("job_id") != null) item.put("job_id", row.get("job_id"));
             item.put("scenario", row.get("scenario"));
             item.put("status", derivedStatus);
+            String rowUsageStatus = row.get("usage_status") == null ? "UNREPORTED" : String.valueOf(row.get("usage_status"));
+            boolean rowUnreported = "UNREPORTED".equals(rowUsageStatus);
             item.put("ttft_ms", nullableLong(row.get("ttft_ms")));
             item.put("total_ms", longOrZero(row.get("total_ms")));
-            item.put("input_tokens", intOrZero(row.get("input_tokens")));
-            item.put("output_tokens", intOrZero(row.get("output_tokens")));
-            item.put("cached_tokens", intOrZero(row.get("cached_tokens")));
-            item.put("usage_status", row.get("usage_status"));
+            item.put("input_tokens", rowUnreported ? null : nullableInt(row.get("input_tokens")));
+            item.put("output_tokens", rowUnreported ? null : nullableInt(row.get("output_tokens")));
+            item.put("cached_tokens", rowUnreported ? null : nullableInt(row.get("cached_tokens")));
+            item.put("usage_status", rowUsageStatus);
             item.put("prefix_hit_ratio", cacheHitRatio(row));
             if (row.get("model_slot") != null) item.put("model_slot", row.get("model_slot"));
             if (row.get("reasoning_effort") != null) item.put("reasoning_effort", row.get("reasoning_effort"));
             if (row.get("fitted_output_cap") != null) item.put("fitted_output_cap", nullableInt(row.get("fitted_output_cap")));
-            item.put("cap_reduced", booleanOrFalse(row.get("cap_reduced")));
+            item.put("cap_reduced", nullableBoolean(row.get("cap_reduced")));
             item.put("span_count", intOrZero(row.get("span_count")));
             item.put("tool_count", intOrZero(row.get("tool_count")));
             item.put("model_count", intOrZero(row.get("model_count")));
@@ -238,11 +243,12 @@ public final class TraceStudioService {
             item.put("status", derivedStatus);
             item.put("ttft_ms", null);
             item.put("total_ms", longOrZero(row.get("total_ms")));
-            item.put("input_tokens", 0);
-            item.put("output_tokens", 0);
-            item.put("cached_tokens", 0);
+            item.put("input_tokens", null);
+            item.put("output_tokens", null);
+            item.put("cached_tokens", null);
             item.put("usage_status", "UNREPORTED");
             item.put("prefix_hit_ratio", null);
+            item.put("cap_reduced", null);
             item.put("span_count", intOrZero(row.get("span_count")));
             item.put("tool_count", intOrZero(row.get("tool_count")));
             item.put("model_count", intOrZero(row.get("model_count")));
@@ -306,13 +312,15 @@ public final class TraceStudioService {
         Long generationMs = ttftMs == null ? null : Math.max(0L, totalMs - ttftMs);
         Double ttftRatio = (totalMs > 0 && ttftMs != null) ? round4((double) ttftMs / totalMs) : null;
 
-        int inputTokens = metricsRow == null ? 0 : intOrZero(metricsRow.get("input_tokens"));
-        int outputTokens = metricsRow == null ? 0 : intOrZero(metricsRow.get("output_tokens"));
-        int cachedTokens = metricsRow == null ? 0 : intOrZero(metricsRow.get("cached_tokens"));
-        Double prefixHitRatio = metricsRow == null ? null : cacheHitRatio(metricsRow);
         String usageStatus = metricsRow == null || metricsRow.get("usage_status") == null
                 ? "UNREPORTED"
                 : String.valueOf(metricsRow.get("usage_status"));
+        boolean detailUnreported = "UNREPORTED".equals(usageStatus);
+        Integer inputTokens = metricsRow == null || detailUnreported ? null : nullableInt(metricsRow.get("input_tokens"));
+        Integer outputTokens = metricsRow == null || detailUnreported ? null : nullableInt(metricsRow.get("output_tokens"));
+        Integer cachedTokens = metricsRow == null || detailUnreported ? null : nullableInt(metricsRow.get("cached_tokens"));
+        Integer totalTokens = inputTokens != null && outputTokens != null ? inputTokens + outputTokens : null;
+        Double prefixHitRatio = metricsRow == null ? null : cacheHitRatio(metricsRow);
 
         Map<String, Object> dag = buildExecutionDag(spans);
         int errorCount = intOrZero(dag.get("error_count"));
@@ -327,7 +335,7 @@ public final class TraceStudioService {
         Map<String, Object> tokens = new LinkedHashMap<>();
         tokens.put("input_tokens", inputTokens);
         tokens.put("output_tokens", outputTokens);
-        tokens.put("total_tokens", inputTokens + outputTokens);
+        tokens.put("total_tokens", totalTokens);
         tokens.put("cached_tokens", cachedTokens);
         tokens.put("prefix_hit_ratio", prefixHitRatio);
         tokens.put("usage_status", usageStatus);
@@ -342,7 +350,7 @@ public final class TraceStudioService {
                 ? null
                 : String.valueOf(metricsRow.get("reasoning_effort"));
         Integer fittedOutputCap = metricsRow == null ? null : nullableInt(metricsRow.get("fitted_output_cap"));
-        boolean capReduced = metricsRow != null && booleanOrFalse(metricsRow.get("cap_reduced"));
+        Boolean capReduced = metricsRow == null ? null : nullableBoolean(metricsRow.get("cap_reduced"));
 
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("attempt_id", cleanAttemptId);
@@ -783,8 +791,12 @@ public final class TraceStudioService {
         return value instanceof Number num ? num.intValue() : null;
     }
 
-    private static boolean booleanOrFalse(@Nullable Object value) {
-        return Boolean.TRUE.equals(value) || (value instanceof Number num && num.intValue() != 0);
+    @Nullable
+    private static Boolean nullableBoolean(@Nullable Object value) {
+        if (value == null) return null;
+        if (value instanceof Boolean bool) return bool;
+        if (value instanceof Number num) return num.intValue() != 0;
+        return null;
     }
 
     @Nullable
@@ -794,9 +806,11 @@ public final class TraceStudioService {
 
     @Nullable
     private static Double cacheHitRatio(Map<String, Object> row) {
-        int input = intOrZero(row.get("input_tokens"));
-        int cached = intOrZero(row.get("cached_tokens"));
-        if (!"REPORTED".equals(row.get("usage_status")) || input <= 0 || cached < 0 || cached > input) return null;
+        Integer input = nullableInt(row.get("input_tokens"));
+        Integer cached = nullableInt(row.get("cached_tokens"));
+        if (!"REPORTED".equals(row.get("usage_status")) || input == null || input <= 0 || cached == null || cached < 0 || cached > input) {
+            return null;
+        }
         return round4((double) cached / input);
     }
 

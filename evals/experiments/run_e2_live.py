@@ -163,9 +163,11 @@ def run_direct_feed(base_url: str, api_key: str, model: str, case: dict, timeout
         + "Do not call any tool; return ONLY the final JSON object."
     )
     user = json.dumps(evidence, ensure_ascii=False)
+    max_tokens = 4096 if mode == "interview-review" else 1200
     payload = json.dumps({
         "model": model,
         "temperature": 0,
+        "max_tokens": max_tokens,
         "response_format": {"type": "json_object"},
         "messages": [
             {"role": "system", "content": system},
@@ -271,7 +273,7 @@ class _BridgeHandler(BaseHTTPRequestHandler):
                         {
                             "slot": "reference_context",
                             "revision": f"video-{video_id}-v{source_version}-question-p1",
-                            "payload": {"query": query or None, "hits": len(units), "units": units},
+                            "payload": {"query": query or None, "hits": [u.get("unit_id") for u in units if u.get("unit_id")], "units": units},
                         },
                         {
                             "slot": "current_context",

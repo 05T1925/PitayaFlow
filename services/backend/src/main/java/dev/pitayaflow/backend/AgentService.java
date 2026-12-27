@@ -165,7 +165,7 @@ final class AgentService {
             JsonNode bridge;
             try {
                 bridge=invoke(runSpec,claim);
-                settle(dispatch,runSpec);
+                settle(dispatch,runSpec,bridge);
             } catch (Exception invokeError) {
                 if(dispatch!=null && ledger!=null) ledger.markUnknown(dispatch.callId(),dispatch.attemptId(),dispatch.fence(),"AGENT_NETWORK");
                 throw invokeError;
@@ -273,7 +273,31 @@ final class AgentService {
         if(!ledger.markDispatching(call,attempt,fence,Duration.ofSeconds(Math.max(30,spec.path("deadline_ms").asLong(120000)/1000+5)))){ledger.releasePreparedOrFailedBeforeDispatch(call,attempt,fence,"DISPATCH_NOT_GRANTED");throw new IllegalStateException("dispatch not granted");}
         return new Dispatch(call,attempt,fence);
     }
-    private void settle(@Nullable Dispatch dispatch,JsonNode spec){if(dispatch==null)return;ledger.stageResult(dispatch.callId(),dispatch.attemptId(),dispatch.fence(),"UNKNOWN",null,null,null,spec.path("mode").asText("agent"),null,null);ledger.commitCall(dispatch.callId(),dispatch.attemptId(),dispatch.fence(),1);}
+    void settle(@Nullable Dispatch dispatch,JsonNode spec,@Nullable JsonNode bridgeResult){
+        if(dispatch==null||ledger==null)return;
+        JsonNode metrics=bridgeResult==null?null:bridgeResult.path("runtime_metrics");
+        JsonNode usage=bridgeResult==null?null:bridgeResult.path("usage");
+        String rawUsageStatus=metrics!=null&&metrics.isObject()?metrics.path("usage_status").asText("UNREPORTED").trim():"UNREPORTED";
+        boolean hasReported="REPORTED".equals(rawUsageStatus)||"PARTIAL".equals(rawUsageStatus);
+        Long promptTokens=hasReported?nullableNonNegativeLong(metrics,"input_tokens",usage,"input"):null;
+        Long completionTokens=hasReported?nullableNonNegativeLong(metrics,"output_tokens",usage,"output"):null;
+        Long totalTokens=(promptTokens!=null&&completionTokens!=null)?promptTokens+completionTokens
+                :(hasReported&&usage!=null&&usage.path("total").isNumber()?Math.max(0L,usage.path("total").asLong()):null);
+        String ledgerStatus="REPORTED".equals(rawUsageStatus)&&promptTokens!=null&&completionTokens!=null?"REPORTED":"UNKNOWN";
+        String responseModel=nonBlankText(bridgeResult==null?null:bridgeResult.path("response_model"));
+        if(responseModel==null||"unrecorded".equals(responseModel))responseModel=spec.path("mode").asText("agent");
+        Integer ttftMs=metrics!=null&&metrics.path("ttft_ms").isNumber()?(int)Math.min(Integer.MAX_VALUE,Math.max(0L,metrics.path("ttft_ms").asLong())):null;
+        Integer totalMs=metrics!=null&&metrics.path("total_ms").isNumber()?(int)Math.min(Integer.MAX_VALUE,Math.max(0L,metrics.path("total_ms").asLong())):null;
+        ledger.stageResult(dispatch.callId(),dispatch.attemptId(),dispatch.fence(),ledgerStatus,
+                promptTokens,completionTokens,totalTokens,responseModel,ttftMs,totalMs);
+        ledger.commitCall(dispatch.callId(),dispatch.attemptId(),dispatch.fence(),1);
+    }
+    @Nullable
+    private static Long nullableNonNegativeLong(@Nullable JsonNode metrics,String mKey,@Nullable JsonNode usage,String uKey) {
+        if(metrics!=null&&metrics.hasNonNull(mKey)&&metrics.path(mKey).isNumber())return Math.max(0L,metrics.path(mKey).asLong());
+        if(usage!=null&&usage.hasNonNull(uKey)&&usage.path(uKey).isNumber())return Math.max(0L,usage.path(uKey).asLong());
+        return null;
+    }
     boolean validResult(JsonNode outcome){return protocol.valid("bridge_result",outcome);}
     /**
      * Inject the calling owner's BYOK primary LLM secret only into the ephemeral child process
@@ -329,22 +353,27 @@ final class AgentService {
             String modelSlot=nonBlankText(metrics.path("model_slot"));
             String modeText=nonBlankText(spec.path("mode"));
             String scenarioLabel=modelSlot!=null?modelSlot:(modeText!=null?modeText:"AGENT");
+            String usageStatus=metrics.path("usage_status").asText("UNREPORTED").trim();
+            if(!java.util.Set.of("REPORTED","PARTIAL","UNREPORTED").contains(usageStatus))usageStatus="UNREPORTED";
+            boolean unreported="UNREPORTED".equals(usageStatus);
             Long ttftMs=metrics.hasNonNull("ttft_ms")&&metrics.path("ttft_ms").isNumber()?metrics.path("ttft_ms").asLong():null;
             long totalMs=metrics.path("total_ms").isNumber()?Math.max(0L,metrics.path("total_ms").asLong()):0L;
             JsonNode topUsage=bridgeResult.path("usage");
-            int inputTokens=metrics.path("input_tokens").isNumber()?Math.max(0,metrics.path("input_tokens").asInt())
-                    :Math.max(0,topUsage.path("input").asInt(0));
-            int outputTokens=metrics.path("output_tokens").isNumber()?Math.max(0,metrics.path("output_tokens").asInt())
-                    :Math.max(0,topUsage.path("output").asInt(0));
-            int cachedTokens=metrics.path("cached_tokens").isNumber()?Math.max(0,metrics.path("cached_tokens").asInt()):0;
-            double prefixHitRatio=metrics.path("prefix_hit_ratio").isNumber()?metrics.path("prefix_hit_ratio").asDouble():0.0;
-            String usageStatus=metrics.path("usage_status").asText("UNREPORTED").trim();
-            if(!java.util.Set.of("REPORTED","PARTIAL","UNREPORTED").contains(usageStatus))usageStatus="UNREPORTED";
+            Integer inputTokens=unreported?null:(metrics.hasNonNull("input_tokens")&&metrics.path("input_tokens").isNumber()
+                    ?Math.max(0,metrics.path("input_tokens").asInt())
+                    :(topUsage.hasNonNull("input")&&topUsage.path("input").isNumber()?Math.max(0,topUsage.path("input").asInt()):null));
+            Integer outputTokens=unreported?null:(metrics.hasNonNull("output_tokens")&&metrics.path("output_tokens").isNumber()
+                    ?Math.max(0,metrics.path("output_tokens").asInt())
+                    :(topUsage.hasNonNull("output")&&topUsage.path("output").isNumber()?Math.max(0,topUsage.path("output").asInt()):null));
+            Integer cachedTokens=unreported?null:(metrics.hasNonNull("cached_tokens")&&metrics.path("cached_tokens").isNumber()
+                    ?Math.max(0,metrics.path("cached_tokens").asInt()):null);
+            Double prefixHitRatio="REPORTED".equals(usageStatus)&&metrics.hasNonNull("prefix_hit_ratio")&&metrics.path("prefix_hit_ratio").isNumber()
+                    ?metrics.path("prefix_hit_ratio").asDouble():null;
             Map<String,Integer> breakdown=parseSafeBreakdown(metrics.path("context_breakdown"));
             String reasoningEffort=nonBlankText(metrics.path("reasoning_effort"));
             Integer fittedOutputCap=metrics.hasNonNull("fitted_output_cap")&&metrics.path("fitted_output_cap").isNumber()
                     ?Math.max(0,metrics.path("fitted_output_cap").asInt()):null;
-            boolean capReduced=metrics.path("cap_reduced").asBoolean(false);
+            Boolean capReduced=metrics.path("cap_reduced").isBoolean()?metrics.path("cap_reduced").asBoolean():null;
             traceStudio.recordMetrics(new TraceStudioService.AttemptMetricsInput(
                     attemptId,ownerId,scenarioLabel,ttftMs,totalMs,inputTokens,outputTokens,cachedTokens,
                     prefixHitRatio,usageStatus,breakdown,modelSlot,reasoningEffort,fittedOutputCap,capReduced));

@@ -1,8 +1,14 @@
 server:
   port: ${PF_API_PORT:18080}
+  shutdown: graceful
   tomcat:
     max-swallow-size: -1
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 25s
+  mvc:
+    async:
+      request-timeout: 120000
   task:
     scheduling:
       pool:
@@ -17,6 +23,12 @@ spring:
     url: ${PF_DB_URL:jdbc:mysql://127.0.0.1:33761/pitayaflow?useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}
     username: ${PF_DB_USER:pf_s1}
     password: ${PF_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${PF_DB_POOL_MAX:20}
+      minimum-idle: ${PF_DB_POOL_MIN_IDLE:4}
+      connection-timeout: 15000
+      max-lifetime: 1800000
+      leak-detection-threshold: 60000
   data:
     redis:
       host: ${PF_REDIS_HOST:127.0.0.1}
@@ -34,6 +46,10 @@ rocketmq:
     group: pf-s1-producer
     send-message-timeout: 3000
 management:
+  endpoint:
+    health:
+      probes:
+        enabled: true
   endpoints:
     web:
       exposure:
