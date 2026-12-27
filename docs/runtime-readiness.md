@@ -48,7 +48,7 @@ npm ci
 
 # 启动免登录前端体验（合成数据，不需数据库）
 npm run web:dev
-# 访问 http://127.0.0.1:5173/workbench?demo=1
+# 访问 http://127.0.0.1:5173/?demo=1
 
 # 离线快速验证（Lint + 契约 + 前端单测 + 构建 + TypeScript + Python 评测）
 npm run verify:quick
@@ -56,15 +56,15 @@ npm run verify:quick
 # Chrome MV3 扩展单测
 npm run test:extension
 
-# Java 后端单测与 ArchUnit 架构守门
+# Java 后端单测与 ArchUnit 架构守门（需 Java 21）
 cd services/backend && ./mvnw test
 ```
 
-## 3. 完整真库集成测试（MySQL 8.4.13 V1–V41 + Redis 7.4 + MinIO）
+## 3. 完整真库集成测试（MySQL 8.4.13 V1–V46 + Redis 7.4 + MinIO）
 
-> 注意：设置 `PF_VERIFY_REQUIRE=integration` 时会强制探测 MySQL、MinIO 与 Redis，任一不可达直接 `FAIL` 而非静默 `SKIP`。
+> 注意：设置 `PF_VERIFY_REQUIRE=integration` 时会强制探测 MySQL、MinIO 与 Redis，任一不可达直接 `FAIL` 而非静默 `SKIP`；共覆盖 **32 类 / 168 项**真实基础设施集成测试。
 
-使用 `deploy/s1-01/compose.yml` 启动隔离基础设施，随后执行强制集成校验：
+使用根目录 `docker-compose.yml`（或 `deploy/s1-01/compose.yml`）启动隔离基础设施，随后执行强制集成校验：
 
 ```bash
 export PF_DB_ROOT_PASSWORD="local-dev-root-password"
@@ -98,6 +98,6 @@ docker compose -p pf-it -f deploy/s1-01/compose.yml down -v
     -v "$PWD/evals/load:/load:ro" \
     grafana/k6:0.55.0 run /load/pitayaflow-smoke-load.js
   ```
-- **真模型 L2 / E2 对照评测**（需自备模型 API Key，默认离线不发起任何付费外网请求；E2 含 12 个双场景用例）：
+- **真模型 L2 / E2 对照评测**（需自备模型 API Key，默认离线不发起任何付费外网请求；E2 含 **24 个双场景用例**与精确双侧 McNemar 检验）：
   - `python3 evals/evidence/run_l2_live.py --help`
   - `python3 evals/experiments/run_e2_live.py --help`
