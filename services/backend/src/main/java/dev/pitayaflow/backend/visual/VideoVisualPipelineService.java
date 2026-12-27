@@ -1,10 +1,12 @@
 package dev.pitayaflow.backend.visual;
 
 import dev.pitayaflow.backend.ApiError;
+import dev.pitayaflow.backend.MediaProcessGuard;
 import dev.pitayaflow.backend.MediaService;
 import dev.pitayaflow.backend.ObjectStore;
 import dev.pitayaflow.backend.narration.PipelineCheckpointStore;
 import dev.pitayaflow.backend.observability.PitayaMetrics;
+import dev.pitayaflow.backend.resilience.ArtifactCleanupService;
 import java.awt.image.BufferedImage;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -12,12 +14,14 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import javax.imageio.ImageIO;
 import org.slf4j.Logger;
@@ -26,19 +30,22 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Multimodal video visual keyframe & OCR pipeline:
- * extracts candidate scene-cut keyframes via {@link VideoFrameExtractor},
+ * extracts candidate scene-cut keyframes via {@link VideoFrameExtractor} with real PTS timestamps,
  * deduplicates consecutive slide/code frames via 64-bit perceptual dHash,
- * runs pluggable OCR extraction (or records deterministic visual chapter anchors when OCR is off),
- * and writes searchable/citable VISUAL units into {@code pf_video_segment}.
+ * persists deduplicated JPEG thumbnails to {@link ObjectStore} with {@link ArtifactCleanupService}
+ * pending-write registration and atomic DB replacement, runs pluggable OCR when configured,
+ * and exposes controlled thumbnail retrieval with strong ETag caching.
  */
 @Service
 public final class VideoVisualPipelineService {
     public static final String STAGE_VISUAL_OCR = "VISUAL_OCR";
     private static final int MAX_TEXT_CHARS = 600;
     private static final int DEFAULT_DEDUP_HAMMING = 6;
+    private static final int MAX_THUMBNAIL_BYTES = 2 * 1024 * 1024;
     private static final Logger log = LoggerFactory.getLogger(VideoVisualPipelineService.class);
 
     public record CandidateFrame(int index, long timestampMs, Path imagePath) {}
@@ -49,13 +56,22 @@ public final class VideoVisualPipelineService {
             long endMs,
             long dhash64,
             String text,
-            String textSha256) {}
+            String textSha256,
+            @Nullable String unitKey,
+            @Nullable String thumbnailObjectKey) {
+        public VisualUnit(int frameIndex, long startMs, long endMs, long dhash64, String text, String textSha256) {
+            this(frameIndex, startMs, endMs, dhash64, text, textSha256,
+                    "ocr-" + frameIndex + "-" + startMs, null);
+        }
+    }
 
     public record PipelineSummary(
             int totalFramesScanned,
             int deduplicatedFramesKept,
             int checkpointsReused,
             int visualUnitsPersisted) {}
+
+    public record KeyframeThumbnail(String etag, byte[] jpegBytes) {}
 
     private final JdbcTemplate db;
     private final VisualOcrProvider ocrProvider;
@@ -67,6 +83,12 @@ public final class VideoVisualPipelineService {
     private final VideoFrameExtractor frameExtractor;
     @Nullable
     private final PitayaMetrics metrics;
+    @Nullable
+    private final TransactionTemplate transaction;
+    @Nullable
+    private final ArtifactCleanupService artifactCleanup;
+    @Nullable
+    private final MediaProcessGuard processGuard;
 
     @Autowired
     public VideoVisualPipelineService(
@@ -75,29 +97,40 @@ public final class VideoVisualPipelineService {
             @Nullable PipelineCheckpointStore checkpoints,
             @Nullable ObjectStore objectStore,
             @Nullable VideoFrameExtractor frameExtractor,
-            @Nullable PitayaMetrics metrics) {
+            @Nullable PitayaMetrics metrics,
+            @Nullable TransactionTemplate transaction,
+            @Nullable ArtifactCleanupService artifactCleanup,
+            @Nullable MediaProcessGuard processGuard) {
         this.db = db;
         this.ocrProvider = ocrProvider;
         this.checkpoints = checkpoints;
         this.objectStore = objectStore;
         this.frameExtractor = frameExtractor;
         this.metrics = metrics;
+        this.transaction = transaction;
+        this.artifactCleanup = artifactCleanup;
+        this.processGuard = processGuard;
     }
 
-    /** Backwards-compatible constructor used by unit/integration tests without live FFmpeg/ObjectStore. */
+    /** Backwards-compatible 6-arg constructor. */
+    public VideoVisualPipelineService(
+            JdbcTemplate db,
+            VisualOcrProvider ocrProvider,
+            @Nullable PipelineCheckpointStore checkpoints,
+            @Nullable ObjectStore objectStore,
+            @Nullable VideoFrameExtractor frameExtractor,
+            @Nullable PitayaMetrics metrics) {
+        this(db, ocrProvider, checkpoints, objectStore, frameExtractor, metrics, null, null, null);
+    }
+
+    /** Backwards-compatible 3-arg constructor used by unit/integration tests without live FFmpeg/ObjectStore. */
     public VideoVisualPipelineService(
             JdbcTemplate db,
             VisualOcrProvider ocrProvider,
             @Nullable PipelineCheckpointStore checkpoints) {
-        this(db, ocrProvider, checkpoints, null, null, null);
+        this(db, ocrProvider, checkpoints, null, null, null, null, null, null);
     }
 
-    /**
-     * End-to-end owner-triggered keyframe extraction & 64-bit dHash deduplication for a public video.
-     * Streams the video object from MinIO to a bounded temp directory, extracts scene-cut frames,
-     * deduplicates near-identical slides, runs OCR when configured (or persists visual anchor
-     * markers for chapter timeline navigation), and cleans up all temp files.
-     */
     public Map<String, Object> extractAndIndexVideo(
             long ownerId,
             String videoId,
@@ -121,32 +154,40 @@ public final class VideoVisualPipelineService {
         String objectKey = String.valueOf(row.get("object_key"));
         long durationMs = Math.max(1_000L, ((Number) row.get("duration_ms")).longValue());
 
-        Path workDir = Files.createTempDirectory("pf-visual-");
-        try {
-            Path videoFile = workDir.resolve("source.mp4");
-            Path framesDir = workDir.resolve("frames");
-            objectStore.copyTo(objectKey, videoFile, MediaService.MAX_CHUNKED_UPLOAD_BYTES);
-            List<CandidateFrame> rawFrames = frameExtractor.extractKeyframes(videoFile, framesDir, durationMs, maxFrames);
-            String jobId = "vis-" + UUID.randomUUID().toString().substring(0, 28);
-            PipelineSummary summary = indexFramesInternal(
-                    jobId, videoId, currentVersion, durationMs, rawFrames, DEFAULT_DEDUP_HAMMING, true);
-            Map<String, Object> out = new LinkedHashMap<>();
-            out.put("video_id", videoId);
-            out.put("source_version", currentVersion);
-            out.put("ocr_configured", ocrProvider.isConfigured());
-            out.put("frames_scanned", summary.totalFramesScanned());
-            out.put("frames_kept_after_dhash", summary.deduplicatedFramesKept());
-            out.put("dedup_ratio", summary.totalFramesScanned() > 0
-                    ? Math.round((1.0 - (summary.deduplicatedFramesKept() * 1.0 / summary.totalFramesScanned())) * 1000.0) / 1000.0
-                    : 0.0);
-            out.put("visual_units_persisted", summary.visualUnitsPersisted());
-            return out;
-        } finally {
-            cleanupDir(workDir);
+        MediaProcessGuard.CheckedSupplier<Map<String, Object>> task = () -> {
+            Path workDir = Files.createTempDirectory("pf-visual-");
+            try {
+                Path videoFile = workDir.resolve("source.mp4");
+                Path framesDir = workDir.resolve("frames");
+                objectStore.copyTo(objectKey, videoFile, MediaService.MAX_CHUNKED_UPLOAD_BYTES);
+                List<CandidateFrame> rawFrames = frameExtractor.extractKeyframes(
+                        videoFile, framesDir, durationMs, maxFrames, ocrProvider.isConfigured());
+                String jobId = "vis-" + UUID.randomUUID().toString().substring(0, 28);
+                PipelineSummary summary = indexFramesInternal(
+                        ownerId, jobId, videoId, currentVersion, durationMs, rawFrames,
+                        DEFAULT_DEDUP_HAMMING, true, true);
+                Map<String, Object> out = new LinkedHashMap<>();
+                out.put("video_id", videoId);
+                out.put("source_version", currentVersion);
+                out.put("ocr_configured", ocrProvider.isConfigured());
+                out.put("frames_scanned", summary.totalFramesScanned());
+                out.put("frames_kept_after_dhash", summary.deduplicatedFramesKept());
+                out.put("dedup_ratio", summary.totalFramesScanned() > 0
+                        ? Math.round((1.0 - (summary.deduplicatedFramesKept() * 1.0 / summary.totalFramesScanned())) * 1000.0) / 1000.0
+                        : 0.0);
+                out.put("visual_units_persisted", summary.visualUnitsPersisted());
+                return out;
+            } finally {
+                cleanupDir(workDir);
+            }
+        };
+        if (processGuard != null) {
+            return processGuard.withVisualIndexSingleFlight(videoId, currentVersion, task);
         }
+        return task.get();
     }
 
-    /** Public read-only list of extracted VISUAL keyframe units for a published video. */
+    /** Public read-only list of extracted VISUAL keyframe units for a published video, including thumbnail URLs. */
     public Map<String, Object> listKeyframes(String videoId, @Nullable Long requestedVersion) {
         List<Map<String, Object>> vrows = db.queryForList(
                 "SELECT source_version FROM pf_public_video WHERE id = ? AND status = 'PUBLISHED'",
@@ -158,12 +199,31 @@ public final class VideoVisualPipelineService {
         if (requestedVersion != null && requestedVersion != currentVersion) {
             throw ApiError.missing();
         }
-        List<Map<String, Object>> items = db.queryForList(
-                "SELECT id AS segment_id, start_ms, end_ms, origin, unit_key, text_content AS summary "
+        List<Map<String, Object>> rawItems = db.queryForList(
+                "SELECT id AS segment_id, start_ms, end_ms, origin, unit_key, text_content AS summary, thumbnail_object_key "
                         + "FROM pf_video_segment "
                         + "WHERE video_id = ? AND source_version = ? AND source_type = 'VISUAL' "
                         + "ORDER BY start_ms ASC, id ASC LIMIT 120",
                 videoId, currentVersion);
+        List<Map<String, Object>> items = new ArrayList<>(rawItems.size());
+        for (Map<String, Object> row : rawItems) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("segment_id", row.get("segment_id"));
+            item.put("start_ms", row.get("start_ms"));
+            item.put("end_ms", row.get("end_ms"));
+            item.put("origin", row.get("origin"));
+            String unitKey = row.get("unit_key") == null ? "" : String.valueOf(row.get("unit_key"));
+            item.put("unit_key", unitKey);
+            item.put("summary", row.get("summary"));
+            Object thumbKey = row.get("thumbnail_object_key");
+            if (thumbKey != null && !String.valueOf(thumbKey).isBlank() && !unitKey.isBlank()) {
+                item.put("thumbnail_url", "/api/v1/videos/" + videoId + "/keyframes/" + unitKey
+                        + "/image?sourceVersion=" + currentVersion);
+            } else {
+                item.put("thumbnail_url", null);
+            }
+            items.add(item);
+        }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("video_id", videoId);
         out.put("source_version", currentVersion);
@@ -173,10 +233,102 @@ public final class VideoVisualPipelineService {
     }
 
     /**
-     * Deduplicates ordered keyframes by 64-bit perceptual dHash, runs OCR on surviving unique frames
-     * (reusing completed checkpoints when resuming a crashed job), and persists VISUAL units into
-     * {@code pf_video_segment}.
+     * Loads a version-bound persisted keyframe JPEG thumbnail for a PUBLISHED video.
+     * Fails closed with 404 for withdrawn, draft, stale-version, or nonexistent units.
      */
+    public KeyframeThumbnail loadPublishedKeyframeThumbnail(
+            String videoId,
+            String unitId,
+            @Nullable Long requestedVersion) {
+        if (objectStore == null || unitId == null || unitId.isBlank() || unitId.length() > 96) {
+            throw ApiError.missing();
+        }
+        List<Map<String, Object>> vrows = db.queryForList(
+                "SELECT source_version FROM pf_public_video WHERE id = ? AND status = 'PUBLISHED'",
+                videoId);
+        if (vrows.size() != 1) {
+            throw ApiError.missing();
+        }
+        long currentVersion = ((Number) vrows.getFirst().get("source_version")).longValue();
+        if (requestedVersion != null && requestedVersion != currentVersion) {
+            throw ApiError.missing();
+        }
+        List<Map<String, Object>> rows;
+        if (unitId.chars().allMatch(Character::isDigit)) {
+            long segId;
+            try {
+                segId = Long.parseLong(unitId);
+            } catch (NumberFormatException ex) {
+                throw ApiError.missing();
+            }
+            rows = db.queryForList(
+                    "SELECT thumbnail_object_key, text_sha256 FROM pf_video_segment "
+                            + "WHERE video_id = ? AND source_version = ? AND source_type = 'VISUAL' AND id = ? LIMIT 1",
+                    videoId, currentVersion, segId);
+        } else {
+            rows = db.queryForList(
+                    "SELECT thumbnail_object_key, text_sha256 FROM pf_video_segment "
+                            + "WHERE video_id = ? AND source_version = ? AND source_type = 'VISUAL' AND unit_key = ? LIMIT 1",
+                    videoId, currentVersion, unitId.trim());
+        }
+        if (rows.size() != 1) {
+            throw ApiError.missing();
+        }
+        Object rawKey = rows.getFirst().get("thumbnail_object_key");
+        if (rawKey == null || String.valueOf(rawKey).isBlank()) {
+            throw ApiError.missing();
+        }
+        String key = String.valueOf(rawKey);
+        String sha = rows.getFirst().get("text_sha256") == null ? "0" : String.valueOf(rows.getFirst().get("text_sha256"));
+        String shortHash = sha.length() >= 12 ? sha.substring(0, 12) : sha;
+        String etag = "\"pf-kf-" + videoId + "-v" + currentVersion + "-" + shortHash + "\"";
+        try {
+            byte[] bytes = objectStore.getBytes(key, MAX_THUMBNAIL_BYTES);
+            return new KeyframeThumbnail(etag, bytes);
+        } catch (Exception ex) {
+            throw ApiError.missing();
+        }
+    }
+
+    /**
+     * Resolves the strong ETag for a published keyframe without downloading object bytes, enabling
+     * zero-storage-I/O {@code 304 Not Modified} responses on conditional requests.
+     */
+    public Optional<String> resolvePublishedKeyframeEtag(
+            String videoId,
+            String unitId,
+            @Nullable Long requestedVersion) {
+        if (unitId == null || unitId.isBlank() || unitId.length() > 96) {
+            return Optional.empty();
+        }
+        List<Map<String, Object>> vrows = db.queryForList(
+                "SELECT source_version FROM pf_public_video WHERE id = ? AND status = 'PUBLISHED'",
+                videoId);
+        if (vrows.size() != 1) {
+            return Optional.empty();
+        }
+        long currentVersion = ((Number) vrows.getFirst().get("source_version")).longValue();
+        if (requestedVersion != null && requestedVersion != currentVersion) {
+            return Optional.empty();
+        }
+        List<Map<String, Object>> rows = unitId.chars().allMatch(Character::isDigit)
+                ? db.queryForList(
+                        "SELECT thumbnail_object_key, text_sha256 FROM pf_video_segment "
+                                + "WHERE video_id = ? AND source_version = ? AND source_type = 'VISUAL' AND id = ? LIMIT 1",
+                        videoId, currentVersion, Long.parseLong(unitId))
+                : db.queryForList(
+                        "SELECT thumbnail_object_key, text_sha256 FROM pf_video_segment "
+                                + "WHERE video_id = ? AND source_version = ? AND source_type = 'VISUAL' AND unit_key = ? LIMIT 1",
+                        videoId, currentVersion, unitId.trim());
+        if (rows.size() != 1 || rows.getFirst().get("thumbnail_object_key") == null
+                || String.valueOf(rows.getFirst().get("thumbnail_object_key")).isBlank()) {
+            return Optional.empty();
+        }
+        String sha = rows.getFirst().get("text_sha256") == null ? "0" : String.valueOf(rows.getFirst().get("text_sha256"));
+        String shortHash = sha.length() >= 12 ? sha.substring(0, 12) : sha;
+        return Optional.of("\"pf-kf-" + videoId + "-v" + currentVersion + "-" + shortHash + "\"");
+    }
+
     public PipelineSummary indexFrames(
             String jobId,
             String videoId,
@@ -184,17 +336,20 @@ public final class VideoVisualPipelineService {
             long videoDurationMs,
             List<CandidateFrame> rawFrames,
             int dedupHammingThreshold) throws Exception {
-        return indexFramesInternal(jobId, videoId, sourceVersion, videoDurationMs, rawFrames, dedupHammingThreshold, false);
+        return indexFramesInternal(0L, jobId, videoId, sourceVersion, videoDurationMs, rawFrames,
+                dedupHammingThreshold, false, false);
     }
 
     private PipelineSummary indexFramesInternal(
+            long ownerId,
             String jobId,
             String videoId,
             long sourceVersion,
             long videoDurationMs,
             List<CandidateFrame> rawFrames,
             int dedupHammingThreshold,
-            boolean persistKeyframeAnchorsWithoutOcr) throws Exception {
+            boolean persistKeyframeAnchorsWithoutOcr,
+            boolean persistThumbnails) throws Exception {
         if (rawFrames == null || rawFrames.isEmpty()) {
             return new PipelineSummary(0, 0, 0, 0);
         }
@@ -204,7 +359,6 @@ public final class VideoVisualPipelineService {
         List<CandidateFrame> ordered = new ArrayList<>(rawFrames);
         ordered.sort(Comparator.comparingLong(CandidateFrame::timestampMs).thenComparingInt(CandidateFrame::index));
 
-        // 1. Perceptual dHash deduplication to skip static slide duplicates before paying OCR cost.
         record KeptFrame(CandidateFrame frame, long dhash) {}
         List<KeptFrame> unique = new ArrayList<>();
         Long previousHash = null;
@@ -224,11 +378,13 @@ public final class VideoVisualPipelineService {
             previousHash = hash;
         }
 
-        // 2. Load any completed OCR checkpoints for crash-resumable extraction.
         Map<Integer, PipelineCheckpointStore.ChunkCheckpoint> completed =
                 checkpoints == null ? Map.of() : checkpoints.loadCompleted(jobId, STAGE_VISUAL_OCR);
         int reused = 0;
         List<VisualUnit> units = new ArrayList<>();
+        List<String> pendingWriteIds = new ArrayList<>();
+        List<String> uploadedKeys = new ArrayList<>();
+
         for (int i = 0; i < unique.size(); i++) {
             KeptFrame kept = unique.get(i);
             long startMs = Math.max(0L, kept.frame().timestampMs());
@@ -255,44 +411,112 @@ public final class VideoVisualPipelineService {
                         i + 1, sec / 60, sec % 60, kept.dhash());
             }
             if (!extracted.isBlank()) {
+                String unitKey = "ocr-" + kept.frame().index() + "-" + startMs;
+                String thumbKey = null;
+                if (persistThumbnails && objectStore != null && Files.isRegularFile(kept.frame().imagePath())) {
+                    String candidateKey = "public-video/" + videoId + "/keyframes/v" + sourceVersion + "/" + unitKey + ".jpg";
+                    String pendingId = null;
+                    if (artifactCleanup != null && ownerId > 0L) {
+                        pendingId = artifactCleanup.registerPendingWrite(
+                                ownerId, "VIDEO_KEYFRAME", videoId, "MINIO", candidateKey, 300);
+                    }
+                    try {
+                        objectStore.put(candidateKey, kept.frame().imagePath());
+                        thumbKey = candidateKey;
+                        uploadedKeys.add(candidateKey);
+                        if (pendingId != null) {
+                            pendingWriteIds.add(pendingId);
+                        }
+                    } catch (Exception ex) {
+                        log.warn("keyframe_thumb_upload_failed video_id={} unit_key={} type={}",
+                                videoId, unitKey, ex.getClass().getSimpleName());
+                    }
+                }
                 units.add(new VisualUnit(
-                        kept.frame().index(), startMs, endMs, kept.dhash(), extracted, sha256(extracted)));
+                        kept.frame().index(), startMs, endMs, kept.dhash(),
+                        extracted, sha256(extracted), unitKey, thumbKey));
             }
         }
 
-        // 3. Replace previous OCR/KEYFRAME units for (videoId, sourceVersion) cleanly and clear checkpoints.
         String originLabel = ocrProvider.isConfigured() ? "OCR" : "KEYFRAME";
-        db.update(
-                "DELETE FROM pf_video_segment WHERE video_id = ? AND source_version = ? AND source_type = 'VISUAL' AND origin IN ('OCR', 'KEYFRAME')",
-                videoId, sourceVersion);
-        if (!units.isEmpty()) {
-            db.batchUpdate(
-                    "INSERT INTO pf_video_segment("
-                            + "video_id, source_version, start_ms, end_ms, source_type, text_content, "
-                            + "origin, time_precision, unit_key, job_id, text_sha256) "
-                            + "VALUES(?, ?, ?, ?, 'VISUAL', ?, ?, 'KEYFRAME', ?, ?, ?)",
-                    units,
-                    100,
-                    (ps, unit) -> {
-                        ps.setString(1, videoId);
-                        ps.setLong(2, sourceVersion);
-                        ps.setLong(3, unit.startMs());
-                        ps.setLong(4, unit.endMs());
-                        ps.setString(5, unit.text());
-                        ps.setString(6, originLabel);
-                        ps.setString(7, "ocr-" + unit.frameIndex() + "-" + unit.startMs());
-                        ps.setString(8, jobId);
-                        ps.setString(9, unit.textSha256());
-                    });
+        Set<String> newThumbKeys = new HashSet<>(uploadedKeys);
+        Runnable persistAction = () -> {
+            List<String> oldThumbKeys = db.queryForList(
+                    "SELECT thumbnail_object_key FROM pf_video_segment "
+                            + "WHERE video_id = ? AND source_version = ? AND source_type = 'VISUAL' "
+                            + "AND origin IN ('OCR', 'KEYFRAME') AND thumbnail_object_key IS NOT NULL",
+                    String.class, videoId, sourceVersion);
+            db.update(
+                    "DELETE FROM pf_video_segment WHERE video_id = ? AND source_version = ? AND source_type = 'VISUAL' AND origin IN ('OCR', 'KEYFRAME')",
+                    videoId, sourceVersion);
+            if (!units.isEmpty()) {
+                if (persistThumbnails) {
+                    db.batchUpdate(
+                            "INSERT INTO pf_video_segment("
+                                    + "video_id, source_version, start_ms, end_ms, source_type, text_content, "
+                                    + "origin, time_precision, unit_key, job_id, text_sha256, thumbnail_object_key) "
+                                    + "VALUES(?, ?, ?, ?, 'VISUAL', ?, ?, 'KEYFRAME', ?, ?, ?, ?)",
+                            units,
+                            100,
+                            (ps, unit) -> {
+                                ps.setString(1, videoId);
+                                ps.setLong(2, sourceVersion);
+                                ps.setLong(3, unit.startMs());
+                                ps.setLong(4, unit.endMs());
+                                ps.setString(5, unit.text());
+                                ps.setString(6, originLabel);
+                                ps.setString(7, unit.unitKey());
+                                ps.setString(8, jobId);
+                                ps.setString(9, unit.textSha256());
+                                ps.setString(10, unit.thumbnailObjectKey());
+                            });
+                } else {
+                    db.batchUpdate(
+                            "INSERT INTO pf_video_segment("
+                                    + "video_id, source_version, start_ms, end_ms, source_type, text_content, "
+                                    + "origin, time_precision, unit_key, job_id, text_sha256) "
+                                    + "VALUES(?, ?, ?, ?, 'VISUAL', ?, ?, 'KEYFRAME', ?, ?, ?)",
+                            units,
+                            100,
+                            (ps, unit) -> {
+                                ps.setString(1, videoId);
+                                ps.setLong(2, sourceVersion);
+                                ps.setLong(3, unit.startMs());
+                                ps.setLong(4, unit.endMs());
+                                ps.setString(5, unit.text());
+                                ps.setString(6, originLabel);
+                                ps.setString(7, unit.unitKey());
+                                ps.setString(8, jobId);
+                                ps.setString(9, unit.textSha256());
+                            });
+                }
+            }
+            if (artifactCleanup != null) {
+                for (String pendingId : pendingWriteIds) {
+                    artifactCleanup.commitWrite(pendingId);
+                }
+                for (String oldKey : oldThumbKeys) {
+                    if (oldKey != null && !oldKey.isBlank() && !newThumbKeys.contains(oldKey)) {
+                        artifactCleanup.enqueueCleanup("VIDEO_KEYFRAME", videoId, "MINIO", oldKey);
+                    }
+                }
+            }
+        };
+
+        if (transaction != null) {
+            transaction.executeWithoutResult(status -> persistAction.run());
+        } else {
+            persistAction.run();
         }
+
         if (checkpoints != null) {
             checkpoints.clear(jobId, STAGE_VISUAL_OCR);
         }
         if (metrics != null) {
             metrics.recordVisualFrames(ordered.size(), unique.size(), units.size());
         }
-        log.info("video_visual_pipeline_done video_id={} scanned={} kept={} reused={} persisted={}",
-                videoId, ordered.size(), unique.size(), reused, units.size());
+        log.info("video_visual_pipeline_done video_id={} scanned={} kept={} reused={} persisted={} thumbs={}",
+                videoId, ordered.size(), unique.size(), reused, units.size(), uploadedKeys.size());
         return new PipelineSummary(ordered.size(), unique.size(), reused, units.size());
     }
 

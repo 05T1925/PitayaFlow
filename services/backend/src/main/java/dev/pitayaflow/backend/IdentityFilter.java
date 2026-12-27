@@ -22,7 +22,7 @@ final class IdentityFilter extends OncePerRequestFilter {
             "/login", "/videos", "/community", "/workbench", "/creator");
     private static final Pattern SPA_DEEP_ROUTE = Pattern.compile("^/(workbench|space|runs)/[^./]+$");
     private static final Pattern PUBLIC_COMMUNITY_GET = Pattern.compile(
-            "^/api/v1/(?:search(?:/suggest)?|community/(?:channels|feed|trending|users/[^/]+/space|videos/[^/]+/comments|videos/[^/]+/danmu/(?:stream|density))|videos/[^/]+/(?:cover|keyframes))$");
+            "^/api/v1/(?:search(?:/suggest)?|community/(?:channels|feed|trending|users/[^/]+/space|videos/[^/]+/(?:comments|related)|videos/[^/]+/danmu/(?:stream|density))|videos/[^/]+/(?:cover|keyframes(?:/[^/]+/image)?))$");
 
     private final IdentityService identity;
     private final ErrorCodes codes;

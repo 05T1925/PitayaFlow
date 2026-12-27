@@ -35,6 +35,14 @@ final class IdentityService {
             "local n = redis.call('INCR', KEYS[1]) "
                     + "if n == 1 or redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end "
                     + "return n", Long.class);
+    /** Single-RTT read-only Lua script resolving session token and user epoch together. */
+    static final RedisScript<String> SESSION_RESOLVE_SCRIPT = new DefaultRedisScript<>(
+            "local s = redis.call('GET', KEYS[1]) "
+                    + "if not s then return '__MISS__' end "
+                    + "local sep = string.find(s, ':', 1, true) "
+                    + "local uid = sep and string.sub(s, 1, sep - 1) or s "
+                    + "local e = redis.call('GET', ARGV[1] .. uid) "
+                    + "return s .. '\\n' .. (e or '__NO_EPOCH__')", String.class);
     private static final Duration SESSION_TTL = Duration.ofHours(24);
     private static final Duration EPOCH_TTL = Duration.ofHours(25);
     private final JdbcTemplate db;
@@ -187,9 +195,25 @@ final class IdentityService {
     }
     long resolve(String authorization){
         if(authorization==null||!authorization.startsWith("Bearer "))throw ApiError.unauthorized(); String token=authorization.substring(7).trim(); if(token.length()<32||token.length()>200)throw ApiError.unauthorized();
-        String value=safeRedisGet(key(token)); if(value==null)throw ApiError.unauthorized(); String[] parts=value.split(":",2); long userId; long tokenEpoch;
+        String sessionKey=key(token);
+        String value;
+        String cached;
+        String combined=safeRedisResolve(sessionKey);
+        if(combined!=null){
+            if("__MISS__".equals(combined))throw ApiError.unauthorized();
+            int nl=combined.indexOf('\n');
+            value=nl>=0?combined.substring(0,nl):combined;
+            String rawEpoch=nl>=0?combined.substring(nl+1):"__NO_EPOCH__";
+            cached="__NO_EPOCH__".equals(rawEpoch)?null:rawEpoch;
+        } else {
+            value=safeRedisGet(sessionKey); if(value==null)throw ApiError.unauthorized();
+            cached=null;
+        }
+        String[] parts=value.split(":",2); long userId; long tokenEpoch;
         try{userId=Long.parseLong(parts[0]);tokenEpoch=parts.length==2?Long.parseLong(parts[1]):1L;}catch(NumberFormatException error){throw ApiError.unauthorized();}
-        String cached=safeRedisGet(epochKey(userId));
+        if(combined==null){
+            cached=safeRedisGet(epochKey(userId));
+        }
         if("DISABLED".equals(cached))throw ApiError.unauthorized();
         long current;
         if(cached!=null){
@@ -218,6 +242,10 @@ final class IdentityService {
     private boolean atLimit(String key,int limit){String value=safeRedisGet(key);return value!=null&&Integer.parseInt(value)>=limit;}
     private void recordRateAttempt(String key){
         try{redis.execute(FAILURE_SCRIPT,List.of(key),Long.toString(FAILURE_WINDOW_SECONDS));}
+        catch(DataAccessException error){throw ApiError.serviceUnavailable("SERVICE_UNAVAILABLE");}
+    }
+    @Nullable private String safeRedisResolve(String sessionKey){
+        try{return redis.execute(SESSION_RESOLVE_SCRIPT,List.of(sessionKey),"pf:user-epoch:");}
         catch(DataAccessException error){throw ApiError.serviceUnavailable("SERVICE_UNAVAILABLE");}
     }
     @Nullable private String safeRedisGet(String key){

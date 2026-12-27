@@ -10,8 +10,9 @@ import org.springframework.stereotype.Component;
 
 /**
  * Custom Micrometer business metrics exposed at {@code /actuator/prometheus}
- * for cache efficiency, bilingual search engine telemetry, real-time danmu throughput,
- * chunked upload volume, HTTP ETag savings, and multimodal keyframe deduplication.
+ * for cache efficiency (hits/misses/singleflight/negative-cache), bilingual search telemetry,
+ * real-time danmu throughput, chunked upload volume, HTTP ETag savings, slow-request tracking,
+ * native FFmpeg/FFprobe concurrency protection, and multimodal keyframe deduplication.
  */
 @Component
 public final class PitayaMetrics {
@@ -22,20 +23,39 @@ public final class PitayaMetrics {
     public PitayaMetrics(@Nullable MeterRegistry registry) {
         this.registry = registry;
         if (registry != null) {
-            // Pre-register baseline series so /actuator/prometheus exposes key business metrics immediately on boot.
             counter("pitayaflow_cache_requests_total", "cache", "community_feed", "outcome", "hit");
             counter("pitayaflow_cache_requests_total", "cache", "community_feed", "outcome", "miss");
+            counter("pitayaflow_cache_requests_total", "cache", "user_space", "outcome", "negative_hit");
+            counter("pitayaflow_cache_singleflight_coalesced_total", "cache", "community_feed");
             counter("pitayaflow_search_requests_total", "engine", "ngram");
             counter("pitayaflow_search_requests_total", "engine", "like_fallback");
             counter("pitayaflow_danmu_published_total", "relay", "local");
             counter("pitayaflow_upload_chunk_bytes_total", "staging", "minio");
             counter("pitayaflow_http_cover_etag_total", "outcome", "hit_304");
+            counter("pitayaflow_http_keyframe_etag_total", "outcome", "hit_304");
+            counter("pitayaflow_http_slow_requests_total", "method", "GET");
+            counter("pitayaflow_http_rate_limited_total", "scope", "media_process");
+            counter("pitayaflow_media_process_total", "tool", "ffmpeg", "outcome", "ok");
             counter("pitayaflow_visual_frames_total", "outcome", "kept");
         }
     }
 
     public void recordCache(String cacheName, boolean hit) {
         Counter c = counter("pitayaflow_cache_requests_total", "cache", cacheName, "outcome", hit ? "hit" : "miss");
+        if (c != null) {
+            c.increment();
+        }
+    }
+
+    public void recordCacheNegativeHit(String cacheName) {
+        Counter c = counter("pitayaflow_cache_requests_total", "cache", cacheName, "outcome", "negative_hit");
+        if (c != null) {
+            c.increment();
+        }
+    }
+
+    public void recordCacheSingleflightCoalesced(String cacheName) {
+        Counter c = counter("pitayaflow_cache_singleflight_coalesced_total", "cache", cacheName);
         if (c != null) {
             c.increment();
         }
@@ -84,6 +104,43 @@ public final class PitayaMetrics {
         Counter c = counter("pitayaflow_http_cover_etag_total", "outcome", notModified304 ? "hit_304" : "miss_200");
         if (c != null) {
             c.increment();
+        }
+    }
+
+    public void recordKeyframeEtag(boolean notModified304) {
+        Counter c = counter("pitayaflow_http_keyframe_etag_total", "outcome", notModified304 ? "hit_304" : "miss_200");
+        if (c != null) {
+            c.increment();
+        }
+    }
+
+    public void recordSlowRequest(String method) {
+        Counter c = counter("pitayaflow_http_slow_requests_total", "method", method == null ? "UNKNOWN" : method);
+        if (c != null) {
+            c.increment();
+        }
+    }
+
+    public void recordRateLimited(String scope) {
+        Counter c = counter("pitayaflow_http_rate_limited_total", "scope", scope == null ? "unknown" : scope);
+        if (c != null) {
+            c.increment();
+        }
+    }
+
+    public void recordMediaProcess(String tool, String outcome, long durationNanos) {
+        Counter c = counter("pitayaflow_media_process_total",
+                "tool", tool == null ? "ffmpeg" : tool,
+                "outcome", outcome == null ? "ok" : outcome);
+        if (c != null) {
+            c.increment();
+        }
+        if (registry != null && durationNanos > 0L) {
+            Timer.builder("pitayaflow_media_process_duration_seconds")
+                    .tag("tool", tool == null ? "ffmpeg" : tool)
+                    .tag("outcome", outcome == null ? "ok" : outcome)
+                    .register(registry)
+                    .record(durationNanos, TimeUnit.NANOSECONDS);
         }
     }
 

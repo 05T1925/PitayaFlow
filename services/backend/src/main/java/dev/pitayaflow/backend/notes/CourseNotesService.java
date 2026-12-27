@@ -734,8 +734,20 @@ public final class CourseNotesService {
         cite.put("segment_id", u.segmentId());
         cite.put("start_ms", u.startMs());
         cite.put("end_ms", u.endMs());
-        cite.put("origin", "ASR".equals(u.origin()) ? "ASR" : "SYNTHETIC_SCRIPT");
-        cite.put("time_precision", "ASR".equals(u.origin()) ? "UTTERANCE" : "SYNTHETIC");
+        String rawOrigin = u.origin() == null ? "SYNTHETIC_SCRIPT" : u.origin().trim().toUpperCase(Locale.ROOT);
+        String origin = switch (rawOrigin) {
+            case "ASR" -> "ASR";
+            case "OCR" -> "OCR";
+            case "KEYFRAME", "VISUAL" -> "KEYFRAME";
+            default -> "SYNTHETIC_SCRIPT";
+        };
+        String timePrecision = switch (origin) {
+            case "ASR" -> "UTTERANCE";
+            case "OCR", "KEYFRAME" -> "KEYFRAME";
+            default -> "SYNTHETIC";
+        };
+        cite.put("origin", origin);
+        cite.put("time_precision", timePrecision);
         cite.put("quote", clip(u.text().strip(), 120));
         return cite;
     }

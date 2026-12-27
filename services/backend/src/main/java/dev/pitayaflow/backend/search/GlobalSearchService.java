@@ -1,8 +1,10 @@
 package dev.pitayaflow.backend.search;
 
 import dev.pitayaflow.backend.ApiError;
+import dev.pitayaflow.backend.community.CommunityReadCache;
 import dev.pitayaflow.backend.observability.PitayaMetrics;
-import java.text.Normalizer;
+import dev.pitayaflow.backend.retrieval.LexicalTokenizer;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -10,8 +12,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,23 +32,34 @@ public final class GlobalSearchService {
     private static final int MAX_LIMIT = 30;
     private static final int DEFAULT_LIMIT = 10;
     private static final int SNIPPET_MAX_CHARS = 160;
-    private static final Pattern TOKEN = Pattern.compile("[a-z0-9_+#.-]{2,32}|[\\p{IsHan}]{2,16}");
+    private static final long SUGGEST_CACHE_TTL_SECONDS = 15L;
+    private static final long PUBLIC_SEARCH_CACHE_TTL_SECONDS = 15L;
     private static final Set<String> SCOPES = Set.of("all", "videos", "segments", "interviews");
 
     private final JdbcTemplate db;
     @Nullable
     private final PitayaMetrics metrics;
+    @Nullable
+    private final CommunityReadCache readCache;
 
     private record QueryOutcome(List<Map<String, Object>> rows, boolean usedFulltext) {}
 
     @Autowired
-    public GlobalSearchService(JdbcTemplate db, @Nullable PitayaMetrics metrics) {
+    public GlobalSearchService(
+            JdbcTemplate db,
+            @Nullable PitayaMetrics metrics,
+            @Nullable CommunityReadCache readCache) {
         this.db = db;
         this.metrics = metrics;
+        this.readCache = readCache;
+    }
+
+    public GlobalSearchService(JdbcTemplate db, @Nullable PitayaMetrics metrics) {
+        this(db, metrics, null);
     }
 
     public GlobalSearchService(JdbcTemplate db) {
-        this(db, null);
+        this(db, null, null);
     }
 
     public Map<String, Object> search(
@@ -69,30 +80,30 @@ public final class GlobalSearchService {
         String booleanQuery = toBooleanFulltextQuery(query);
         String likePattern = "%" + escapeLike(query) + "%";
 
-        boolean usedFulltext = false;
-        boolean fellBackToLike = false;
+        boolean needVideos = "all".equals(scope) || "videos".equals(scope);
+        boolean needSegments = "all".equals(scope) || "segments".equals(scope);
 
         List<Map<String, Object>> videos = List.of();
-        if ("all".equals(scope) || "videos".equals(scope)) {
-            QueryOutcome vOut = searchVideos(booleanQuery, likePattern, limit);
-            videos = vOut.rows();
-            usedFulltext |= vOut.usedFulltext();
-            fellBackToLike |= !vOut.usedFulltext();
-        }
-
         List<Map<String, Object>> segments = List.of();
-        if ("all".equals(scope) || "segments".equals(scope)) {
-            QueryOutcome sOut = searchSegments(query, booleanQuery, likePattern, limit);
-            segments = sOut.rows();
-            usedFulltext |= sOut.usedFulltext();
-            fellBackToLike |= !sOut.usedFulltext();
+        String engine = "LIKE_FALLBACK";
+
+        if (needVideos || needSegments) {
+            String pubScope = (needVideos && needSegments) ? "pub_all" : (needVideos ? "videos" : "segments");
+            Map<String, Object> publicResult = loadPublicSearchCached(pubScope, query, booleanQuery, likePattern, limit, needVideos, needSegments);
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> cachedVideos = (List<Map<String, Object>>) publicResult.getOrDefault("videos", List.of());
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> cachedSegments = (List<Map<String, Object>>) publicResult.getOrDefault("segments", List.of());
+            videos = cachedVideos;
+            segments = cachedSegments;
+            engine = String.valueOf(publicResult.getOrDefault("engine", "LIKE_FALLBACK"));
         }
 
+        // Private interview search is NEVER shared in public Redis cache; strictly owner-isolated per request.
         List<Map<String, Object>> interviews = (viewerId != null && viewerId > 0
                 && ("all".equals(scope) || "interviews".equals(scope)))
                 ? searchOwnedInterviews(viewerId, query, likePattern, limit) : List.of();
 
-        String engine = (usedFulltext && !fellBackToLike) ? "MYSQL_NGRAM_FULLTEXT" : "LIKE_FALLBACK";
         int totalHits = videos.size() + segments.size() + interviews.size();
         if (metrics != null) {
             metrics.recordSearch(engine, System.nanoTime() - startNanos, totalHits);
@@ -109,36 +120,120 @@ public final class GlobalSearchService {
         return out;
     }
 
+    private Map<String, Object> loadPublicSearchCached(
+            String pubScope,
+            String query,
+            String booleanQuery,
+            String likePattern,
+            int limit,
+            boolean needVideos,
+            boolean needSegments) {
+        if (readCache != null) {
+            String cacheKey = pubScope + ":" + query.toLowerCase(Locale.ROOT) + ":" + limit;
+            return readCache.getOrLoadMap(
+                    "global_search",
+                    cacheKey,
+                    Duration.ofSeconds(PUBLIC_SEARCH_CACHE_TTL_SECONDS),
+                    () -> executePublicSearch(query, booleanQuery, likePattern, limit, needVideos, needSegments));
+        }
+        return executePublicSearch(query, booleanQuery, likePattern, limit, needVideos, needSegments);
+    }
+
+    private Map<String, Object> executePublicSearch(
+            String query,
+            String booleanQuery,
+            String likePattern,
+            int limit,
+            boolean needVideos,
+            boolean needSegments) {
+        boolean usedFulltext = false;
+        boolean fellBackToLike = false;
+        List<Map<String, Object>> videos = List.of();
+        if (needVideos) {
+            QueryOutcome vOut = searchVideos(booleanQuery, likePattern, limit);
+            videos = vOut.rows();
+            usedFulltext |= vOut.usedFulltext();
+            fellBackToLike |= !vOut.usedFulltext();
+        }
+        List<Map<String, Object>> segments = List.of();
+        if (needSegments) {
+            QueryOutcome sOut = searchSegments(query, booleanQuery, likePattern, limit);
+            segments = sOut.rows();
+            usedFulltext |= sOut.usedFulltext();
+            fellBackToLike |= !sOut.usedFulltext();
+        }
+        String engine = (usedFulltext && !fellBackToLike) ? "MYSQL_NGRAM_FULLTEXT" : "LIKE_FALLBACK";
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("engine", engine);
+        out.put("videos", videos);
+        out.put("segments", segments);
+        return out;
+    }
+
     /** Lightweight prefix/keyword autocomplete suggestions across published titles and channels. */
     public Map<String, Object> suggest(String rawQuery, @Nullable Integer rawLimit) {
         String query = normalizeQuery(rawQuery);
         int limit = rawLimit == null || rawLimit <= 0 ? 8 : Math.min(rawLimit, 15);
+        if (query.isEmpty()) {
+            Map<String, Object> empty = new LinkedHashMap<>();
+            empty.put("query", "");
+            empty.put("items", List.of());
+            return empty;
+        }
+        String cacheKey = query.toLowerCase(Locale.ROOT) + ":" + limit;
+        if (readCache != null) {
+            return readCache.getOrLoadMap("search_suggest", cacheKey, Duration.ofSeconds(SUGGEST_CACHE_TTL_SECONDS),
+                    () -> loadSuggest(query, limit));
+        }
+        return loadSuggest(query, limit);
+    }
+
+    private Map<String, Object> loadSuggest(String query, int limit) {
         LinkedHashSet<String> suggestions = new LinkedHashSet<>();
-        if (!query.isEmpty()) {
-            String booleanQuery = toBooleanFulltextQuery(query);
-            List<Map<String, Object>> rows = List.of();
-            if (!booleanQuery.isEmpty()) {
-                try {
-                    rows = db.queryForList(
-                            "SELECT title FROM pf_public_video "
-                                    + "WHERE status = 'PUBLISHED' AND MATCH(title) AGAINST(? IN BOOLEAN MODE) "
-                                    + "ORDER BY created_at DESC LIMIT ?",
-                            booleanQuery, limit);
-                } catch (DataAccessException ex) {
-                    log.debug("search_suggest_ft_fallback type={}", ex.getClass().getSimpleName());
+        String likePattern = "%" + escapeLike(query) + "%";
+        try {
+            List<Map<String, Object>> channels = db.queryForList(
+                    "SELECT name FROM pf_channel WHERE name LIKE ? ESCAPE '\\\\' OR slug LIKE ? ESCAPE '\\\\' "
+                            + "ORDER BY sort_order ASC LIMIT 4",
+                    likePattern, likePattern);
+            for (Map<String, Object> ch : channels) {
+                if (suggestions.size() >= limit) {
+                    break;
+                }
+                if (ch.get("name") != null) {
+                    suggestions.add(String.valueOf(ch.get("name")));
                 }
             }
-            if (rows.isEmpty() && booleanQuery.isEmpty()) {
+        } catch (DataAccessException ex) {
+            log.debug("search_suggest_channel_skipped type={}", ex.getClass().getSimpleName());
+        }
+
+        String booleanQuery = toBooleanFulltextQuery(query);
+        List<Map<String, Object>> rows = List.of();
+        if (!booleanQuery.isEmpty()) {
+            try {
                 rows = db.queryForList(
                         "SELECT title FROM pf_public_video "
-                                + "WHERE status = 'PUBLISHED' AND title LIKE ? ESCAPE '\\\\' "
+                                + "WHERE status = 'PUBLISHED' AND MATCH(title) AGAINST(? IN BOOLEAN MODE) "
                                 + "ORDER BY created_at DESC LIMIT ?",
-                        "%" + escapeLike(query) + "%", limit);
+                        booleanQuery, limit);
+            } catch (DataAccessException ex) {
+                log.debug("search_suggest_ft_fallback type={}", ex.getClass().getSimpleName());
             }
-            for (Map<String, Object> r : rows) {
-                if (r.get("title") != null) {
-                    suggestions.add(String.valueOf(r.get("title")));
-                }
+        }
+        if (rows.isEmpty() && booleanQuery.isEmpty()) {
+            rows = db.queryForList(
+                    "SELECT title FROM pf_public_video "
+                            + "WHERE status = 'PUBLISHED' AND title LIKE ? ESCAPE '\\\\' "
+                            + "ORDER BY created_at DESC LIMIT ?",
+                    likePattern, limit);
+        }
+        for (Map<String, Object> r : rows) {
+            if (suggestions.size() >= limit) {
+                break;
+            }
+            if (r.get("title") != null) {
+                suggestions.add(String.valueOf(r.get("title")));
             }
         }
         Map<String, Object> out = new LinkedHashMap<>();
@@ -286,23 +381,7 @@ public final class GlobalSearchService {
     }
 
     public static String toBooleanFulltextQuery(String raw) {
-        String norm = Normalizer.normalize(raw == null ? "" : raw, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
-        LinkedHashSet<String> tokens = new LinkedHashSet<>();
-        Matcher matcher = TOKEN.matcher(norm);
-        while (matcher.find() && tokens.size() < 8) {
-            String tok = matcher.group().replaceAll("[+\\-<>()~*\"@]", "").trim();
-            if (tok.length() >= 2) {
-                tokens.add(tok);
-            }
-        }
-        if (tokens.isEmpty()) {
-            return "";
-        }
-        List<String> clauses = new ArrayList<>(tokens.size());
-        for (String tok : tokens) {
-            clauses.add("+" + tok);
-        }
-        return String.join(" ", clauses);
+        return LexicalTokenizer.toBooleanFulltextQuery(raw);
     }
 
     private static String normalizeQuery(@Nullable String raw) {
