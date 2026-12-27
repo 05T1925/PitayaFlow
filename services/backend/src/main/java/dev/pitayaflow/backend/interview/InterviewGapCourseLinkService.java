@@ -94,6 +94,7 @@ public final class InterviewGapCourseLinkService {
                                 + "FROM pf_public_video v JOIN pf_video_segment s ON s.video_id=v.id "
                                 + "AND s.source_version=v.source_version "
                                 + "WHERE v.status='PUBLISHED' AND s.source_type IN ('NARRATION','VISUAL','OCR','ASR') "
+                                + "AND COALESCE(s.origin, '') <> 'KEYFRAME' "
                                 + "AND (MATCH(s.text_content) AGAINST(? IN BOOLEAN MODE) "
                                 + "OR MATCH(v.title) AGAINST(? IN BOOLEAN MODE)) "
                                 + "ORDER BY (MATCH(s.text_content) AGAINST(? IN BOOLEAN MODE) "

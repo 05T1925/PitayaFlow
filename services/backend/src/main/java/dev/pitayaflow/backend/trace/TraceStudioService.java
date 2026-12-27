@@ -266,6 +266,38 @@ public final class TraceStudioService {
         return items.size() > RECENT_LIMIT ? List.copyOf(items.subList(0, RECENT_LIMIT)) : items;
     }
 
+    private static final int IMMUTABLE_TRACE_CACHE_MAX = 512;
+    private final Map<String, Map<String, Object>> immutableTraceCache = java.util.Collections.synchronizedMap(
+            new LinkedHashMap<>(128, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Map<String, Object>> eldest) {
+                    return size() > IMMUTABLE_TRACE_CACHE_MAX;
+                }
+            });
+
+    /** Pre-warm the owner-scoped immutable trace cache right as an inline run completes while MinIO persists asynchronously. */
+    public void cacheInlineSpans(long ownerId, String attemptId, String scenario, List<Map<String, Object>> spans) {
+        if (ownerId <= 0 || attemptId == null || attemptId.isBlank() || spans == null || spans.isEmpty()) {
+            return;
+        }
+        try {
+            Map<String, Object> meta = new LinkedHashMap<>();
+            meta.put("kind", "meta");
+            meta.put("schema", 2);
+            meta.put("scenario", scenario == null || scenario.isBlank() ? "AGENT" : scenario.trim());
+            List<JsonNode> spanNodes = new ArrayList<>(spans.size());
+            for (Map<String, Object> s : spans) {
+                spanNodes.add(mapper.valueToTree(s));
+            }
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("meta", meta);
+            payload.put("spans", spanNodes);
+            immutableTraceCache.put(ownerId + ":" + attemptId.trim(), payload);
+        } catch (Exception ignored) {
+            // Cache pre-warm is best-effort; MinIO remains the durable backing store.
+        }
+    }
+
     /**
      * Read complete owner-verified diagnostics for one attempt: execution DAG/timeline,
      * TTFT vs generation latency split, context composition percentages, and token/prefix metrics.
@@ -276,15 +308,20 @@ public final class TraceStudioService {
         }
         String cleanAttemptId = attemptId.trim();
 
+        // Consolidated single-join metadata query (replaces 4 separate lookups per trace detail request).
         List<Map<String, Object>> metricsRows = db.queryForList(
                 "SELECT m.attempt_id, m.owner_id, m.scenario, m.ttft_ms, m.total_ms, m.input_tokens, "
                         + "m.output_tokens, m.cached_tokens, m.prefix_hit_ratio, m.usage_status, "
                         + "m.context_breakdown_json, m.model_slot, m.reasoning_effort, "
-                        + "m.fitted_output_cap, m.cap_reduced, m.created_at, j.status AS job_status "
+                        + "m.fitted_output_cap, m.cap_reduced, m.created_at, "
+                        + "t.job_id AS trace_job_id, t.created_at AS trace_created_at, t.object_key AS trace_object_key, "
+                        + "j.status AS job_status, j.created_at AS job_created_at, j.updated_at AS job_updated_at, "
+                        + "o.created_at AS outbox_created_at, o.delivered_at AS outbox_delivered_at "
                         + "FROM pf_attempt_metrics m "
                         + "LEFT JOIN pf_attempt_trace t ON t.attempt_id = m.attempt_id "
                         + "LEFT JOIN pf_job j ON j.id = t.job_id "
-                        + "WHERE m.attempt_id=?",
+                        + "LEFT JOIN pf_outbox o ON o.job_id = j.id "
+                        + "WHERE m.attempt_id=? LIMIT 1",
                 cleanAttemptId);
 
         Map<String, Object> metricsRow = null;
@@ -297,7 +334,18 @@ public final class TraceStudioService {
             metricsRow = candidate;
         }
 
-        Map<String, Object> tracePayload = readSpansIfAvailable(cleanAttemptId, ownerId, metricsRow != null);
+        String cacheKey = ownerId + ":" + cleanAttemptId;
+        Map<String, Object> tracePayload = immutableTraceCache.get(cacheKey);
+        if (tracePayload == null) {
+            boolean skipTraceLookup = metricsRow != null
+                    && metricsRow.containsKey("trace_object_key")
+                    && metricsRow.get("trace_object_key") == null
+                    && metricsRow.get("trace_created_at") == null;
+            tracePayload = skipTraceLookup ? null : readSpansIfAvailable(cleanAttemptId, ownerId, metricsRow != null);
+            if (tracePayload != null) {
+                immutableTraceCache.put(cacheKey, tracePayload);
+            }
+        }
         if (metricsRow == null && tracePayload == null) {
             throw ApiError.missing();
         }
@@ -376,8 +424,13 @@ public final class TraceStudioService {
         detail.put("context_breakdown", breakdown);
         detail.put("timeline", dag.get("nodes"));
         detail.put("dag", dag);
-        detail.put("stage_breakdown", stageBreakdown(ownerId, cleanAttemptId, tracePayload, spans));
-        detail.put("call_ledger", callLedgerForAttempt(ownerId, cleanAttemptId));
+        List<Map<String, Object>> ledgerRawRows = db.queryForList(
+                "SELECT call_id, job_id, state, usage_status, reserved_units, settled_units, "
+                        + "input_tokens, output_tokens, total_tokens, created_at "
+                        + "FROM pf_agent_call_ledger WHERE owner_id=? AND attempt_id=? ORDER BY created_at ASC, call_id ASC",
+                ownerId, cleanAttemptId);
+        detail.put("stage_breakdown", stageBreakdown(ownerId, cleanAttemptId, metricsRow, tracePayload, spans, ledgerRawRows));
+        detail.put("call_ledger", toCallLedgerViews(ledgerRawRows));
         return detail;
     }
 
@@ -385,8 +438,13 @@ public final class TraceStudioService {
      * Return the six pipeline stage durations only when both endpoints are durable. A missing
      * timestamp stays null so the diagnostic view never turns an absent event into a made-up zero.
      */
-    private Map<String, Object> stageBreakdown(long ownerId, String attemptId, @Nullable Map<String, Object> tracePayload,
-                                               List<JsonNode> spans) {
+    private Map<String, Object> stageBreakdown(
+            long ownerId,
+            String attemptId,
+            @Nullable Map<String, Object> metricsRow,
+            @Nullable Map<String, Object> tracePayload,
+            List<JsonNode> spans,
+            List<Map<String, Object>> ledgerRawRows) {
         Map<String, Long> result = new LinkedHashMap<>();
         result.put("accept", null);
         result.put("dispatch", null);
@@ -399,58 +457,69 @@ public final class TraceStudioService {
         String resolvedJobId = traceMeta.get("job_id") == null ? null : String.valueOf(traceMeta.get("job_id"));
         Long traceAt = timestampMillis(traceMeta.get("created_at"));
 
-        List<Map<String, Object>> traceRows = db.queryForList(
-                "SELECT job_id, created_at FROM pf_attempt_trace WHERE attempt_id=? AND owner_id=? LIMIT 1",
-                attemptId, ownerId);
-        if (!traceRows.isEmpty()) {
-            if (resolvedJobId == null && traceRows.getFirst().get("job_id") != null) {
-                resolvedJobId = String.valueOf(traceRows.getFirst().get("job_id"));
+        if (metricsRow != null) {
+            if (resolvedJobId == null && metricsRow.get("trace_job_id") != null) {
+                resolvedJobId = String.valueOf(metricsRow.get("trace_job_id"));
             }
             if (traceAt == null) {
-                traceAt = timestampMillis(traceRows.getFirst().get("created_at"));
+                traceAt = timestampMillis(metricsRow.get("trace_created_at"));
+            }
+        } else {
+            List<Map<String, Object>> traceRows = db.queryForList(
+                    "SELECT job_id, created_at FROM pf_attempt_trace WHERE attempt_id=? AND owner_id=? LIMIT 1",
+                    attemptId, ownerId);
+            if (!traceRows.isEmpty()) {
+                if (resolvedJobId == null && traceRows.getFirst().get("job_id") != null) {
+                    resolvedJobId = String.valueOf(traceRows.getFirst().get("job_id"));
+                }
+                if (traceAt == null) {
+                    traceAt = timestampMillis(traceRows.getFirst().get("created_at"));
+                }
             }
         }
 
-        List<Map<String, Object>> ledgerRows = db.queryForList(
-                "SELECT job_id, created_at FROM pf_agent_call_ledger WHERE attempt_id=? AND owner_id=? ORDER BY created_at ASC, call_id ASC LIMIT 1",
-                attemptId, ownerId);
         Long claimAt = null;
-        if (!ledgerRows.isEmpty()) {
-            if (resolvedJobId == null && ledgerRows.getFirst().get("job_id") != null) {
-                resolvedJobId = String.valueOf(ledgerRows.getFirst().get("job_id"));
+        if (!ledgerRawRows.isEmpty()) {
+            Map<String, Object> firstLedger = ledgerRawRows.getFirst();
+            if (resolvedJobId == null && firstLedger.get("job_id") != null) {
+                resolvedJobId = String.valueOf(firstLedger.get("job_id"));
             }
-            claimAt = timestampMillis(ledgerRows.getFirst().get("created_at"));
+            claimAt = timestampMillis(firstLedger.get("created_at"));
         }
 
-        List<Map<String, Object>> reviewRows = db.queryForList(
-                "SELECT r.job_id, r.created_at FROM pf_review_result r JOIN pf_job j ON j.id=r.job_id WHERE r.attempt_id=? AND j.owner_id=? LIMIT 1",
-                attemptId, ownerId);
         Long resultAt = null;
-        if (!reviewRows.isEmpty()) {
-            if (resolvedJobId == null && reviewRows.getFirst().get("job_id") != null) {
-                resolvedJobId = String.valueOf(reviewRows.getFirst().get("job_id"));
-            }
-            resultAt = timestampMillis(reviewRows.getFirst().get("created_at"));
-        }
-
         Long jobUpdatedAt = null;
         String jobStatus = null;
         if (resolvedJobId != null && !resolvedJobId.isBlank()) {
-            List<Map<String, Object>> jobRows = db.queryForList("""
-                    SELECT j.created_at AS accepted_at, j.updated_at AS job_updated_at, j.status AS job_status,
-                           o.created_at AS dispatch_at, o.delivered_at AS delivered_at
-                    FROM pf_job j
-                    LEFT JOIN pf_outbox o ON o.job_id=j.id
-                    WHERE j.id=? AND j.owner_id=?
-                    LIMIT 1
-                    """, resolvedJobId, ownerId);
-            if (!jobRows.isEmpty()) {
-                Map<String, Object> jobRow = jobRows.getFirst();
-                result.put("accept", elapsed(jobRow.get("accepted_at"), jobRow.get("dispatch_at")));
-                result.put("dispatch", elapsed(jobRow.get("dispatch_at"), jobRow.get("delivered_at")));
-                result.put("claim", elapsed(timestampMillis(jobRow.get("delivered_at")), claimAt));
-                jobUpdatedAt = timestampMillis(jobRow.get("job_updated_at"));
-                jobStatus = jobRow.get("job_status") == null ? null : String.valueOf(jobRow.get("job_status"));
+            List<Map<String, Object>> reviewRows = db.queryForList(
+                    "SELECT r.job_id, r.created_at FROM pf_review_result r JOIN pf_job j ON j.id=r.job_id WHERE r.attempt_id=? AND j.owner_id=? LIMIT 1",
+                    attemptId, ownerId);
+            if (!reviewRows.isEmpty()) {
+                resultAt = timestampMillis(reviewRows.getFirst().get("created_at"));
+            }
+            if (metricsRow != null && metricsRow.get("job_created_at") != null) {
+                result.put("accept", elapsed(metricsRow.get("job_created_at"), metricsRow.get("outbox_created_at")));
+                result.put("dispatch", elapsed(metricsRow.get("outbox_created_at"), metricsRow.get("outbox_delivered_at")));
+                result.put("claim", elapsed(timestampMillis(metricsRow.get("outbox_delivered_at")), claimAt));
+                jobUpdatedAt = timestampMillis(metricsRow.get("job_updated_at"));
+                jobStatus = metricsRow.get("job_status") == null ? null : String.valueOf(metricsRow.get("job_status"));
+            } else {
+                List<Map<String, Object>> jobRows = db.queryForList("""
+                        SELECT j.created_at AS accepted_at, j.updated_at AS job_updated_at, j.status AS job_status,
+                               o.created_at AS dispatch_at, o.delivered_at AS delivered_at
+                        FROM pf_job j
+                        LEFT JOIN pf_outbox o ON o.job_id=j.id
+                        WHERE j.id=? AND j.owner_id=?
+                        LIMIT 1
+                        """, resolvedJobId, ownerId);
+                if (!jobRows.isEmpty()) {
+                    Map<String, Object> jobRow = jobRows.getFirst();
+                    result.put("accept", elapsed(jobRow.get("accepted_at"), jobRow.get("dispatch_at")));
+                    result.put("dispatch", elapsed(jobRow.get("dispatch_at"), jobRow.get("delivered_at")));
+                    result.put("claim", elapsed(timestampMillis(jobRow.get("delivered_at")), claimAt));
+                    jobUpdatedAt = timestampMillis(jobRow.get("job_updated_at"));
+                    jobStatus = jobRow.get("job_status") == null ? null : String.valueOf(jobRow.get("job_status"));
+                }
             }
         }
 
@@ -497,11 +566,7 @@ public final class TraceStudioService {
         return end - start;
     }
 
-    private List<Map<String, Object>> callLedgerForAttempt(long ownerId, String attemptId) {
-        List<Map<String, Object>> rows = db.queryForList("""
-                SELECT call_id,state,usage_status,reserved_units,settled_units,input_tokens,output_tokens,total_tokens
-                FROM pf_agent_call_ledger WHERE owner_id=? AND attempt_id=? ORDER BY created_at,call_id
-                """, ownerId, attemptId);
+    private List<Map<String, Object>> toCallLedgerViews(List<Map<String, Object>> rows) {
         List<Map<String, Object>> result = new ArrayList<>(rows.size());
         for (Map<String, Object> row : rows) {
             Map<String, Object> item = new LinkedHashMap<>();
@@ -623,8 +688,17 @@ public final class TraceStudioService {
             if ("tool".equals(type)) toolCount++;
             if ("error".equals(status)) errorCount++;
 
-            String parentId = ("tool".equals(type) && lastModelNodeId != null) ? lastModelNodeId : lastNodeId;
-            String relation = ("tool".equals(type) && lastModelNodeId != null) ? "TOOL_DISPATCH" : "SEQUENCE";
+            String parentId;
+            String relation;
+            if (span.has("parent_seq") && span.path("parent_seq").isNumber() && span.path("parent_seq").asInt() > 0) {
+                parentId = "span-" + span.path("parent_seq").asInt();
+                relation = span.has("edge_type") && span.path("edge_type").isTextual()
+                        ? span.path("edge_type").asText("SEQUENCE")
+                        : ("tool".equals(type) ? "TOOL_DISPATCH" : "CHILD");
+            } else {
+                parentId = ("tool".equals(type) && lastModelNodeId != null) ? lastModelNodeId : lastNodeId;
+                relation = ("tool".equals(type) && lastModelNodeId != null) ? "TOOL_DISPATCH" : "SEQUENCE";
+            }
 
             Map<String, Object> node = new LinkedHashMap<>();
             node.put("node_id", nodeId);
@@ -642,6 +716,12 @@ public final class TraceStudioService {
             }
             if (span.has("bytes") && span.path("bytes").isNumber()) {
                 node.put("bytes", span.path("bytes").asLong());
+            }
+            if (span.has("cache_state") && span.path("cache_state").isTextual()) {
+                node.put("cache_state", span.path("cache_state").asText());
+            }
+            if (span.has("hit_count") && span.path("hit_count").isNumber()) {
+                node.put("hit_count", span.path("hit_count").asInt());
             }
             nodes.add(node);
 

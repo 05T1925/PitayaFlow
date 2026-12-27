@@ -19,10 +19,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Component
 final class IdentityFilter extends OncePerRequestFilter {
     private static final Set<String> SPA_EXACT_ROUTES = Set.of(
-            "/login", "/videos", "/community", "/workbench", "/creator");
-    private static final Pattern SPA_DEEP_ROUTE = Pattern.compile("^/(workbench|space|runs)/[^./]+$");
+            "/login", "/videos", "/community", "/workbench", "/creator", "/assistant", "/traces");
+    private static final Pattern SPA_DEEP_ROUTE = Pattern.compile("^/(workbench|watch|space|runs|traces)/[^./]+$");
     private static final Pattern PUBLIC_COMMUNITY_GET = Pattern.compile(
-            "^/api/v1/(?:search(?:/suggest)?|community/(?:channels|feed|trending|users/[^/]+/space|videos/[^/]+/(?:comments|related)|videos/[^/]+/danmu/(?:stream|density))|videos/[^/]+/(?:cover|keyframes(?:/[^/]+/image)?))$");
+            "^/api/v1/(?:search(?:/(?:suggest|trending))?|community/(?:channels|feed|trending|series(?:/[^/]+)?|users/[^/]+/space|videos/[^/]+/(?:comments|related|series|presence)|videos/[^/]+/danmu/(?:stream|density))|videos/[^/]+/(?:cover|keyframes(?:/[^/]+/image)?))$");
 
     private final IdentityService identity;
     private final ErrorCodes codes;

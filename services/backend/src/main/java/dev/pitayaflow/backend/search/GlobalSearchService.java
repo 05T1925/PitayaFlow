@@ -129,12 +129,18 @@ public final class GlobalSearchService {
             boolean needVideos,
             boolean needSegments) {
         if (readCache != null) {
-            String cacheKey = pubScope + ":" + query.toLowerCase(Locale.ROOT) + ":" + limit;
-            return readCache.getOrLoadMap(
+            String cacheKey = pubScope + ":" + CommunityReadCache.hashKeyPart(query.toLowerCase(Locale.ROOT)) + ":" + limit;
+            Map<String, Object> result = readCache.getOrLoadMap(
                     "global_search",
                     cacheKey,
                     Duration.ofSeconds(PUBLIC_SEARCH_CACHE_TTL_SECONDS),
                     () -> executePublicSearch(query, booleanQuery, likePattern, limit, needVideos, needSegments));
+            int hitCount = (result.get("videos") instanceof List<?> vl ? vl.size() : 0)
+                    + (result.get("segments") instanceof List<?> sl ? sl.size() : 0);
+            if (hitCount > 0) {
+                readCache.recordHotSearch(query);
+            }
+            return result;
         }
         return executePublicSearch(query, booleanQuery, likePattern, limit, needVideos, needSegments);
     }
@@ -180,12 +186,44 @@ public final class GlobalSearchService {
             empty.put("items", List.of());
             return empty;
         }
-        String cacheKey = query.toLowerCase(Locale.ROOT) + ":" + limit;
+        String cacheKey = CommunityReadCache.hashKeyPart(query.toLowerCase(Locale.ROOT)) + ":" + limit;
         if (readCache != null) {
             return readCache.getOrLoadMap("search_suggest", cacheKey, Duration.ofSeconds(SUGGEST_CACHE_TTL_SECONDS),
                     () -> loadSuggest(query, limit));
         }
         return loadSuggest(query, limit);
+    }
+
+    /** Public trending search queries ranked by Redis ZSET hits (falls back to popular channel names when cold). */
+    public Map<String, Object> trendingQueries(@Nullable Integer rawLimit) {
+        int limit = rawLimit == null || rawLimit <= 0 ? 8 : Math.min(rawLimit, 15);
+        List<Map<String, Object>> items = readCache != null ? readCache.topHotSearches(limit) : List.of();
+        String source = "REDIS_ZSET";
+        if (items.isEmpty()) {
+            source = "CHANNEL_SEED";
+            try {
+                List<Map<String, Object>> channels = db.queryForList(
+                        "SELECT name FROM pf_channel ORDER BY sort_order ASC LIMIT ?", limit);
+                List<Map<String, Object>> seeded = new ArrayList<>(channels.size());
+                int rank = 1;
+                for (Map<String, Object> ch : channels) {
+                    if (ch.get("name") == null) continue;
+                    Map<String, Object> entry = new LinkedHashMap<>();
+                    entry.put("rank", rank++);
+                    entry.put("query", String.valueOf(ch.get("name")));
+                    entry.put("score", 0L);
+                    seeded.add(entry);
+                }
+                items = seeded;
+            } catch (DataAccessException ex) {
+                log.debug("hot_search_seed_skipped type={}", ex.getClass().getSimpleName());
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("source", source);
+        out.put("count", items.size());
+        out.put("items", items);
+        return out;
     }
 
     private Map<String, Object> loadSuggest(String query, int limit) {
@@ -210,6 +248,7 @@ public final class GlobalSearchService {
 
         String booleanQuery = toBooleanFulltextQuery(query);
         List<Map<String, Object>> rows = List.of();
+        boolean ftSucceeded = false;
         if (!booleanQuery.isEmpty()) {
             try {
                 rows = db.queryForList(
@@ -217,11 +256,12 @@ public final class GlobalSearchService {
                                 + "WHERE status = 'PUBLISHED' AND MATCH(title) AGAINST(? IN BOOLEAN MODE) "
                                 + "ORDER BY created_at DESC LIMIT ?",
                         booleanQuery, limit);
+                ftSucceeded = true;
             } catch (DataAccessException ex) {
                 log.debug("search_suggest_ft_fallback type={}", ex.getClass().getSimpleName());
             }
         }
-        if (rows.isEmpty() && booleanQuery.isEmpty()) {
+        if (rows.isEmpty() && (!ftSucceeded || booleanQuery.isEmpty())) {
             rows = db.queryForList(
                     "SELECT title FROM pf_public_video "
                             + "WHERE status = 'PUBLISHED' AND title LIKE ? ESCAPE '\\\\' "
@@ -314,38 +354,61 @@ public final class GlobalSearchService {
             merged.put(mid, new LinkedHashMap<>(row));
         }
         if (merged.size() < limit) {
-            try {
-                List<Map<String, Object>> byTranscript = db.queryForList(
-                        "SELECT m.id AS media_id, m.filename, m.kind, m.duration_ms, m.created_at, "
-                                + "seg.start_ms AS matched_start_ms, seg.text_content AS matched_snippet "
-                                + "FROM pf_media m "
-                                + "JOIN pf_transcript_source s ON s.media_id = m.id AND s.media_version = m.content_version "
-                                + "JOIN pf_transcript_segment seg ON seg.source_id = s.id AND seg.revision = s.current_revision "
-                                + "WHERE m.owner_id = ? AND m.status = 'ACTIVE' "
-                                + "AND seg.text_content LIKE ? ESCAPE '\\\\' "
-                                + "ORDER BY m.created_at DESC, seg.start_ms ASC LIMIT ?",
-                        viewerId, likePattern, limit);
-                for (Map<String, Object> row : byTranscript) {
-                    if (merged.size() >= limit) {
-                        break;
-                    }
-                    String mid = String.valueOf(row.get("media_id"));
-                    Map<String, Object> entry = merged.computeIfAbsent(mid, k -> {
-                        Map<String, Object> base = new LinkedHashMap<>();
-                        base.put("media_id", row.get("media_id"));
-                        base.put("filename", row.get("filename"));
-                        base.put("kind", row.get("kind"));
-                        base.put("duration_ms", row.get("duration_ms"));
-                        base.put("created_at", row.get("created_at"));
-                        return base;
-                    });
-                    if (!entry.containsKey("matched_snippet") && row.get("matched_snippet") != null) {
-                        entry.put("matched_start_ms", row.get("matched_start_ms"));
-                        entry.put("matched_snippet", clipAround(String.valueOf(row.get("matched_snippet")), query));
-                    }
+            int scanWindow = Math.min(200, Math.max(limit * 8, 40));
+            String booleanQuery = toBooleanFulltextQuery(query);
+            List<Map<String, Object>> byTranscript = List.of();
+            boolean ftTried = false;
+            if (!booleanQuery.isEmpty()) {
+                try {
+                    byTranscript = db.queryForList(
+                            "SELECT m.id AS media_id, m.filename, m.kind, m.duration_ms, m.created_at, "
+                                    + "seg.start_ms AS matched_start_ms, seg.text_content AS matched_snippet "
+                                    + "FROM pf_media m "
+                                    + "JOIN pf_transcript_source s ON s.media_id = m.id AND s.media_version = m.content_version "
+                                    + "JOIN pf_transcript_segment seg ON seg.source_id = s.id AND seg.revision = s.current_revision "
+                                    + "WHERE m.owner_id = ? AND m.status = 'ACTIVE' "
+                                    + "AND MATCH(seg.text_content) AGAINST(? IN BOOLEAN MODE) "
+                                    + "ORDER BY m.created_at DESC, seg.start_ms ASC LIMIT ?",
+                            viewerId, booleanQuery, scanWindow);
+                    ftTried = true;
+                } catch (DataAccessException ex) {
+                    log.debug("search_interview_ft_fallback type={}", ex.getClass().getSimpleName());
                 }
-            } catch (DataAccessException ex) {
-                log.debug("search_interview_transcript_skipped type={}", ex.getClass().getSimpleName());
+            }
+            if (!ftTried) {
+                try {
+                    byTranscript = db.queryForList(
+                            "SELECT m.id AS media_id, m.filename, m.kind, m.duration_ms, m.created_at, "
+                                    + "seg.start_ms AS matched_start_ms, seg.text_content AS matched_snippet "
+                                    + "FROM pf_media m "
+                                    + "JOIN pf_transcript_source s ON s.media_id = m.id AND s.media_version = m.content_version "
+                                    + "JOIN pf_transcript_segment seg ON seg.source_id = s.id AND seg.revision = s.current_revision "
+                                    + "WHERE m.owner_id = ? AND m.status = 'ACTIVE' "
+                                    + "AND seg.text_content LIKE ? ESCAPE '\\\\' "
+                                    + "ORDER BY m.created_at DESC, seg.start_ms ASC LIMIT ?",
+                            viewerId, likePattern, scanWindow);
+                } catch (DataAccessException ex) {
+                    log.debug("search_interview_transcript_skipped type={}", ex.getClass().getSimpleName());
+                }
+            }
+            for (Map<String, Object> row : byTranscript) {
+                if (merged.size() >= limit) {
+                    break;
+                }
+                String mid = String.valueOf(row.get("media_id"));
+                Map<String, Object> entry = merged.computeIfAbsent(mid, k -> {
+                    Map<String, Object> base = new LinkedHashMap<>();
+                    base.put("media_id", row.get("media_id"));
+                    base.put("filename", row.get("filename"));
+                    base.put("kind", row.get("kind"));
+                    base.put("duration_ms", row.get("duration_ms"));
+                    base.put("created_at", row.get("created_at"));
+                    return base;
+                });
+                if (!entry.containsKey("matched_snippet") && row.get("matched_snippet") != null) {
+                    entry.put("matched_start_ms", row.get("matched_start_ms"));
+                    entry.put("matched_snippet", clipAround(String.valueOf(row.get("matched_snippet")), query));
+                }
             }
         }
         return new ArrayList<>(merged.values());

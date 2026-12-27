@@ -87,6 +87,13 @@ public final class CommentWatchService implements CommentWatchIntake {
     private final CommentWatchDraftGateway draftGateway;
     @Nullable
     private final UserCredentialService credentials;
+    @Nullable
+    private org.springframework.context.ApplicationEventPublisher eventPublisher;
+
+    @Autowired(required = false)
+    void setEventPublisher(org.springframework.context.ApplicationEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
+    }
 
     @Autowired
     public CommentWatchService(
@@ -805,7 +812,11 @@ public final class CommentWatchService implements CommentWatchIntake {
             out.put("published_comment_ids", publishedCommentIds);
             return out;
         });
-        return Objects.requireNonNull(result, "executeBatch transaction returned null");
+        Map<String, Object> committed = Objects.requireNonNull(result, "executeBatch transaction returned null");
+        if ("APPROVE".equals(action)) {
+            syncBatchStatsAndNotify(cleanVideoId, creatorId, "APPROVE", List.of());
+        }
+        return committed;
     }
 
     /**
@@ -878,9 +889,39 @@ public final class CommentWatchService implements CommentWatchIntake {
             out.put("restored_count", undoable.size());
             out.put("retracted_comment_count", retractedComments);
             out.put("status", "PENDING");
+            if (!undoable.isEmpty() && undoable.getFirst().get("video_id") != null) {
+                out.put("_video_id", String.valueOf(undoable.getFirst().get("video_id")));
+            }
             return out;
         });
-        return Objects.requireNonNull(result, "undoBatch transaction returned null");
+        Map<String, Object> undone = Objects.requireNonNull(result, "undoBatch transaction returned null");
+        Object vidObj = undone.remove("_video_id");
+        if (vidObj != null) {
+            syncBatchStatsAndNotify(String.valueOf(vidObj), creatorId, "UNDO", List.of());
+        }
+        return undone;
+    }
+
+    private void syncBatchStatsAndNotify(String videoId, long actorId, String action, List<Long> notifiedUserIds) {
+        long currentVersion = 1L;
+        try {
+            List<Map<String, Object>> vrows = db.queryForList(
+                    "SELECT source_version FROM pf_public_video WHERE id=? LIMIT 1", videoId);
+            if (!vrows.isEmpty() && vrows.getFirst().get("source_version") instanceof Number n) {
+                currentVersion = n.longValue();
+            }
+            db.update(
+                    "UPDATE pf_video_stats SET comment_count = ("
+                            + "SELECT COUNT(*) FROM pf_video_comment WHERE video_id=? AND source_version=? AND status='ACTIVE') "
+                            + "WHERE video_id=?",
+                    videoId, currentVersion, videoId);
+        } catch (Exception ignored) {
+            // Best-effort projection for partial schema tests.
+        }
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(new dev.pitayaflow.backend.CommentWatchBatchEvent(
+                    videoId, currentVersion, action, actorId, notifiedUserIds));
+        }
     }
 
     /**

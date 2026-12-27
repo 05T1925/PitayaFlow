@@ -162,7 +162,8 @@ public final class VideoVisualPipelineService {
                 objectStore.copyTo(objectKey, videoFile, MediaService.MAX_CHUNKED_UPLOAD_BYTES);
                 List<CandidateFrame> rawFrames = frameExtractor.extractKeyframes(
                         videoFile, framesDir, durationMs, maxFrames, ocrProvider.isConfigured());
-                String jobId = "vis-" + UUID.randomUUID().toString().substring(0, 28);
+                String jobId = UUID.nameUUIDFromBytes(
+                        ("vis:" + videoId + ":v" + currentVersion).getBytes(StandardCharsets.UTF_8)).toString();
                 PipelineSummary summary = indexFramesInternal(
                         ownerId, jobId, videoId, currentVersion, durationMs, rawFrames,
                         DEFAULT_DEDUP_HAMMING, true, true);
@@ -311,15 +312,24 @@ public final class VideoVisualPipelineService {
         if (requestedVersion != null && requestedVersion != currentVersion) {
             return Optional.empty();
         }
-        List<Map<String, Object>> rows = unitId.chars().allMatch(Character::isDigit)
-                ? db.queryForList(
-                        "SELECT thumbnail_object_key, text_sha256 FROM pf_video_segment "
-                                + "WHERE video_id = ? AND source_version = ? AND source_type = 'VISUAL' AND id = ? LIMIT 1",
-                        videoId, currentVersion, Long.parseLong(unitId))
-                : db.queryForList(
-                        "SELECT thumbnail_object_key, text_sha256 FROM pf_video_segment "
-                                + "WHERE video_id = ? AND source_version = ? AND source_type = 'VISUAL' AND unit_key = ? LIMIT 1",
-                        videoId, currentVersion, unitId.trim());
+        List<Map<String, Object>> rows;
+        if (unitId.chars().allMatch(Character::isDigit)) {
+            long parsedId;
+            try {
+                parsedId = Long.parseLong(unitId);
+            } catch (NumberFormatException ignored) {
+                return Optional.empty();
+            }
+            rows = db.queryForList(
+                    "SELECT thumbnail_object_key, text_sha256 FROM pf_video_segment "
+                            + "WHERE video_id = ? AND source_version = ? AND source_type = 'VISUAL' AND id = ? LIMIT 1",
+                    videoId, currentVersion, parsedId);
+        } else {
+            rows = db.queryForList(
+                    "SELECT thumbnail_object_key, text_sha256 FROM pf_video_segment "
+                            + "WHERE video_id = ? AND source_version = ? AND source_type = 'VISUAL' AND unit_key = ? LIMIT 1",
+                    videoId, currentVersion, unitId.trim());
+        }
         if (rows.size() != 1 || rows.getFirst().get("thumbnail_object_key") == null
                 || String.valueOf(rows.getFirst().get("thumbnail_object_key")).isBlank()) {
             return Optional.empty();
@@ -361,7 +371,8 @@ public final class VideoVisualPipelineService {
 
         record KeptFrame(CandidateFrame frame, long dhash) {}
         List<KeptFrame> unique = new ArrayList<>();
-        Long previousHash = null;
+        // Sliding window of recent 8 unique frame hashes suppresses A-B-A-B slide/speaker oscillation duplicates.
+        java.util.ArrayDeque<Long> recentHashes = new java.util.ArrayDeque<>(8);
         for (CandidateFrame frame : ordered) {
             if (frame.imagePath() == null || !Files.isRegularFile(frame.imagePath())) {
                 continue;
@@ -370,12 +381,27 @@ public final class VideoVisualPipelineService {
             if (img == null) {
                 continue;
             }
-            long hash = PerceptualHash.dhash64(img);
-            if (previousHash != null && PerceptualHash.isNearDuplicate(previousHash, hash, dedupHammingThreshold)) {
+            long hash;
+            try {
+                hash = PerceptualHash.dhash64(img);
+            } finally {
+                img.flush();
+            }
+            boolean duplicate = false;
+            for (Long seen : recentHashes) {
+                if (PerceptualHash.isNearDuplicate(seen, hash, dedupHammingThreshold)) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (duplicate) {
                 continue;
             }
             unique.add(new KeptFrame(frame, hash));
-            previousHash = hash;
+            if (recentHashes.size() >= 8) {
+                recentHashes.removeFirst();
+            }
+            recentHashes.addLast(hash);
         }
 
         Map<Integer, PipelineCheckpointStore.ChunkCheckpoint> completed =

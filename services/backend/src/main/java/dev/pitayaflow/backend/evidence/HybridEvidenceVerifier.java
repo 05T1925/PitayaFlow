@@ -252,9 +252,12 @@ public final class HybridEvidenceVerifier {
                     }
                     Decision decision = validate(entry, status, candidate.segmentId(), sources.get(candidate.segmentId()));
                     ClaimVerdict original = verdicts.get(candidate.index());
-                    // L2 may never upgrade an L1 UNGROUNDED_NUMERIC claim to SUPPORTED; it may only keep INSUFFICIENT or downgrade to CONTRADICTED.
-                    if ("UNGROUNDED_NUMERIC".equals(original.reasonCode()) && STATUS_SUPPORTED.equals(decision.status())) {
-                        decision = new Decision(STATUS_INSUFFICIENT, "UNGROUNDED_NUMERIC", decision.rationale());
+                    // L2 may never upgrade L1 UNGROUNDED_NUMERIC or UNGROUNDED_ENTITY claims to SUPPORTED;
+                    // it may only keep INSUFFICIENT or downgrade to CONTRADICTED.
+                    if (("UNGROUNDED_NUMERIC".equals(original.reasonCode())
+                            || "UNGROUNDED_ENTITY".equals(original.reasonCode()))
+                            && STATUS_SUPPORTED.equals(decision.status())) {
+                        decision = new Decision(STATUS_INSUFFICIENT, original.reasonCode(), decision.rationale());
                     }
                     rationales.put(candidate.index(), decision.rationale());
                     if (!original.status().equals(decision.status())) overriddenIndices.add(candidate.index());

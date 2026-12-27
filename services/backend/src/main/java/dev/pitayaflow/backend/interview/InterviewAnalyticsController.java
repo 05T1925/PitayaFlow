@@ -3,12 +3,14 @@ package dev.pitayaflow.backend.interview;
 import dev.pitayaflow.backend.ApiError;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
+@ConditionalOnProperty(name = "pf.role", havingValue = "api", matchIfMissing = true)
 @RequestMapping("/api/v1")
 public final class InterviewAnalyticsController {
     private final InterviewAnalyticsService analytics;

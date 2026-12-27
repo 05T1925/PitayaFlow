@@ -16,7 +16,11 @@ final class AttemptTraceController {
     private final AttemptTraceService traces;
     AttemptTraceController(AttemptTraceService traces){this.traces=traces;}
     @GetMapping("/attempts/{id}/trace") ResponseEntity<Map<String,Object>> trace(@PathVariable String id,HttpServletRequest request) throws Exception {
-        try {return ResponseEntity.ok(traces.read(id,(long)request.getAttribute("pf_user_id")));}
+        Object uidObj = request.getAttribute("pf_user_id");
+        if (!(uidObj instanceof Number num) || num.longValue() <= 0) {
+            throw ApiError.unauthorized();
+        }
+        try {return ResponseEntity.ok(traces.read(id,num.longValue()));}
         catch(ApiError error) {
             if(error.getStatusCode()!=HttpStatus.NOT_FOUND)throw error;
             // The task requires a body that explains the 404; Spring's default error body omits messages.

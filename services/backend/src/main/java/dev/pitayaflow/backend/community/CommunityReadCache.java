@@ -180,6 +180,9 @@ public final class CommunityReadCache {
             }
             try {
                 return existing.get(SINGLEFLIGHT_WAIT_MS, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw ApiError.serviceUnavailable("request interrupted while waiting for cache");
             } catch (Exception ex) {
                 Throwable cause = ex.getCause();
                 if (cause instanceof ApiError apiError) {
@@ -236,6 +239,69 @@ public final class CommunityReadCache {
         long maxExtra = Math.max(1L, (baseMs * ttlJitterPercent) / 100L);
         long extra = ThreadLocalRandom.current().nextLong(maxExtra + 1L);
         return Duration.ofMillis(baseMs + extra);
+    }
+
+    /** Record a valid public search query into a rolling daily Redis ZSET leaderboard (best-effort). */
+    public void recordHotSearch(String normalizedQuery) {
+        if (redis == null || normalizedQuery == null) {
+            return;
+        }
+        String trimmed = normalizedQuery.trim();
+        if (trimmed.length() < 2 || trimmed.length() > 40) {
+            return;
+        }
+        try {
+            String key = PREFIX + "search_hot:" + java.time.LocalDate.now(java.time.ZoneOffset.UTC);
+            redis.opsForZSet().incrementScore(key, trimmed, 1.0);
+            redis.expire(key, Duration.ofDays(3));
+        } catch (Exception ex) {
+            log.debug("hot_search_record_skipped type={}", ex.getClass().getSimpleName());
+        }
+    }
+
+    /** Read top hot search queries from Redis ZSET (empty list if Redis unavailable or cold). */
+    public List<Map<String, Object>> topHotSearches(int limit) {
+        if (redis == null || limit <= 0) {
+            return List.of();
+        }
+        try {
+            String key = PREFIX + "search_hot:" + java.time.LocalDate.now(java.time.ZoneOffset.UTC);
+            var tuples = redis.opsForZSet().reverseRangeWithScores(key, 0, Math.min(limit, 20) - 1);
+            if (tuples == null || tuples.isEmpty()) {
+                return List.of();
+            }
+            List<Map<String, Object>> out = new ArrayList<>(tuples.size());
+            int rank = 1;
+            for (var t : tuples) {
+                if (t.getValue() == null || t.getValue().isBlank()) {
+                    continue;
+                }
+                Map<String, Object> item = new java.util.LinkedHashMap<>();
+                item.put("rank", rank++);
+                item.put("query", t.getValue());
+                item.put("score", t.getScore() == null ? 0L : Math.round(t.getScore()));
+                out.add(item);
+            }
+            return out;
+        } catch (Exception ex) {
+            log.debug("hot_search_read_skipped type={}", ex.getClass().getSimpleName());
+            return List.of();
+        }
+    }
+
+    /** Short SHA-256 hex digest for safely hashing arbitrary user query cache keys. */
+    public static String hashKeyPart(String raw) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest((raw == null ? "" : raw).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(16);
+            for (int i = 0; i < 8; i++) {
+                sb.append(String.format(java.util.Locale.ROOT, "%02x", digest[i]));
+            }
+            return sb.toString();
+        } catch (Exception ex) {
+            return Integer.toHexString(raw == null ? 0 : raw.hashCode());
+        }
     }
 
     public void evictKey(String cacheName, String keySuffix) {

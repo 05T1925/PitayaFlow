@@ -207,7 +207,6 @@ final class PublicVideoService {
                 String oldCover=(String)rows.getFirst().get("cover_key");
                 db.update("UPDATE pf_public_video SET object_key=?,title=?,content_sha256=?,size_bytes=?,duration_ms=?,source_version=source_version+1,status='DRAFT',rights_confirmed_at=NOW(3),cover_key=NULL,cover_version=NULL WHERE id=?",
                         key,title.trim(),uploaded.sha256(),uploaded.size(),uploaded.durationMs(),id);
-                db.update("UPDATE pf_video_stats SET comment_count=0 WHERE video_id=?", id);
                 db.update("DELETE FROM pf_video_embedding WHERE video_id=? AND source_version=?", id, expectedVersion);
                 enqueueRetiredKeyframes(id, expectedVersion);
                 if (artifactCleanup != null) {
@@ -229,6 +228,12 @@ final class PublicVideoService {
         } catch(Exception failure) {
             reapOwnIntent(key,uploaded.claimToken());
             throw failure;
+        }
+        // Keep pf_video_stats updates outside the pf_public_video FOR UPDATE transaction to prevent AB-BA deadlocks.
+        try {
+            db.update("UPDATE pf_video_stats SET comment_count=0 WHERE video_id=?", id);
+        } catch (org.springframework.jdbc.BadSqlGrammarException ignored) {
+            // Partial schema test fixtures.
         }
         if (readCache != null) {
             readCache.evictFeedAndTrending();

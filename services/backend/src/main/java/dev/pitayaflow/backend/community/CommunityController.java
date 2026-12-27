@@ -272,6 +272,47 @@ public final class CommunityController {
         return community.deleteComment(requireUser(req), commentId);
     }
 
+    public record ProfileUpdateRequest(String bio) {}
+
+    public record SeriesCreateRequest(String title, String description, List<String> video_ids) {}
+
+    @org.springframework.web.bind.annotation.PatchMapping("/me/profile")
+    public Map<String, Object> updateProfile(@RequestBody ProfileUpdateRequest input, HttpServletRequest req) {
+        return community.updateMyProfile(requireUser(req), input == null ? "" : input.bio());
+    }
+
+    @GetMapping("/series")
+    public Map<String, Object> listSeries(
+            @RequestParam(required = false) Long ownerId,
+            @RequestParam(defaultValue = "20") int limit) {
+        return community.listSeries(ownerId, limit);
+    }
+
+    @PostMapping("/series")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String, Object> createSeries(@RequestBody SeriesCreateRequest input, HttpServletRequest req) {
+        if (input == null) {
+            throw ApiError.bad("request body is required");
+        }
+        return community.createSeries(requireUser(req), input.title(), input.description(), input.video_ids());
+    }
+
+    @GetMapping("/videos/{videoId}/series")
+    public Map<String, Object> videoSeries(@PathVariable String videoId) {
+        return community.videoSeries(videoId);
+    }
+
+    @GetMapping("/videos/{videoId}/presence")
+    public Map<String, Object> videoPresence(@PathVariable String videoId) {
+        community.requirePublishedVideo(videoId);
+        return broadcaster.presenceView(videoId);
+    }
+
+    @GetMapping("/creator/overview")
+    public Map<String, Object> creatorOverview(HttpServletRequest req) {
+        return community.creatorOverview(requireUser(req));
+    }
+
     @GetMapping(value = "/videos/{videoId}/danmu/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter danmuStream(@PathVariable String videoId, HttpServletRequest req) {
         community.requirePublishedVideo(videoId);

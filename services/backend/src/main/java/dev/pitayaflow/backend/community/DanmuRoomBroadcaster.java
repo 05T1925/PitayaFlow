@@ -339,10 +339,49 @@ public final class DanmuRoomBroadcaster {
             return false;
         }
         room.enqueue(sanitized, maxPendingPerRoom);
+        // Dispatch flush asynchronously on fanoutExecutor when available so HTTP write threads never block on slow SSE clients.
         if (room.pendingCount.get() >= maxBatchSize) {
-            flushRoom(cleanVideoId);
+            if (fanoutExecutor != null) {
+                fanoutExecutor.execute(() -> flushRoom(cleanVideoId));
+            } else {
+                flushRoom(cleanVideoId);
+            }
         }
         return true;
+    }
+
+    /** Periodic 25s SSE heartbeat + live online presence push preventing reverse-proxy 60s idle disconnects. */
+    @Scheduled(fixedDelayString = "${pf.community.danmu-heartbeat-ms:25000}")
+    public int heartbeatAll() {
+        int pinged = 0;
+        for (Map.Entry<String, Room> entry : rooms.entrySet()) {
+            String videoId = entry.getKey();
+            Room room = entry.getValue();
+            int count = room.subscriberCount.get();
+            if (count <= 0 || room.subscribers.isEmpty()) {
+                continue;
+            }
+            Map<String, Object> payload = Map.of("video_id", videoId, "online_viewers", count);
+            for (SseEmitter emitter : List.copyOf(room.subscribers.keySet())) {
+                try {
+                    emitter.send(SseEmitter.event().name("presence").data(payload));
+                    pinged++;
+                } catch (Exception ex) {
+                    unsubscribe(videoId, room, emitter);
+                }
+            }
+        }
+        return pinged;
+    }
+
+    /** Current online viewer presence summary for a published video room. */
+    public Map<String, Object> presenceView(String videoId) {
+        int online = subscriberCount(videoId);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("video_id", videoId == null ? "" : videoId.trim());
+        out.put("online_viewers", online);
+        out.put("instance_id", instanceId);
+        return out;
     }
 
     /** Periodic micro-batch flush managed by Spring's scheduled task executor (single flat fanout wave across rooms). */
