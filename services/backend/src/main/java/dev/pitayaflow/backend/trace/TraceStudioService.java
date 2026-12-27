@@ -1,0 +1,810 @@
+package dev.pitayaflow.backend.trace;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.pitayaflow.backend.ApiError;
+import dev.pitayaflow.backend.AttemptTraceService;
+import dev.pitayaflow.backend.UtcTimestamps;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.regex.Pattern;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.lang.Nullable;
+import org.springframework.stereotype.Service;
+
+/**
+ * Enhanced Trace Studio diagnostics over {@code pf_attempt_metrics} and {@link AttemptTraceService}.
+ *
+ * <p>All endpoints enforce owner-scoped access where missing and foreign-owned attempts return the
+ * exact same HTTP 404 to prevent existence oracles. Only numeric latencies, token ledgers, context
+ * percentage distributions, and allow-listed structural spans leave this service—never raw text.
+ */
+@Service
+public final class TraceStudioService {
+    public static final int RECENT_LIMIT = 30;
+    private static final Logger log = LoggerFactory.getLogger(TraceStudioService.class);
+    private static final Set<String> VALID_USAGE_STATUS = Set.of("REPORTED", "PARTIAL", "UNREPORTED");
+    private static final Set<String> VALID_REASONING_EFFORTS = Set.of("off", "low", "medium", "high");
+    private static final Pattern SAFE_BUCKET_KEY = Pattern.compile("^[A-Za-z][A-Za-z0-9_-]{0,31}$");
+
+    public record AttemptMetricsInput(
+            String attemptId,
+            long ownerId,
+            String scenario,
+            @Nullable Long ttftMs,
+            long totalMs,
+            int inputTokens,
+            int outputTokens,
+            int cachedTokens,
+            double prefixHitRatio,
+            String usageStatus,
+            @Nullable Map<String, Integer> contextBreakdown,
+            @Nullable String modelSlot,
+            @Nullable String reasoningEffort,
+            @Nullable Integer fittedOutputCap,
+            boolean capReduced) {
+        public AttemptMetricsInput(
+                String attemptId,
+                long ownerId,
+                String scenario,
+                @Nullable Long ttftMs,
+                long totalMs,
+                int inputTokens,
+                int outputTokens,
+                int cachedTokens,
+                double prefixHitRatio,
+                String usageStatus,
+                @Nullable Map<String, Integer> contextBreakdown) {
+            this(attemptId, ownerId, scenario, ttftMs, totalMs, inputTokens, outputTokens, cachedTokens,
+                    prefixHitRatio, usageStatus, contextBreakdown, null, null, null, false);
+        }
+    }
+
+    private final JdbcTemplate db;
+    private final ObjectMapper mapper;
+    @Nullable
+    private final AttemptTraceService attemptTraces;
+
+    public TraceStudioService(
+            JdbcTemplate db,
+            ObjectMapper mapper,
+            @Nullable AttemptTraceService attemptTraces) {
+        this.db = db;
+        this.mapper = mapper;
+        this.attemptTraces = attemptTraces;
+    }
+
+    /** Persist sanitized numeric metrics for an attempt (zero raw text). */
+    public void recordMetrics(AttemptMetricsInput input) {
+        if (input == null || input.attemptId() == null || input.attemptId().isBlank() || input.ownerId() <= 0) {
+            throw ApiError.bad("attemptId and ownerId are required");
+        }
+        String scenario = (input.scenario() == null || input.scenario().isBlank())
+                ? "UNKNOWN"
+                : input.scenario().trim();
+        if (scenario.length() > 64) {
+            scenario = scenario.substring(0, 64);
+        }
+        String usageStatus = input.usageStatus() == null
+                ? "UNREPORTED"
+                : input.usageStatus().trim().toUpperCase(Locale.ROOT);
+        if (!VALID_USAGE_STATUS.contains(usageStatus)) {
+            throw ApiError.bad("usageStatus must be REPORTED, PARTIAL, or UNREPORTED");
+        }
+        // The DB column is NOT NULL. Unknown ratios are represented by usage_status and
+        // masked on reads, including rows from older workers that wrote estimates.
+        double clampedRatio = "REPORTED".equals(usageStatus) && input.inputTokens() > 0
+                ? Math.clamp((double) input.cachedTokens() / input.inputTokens(), 0.0, 1.0) : 0.0;
+        String breakdownJson = serializeBreakdown(input.contextBreakdown());
+        String modelSlot = normalizeModelSlot(input.modelSlot());
+        String reasoningEffort = normalizeReasoningEffort(input.reasoningEffort());
+        Integer fittedOutputCap = normalizeFittedOutputCap(input.fittedOutputCap());
+        boolean capReduced = input.capReduced();
+        boolean hasSlotMetadata = modelSlot != null || reasoningEffort != null || fittedOutputCap != null || capReduced;
+
+        if (!hasSlotMetadata) {
+            db.update(
+                    "INSERT INTO pf_attempt_metrics(attempt_id, owner_id, scenario, ttft_ms, total_ms, input_tokens, "
+                            + "output_tokens, cached_tokens, prefix_hit_ratio, usage_status, context_breakdown_json) "
+                            + "VALUES(?,?,?,?,?,?,?,?,?,?,?) "
+                            + "ON DUPLICATE KEY UPDATE scenario=VALUES(scenario), ttft_ms=VALUES(ttft_ms), "
+                            + "total_ms=VALUES(total_ms), input_tokens=VALUES(input_tokens), "
+                            + "output_tokens=VALUES(output_tokens), cached_tokens=VALUES(cached_tokens), "
+                            + "prefix_hit_ratio=VALUES(prefix_hit_ratio), usage_status=VALUES(usage_status), "
+                            + "context_breakdown_json=VALUES(context_breakdown_json)",
+                    input.attemptId().trim(),
+                    input.ownerId(),
+                    scenario,
+                    input.ttftMs(),
+                    Math.max(0L, input.totalMs()),
+                    Math.max(0, input.inputTokens()),
+                    Math.max(0, input.outputTokens()),
+                    Math.max(0, input.cachedTokens()),
+                    round4(clampedRatio),
+                    usageStatus,
+                    breakdownJson);
+            return;
+        }
+
+        db.update(
+                "INSERT INTO pf_attempt_metrics(attempt_id, owner_id, scenario, ttft_ms, total_ms, input_tokens, "
+                        + "output_tokens, cached_tokens, prefix_hit_ratio, usage_status, context_breakdown_json, "
+                        + "model_slot, reasoning_effort, fitted_output_cap, cap_reduced) "
+                        + "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+                        + "ON DUPLICATE KEY UPDATE scenario=VALUES(scenario), ttft_ms=VALUES(ttft_ms), "
+                        + "total_ms=VALUES(total_ms), input_tokens=VALUES(input_tokens), "
+                        + "output_tokens=VALUES(output_tokens), cached_tokens=VALUES(cached_tokens), "
+                        + "prefix_hit_ratio=VALUES(prefix_hit_ratio), usage_status=VALUES(usage_status), "
+                        + "context_breakdown_json=VALUES(context_breakdown_json), "
+                        + "model_slot=VALUES(model_slot), reasoning_effort=VALUES(reasoning_effort), "
+                        + "fitted_output_cap=VALUES(fitted_output_cap), cap_reduced=VALUES(cap_reduced)",
+                input.attemptId().trim(),
+                input.ownerId(),
+                scenario,
+                input.ttftMs(),
+                Math.max(0L, input.totalMs()),
+                Math.max(0, input.inputTokens()),
+                Math.max(0, input.outputTokens()),
+                Math.max(0, input.cachedTokens()),
+                round4(clampedRatio),
+                usageStatus,
+                breakdownJson,
+                modelSlot,
+                reasoningEffort,
+                fittedOutputCap,
+                capReduced);
+    }
+
+    /** List the owner's 30 most recent runs with latency, usage, and prefix cache metrics. */
+    public List<Map<String, Object>> listRecent(long ownerId) {
+        List<Map<String, Object>> rows = db.queryForList(
+                "SELECT m.attempt_id, m.scenario, m.ttft_ms, m.total_ms, m.input_tokens, m.output_tokens, "
+                        + "m.cached_tokens, m.prefix_hit_ratio, m.usage_status, "
+                        + "m.model_slot, m.reasoning_effort, m.fitted_output_cap, m.cap_reduced, m.created_at, "
+                        + "t.job_id, t.span_count, t.tool_count, t.model_count, t.error_count, "
+                        + "j.status AS job_status "
+                        + "FROM pf_attempt_metrics m "
+                        + "LEFT JOIN pf_attempt_trace t ON t.attempt_id = m.attempt_id "
+                        + "LEFT JOIN pf_job j ON j.id = t.job_id "
+                        + "WHERE m.owner_id=? "
+                        + "ORDER BY m.created_at DESC, m.attempt_id DESC LIMIT ?",
+                ownerId, RECENT_LIMIT);
+
+        List<Map<String, Object>> fallbackRows = db.queryForList(
+                "SELECT t.attempt_id, t.job_id, t.span_count, t.tool_count, t.model_count, t.error_count, "
+                        + "t.total_ms, t.created_at, j.operation, j.status AS job_status "
+                        + "FROM pf_attempt_trace t "
+                        + "LEFT JOIN pf_attempt_metrics m ON m.attempt_id = t.attempt_id "
+                        + "LEFT JOIN pf_job j ON j.id = t.job_id "
+                        + "WHERE t.owner_id=? AND m.attempt_id IS NULL "
+                        + "ORDER BY t.created_at DESC, t.attempt_id DESC LIMIT ?",
+                ownerId, RECENT_LIMIT);
+
+        List<Map<String, Object>> items = new ArrayList<>(rows.size() + fallbackRows.size());
+        Set<String> seenAttemptIds = new HashSet<>();
+        for (Map<String, Object> row : rows) {
+            String attemptId = String.valueOf(row.get("attempt_id"));
+            seenAttemptIds.add(attemptId);
+            int errorCount = intOrZero(row.get("error_count"));
+            String derivedStatus = deriveStatus(row.get("job_status"), errorCount);
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("attempt_id", attemptId);
+            if (row.get("job_id") != null) item.put("job_id", row.get("job_id"));
+            item.put("scenario", row.get("scenario"));
+            item.put("status", derivedStatus);
+            item.put("ttft_ms", nullableLong(row.get("ttft_ms")));
+            item.put("total_ms", longOrZero(row.get("total_ms")));
+            item.put("input_tokens", intOrZero(row.get("input_tokens")));
+            item.put("output_tokens", intOrZero(row.get("output_tokens")));
+            item.put("cached_tokens", intOrZero(row.get("cached_tokens")));
+            item.put("usage_status", row.get("usage_status"));
+            item.put("prefix_hit_ratio", cacheHitRatio(row));
+            if (row.get("model_slot") != null) item.put("model_slot", row.get("model_slot"));
+            if (row.get("reasoning_effort") != null) item.put("reasoning_effort", row.get("reasoning_effort"));
+            if (row.get("fitted_output_cap") != null) item.put("fitted_output_cap", nullableInt(row.get("fitted_output_cap")));
+            item.put("cap_reduced", booleanOrFalse(row.get("cap_reduced")));
+            item.put("span_count", intOrZero(row.get("span_count")));
+            item.put("tool_count", intOrZero(row.get("tool_count")));
+            item.put("model_count", intOrZero(row.get("model_count")));
+            item.put("error_count", errorCount);
+            if (row.get("created_at") != null) item.put("created_at", UtcTimestamps.format(row.get("created_at")));
+            items.add(item);
+        }
+        for (Map<String, Object> row : fallbackRows) {
+            String attemptId = String.valueOf(row.get("attempt_id"));
+            if (!seenAttemptIds.add(attemptId)) continue;
+            int errorCount = intOrZero(row.get("error_count"));
+            String derivedStatus = deriveStatus(row.get("job_status"), errorCount);
+            String scenario = row.get("operation") == null || String.valueOf(row.get("operation")).isBlank()
+                    ? "UNKNOWN"
+                    : String.valueOf(row.get("operation"));
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("attempt_id", attemptId);
+            if (row.get("job_id") != null) item.put("job_id", row.get("job_id"));
+            item.put("scenario", scenario);
+            item.put("status", derivedStatus);
+            item.put("ttft_ms", null);
+            item.put("total_ms", longOrZero(row.get("total_ms")));
+            item.put("input_tokens", 0);
+            item.put("output_tokens", 0);
+            item.put("cached_tokens", 0);
+            item.put("usage_status", "UNREPORTED");
+            item.put("prefix_hit_ratio", null);
+            item.put("span_count", intOrZero(row.get("span_count")));
+            item.put("tool_count", intOrZero(row.get("tool_count")));
+            item.put("model_count", intOrZero(row.get("model_count")));
+            item.put("error_count", errorCount);
+            if (row.get("created_at") != null) item.put("created_at", UtcTimestamps.format(row.get("created_at")));
+            items.add(item);
+        }
+        items.sort((left, right) -> {
+            String leftAt = left.get("created_at") == null ? "" : String.valueOf(left.get("created_at"));
+            String rightAt = right.get("created_at") == null ? "" : String.valueOf(right.get("created_at"));
+            int cmp = rightAt.compareTo(leftAt);
+            if (cmp != 0) return cmp;
+            return String.valueOf(right.get("attempt_id")).compareTo(String.valueOf(left.get("attempt_id")));
+        });
+        return items.size() > RECENT_LIMIT ? List.copyOf(items.subList(0, RECENT_LIMIT)) : items;
+    }
+
+    /**
+     * Read complete owner-verified diagnostics for one attempt: execution DAG/timeline,
+     * TTFT vs generation latency split, context composition percentages, and token/prefix metrics.
+     */
+    public Map<String, Object> getDetail(long ownerId, String attemptId) throws Exception {
+        if (attemptId == null || attemptId.isBlank() || attemptId.length() > 64) {
+            throw ApiError.missing();
+        }
+        String cleanAttemptId = attemptId.trim();
+
+        List<Map<String, Object>> metricsRows = db.queryForList(
+                "SELECT m.attempt_id, m.owner_id, m.scenario, m.ttft_ms, m.total_ms, m.input_tokens, "
+                        + "m.output_tokens, m.cached_tokens, m.prefix_hit_ratio, m.usage_status, "
+                        + "m.context_breakdown_json, m.model_slot, m.reasoning_effort, "
+                        + "m.fitted_output_cap, m.cap_reduced, m.created_at, j.status AS job_status "
+                        + "FROM pf_attempt_metrics m "
+                        + "LEFT JOIN pf_attempt_trace t ON t.attempt_id = m.attempt_id "
+                        + "LEFT JOIN pf_job j ON j.id = t.job_id "
+                        + "WHERE m.attempt_id=?",
+                cleanAttemptId);
+
+        Map<String, Object> metricsRow = null;
+        if (!metricsRows.isEmpty()) {
+            Map<String, Object> candidate = metricsRows.getFirst();
+            // Foreign owner receives the exact same 404 as a non-existent attempt.
+            if (!(candidate.get("owner_id") instanceof Number ownerNum) || ownerNum.longValue() != ownerId) {
+                throw ApiError.missing();
+            }
+            metricsRow = candidate;
+        }
+
+        Map<String, Object> tracePayload = readSpansIfAvailable(cleanAttemptId, ownerId, metricsRow != null);
+        if (metricsRow == null && tracePayload == null) {
+            throw ApiError.missing();
+        }
+
+        List<JsonNode> spans = extractSpans(tracePayload);
+        Map<String, Object> traceMeta = extractMeta(tracePayload);
+
+        Long ttftMs = metricsRow == null ? null : nullableLong(metricsRow.get("ttft_ms"));
+        long totalMs = metricsRow != null
+                ? longOrZero(metricsRow.get("total_ms"))
+                : longOrZero(traceMeta.get("total_ms"));
+        Long generationMs = ttftMs == null ? null : Math.max(0L, totalMs - ttftMs);
+        Double ttftRatio = (totalMs > 0 && ttftMs != null) ? round4((double) ttftMs / totalMs) : null;
+
+        int inputTokens = metricsRow == null ? 0 : intOrZero(metricsRow.get("input_tokens"));
+        int outputTokens = metricsRow == null ? 0 : intOrZero(metricsRow.get("output_tokens"));
+        int cachedTokens = metricsRow == null ? 0 : intOrZero(metricsRow.get("cached_tokens"));
+        Double prefixHitRatio = metricsRow == null ? null : cacheHitRatio(metricsRow);
+        String usageStatus = metricsRow == null || metricsRow.get("usage_status") == null
+                ? "UNREPORTED"
+                : String.valueOf(metricsRow.get("usage_status"));
+
+        Map<String, Object> dag = buildExecutionDag(spans);
+        int errorCount = intOrZero(dag.get("error_count"));
+        String status = deriveStatus(metricsRow == null ? null : metricsRow.get("job_status"), errorCount);
+
+        Map<String, Object> latency = new LinkedHashMap<>();
+        latency.put("ttft_ms", ttftMs);
+        latency.put("generation_ms", generationMs);
+        latency.put("total_ms", totalMs);
+        latency.put("ttft_ratio", ttftRatio);
+
+        Map<String, Object> tokens = new LinkedHashMap<>();
+        tokens.put("input_tokens", inputTokens);
+        tokens.put("output_tokens", outputTokens);
+        tokens.put("total_tokens", inputTokens + outputTokens);
+        tokens.put("cached_tokens", cachedTokens);
+        tokens.put("prefix_hit_ratio", prefixHitRatio);
+        tokens.put("usage_status", usageStatus);
+
+        Map<String, Object> breakdown = parseContextBreakdown(
+                metricsRow == null ? null : (String) metricsRow.get("context_breakdown_json"));
+
+        String modelSlot = metricsRow == null || metricsRow.get("model_slot") == null
+                ? null
+                : String.valueOf(metricsRow.get("model_slot"));
+        String reasoningEffort = metricsRow == null || metricsRow.get("reasoning_effort") == null
+                ? null
+                : String.valueOf(metricsRow.get("reasoning_effort"));
+        Integer fittedOutputCap = metricsRow == null ? null : nullableInt(metricsRow.get("fitted_output_cap"));
+        boolean capReduced = metricsRow != null && booleanOrFalse(metricsRow.get("cap_reduced"));
+
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("attempt_id", cleanAttemptId);
+        if (traceMeta.get("job_id") != null) detail.put("job_id", traceMeta.get("job_id"));
+        detail.put("scenario", metricsRow == null ? "UNKNOWN" : metricsRow.get("scenario"));
+        detail.put("model_slot", modelSlot);
+        detail.put("reasoning_effort", reasoningEffort);
+        detail.put("fitted_output_cap", fittedOutputCap);
+        detail.put("cap_reduced", capReduced);
+        detail.put("status", status);
+        detail.put("spans_available", tracePayload != null);
+        if (metricsRow != null && metricsRow.get("created_at") != null) {
+            detail.put("created_at", UtcTimestamps.format(metricsRow.get("created_at")));
+        } else if (traceMeta.get("created_at") != null) {
+            detail.put("created_at", UtcTimestamps.format(traceMeta.get("created_at")));
+        }
+        detail.put("latency", latency);
+        detail.put("tokens", tokens);
+        detail.put("context_breakdown", breakdown);
+        detail.put("timeline", dag.get("nodes"));
+        detail.put("dag", dag);
+        detail.put("stage_breakdown", stageBreakdown(ownerId, cleanAttemptId, tracePayload, spans));
+        detail.put("call_ledger", callLedgerForAttempt(ownerId, cleanAttemptId));
+        return detail;
+    }
+
+    /**
+     * Return the six pipeline stage durations only when both endpoints are durable. A missing
+     * timestamp stays null so the diagnostic view never turns an absent event into a made-up zero.
+     */
+    private Map<String, Object> stageBreakdown(long ownerId, String attemptId, @Nullable Map<String, Object> tracePayload,
+                                               List<JsonNode> spans) {
+        Map<String, Long> result = new LinkedHashMap<>();
+        result.put("accept", null);
+        result.put("dispatch", null);
+        result.put("claim", null);
+        result.put("model", null);
+        result.put("validate", null);
+        result.put("publish", null);
+
+        Map<String, Object> traceMeta = extractMeta(tracePayload);
+        String resolvedJobId = traceMeta.get("job_id") == null ? null : String.valueOf(traceMeta.get("job_id"));
+        Long traceAt = timestampMillis(traceMeta.get("created_at"));
+
+        List<Map<String, Object>> traceRows = db.queryForList(
+                "SELECT job_id, created_at FROM pf_attempt_trace WHERE attempt_id=? AND owner_id=? LIMIT 1",
+                attemptId, ownerId);
+        if (!traceRows.isEmpty()) {
+            if (resolvedJobId == null && traceRows.getFirst().get("job_id") != null) {
+                resolvedJobId = String.valueOf(traceRows.getFirst().get("job_id"));
+            }
+            if (traceAt == null) {
+                traceAt = timestampMillis(traceRows.getFirst().get("created_at"));
+            }
+        }
+
+        List<Map<String, Object>> ledgerRows = db.queryForList(
+                "SELECT job_id, created_at FROM pf_agent_call_ledger WHERE attempt_id=? AND owner_id=? ORDER BY created_at ASC, call_id ASC LIMIT 1",
+                attemptId, ownerId);
+        Long claimAt = null;
+        if (!ledgerRows.isEmpty()) {
+            if (resolvedJobId == null && ledgerRows.getFirst().get("job_id") != null) {
+                resolvedJobId = String.valueOf(ledgerRows.getFirst().get("job_id"));
+            }
+            claimAt = timestampMillis(ledgerRows.getFirst().get("created_at"));
+        }
+
+        List<Map<String, Object>> reviewRows = db.queryForList(
+                "SELECT r.job_id, r.created_at FROM pf_review_result r JOIN pf_job j ON j.id=r.job_id WHERE r.attempt_id=? AND j.owner_id=? LIMIT 1",
+                attemptId, ownerId);
+        Long resultAt = null;
+        if (!reviewRows.isEmpty()) {
+            if (resolvedJobId == null && reviewRows.getFirst().get("job_id") != null) {
+                resolvedJobId = String.valueOf(reviewRows.getFirst().get("job_id"));
+            }
+            resultAt = timestampMillis(reviewRows.getFirst().get("created_at"));
+        }
+
+        Long jobUpdatedAt = null;
+        String jobStatus = null;
+        if (resolvedJobId != null && !resolvedJobId.isBlank()) {
+            List<Map<String, Object>> jobRows = db.queryForList("""
+                    SELECT j.created_at AS accepted_at, j.updated_at AS job_updated_at, j.status AS job_status,
+                           o.created_at AS dispatch_at, o.delivered_at AS delivered_at
+                    FROM pf_job j
+                    LEFT JOIN pf_outbox o ON o.job_id=j.id
+                    WHERE j.id=? AND j.owner_id=?
+                    LIMIT 1
+                    """, resolvedJobId, ownerId);
+            if (!jobRows.isEmpty()) {
+                Map<String, Object> jobRow = jobRows.getFirst();
+                result.put("accept", elapsed(jobRow.get("accepted_at"), jobRow.get("dispatch_at")));
+                result.put("dispatch", elapsed(jobRow.get("dispatch_at"), jobRow.get("delivered_at")));
+                result.put("claim", elapsed(timestampMillis(jobRow.get("delivered_at")), claimAt));
+                jobUpdatedAt = timestampMillis(jobRow.get("job_updated_at"));
+                jobStatus = jobRow.get("job_status") == null ? null : String.valueOf(jobRow.get("job_status"));
+            }
+        }
+
+        Long modelEnd = null;
+        long modelDuration = 0L;
+        boolean hasModelSpan = false;
+        for (JsonNode span : spans) {
+            String name = span.path("name").asText("").toLowerCase(Locale.ROOT);
+            String type = span.path("type").asText("").toLowerCase(Locale.ROOT);
+            if (("model".equals(type) || name.contains("model")) && span.path("duration_ms").isNumber()) {
+                hasModelSpan = true;
+                modelDuration += Math.max(0L, span.path("duration_ms").asLong());
+                if (traceAt != null && span.path("at_ms").isNumber()) {
+                    modelEnd = Math.max(modelEnd == null ? Long.MIN_VALUE : modelEnd,
+                            traceAt + span.path("at_ms").asLong() + span.path("duration_ms").asLong());
+                }
+            }
+            for (String stage : result.keySet()) {
+                if (stage.equals(name) && span.path("duration_ms").isNumber()) {
+                    result.put(stage, Math.max(0L, span.path("duration_ms").asLong()));
+                }
+            }
+        }
+        if (hasModelSpan && result.get("model") == null) {
+            result.put("model", modelDuration);
+        }
+        if (result.get("validate") == null) {
+            result.put("validate", elapsed(modelEnd, resultAt));
+        }
+        if (result.get("publish") == null && "SUCCEEDED".equals(jobStatus)) {
+            result.put("publish", elapsed(resultAt, jobUpdatedAt));
+        }
+        return new LinkedHashMap<>(result);
+    }
+
+    @Nullable
+    private static Long elapsed(@Nullable Object start, @Nullable Object end) {
+        return elapsed(timestampMillis(start), timestampMillis(end));
+    }
+
+    @Nullable
+    private static Long elapsed(@Nullable Long start, @Nullable Long end) {
+        if (start == null || end == null || end < start) return null;
+        return end - start;
+    }
+
+    private List<Map<String, Object>> callLedgerForAttempt(long ownerId, String attemptId) {
+        List<Map<String, Object>> rows = db.queryForList("""
+                SELECT call_id,state,usage_status,reserved_units,settled_units,input_tokens,output_tokens,total_tokens
+                FROM pf_agent_call_ledger WHERE owner_id=? AND attempt_id=? ORDER BY created_at,call_id
+                """, ownerId, attemptId);
+        List<Map<String, Object>> result = new ArrayList<>(rows.size());
+        for (Map<String, Object> row : rows) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("call_id", row.get("call_id"));
+            item.put("state", row.get("state"));
+            item.put("usage_status", row.get("usage_status"));
+            item.put("reserved_units", longOrZero(row.get("reserved_units")));
+            item.put("settled_units", longOrZero(row.get("settled_units")));
+            item.put("input_tokens", nullableLong(row.get("input_tokens")));
+            item.put("output_tokens", nullableLong(row.get("output_tokens")));
+            item.put("total_tokens", nullableLong(row.get("total_tokens")));
+            result.add(item);
+        }
+        return result;
+    }
+
+    /** Owner-scoped read-only health snapshot for budgets, usage and outbox backlog. */
+    public Map<String, Object> health(long ownerId) {
+        List<Map<String, Object>> budgetRows = db.queryForList("""
+                SELECT scope,SUM(budget_units) AS budget_units,SUM(reserved_units) AS reserved_units,
+                       SUM(used_units) AS used_units,SUM(unknown_charged_units) AS unknown_charged_units
+                FROM pf_budget_ledger WHERE owner_id=? GROUP BY scope ORDER BY scope
+                """, ownerId);
+        List<Map<String, Object>> budgets = new ArrayList<>(budgetRows.size());
+        for (Map<String, Object> row : budgetRows) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("scope", row.get("scope"));
+            item.put("budget_units", longOrZero(row.get("budget_units")));
+            item.put("reserved_units", longOrZero(row.get("reserved_units")));
+            item.put("used_units", longOrZero(row.get("used_units")));
+            item.put("unknown_charged_units", longOrZero(row.get("unknown_charged_units")));
+            budgets.add(item);
+        }
+
+        Map<String, Object> ledger = new LinkedHashMap<>();
+        ledger.put("by_state", countRows(db.queryForList("SELECT state,COUNT(*) AS count FROM pf_agent_call_ledger WHERE owner_id=? GROUP BY state ORDER BY state", ownerId)));
+        ledger.put("by_usage_status", countRows(db.queryForList("SELECT usage_status,COUNT(*) AS count FROM pf_agent_call_ledger WHERE owner_id=? GROUP BY usage_status ORDER BY usage_status", ownerId)));
+
+        List<Map<String, Object>> outboxRows = db.queryForList("""
+                SELECT
+                  SUM(CASE WHEN o.delivered_at IS NULL AND o.dead_lettered_at IS NULL AND o.attempts=0 THEN 1 ELSE 0 END) AS pending_count,
+                  SUM(CASE WHEN o.delivered_at IS NULL AND o.dead_lettered_at IS NULL AND o.attempts>0 THEN 1 ELSE 0 END) AS retrying_count,
+                  SUM(CASE WHEN o.dead_lettered_at IS NOT NULL THEN 1 ELSE 0 END) AS dead_lettered_count,
+                  MIN(CASE WHEN o.delivered_at IS NULL AND o.dead_lettered_at IS NULL THEN o.created_at END) AS oldest_pending_at
+                FROM pf_outbox o JOIN pf_job j ON j.id=o.job_id WHERE j.owner_id=?
+                """, ownerId);
+        Map<String, Object> outbox = new LinkedHashMap<>();
+        Map<String, Object> outboxRow = outboxRows.isEmpty() ? Map.of() : outboxRows.getFirst();
+        outbox.put("pending_count", longOrZero(outboxRow.get("pending_count")));
+        outbox.put("retrying_count", longOrZero(outboxRow.get("retrying_count")));
+        outbox.put("dead_lettered_count", longOrZero(outboxRow.get("dead_lettered_count")));
+        Long oldest = timestampMillis(outboxRow.get("oldest_pending_at"));
+        outbox.put("oldest_pending_age_ms", oldest == null ? null : Math.max(0L, System.currentTimeMillis() - oldest));
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("budgets", budgets);
+        result.put("call_ledger", ledger);
+        result.put("outbox", outbox);
+        return result;
+    }
+
+    private static Map<String, Long> countRows(List<Map<String, Object>> rows) {
+        Map<String, Long> result = new LinkedHashMap<>();
+        for (Map<String, Object> row : rows) {
+            Object key = row.get("state") != null ? row.get("state") : row.get("usage_status");
+            if (key != null) result.put(String.valueOf(key), longOrZero(row.get("count")));
+        }
+        return result;
+    }
+
+    @Nullable
+    private static Long timestampMillis(@Nullable Object value) {
+        if (value instanceof Long millis) return millis;
+        if (value instanceof java.time.Instant instant) return instant.toEpochMilli();
+        if (value instanceof Timestamp stamp) return stamp.getTime();
+        if (value instanceof LocalDateTime local) return local.toInstant(ZoneOffset.UTC).toEpochMilli();
+        return null;
+    }
+
+    @Nullable
+    private Map<String, Object> readSpansIfAvailable(String attemptId, long ownerId, boolean hasMetricsRow)
+            throws Exception {
+        if (attemptTraces == null) {
+            return null;
+        }
+        try {
+            return attemptTraces.read(attemptId, ownerId);
+        } catch (ApiError error) {
+            if (error.getStatusCode() == HttpStatus.NOT_FOUND) {
+                if (hasMetricsRow) {
+                    log.debug("trace_spans_not_recorded attempt_id={}", attemptId);
+                    return null;
+                }
+                throw ApiError.missing();
+            }
+            throw error;
+        }
+    }
+
+    private Map<String, Object> buildExecutionDag(List<JsonNode> spans) {
+        List<Map<String, Object>> nodes = new ArrayList<>(spans.size());
+        List<Map<String, Object>> edges = new ArrayList<>();
+        String lastNodeId = null;
+        String lastModelNodeId = null;
+        int modelCount = 0;
+        int toolCount = 0;
+        int errorCount = 0;
+
+        for (int index = 0; index < spans.size(); index++) {
+            JsonNode span = spans.get(index);
+            int seq = span.path("seq").asInt(index + 1);
+            String type = span.path("type").asText("unknown");
+            String name = span.path("name").asText(type);
+            long atMs = span.path("at_ms").asLong(0L);
+            String status = span.path("status").asText("ok");
+            String nodeId = "span-" + seq;
+
+            if ("model".equals(type)) modelCount++;
+            if ("tool".equals(type)) toolCount++;
+            if ("error".equals(status)) errorCount++;
+
+            String parentId = ("tool".equals(type) && lastModelNodeId != null) ? lastModelNodeId : lastNodeId;
+            String relation = ("tool".equals(type) && lastModelNodeId != null) ? "TOOL_DISPATCH" : "SEQUENCE";
+
+            Map<String, Object> node = new LinkedHashMap<>();
+            node.put("node_id", nodeId);
+            node.put("parent_id", parentId);
+            node.put("seq", seq);
+            node.put("type", type);
+            node.put("name", name);
+            node.put("at_ms", atMs);
+            if (span.has("duration_ms") && span.path("duration_ms").isNumber()) {
+                node.put("duration_ms", span.path("duration_ms").asLong());
+            }
+            node.put("status", status);
+            if (span.has("error_code") && span.path("error_code").isTextual()) {
+                node.put("error_code", span.path("error_code").asText());
+            }
+            if (span.has("bytes") && span.path("bytes").isNumber()) {
+                node.put("bytes", span.path("bytes").asLong());
+            }
+            nodes.add(node);
+
+            if (parentId != null) {
+                Map<String, Object> edge = new LinkedHashMap<>();
+                edge.put("from", parentId);
+                edge.put("to", nodeId);
+                edge.put("relation", relation);
+                edges.add(edge);
+            }
+            if ("model".equals(type)) {
+                lastModelNodeId = nodeId;
+            }
+            lastNodeId = nodeId;
+        }
+
+        Map<String, Object> dag = new LinkedHashMap<>();
+        dag.put("nodes", nodes);
+        dag.put("edges", edges);
+        dag.put("span_count", nodes.size());
+        dag.put("model_count", modelCount);
+        dag.put("tool_count", toolCount);
+        dag.put("error_count", errorCount);
+        return dag;
+    }
+
+    private Map<String, Object> parseContextBreakdown(@Nullable String rawJson) {
+        List<Map<String, Object>> segments = new ArrayList<>();
+        long totalTokens = 0L;
+        if (rawJson != null && !rawJson.isBlank()) {
+            try {
+                JsonNode root = mapper.readTree(rawJson);
+                if (root != null && root.isObject()) {
+                    Map<String, Long> cleanBuckets = new LinkedHashMap<>();
+                    Iterator<Map.Entry<String, JsonNode>> fields = root.fields();
+                    while (fields.hasNext()) {
+                        Map.Entry<String, JsonNode> entry = fields.next();
+                        String key = entry.getKey();
+                        JsonNode val = entry.getValue();
+                        if (SAFE_BUCKET_KEY.matcher(key).matches() && val.isNumber() && val.asLong() >= 0L) {
+                            long tokens = val.asLong();
+                            cleanBuckets.put(key, tokens);
+                            totalTokens += tokens;
+                        }
+                    }
+                    for (Map.Entry<String, Long> entry : cleanBuckets.entrySet()) {
+                        double pct = totalTokens > 0L ? round2((entry.getValue() * 100.0) / totalTokens) : 0.0;
+                        Map<String, Object> seg = new LinkedHashMap<>();
+                        seg.put("name", entry.getKey());
+                        seg.put("tokens", entry.getValue());
+                        seg.put("percent", pct);
+                        segments.add(seg);
+                    }
+                }
+            } catch (Exception malformed) {
+                log.warn("trace_context_breakdown_malformed type={}", malformed.getClass().getSimpleName());
+            }
+        }
+        Map<String, Object> breakdown = new LinkedHashMap<>();
+        breakdown.put("total_context_tokens", totalTokens);
+        breakdown.put("segments", segments);
+        return breakdown;
+    }
+
+    @Nullable
+    private String serializeBreakdown(@Nullable Map<String, Integer> raw) {
+        if (raw == null || raw.isEmpty()) return null;
+        Map<String, Integer> sanitized = new TreeMap<>();
+        for (Map.Entry<String, Integer> entry : raw.entrySet()) {
+            String key = entry.getKey();
+            Integer value = entry.getValue();
+            if (key == null || !SAFE_BUCKET_KEY.matcher(key).matches() || value == null || value < 0) {
+                throw ApiError.bad("contextBreakdown must map safe keys to non-negative integers");
+            }
+            sanitized.put(key, value);
+        }
+        try {
+            return mapper.writeValueAsString(sanitized);
+        } catch (Exception ex) {
+            throw new IllegalStateException("failed to serialize context breakdown", ex);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<JsonNode> extractSpans(@Nullable Map<String, Object> tracePayload) {
+        if (tracePayload == null) return List.of();
+        Object raw = tracePayload.get("spans");
+        if (raw instanceof List<?> list) {
+            List<JsonNode> out = new ArrayList<>(list.size());
+            for (Object item : list) {
+                if (item instanceof JsonNode node) out.add(node);
+            }
+            return out;
+        }
+        return List.of();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> extractMeta(@Nullable Map<String, Object> tracePayload) {
+        if (tracePayload == null) return Map.of();
+        Object raw = tracePayload.get("meta");
+        if (raw instanceof Map<?, ?> map) {
+            return (Map<String, Object>) map;
+        }
+        return Map.of();
+    }
+
+    private static String deriveStatus(@Nullable Object jobStatus, int errorCount) {
+        if (jobStatus != null && !String.valueOf(jobStatus).isBlank()) {
+            return String.valueOf(jobStatus);
+        }
+        return errorCount > 0 ? "FAILED" : "SUCCEEDED";
+    }
+
+    private static int intOrZero(@Nullable Object value) {
+        return value instanceof Number num ? num.intValue() : 0;
+    }
+
+    private static long longOrZero(@Nullable Object value) {
+        return value instanceof Number num ? num.longValue() : 0L;
+    }
+
+    @Nullable
+    private static String normalizeModelSlot(@Nullable String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String trimmed = raw.trim();
+        return trimmed.length() > 64 ? trimmed.substring(0, 64) : trimmed;
+    }
+
+    @Nullable
+    private static String normalizeReasoningEffort(@Nullable String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String normalized = raw.trim().toLowerCase(Locale.ROOT);
+        if (!VALID_REASONING_EFFORTS.contains(normalized)) {
+            throw ApiError.bad("reasoningEffort must be off, low, medium, or high");
+        }
+        return normalized;
+    }
+
+    @Nullable
+    private static Integer normalizeFittedOutputCap(@Nullable Integer raw) {
+        if (raw == null) return null;
+        if (raw < 0) {
+            throw ApiError.bad("fittedOutputCap must be non-negative");
+        }
+        return raw;
+    }
+
+    @Nullable
+    private static Integer nullableInt(@Nullable Object value) {
+        return value instanceof Number num ? num.intValue() : null;
+    }
+
+    private static boolean booleanOrFalse(@Nullable Object value) {
+        return Boolean.TRUE.equals(value) || (value instanceof Number num && num.intValue() != 0);
+    }
+
+    @Nullable
+    private static Long nullableLong(@Nullable Object value) {
+        return value instanceof Number num ? num.longValue() : null;
+    }
+
+    @Nullable
+    private static Double cacheHitRatio(Map<String, Object> row) {
+        int input = intOrZero(row.get("input_tokens"));
+        int cached = intOrZero(row.get("cached_tokens"));
+        if (!"REPORTED".equals(row.get("usage_status")) || input <= 0 || cached < 0 || cached > input) return null;
+        return round4((double) cached / input);
+    }
+
+    private static double round4(double value) {
+        return Math.round(value * 10_000.0) / 10_000.0;
+    }
+
+    private static double round2(double value) {
+        return Math.round(value * 100.0) / 100.0;
+    }
+}
