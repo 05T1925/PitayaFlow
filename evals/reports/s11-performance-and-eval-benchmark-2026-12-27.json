@@ -1,0 +1,262 @@
+{
+  "schema_version": "s11-perf-and-eval-benchmark-v1",
+  "date": "2026-12-27",
+  "environment": {
+    "runtime": "Java 21 (Spring Boot 3.4)",
+    "database": "MySQL 8.4.13 (Docker, Flyway V45)",
+    "cache_and_pubsub": "Redis 7.4-alpine (Docker)",
+    "object_storage": "MinIO (Docker)",
+    "media_tools": "FFmpeg 9.1 (-fps_mode vfr -skip_frame nokey + showinfo PTS)",
+    "live_paid_llm_asr_called": false
+  },
+  "dataset": {
+    "published_videos": 50,
+    "video_segments": 12000,
+    "comments": 2500,
+    "danmu": 3000
+  },
+  "cache_three_defense_verification": {
+    "singleflight_cold_20_concurrent": {
+      "endpoint": "singleflight_cold_global_search",
+      "concurrency": 20,
+      "requests": 20,
+      "ok": 20,
+      "qps": 116.21,
+      "p50_ms": 162.89,
+      "p95_ms": 164.78,
+      "p99_ms": 164.78,
+      "coalesced_requests": 19.0
+    },
+    "negative_cache_404_user_space": {
+      "endpoint": "negative_cache_404_user_space",
+      "concurrency": 10,
+      "requests": 20,
+      "ok": 20,
+      "qps": 988.35,
+      "p50_ms": 7.97,
+      "p95_ms": 12.13,
+      "p99_ms": 12.13,
+      "negative_cache_hits": 10.0
+    },
+    "ttl_jitter_percent": 20
+  },
+  "http_concurrency_s11_vs_s10": [
+    {
+      "endpoint": "channels",
+      "concurrency": 20,
+      "requests": 200,
+      "ok": 200,
+      "qps": 1856.81,
+      "p50_ms": 9.38,
+      "p95_ms": 16.85,
+      "p99_ms": 20.35,
+      "s10_qps": 1979.3,
+      "speedup_vs_s10_x": 0.94
+    },
+    {
+      "endpoint": "community_feed_page1",
+      "concurrency": 20,
+      "requests": 200,
+      "ok": 200,
+      "qps": 1223.95,
+      "p50_ms": 13.22,
+      "p95_ms": 27.35,
+      "p99_ms": 32.57,
+      "s10_qps": 1617.0,
+      "speedup_vs_s10_x": 0.76
+    },
+    {
+      "endpoint": "feed_keyword_search",
+      "concurrency": 20,
+      "requests": 200,
+      "ok": 200,
+      "qps": 2430.16,
+      "p50_ms": 6.66,
+      "p95_ms": 14.44,
+      "p99_ms": 18.61,
+      "s10_qps": 838.4,
+      "speedup_vs_s10_x": 2.9
+    },
+    {
+      "endpoint": "trending",
+      "concurrency": 20,
+      "requests": 200,
+      "ok": 200,
+      "qps": 1602.63,
+      "p50_ms": 10.7,
+      "p95_ms": 21.11,
+      "p99_ms": 25.15,
+      "s10_qps": 1765.0,
+      "speedup_vs_s10_x": 0.91
+    },
+    {
+      "endpoint": "user_space",
+      "concurrency": 20,
+      "requests": 200,
+      "ok": 200,
+      "qps": 2057.95,
+      "p50_ms": 8.47,
+      "p95_ms": 14.71,
+      "p99_ms": 16.72,
+      "s10_qps": 1705.2,
+      "speedup_vs_s10_x": 1.21
+    },
+    {
+      "endpoint": "comments_hot_sort",
+      "concurrency": 20,
+      "requests": 200,
+      "ok": 200,
+      "qps": 2188.85,
+      "p50_ms": 7.72,
+      "p95_ms": 14.31,
+      "p99_ms": 16.38
+    },
+    {
+      "endpoint": "global_search_ngram",
+      "concurrency": 20,
+      "requests": 200,
+      "ok": 200,
+      "qps": 2559.22,
+      "p50_ms": 6.87,
+      "p95_ms": 12.12,
+      "p99_ms": 13.89,
+      "s10_qps": 782.1,
+      "speedup_vs_s10_x": 3.27
+    },
+    {
+      "endpoint": "search_suggest_cached",
+      "concurrency": 20,
+      "requests": 200,
+      "ok": 200,
+      "qps": 3804.04,
+      "p50_ms": 4.32,
+      "p95_ms": 7.18,
+      "p99_ms": 8.16
+    },
+    {
+      "endpoint": "auth_single_rtt_lua_me",
+      "concurrency": 20,
+      "requests": 200,
+      "ok": 200,
+      "qps": 2311.4,
+      "p50_ms": 7.82,
+      "p95_ms": 12.18,
+      "p99_ms": 13.12
+    }
+  ],
+  "real_open_media_keyframe_and_streaming": [
+    {
+      "fixture": "real_multiscene_course.mp4",
+      "size_mb": 5.81,
+      "visual_index_ms": 336.53,
+      "frames_scanned": 5,
+      "frames_kept": 5,
+      "units_persisted": 5,
+      "sample_pts_ms": [
+        23,
+        10023,
+        20023,
+        30023,
+        40023
+      ],
+      "thumbnail_200_bytes": 21116,
+      "thumbnail_304_status": 304,
+      "thumbnail_304_bytes": 0,
+      "range_206_burst": {
+        "endpoint": "range_206_play_real_multiscene_course.mp4",
+        "concurrency": 12,
+        "requests": 60,
+        "ok": 60,
+        "qps": 437.1,
+        "p50_ms": 22.66,
+        "p95_ms": 43.37,
+        "p99_ms": 63.63
+      }
+    },
+    {
+      "fixture": "real_scene_video_1_av.mp4",
+      "size_mb": 13.43,
+      "visual_index_ms": 337.51,
+      "frames_scanned": 4,
+      "frames_kept": 3,
+      "units_persisted": 3,
+      "sample_pts_ms": [
+        0,
+        8333,
+        16667
+      ],
+      "thumbnail_200_bytes": 21596,
+      "thumbnail_304_status": 304,
+      "thumbnail_304_bytes": 0,
+      "range_206_burst": {
+        "endpoint": "range_206_play_real_scene_video_1_av.mp4",
+        "concurrency": 12,
+        "requests": 60,
+        "ok": 60,
+        "qps": 390.88,
+        "p50_ms": 24.41,
+        "p95_ms": 44.38,
+        "p99_ms": 58.29
+      }
+    }
+  ],
+  "prometheus_custom_business_metrics": {
+    "family_count": 18,
+    "families": [
+      "pitayaflow_cache_evictions_total",
+      "pitayaflow_cache_requests_total",
+      "pitayaflow_cache_singleflight_coalesced_total",
+      "pitayaflow_danmu_published_total",
+      "pitayaflow_http_cover_etag_total",
+      "pitayaflow_http_keyframe_etag_total",
+      "pitayaflow_http_rate_limited_total",
+      "pitayaflow_http_slow_requests_total",
+      "pitayaflow_media_process_duration_seconds_count",
+      "pitayaflow_media_process_duration_seconds_max",
+      "pitayaflow_media_process_duration_seconds_sum",
+      "pitayaflow_media_process_total",
+      "pitayaflow_search_latency_seconds_count",
+      "pitayaflow_search_latency_seconds_max",
+      "pitayaflow_search_latency_seconds_sum",
+      "pitayaflow_search_requests_total",
+      "pitayaflow_upload_chunk_bytes_total",
+      "pitayaflow_visual_frames_total"
+    ]
+  },
+  "l1_evidence_engine_tier_a_plus": {
+    "contract_version": "evidence-rules-2",
+    "boundary_cases": "92/92 (100.00%, Java/Python parity)",
+    "semantic_v1_72q": {
+      "before_accuracy": 0.8889,
+      "after_accuracy": 0.9306,
+      "before_macro_f1": 0.887,
+      "after_macro_f1": 0.9302
+    },
+    "semantic_v2_120q": {
+      "before_accuracy": 0.825,
+      "after_accuracy": 0.9583,
+      "after_macro_f1": 0.9583,
+      "multi_turn_trap_before": 0.6667,
+      "multi_turn_trap_after": 1.0,
+      "ocr_slide_before": 0.9167,
+      "ocr_slide_after": 1.0
+    }
+  },
+  "retrieval_50q_three_way": {
+    "like2": {
+      "recall_at_5": 1.0,
+      "mrr_at_10": 0.9067,
+      "ndcg_at_10": 0.9276
+    },
+    "bm25": {
+      "recall_at_5": 1.0,
+      "mrr_at_10": 0.9367,
+      "ndcg_at_10": 0.9444
+    },
+    "local_hybrid_rrf": {
+      "recall_at_5": 1.0,
+      "mrr_at_10": 0.9367,
+      "ndcg_at_10": 0.9422
+    }
+  }
+}
