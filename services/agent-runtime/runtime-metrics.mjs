@@ -1,7 +1,8 @@
 /** Attempt-local measurements from the pinned DSH. Neither text nor stream records leave this module. */
 import { resolveModelSlot, slotIdForMode } from './model-slots.mjs'
 import { dshUsage } from './observations.mjs'
-import { USAGE_STATUS } from './model-budget.mjs'
+import { USAGE_STATUS, computeFittedOutputCap } from './model-budget.mjs'
+import { planResponse } from './context-policy.mjs'
 
 /** @param {unknown} value */
 function record(value) {
@@ -33,7 +34,7 @@ export function createAttemptRuntimeSession(options) {
    * could turn an accepted run into a failed attempt just because its diagnostics ran late.
    * @param {{
    *   events: Array<Record<string, unknown>>, startedAt: number, endedAt: number,
-   *   taskPromptBytes?: number, audit?: Record<string, unknown>,
+   *   taskPromptBytes?: number, taskText?: string, audit?: Record<string, unknown>,
    * }} input
    */
   function collectRuntimeMetrics(input) {
@@ -123,6 +124,15 @@ export function createAttemptRuntimeSession(options) {
       }
     }
     const unreported = status === USAGE_STATUS.UNREPORTED
+    const estimatedInputTokens = contextEstimate.task + contextEstimate.tool_results + contextEstimate.tools + contextEstimate.assistant
+    const budgetCapPlan = computeFittedOutputCap({
+      contextWindow: slot.context_window,
+      estimatedInputTokens,
+      configuredMaxOutput: slot.configured_max_output_tokens,
+    })
+    const responsePlan = typeof input.taskText === 'string' && input.taskText.length > 0
+      ? planResponse(input.taskText)
+      : null
     return Object.freeze({
       model_slot: slot.slot_id,
       slot_tier: slot.tier,
@@ -135,7 +145,10 @@ export function createAttemptRuntimeSession(options) {
       prefix_hit_ratio: hitRatio,
       usage_status: status,
       fitted_output_cap: outputCap,
+      planned_output_cap: budgetCapPlan.fitted_max_output_tokens,
       cap_reduced: capReduced,
+      response_length_mode: responsePlan ? responsePlan.length_mode : null,
+      response_dependency: responsePlan ? responsePlan.dependency : null,
       tool_circuit_trips: toolCircuitTrips,
       projected_tool_results: projectedToolResults,
       context_breakdown: contextEstimate,

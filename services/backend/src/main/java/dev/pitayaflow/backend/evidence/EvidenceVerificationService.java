@@ -157,7 +157,7 @@ public final class EvidenceVerificationService {
                             List.of("仅在首次", "仅在第一次", "仅一次", "只生成一次", "只在首次",
                                     "only once", "only on the first")));
             return new RuleSet(
-                    "evidence-rules-2-builtin",
+                    "evidence-rules-3-builtin",
                     false,
                     ALLOWED_SOURCE_TYPES,
                     Set.of("DANMU", "COMMENT"),
@@ -388,6 +388,13 @@ public final class EvidenceVerificationService {
                     true, true);
         }
 
+        if (hasUngroundedClaim(evidenceSentence, assertion)) {
+            return new Evaluation(
+                    new ClaimVerdict(claimId, STATUS_INSUFFICIENT, "UNGROUNDED_CLAIM", boundary,
+                            segment.startMs(), sourceType),
+                    true, true);
+        }
+
         String modelVerdict = claim.modelVerdict() == null
                 ? ""
                 : claim.modelVerdict().trim().toUpperCase(Locale.ROOT);
@@ -433,7 +440,7 @@ public final class EvidenceVerificationService {
         }
         try {
             JsonNode root = mapper.readTree(Files.readString(rulesFile, StandardCharsets.UTF_8));
-            String version = root.path("version").asText("evidence-rules-2");
+            String version = root.path("version").asText("evidence-rules-3");
             Set<String> allowed = readUpperSet(root.path("allowed_source_types"));
             Set<String> forbidden = readUpperSet(root.path("forbidden_source_types"));
             List<String> enNegations = readStringList(root.path("en_negations"));
@@ -803,6 +810,17 @@ public final class EvidenceVerificationService {
             return true;
         }
         return false;
+    }
+
+    /**
+     * S14 (evidence-rules-3): Language-agnostic lexical grounding check. When a long claim (>=10
+     * content tokens) shares almost no content tokens (<15%) with the evidence sentence, the claim
+     * is marked INSUFFICIENT (UNGROUNDED_CLAIM) instead of defaulting to SUPPORTED.
+     */
+    private static boolean hasUngroundedClaim(String evidence, String assertion) {
+        Set<String> claimTokens = extractContentTokens(assertion);
+        if (claimTokens.size() < 10) return false;
+        return sentenceContentOverlap(evidence, assertion) < 0.15;
     }
 
     private boolean hasPolarityReversal(String evidence, String assertion) {

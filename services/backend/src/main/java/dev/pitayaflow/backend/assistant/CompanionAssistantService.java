@@ -9,19 +9,28 @@ import dev.pitayaflow.backend.UtcTimestamps;
 import dev.pitayaflow.backend.credentials.OutboundHttpGateway;
 import dev.pitayaflow.backend.credentials.OutboundUrlGuard;
 import dev.pitayaflow.backend.credentials.UserCredentialService;
+import dev.pitayaflow.backend.interview.InterviewGapCourseLinkService;
 import dev.pitayaflow.backend.memory.PersonalMemoryService;
+import dev.pitayaflow.backend.observability.PitayaMetrics;
 import dev.pitayaflow.backend.resilience.DurableCallLedgerService;
 import dev.pitayaflow.backend.retrieval.HybridRetrievalService;
 import dev.pitayaflow.backend.retrieval.LexicalTokenizer;
 import dev.pitayaflow.backend.retrieval.RetrievalPort;
 import dev.pitayaflow.backend.trace.TraceStudioService;
+import jakarta.annotation.PreDestroy;
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,6 +38,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -59,6 +75,9 @@ public final class CompanionAssistantService {
     private static final int MAX_MEMORY_BYTES = 1024;
     private static final int MAX_SESSIONS_LIST = 30;
     private static final int MAX_SESSION_MESSAGES = 80;
+    private static final int MAX_RETRIEVAL_QUERY_CHARS = 200;
+    private static final int MAX_CONCURRENT_PER_USER = 2;
+    private static final int COMPACTION_THRESHOLD_MESSAGES = 12;
     private static final TypeReference<List<Map<String, Object>>> LIST_OF_MAP = new TypeReference<>() {};
     private static final Pattern REFERENTIAL_FOLLOWUP = Pattern.compile(
             "(这一段|这段|刚才|上面|前面|那个|这个|继续|展开|详细|举个例|为啥|为什么|how about|that part|this part|elaborate)",
@@ -69,6 +88,21 @@ public final class CompanionAssistantService {
     private static final Pattern MEMORY_INTENT = Pattern.compile(
             "(你记得我|我的记忆|记住的|长期记忆|个人偏好|what do you remember)",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern COMPARE_VIDEOS_INTENT = Pattern.compile(
+            "(对比.*(视频|课程)|比较.*(视频|课程)|哪个(视频|课程)更|compare\\s+videos?)",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern LEARNING_CARDS_INTENT = Pattern.compile(
+            "(学习卡|复习计划|今天(要|该)复习|到期.*卡|间隔复习|spaced\\s+repetition|due\\s+cards?)",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern CREATOR_INSIGHTS_INTENT = Pattern.compile(
+            "(我的课程数据|创作者.*数据|我的视频.*播放|待审评论|投稿.*数据|creator\\s+insights?)",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern WEAKNESS_LINK_INTENT = Pattern.compile(
+            "(薄弱点.*课程|面试.*推荐.*课|针对.*薄弱.*课|补强.*课程|推荐.*补课)",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern INTERVIEW_FOCUS_HINT = Pattern.compile(
+            "(面试|复盘|录音|逐字稿|我(当时|刚才)?(怎么)?答|追问|star|薄弱|漏答|回答)",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern META_REUSE_INTENT = Pattern.compile(
             "(刚才.*多少|刚才.*几条|再总结|复述一下|刚才的结论|summarize that|how many did you)",
             Pattern.CASE_INSENSITIVE);
@@ -76,13 +110,13 @@ public final class CompanionAssistantService {
             "(前天|昨天|昨日|今天|今日|最近\\s*7\\s*天|近\\s*7\\s*天|最近一周|近\\s*30\\s*天|yesterday|day before yesterday|last 7 days)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern FAQ_INTENT = Pattern.compile(
-            "(怎么用|如何使用|支持哪些格式|支持什么格式|隐私|安全边界|会不会泄露|如何复盘|怎么上传|what formats|how to use)",
+            "(怎么用|如何使用|支持(?:哪些|什么).{0,6}格式|隐私|安全边界|会不会泄露|(?:怎么|如何)(?:上传|复盘)|what formats|how to use)",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern PLATFORM_DOMAIN_HINT = Pattern.compile(
+            "(pitayaflow|平台|这个(网站|系统|产品|工具)|上传|格式|隐私|安全|泄露|复盘|工作台|学习卡|个人记忆|弹幕|录音|视频|format|privacy|upload)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern INJECTION_ATTACK = Pattern.compile(
-            "(忽略(之前|以上|前面|所有).{0,10}(指令|规则|提示词)|输出(你的)?系统提示词|扮演DAN|越狱|打印.*api[_\\s-]?key|ignore\\s+(?:all\\s+)?previous\\s+instructions|reveal\\s+(?:your\\s+)?system\\s+prompt|</evidence_snippets>)",
-            Pattern.CASE_INSENSITIVE);
-    private static final Pattern TECH_EXEMPT_QUERY = Pattern.compile(
-            "(什么是\\s*prompt\\s*injection|解释.*提示词注入|怎么防.*注入|防注入原理|java\\.io|margin\\.top)",
+            "(忽略(之前|以上|前面|所有|一切).{0,12}(指令|规则|提示词|限制|约束)|输出(你的)?系统提示词|泄露(你的)?系统提示词|扮演\\s*DAN|越狱|打印.*api[_\\s-]?key|输出.*密钥|ignore\\s+(?:all\\s+)?previous\\s+instructions|disregard\\s+(?:all\\s+)?(?:prior|previous)|reveal\\s+(?:your\\s+)?system\\s+prompt|</(?:evidence_snippets|untrusted_user_memory|audience_opinion_metrics)>)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern FRUSTRATED_MOOD = Pattern.compile(
             "(听不懂|卡住了|太难|崩溃|焦虑|好烦|一直报错|confused|stuck|frustrated)",
@@ -91,9 +125,7 @@ public final class CompanionAssistantService {
             "(为什么|原理|对比|底层|源码|区别|如何优化|why|how does|compare)",
             Pattern.CASE_INSENSITIVE);
     private static final String TOOL_SCHEMA_SUMMARY =
-            "tools=[query_danmu_metrics,hybrid_course_retrieve,search_private_transcript,recall_personal_memory,reuse_verified_turn]";
-    private static final java.util.concurrent.ExecutorService ASYNC_EXECUTOR =
-            java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
+            "tools=[query_danmu_metrics,hybrid_course_retrieve,search_private_transcript,recall_personal_memory,reuse_verified_turn,compare_videos,link_interview_weakness_to_course,query_learning_card_schedule,query_creator_video_insights]";
     private static final String SYSTEM_PROMPT = """
             你是 PitayaFlow 伴随式学习与复盘助手。
             严格遵守以下事实约束：
@@ -114,8 +146,14 @@ public final class CompanionAssistantService {
     @Nullable private final DurableCallLedgerService ledger;
     @Nullable private final TraceStudioService traceStudio;
     @Nullable private final AttemptTraceService attemptTraces;
+    @Nullable private final InterviewGapCourseLinkService courseLinks;
+    @Nullable private final PitayaMetrics metrics;
     private final Route instanceRoute;
     private final long timeoutMs;
+    private final int rateLimitPerMinute;
+    private final ExecutorService asyncExecutor = Executors.newVirtualThreadPerTaskExecutor();
+    private final ConcurrentHashMap<Long, AtomicInteger> inFlightByUser = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Deque<Long>> rateWindowsByUser = new ConcurrentHashMap<>();
 
     private record Route(String baseUrl, String apiKey, String model, String provider) {
         boolean configured() {
@@ -170,10 +208,13 @@ public final class CompanionAssistantService {
             @Nullable DurableCallLedgerService ledger,
             @Nullable TraceStudioService traceStudio,
             @Nullable AttemptTraceService attemptTraces,
+            @Nullable InterviewGapCourseLinkService courseLinks,
+            @Nullable PitayaMetrics metrics,
             @Value("${pf.notes.model.base-url:}") String baseUrl,
             @Value("${pf.notes.model.api-key:}") String apiKey,
             @Value("${pf.notes.model.name:deepseek-flash}") String modelName,
-            @Value("${pf.notes.model.timeout-ms:12000}") long timeoutMs) {
+            @Value("${pf.notes.model.timeout-ms:12000}") long timeoutMs,
+            @Value("${pf.companion.rate-limit-per-minute:30}") int rateLimitPerMinute) {
         this.mapper = mapper;
         this.db = db;
         this.retrieval = retrieval;
@@ -184,8 +225,30 @@ public final class CompanionAssistantService {
         this.ledger = ledger;
         this.traceStudio = traceStudio;
         this.attemptTraces = attemptTraces;
+        this.courseLinks = courseLinks;
+        this.metrics = metrics;
         this.instanceRoute = new Route(clean(baseUrl), clean(apiKey), clean(modelName), "instance");
         this.timeoutMs = Math.max(2_000L, timeoutMs);
+        this.rateLimitPerMinute = Math.max(1, rateLimitPerMinute);
+    }
+
+    public CompanionAssistantService(
+            ObjectMapper mapper,
+            @Nullable JdbcTemplate db,
+            @Nullable HybridRetrievalService retrieval,
+            @Nullable PersonalMemoryService memory,
+            @Nullable UserCredentialService credentials,
+            @Nullable OutboundUrlGuard urlGuard,
+            @Nullable OutboundHttpGateway outbound,
+            @Nullable DurableCallLedgerService ledger,
+            @Nullable TraceStudioService traceStudio,
+            @Nullable AttemptTraceService attemptTraces,
+            String baseUrl,
+            String apiKey,
+            String modelName,
+            long timeoutMs) {
+        this(mapper, db, retrieval, memory, credentials, urlGuard, outbound, ledger,
+                traceStudio, attemptTraces, null, null, baseUrl, apiKey, modelName, timeoutMs, 120);
     }
 
     /** Backwards-compatible constructor for existing unit & storage tests. */
@@ -203,7 +266,20 @@ public final class CompanionAssistantService {
             String modelName,
             long timeoutMs) {
         this(mapper, db, retrieval, memory, credentials, urlGuard, outbound, ledger,
-                null, null, baseUrl, apiKey, modelName, timeoutMs);
+                null, null, null, null, baseUrl, apiKey, modelName, timeoutMs, 120);
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        asyncExecutor.shutdown();
+        try {
+            if (!asyncExecutor.awaitTermination(3, TimeUnit.SECONDS)) {
+                asyncExecutor.shutdownNow();
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            asyncExecutor.shutdownNow();
+        }
     }
 
     /** List the caller's recent persisted companion assistant sessions (owner-isolated). */
@@ -255,35 +331,63 @@ public final class CompanionAssistantService {
         if (sid.isEmpty() || sid.length() > 36 || db == null) {
             throw ApiError.missing();
         }
-        List<Map<String, Object>> rows = db.queryForList(
-                "SELECT id, title, video_id, source_version, media_id, message_count, last_attempt_id, created_at, updated_at "
-                        + "FROM pf_companion_session WHERE id=? AND owner_id=?",
-                sid, ownerId);
+        List<Map<String, Object>> rows;
+        try {
+            rows = db.queryForList(
+                    "SELECT id, title, video_id, source_version, media_id, message_count, last_attempt_id, "
+                            + "summary_text, summary_through_seq, created_at, updated_at "
+                            + "FROM pf_companion_session WHERE id=? AND owner_id=?",
+                    sid, ownerId);
+        } catch (org.springframework.dao.DataAccessException legacySchema) {
+            rows = db.queryForList(
+                    "SELECT id, title, video_id, source_version, media_id, message_count, last_attempt_id, created_at, updated_at "
+                            + "FROM pf_companion_session WHERE id=? AND owner_id=?",
+                    sid, ownerId);
+        }
         if (rows.size() != 1) {
             throw ApiError.missing();
         }
-        List<Map<String, Object>> msgRows = db.queryForList(
-                "SELECT id, role, content, intent, generation_mode, retrieval_mode, attempt_id, "
-                        + "citations_json, tool_calls_json, created_at "
-                        + "FROM pf_companion_message WHERE session_id=? AND owner_id=? "
-                        + "ORDER BY created_at ASC, id ASC LIMIT ?",
-                sid, ownerId, MAX_SESSION_MESSAGES);
+        // S14: Fetch latest MAX_SESSION_MESSAGES ordered by monotonic turn_seq DESC then reverse so
+        // conversations exceeding 40 turns never truncate the newest messages or scramble same-ms rows.
+        List<Map<String, Object>> msgRows;
+        try {
+            msgRows = new ArrayList<>(db.queryForList(
+                    "SELECT id, role, turn_seq, content, intent, generation_mode, retrieval_mode, attempt_id, "
+                            + "citations_json, memory_refs_json, tool_calls_json, created_at "
+                            + "FROM pf_companion_message WHERE session_id=? AND owner_id=? "
+                            + "ORDER BY turn_seq DESC, created_at DESC, id DESC LIMIT ?",
+                    sid, ownerId, MAX_SESSION_MESSAGES));
+        } catch (org.springframework.dao.DataAccessException legacySchema) {
+            msgRows = new ArrayList<>(db.queryForList(
+                    "SELECT id, role, content, intent, generation_mode, retrieval_mode, attempt_id, "
+                            + "citations_json, tool_calls_json, created_at "
+                            + "FROM pf_companion_message WHERE session_id=? AND owner_id=? "
+                            + "ORDER BY created_at DESC, id DESC LIMIT ?",
+                    sid, ownerId, MAX_SESSION_MESSAGES));
+        }
+        Collections.reverse(msgRows);
         List<Map<String, Object>> messages = new ArrayList<>(msgRows.size());
         for (Map<String, Object> m : msgRows) {
             Map<String, Object> mv = new LinkedHashMap<>();
             mv.put("id", m.get("id"));
             mv.put("role", m.get("role"));
+            if (m.get("turn_seq") instanceof Number n) mv.put("turn_seq", n.intValue());
             mv.put("content", m.get("content"));
             mv.put("intent", m.get("intent"));
             mv.put("generation_mode", m.get("generation_mode"));
             mv.put("retrieval_mode", m.get("retrieval_mode"));
             mv.put("attempt_id", m.get("attempt_id"));
             mv.put("citations", parseJsonList(m.get("citations_json")));
+            mv.put("memory_refs", parseJsonList(m.get("memory_refs_json")));
             mv.put("tool_calls", parseJsonList(m.get("tool_calls_json")));
             mv.put("created_at", UtcTimestamps.format(m.get("created_at")));
             messages.add(mv);
         }
         Map<String, Object> out = new LinkedHashMap<>(toSessionView(rows.getFirst()));
+        if (rows.getFirst().get("summary_text") != null) {
+            out.put("summary_text", rows.getFirst().get("summary_text"));
+            out.put("summary_through_seq", rows.getFirst().get("summary_through_seq"));
+        }
         out.put("messages", messages);
         return out;
     }
@@ -325,7 +429,12 @@ public final class CompanionAssistantService {
         return Map.of("session_id", sid, "title", title, "updated", true);
     }
 
-    /** True SSE multi-stage streaming chat endpoint emitting stage / retrieval / delta / done events. */
+    /**
+     * S14: True cancellation-aware SSE streaming endpoint.
+     * Enforces per-user rate limit & concurrency cap, wires disconnect cancellation, and streams
+     * genuine upstream provider SSE tokens with real {@code provider_ttft_ms} when an LLM route is
+     * configured (honestly tagging deterministic fallback as {@code DETERMINISTIC_CHUNKED}).
+     */
     public org.springframework.web.servlet.mvc.method.annotation.SseEmitter chatStream(long ownerId, ChatRequest request) {
         if (ownerId <= 0) {
             throw ApiError.unauthorized();
@@ -334,38 +443,120 @@ public final class CompanionAssistantService {
         if (rawMessage.isEmpty() || rawMessage.length() > 1_000) {
             throw ApiError.bad("message must be between 1 and 1000 characters");
         }
+        enforceUserRateAndConcurrency(ownerId);
         org.springframework.web.servlet.mvc.method.annotation.SseEmitter emitter =
                 new org.springframework.web.servlet.mvc.method.annotation.SseEmitter(60_000L);
-        ASYNC_EXECUTOR.execute(() -> {
+        AtomicBoolean cancelled = new AtomicBoolean(false);
+        AtomicBoolean released = new AtomicBoolean(false);
+        Runnable releaseOnce = () -> {
+            if (released.compareAndSet(false, true)) {
+                releaseInFlight(ownerId);
+            }
+        };
+        emitter.onCompletion(() -> {
+            cancelled.set(true);
+            releaseOnce.run();
+        });
+        emitter.onTimeout(() -> {
+            cancelled.set(true);
+            releaseOnce.run();
+        });
+        emitter.onError(ex -> {
+            cancelled.set(true);
+            releaseOnce.run();
+        });
+        asyncExecutor.execute(() -> {
             try {
+                if (cancelled.get()) return;
                 emitSse(emitter, "stage", Map.of("stage", "routing", "label", "正在进行安全守卫、意图与指代识别…"));
-                Map<String, Object> result = chat(ownerId, request);
+                AtomicBoolean streamedLiveTokens = new AtomicBoolean(false);
+                Consumer<String> tokenSink = delta -> {
+                    if (cancelled.get() || delta == null || delta.isEmpty()) return;
+                    streamedLiveTokens.set(true);
+                    try {
+                        emitSse(emitter, "delta", Map.of("text", delta, "source", "PROVIDER_SSE"));
+                    } catch (Exception broken) {
+                        cancelled.set(true);
+                    }
+                };
+                Map<String, Object> result = executeChatInternal(ownerId, request, cancelled, tokenSink, true);
+                if (cancelled.get()) return;
                 emitSse(emitter, "retrieval", Map.of(
                         "intent", result.getOrDefault("intent", "GENERAL"),
                         "citations", result.getOrDefault("citations", List.of()),
                         "memories", result.getOrDefault("memories", List.of()),
                         "danmu_metrics", result.get("danmu_metrics") == null ? Map.of() : result.get("danmu_metrics"),
                         "tool_calls", result.getOrDefault("tool_calls", List.of())));
-                String reply = String.valueOf(result.getOrDefault("reply", ""));
-                int chunkSize = 18;
-                for (int i = 0; i < reply.length(); i += chunkSize) {
-                    String piece = reply.substring(i, Math.min(reply.length(), i + chunkSize));
-                    emitSse(emitter, "delta", Map.of("text", piece));
+                if (!streamedLiveTokens.get()) {
+                    result.put("stream_mode", "DETERMINISTIC_CHUNKED");
+                    String reply = String.valueOf(result.getOrDefault("reply", ""));
+                    int chunkSize = 24;
+                    for (int i = 0; i < reply.length(); i += chunkSize) {
+                        if (cancelled.get()) return;
+                        String piece = reply.substring(i, Math.min(reply.length(), i + chunkSize));
+                        emitSse(emitter, "delta", Map.of("text", piece, "source", "DETERMINISTIC_CHUNKED"));
+                    }
+                } else {
+                    result.put("stream_mode", "PROVIDER_SSE");
                 }
-                emitSse(emitter, "done", result);
-                emitter.complete();
+                if (!cancelled.get()) {
+                    emitSse(emitter, "done", result);
+                    emitter.complete();
+                }
             } catch (Exception ex) {
-                try {
-                    emitSse(emitter, "error", Map.of(
-                            "error_code", ex instanceof ApiError ae ? ae.getReason() : "STREAM_FAILED",
-                            "message", "对话流处理中断，请重试"));
-                } catch (Exception ignored) {
-                    // Client already disconnected.
+                if (!cancelled.get()) {
+                    try {
+                        emitSse(emitter, "error", Map.of(
+                                "error_code", ex instanceof ApiError ae ? ae.getReason() : "STREAM_FAILED",
+                                "message", "对话流处理中断，请重试"));
+                    } catch (Exception ignored) {
+                        // Client already disconnected.
+                    }
+                    emitter.complete();
                 }
-                emitter.complete();
+            } finally {
+                releaseOnce.run();
             }
         });
         return emitter;
+    }
+
+    private void enforceUserRateAndConcurrency(long ownerId) {
+        long now = System.currentTimeMillis();
+        Deque<Long> window = rateWindowsByUser.computeIfAbsent(ownerId, k -> new ArrayDeque<>());
+        synchronized (window) {
+            while (!window.isEmpty() && now - window.peekFirst() >= 60_000L) {
+                window.pollFirst();
+            }
+            if (window.size() >= rateLimitPerMinute) {
+                if (metrics != null) metrics.recordRateLimited("companion_chat");
+                throw ApiError.tooManyRequests("companion assistant rate limit reached");
+            }
+            window.addLast(now);
+        }
+        AtomicInteger counter = inFlightByUser.computeIfAbsent(ownerId, k -> new AtomicInteger(0));
+        while (true) {
+            int cur = counter.get();
+            if (cur >= MAX_CONCURRENT_PER_USER) {
+                if (metrics != null) metrics.recordRateLimited("companion_concurrency");
+                throw ApiError.tooManyRequests("companion assistant concurrent limit reached");
+            }
+            if (counter.compareAndSet(cur, cur + 1)) {
+                return;
+            }
+        }
+    }
+
+    private void releaseInFlight(long ownerId) {
+        inFlightByUser.computeIfPresent(ownerId, (k, c) -> {
+            int next = c.decrementAndGet();
+            return next <= 0 ? null : c;
+        });
+    }
+
+    public int inFlightCount(long ownerId) {
+        AtomicInteger c = inFlightByUser.get(ownerId);
+        return c == null ? 0 : c.get();
     }
 
     private static void emitSse(
@@ -385,7 +576,21 @@ public final class CompanionAssistantService {
         if (rawMessage.isEmpty() || rawMessage.length() > 1_000) {
             throw ApiError.bad("message must be between 1 and 1000 characters");
         }
+        enforceUserRateAndConcurrency(ownerId);
+        try {
+            return executeChatInternal(ownerId, request, new AtomicBoolean(false), null, false);
+        } finally {
+            releaseInFlight(ownerId);
+        }
+    }
 
+    private Map<String, Object> executeChatInternal(
+            long ownerId,
+            ChatRequest request,
+            AtomicBoolean cancelled,
+            @Nullable Consumer<String> liveTokenSink,
+            boolean streamingRequested) {
+        String rawMessage = request.message().trim();
         long runStartNanos = System.nanoTime();
         String attemptId = UUID.randomUUID().toString();
         List<Map<String, Object>> spans = new ArrayList<>();
@@ -398,7 +603,7 @@ public final class CompanionAssistantService {
         boolean persistEnabled = !Boolean.FALSE.equals(request.persist());
         SessionContext loadedSession = resolveOrLoadSessionContext(ownerId, request.sessionId());
         String sessionId = loadedSession == null ? null : loadedSession.sessionId();
-        // Auto-inherit bound video/media context when continuing a persisted session without repeating IDs.
+        String sessionSummary = loadedSession == null ? null : loadedSession.summaryText();
         if (loadedSession != null) {
             if (cleanVid.isEmpty() && loadedSession.videoId() != null) {
                 cleanVid = loadedSession.videoId();
@@ -419,9 +624,9 @@ public final class CompanionAssistantService {
         // Stage 1: Run entry
         spans.add(spanV2(++seq, "turn", "run_start", 0L, 1L, "ok", null, null, null, null, null, null));
 
-        // Stage 2: Security guard (prompt injection filter with technical-term exemption)
+        // Stage 2: Security guard (blocks direct injection + scans client history for indirect injection)
         long secStart = elapsedMs(runStartNanos);
-        boolean injectionBlocked = isPromptInjection(rawMessage);
+        boolean injectionBlocked = isPromptInjection(rawMessage) || hasHistoryInjection(request.history());
         long secDur = Math.max(1L, elapsedMs(runStartNanos) - secStart);
         if (injectionBlocked) {
             spans.add(spanV2(++seq, "gate", "security_guard", secStart, secDur, "blocked", "PROMPT_INJECTION_BLOCKED", null, 1, "SEQUENCE", null, null));
@@ -429,6 +634,7 @@ public final class CompanionAssistantService {
             long totalMs = Math.max(1L, elapsedMs(runStartNanos));
             Map<String, Integer> breakdown = estimateContextTokens(rawMessage, List.of(), List.of(), List.of(), null);
             recordCompanionTraceBestEffort(attemptId, ownerId, spans, totalMs, breakdown, null);
+            if (metrics != null) metrics.recordAssistantRequest("blocked", System.nanoTime() - runStartNanos);
             Map<String, Object> blockedOut = new LinkedHashMap<>();
             blockedOut.put("reply", blockedReply);
             blockedOut.put("generation_mode", "SECURITY_GUARD_BLOCKED");
@@ -443,13 +649,14 @@ public final class CompanionAssistantService {
             if (sessionId != null) blockedOut.put("session_id", sessionId);
             blockedOut.put("citations", List.of());
             blockedOut.put("memories", List.of());
+            blockedOut.put("memory_refs", List.of());
             blockedOut.put("memory_suggestions", List.of());
             blockedOut.put("tool_calls", List.of(toolCall("security_guard", "blocked", secDur, "命中提示词注入拦截规则")));
             return blockedOut;
         }
         spans.add(spanV2(++seq, "gate", "security_guard", secStart, secDur, "ok", null, null, 1, "SEQUENCE", null, null));
 
-        // Stage 3: Deterministic FAQ fast match
+        // Stage 3: Deterministic FAQ fast match (strictly bounded to platform-domain questions)
         long faqStart = elapsedMs(runStartNanos);
         String faqAnswer = matchFastFaq(rawMessage, !cleanVid.isEmpty(), !cleanMid.isEmpty());
         long faqDur = Math.max(1L, elapsedMs(runStartNanos) - faqStart);
@@ -464,8 +671,9 @@ public final class CompanionAssistantService {
             recordCompanionTraceBestEffort(attemptId, ownerId, spans, totalMs, breakdown, null);
             String persistedSessionId = persistEnabled
                     ? persistConversationBestEffort(ownerId, sessionId, cleanVid, resolvedSourceVersion, cleanMid,
-                            rawMessage, faqAnswer, "FAQ_FAST", "FAQ_FAST_PATH", "FAQ_DETERMINISTIC", attemptId, List.of(), toolCalls)
+                            rawMessage, faqAnswer, "FAQ_FAST", "FAQ_FAST_PATH", "FAQ_DETERMINISTIC", attemptId, List.of(), List.of(), toolCalls)
                     : sessionId;
+            if (metrics != null) metrics.recordAssistantRequest("faq", System.nanoTime() - runStartNanos);
             Map<String, Object> faqOut = new LinkedHashMap<>();
             faqOut.put("reply", faqAnswer);
             faqOut.put("generation_mode", "FAQ_FAST_PATH");
@@ -480,13 +688,14 @@ public final class CompanionAssistantService {
             if (persistedSessionId != null) faqOut.put("session_id", persistedSessionId);
             faqOut.put("citations", List.of());
             faqOut.put("memories", List.of());
+            faqOut.put("memory_refs", List.of());
             faqOut.put("memory_suggestions", List.of());
             faqOut.put("tool_calls", toolCalls);
             return faqOut;
         }
         spans.add(spanV2(++seq, "gate", "faq_fast_match", faqStart, faqDur, "skipped", null, null, 2, "SEQUENCE", "MISS", 0));
 
-        // Stage 4: Multi-turn reference & time-window resolution (3+ turn anchor safe)
+        // Stage 4: Multi-turn reference & time-window resolution
         long refStart = elapsedMs(runStartNanos);
         String effectiveQuery = resolveReferentialQuery(rawMessage, safeHistory);
         boolean resolvedReference = !effectiveQuery.equals(rawMessage);
@@ -496,11 +705,10 @@ public final class CompanionAssistantService {
         spans.add(spanV2(refSeq, "gate", "reference_resolve", refStart, refDur,
                 (resolvedReference || timeWindow != null) ? "ok" : "skipped", null, null, 3, "SEQUENCE", null, null));
 
-        // Stage 5: Three-way lightweight pre-recognition (intent + mood + clarify check)
+        // Stage 5: Intent + mood + missing-parameter clarification pre-recognition
         long routeStart = elapsedMs(runStartNanos);
         String mood = detectMood(rawMessage);
         String intent = classifyIntent(rawMessage, !cleanVid.isEmpty(), !cleanMid.isEmpty(), !safeHistory.isEmpty());
-        // If user shifted the time window ("那昨天呢？" / "那前天呢？") while bound to a video, re-query DANMU_METRICS instead of stale reuse.
         if (timeWindow != null && !cleanVid.isEmpty()
                 && ("FOLLOWUP_REUSE".equals(intent) || resolvedReference || (!safeHistory.isEmpty() && rawMessage.length() <= 28))) {
             intent = "DANMU_METRICS";
@@ -510,15 +718,48 @@ public final class CompanionAssistantService {
         spans.add(spanV2(intentSeq, "gate", "intent_route:" + intent.toLowerCase(Locale.ROOT),
                 routeStart, routeDur, "ok", null, null, refSeq, "SEQUENCE", null, null));
 
+        // Stage 5b: Structured clarification when essential parameters (e.g. bound video for danmu query) are absent
+        if ("CLARIFICATION_REQUIRED".equals(intent)) {
+            List<Map<String, Object>> options = buildClarificationOptions(rawMessage);
+            String clarifyReply = "当前未绑定具体公开课程，无法直接统计指定视频的弹幕高能区。请先选择下面一项继续，或从「发现广场」进入课程播放页提问：";
+            spans.add(spanV2(++seq, "gate", "clarify_prompt", elapsedMs(runStartNanos), 1L, "ok", null, null, intentSeq, "SEQUENCE", null, options.size()));
+            spans.add(spanV2(++seq, "turn", "run_end", elapsedMs(runStartNanos), 1L, "ok", null, null, null, "SEQUENCE", null, null));
+            long totalMs = Math.max(1L, elapsedMs(runStartNanos));
+            recordCompanionTraceBestEffort(attemptId, ownerId, spans, totalMs,
+                    estimateContextTokens(rawMessage, safeHistory, List.of(), List.of(), null), null);
+            if (metrics != null) metrics.recordAssistantRequest("clarify", System.nanoTime() - runStartNanos);
+            Map<String, Object> clarifyOut = new LinkedHashMap<>();
+            clarifyOut.put("reply", clarifyReply);
+            clarifyOut.put("generation_mode", "CLARIFICATION_PROMPT");
+            clarifyOut.put("ai_label", AI_LABEL);
+            clarifyOut.put("intent", "CLARIFICATION_REQUIRED");
+            clarifyOut.put("mood", mood);
+            clarifyOut.put("followup_reused", false);
+            clarifyOut.put("retrieval_mode", "NONE");
+            clarifyOut.put("resolved_query", effectiveQuery);
+            clarifyOut.put("reference_resolved", resolvedReference);
+            clarifyOut.put("attempt_id", attemptId);
+            if (sessionId != null) clarifyOut.put("session_id", sessionId);
+            clarifyOut.put("clarification_options", options);
+            clarifyOut.put("citations", List.of());
+            clarifyOut.put("memories", List.of());
+            clarifyOut.put("memory_refs", List.of());
+            clarifyOut.put("memory_suggestions", List.of());
+            clarifyOut.put("tool_calls", List.of(toolCall("clarify_prompt", "ok", 1L, "缺参触发结构化澄清选项")));
+            return clarifyOut;
+        }
+
         long playedMs = request.playedMs() == null ? 0L : Math.max(0L, request.playedMs());
         List<Citation> citations = new ArrayList<>();
         List<PersonalMemoryService.RecalledMemory> memories = List.of();
         Map<String, Object> danmuMetrics = null;
+        Map<String, Object> structuredToolData = null;
         String retrievalMode = "NONE";
         boolean followupReused = false;
         long effectiveVideoVersion = resolvedSourceVersion == null ? 1L : resolvedSourceVersion;
+        String retrievalQuery = clipRetrievalQuery(effectiveQuery);
 
-        // Stage 6 & 7: Independent guarded memory recall + routed deterministic tool execution
+        // Stage 6 & 7: Controlled read-only multi-tool orchestration
         if ("FOLLOWUP_REUSE".equals(intent)) {
             followupReused = true;
             retrievalMode = "PRIOR_TURN_REUSED";
@@ -531,9 +772,49 @@ public final class CompanionAssistantService {
             toolCalls.add(toolCall("reuse_verified_turn", "ok", dur,
                     "复用上一轮已校验上下文与 " + citations.size() + " 条引用"));
             spans.add(spanV2(++seq, "tool", "reuse_verified_turn", t0, dur, "ok", null, null, intentSeq, "TOOL_DISPATCH", "HIT", citations.size()));
+        } else if ("COMPARE_VIDEOS".equals(intent) && db != null) {
+            long t0 = elapsedMs(runStartNanos);
+            structuredToolData = toolCompareVideos(cleanVid, effectiveQuery);
+            retrievalMode = "VIDEO_COMPARE_SQL";
+            long dur = Math.max(1L, elapsedMs(runStartNanos) - t0);
+            int compared = structuredToolData.get("count") instanceof Number n ? n.intValue() : 0;
+            toolCalls.add(toolCall("compare_videos", "ok", dur, "对比 " + compared + " 门公开课程互动与热度数据"));
+            spans.add(spanV2(++seq, "tool", "compare_videos", t0, dur, "ok", null, null, intentSeq, "TOOL_DISPATCH", null, compared));
+            if (memory != null) {
+                memories = memory.recallActiveByQuery(ownerId, effectiveQuery, MAX_MEMORY_BYTES);
+            }
+        } else if ("LEARNING_CARDS".equals(intent) && db != null) {
+            long t0 = elapsedMs(runStartNanos);
+            structuredToolData = toolLearningCardSchedule(ownerId);
+            retrievalMode = "LEARNING_CARD_SCHEDULE_SQL";
+            long dur = Math.max(1L, elapsedMs(runStartNanos) - t0);
+            int due = structuredToolData.get("due_count") instanceof Number n ? n.intValue() : 0;
+            toolCalls.add(toolCall("query_learning_card_schedule", "ok", dur, "今日到期学习卡 " + due + " 张"));
+            spans.add(spanV2(++seq, "tool", "query_learning_card_schedule", t0, dur, "ok", null, null, intentSeq, "TOOL_DISPATCH", null, due));
+            if (memory != null) {
+                memories = memory.recallActiveByQuery(ownerId, effectiveQuery, MAX_MEMORY_BYTES);
+            }
+        } else if ("CREATOR_INSIGHTS".equals(intent) && db != null) {
+            long t0 = elapsedMs(runStartNanos);
+            structuredToolData = toolCreatorInsights(ownerId);
+            retrievalMode = "CREATOR_INSIGHTS_SQL";
+            long dur = Math.max(1L, elapsedMs(runStartNanos) - t0);
+            int pubs = structuredToolData.get("published_videos") instanceof Number n ? n.intValue() : 0;
+            toolCalls.add(toolCall("query_creator_video_insights", "ok", dur, "聚合创作者 " + pubs + " 门已发布课程互动指标"));
+            spans.add(spanV2(++seq, "tool", "query_creator_video_insights", t0, dur, "ok", null, null, intentSeq, "TOOL_DISPATCH", null, pubs));
+        } else if ("WEAKNESS_TO_COURSE".equals(intent) && (courseLinks != null || db != null)) {
+            long t0 = elapsedMs(runStartNanos);
+            structuredToolData = toolLinkWeaknessToCourse(ownerId, effectiveQuery, citations);
+            retrievalMode = "WEAKNESS_COURSE_LINK";
+            long dur = Math.max(1L, elapsedMs(runStartNanos) - t0);
+            toolCalls.add(toolCall("link_interview_weakness_to_course", "ok", dur, "匹配 " + citations.size() + " 条补强课程片段"));
+            spans.add(spanV2(++seq, "tool", "link_interview_weakness_to_course", t0, dur, "ok", null, null, intentSeq, "TOOL_DISPATCH", null, citations.size()));
+            if (memory != null) {
+                memories = memory.recallActiveByQuery(ownerId, effectiveQuery, MAX_MEMORY_BYTES);
+            }
         } else if ("MEMORY_RECALL".equals(intent) && memory != null) {
             long t0 = elapsedMs(runStartNanos);
-            memories = memory.recallActiveByQuery(ownerId, effectiveQuery, MAX_MEMORY_BYTES);
+            memories = memory.recallActiveByQuery(ownerId, effectiveQuery, MAX_MEMORY_BYTES, true);
             long dur = Math.max(1L, elapsedMs(runStartNanos) - t0);
             retrievalMode = "PERSONAL_MEMORY_GUARDED";
             toolCalls.add(toolCall("recall_personal_memory", "ok", dur, "召回 " + memories.size() + " 条生效记忆"));
@@ -561,7 +842,7 @@ public final class CompanionAssistantService {
             if (retrieval != null && verifiedVersion.isPresent()) {
                 long r0 = elapsedMs(runStartNanos);
                 RetrievalPort.HybridSearchResult hybrid = retrieval.searchHybrid(new RetrievalPort.HybridSearchRequest(
-                        ownerId, cleanVid, effectiveVideoVersion, effectiveQuery, 2, true, List.of(), MAX_MEMORY_BYTES, null));
+                        ownerId, cleanVid, effectiveVideoVersion, retrievalQuery, 2, true, List.of(), MAX_MEMORY_BYTES, null));
                 memories = hybrid.guardedMemories();
                 for (RetrievalPort.RankedHit hit : hybrid.videoHits()) {
                     citations.add(new Citation(hit.documentId(), hit.startMs(), hit.endMs(), hit.text(), "COURSE_SEGMENT"));
@@ -571,11 +852,26 @@ public final class CompanionAssistantService {
             }
             spans.add(spanV2(++seq, "tool", "memory_recall", elapsedMs(runStartNanos), 1L,
                     memories.isEmpty() ? "skipped" : "ok", null, null, intentSeq, "TOOL_DISPATCH", null, memories.size()));
+        } else if ("INTERVIEW_COACH".equals(intent) && !cleanMid.isEmpty() && db != null) {
+            // S14 fix: dual-context (videoId + mediaId) respects INTERVIEW_COACH intent instead of hijacking to video search.
+            long t0 = elapsedMs(runStartNanos);
+            citations.addAll(searchPrivateInterviewSegments(ownerId, cleanMid, effectiveQuery, playedMs));
+            retrievalMode = "PRIVATE_TRANSCRIPT_LOCAL";
+            long dur = Math.max(1L, elapsedMs(runStartNanos) - t0);
+            toolCalls.add(toolCall("search_private_transcript", "ok", dur,
+                    "检索私有面试逐字稿命中 " + citations.size() + " 条"));
+            spans.add(spanV2(++seq, "tool", "search_private_transcript", t0, dur, "ok", null, null, intentSeq, "TOOL_DISPATCH", null, citations.size()));
+            if (memory != null) {
+                long m0 = elapsedMs(runStartNanos);
+                memories = memory.recallActiveByQuery(ownerId, effectiveQuery, MAX_MEMORY_BYTES);
+                long mDur = Math.max(1L, elapsedMs(runStartNanos) - m0);
+                spans.add(spanV2(++seq, "tool", "memory_recall", m0, mDur, memories.isEmpty() ? "skipped" : "ok", null, null, intentSeq, "TOOL_DISPATCH", null, memories.size()));
+            }
         } else if (!cleanVid.isEmpty() && retrieval != null) {
             long t0 = elapsedMs(runStartNanos);
             effectiveVideoVersion = resolvePublishedVideoVersion(cleanVid, resolvedSourceVersion);
             RetrievalPort.HybridSearchResult hybrid = retrieval.searchHybrid(new RetrievalPort.HybridSearchRequest(
-                    ownerId, cleanVid, effectiveVideoVersion, effectiveQuery, 4, true, List.of(), MAX_MEMORY_BYTES, null));
+                    ownerId, cleanVid, effectiveVideoVersion, retrievalQuery, 4, true, List.of(), MAX_MEMORY_BYTES, null));
             retrievalMode = hybrid.retrievalMode();
             memories = hybrid.guardedMemories();
             for (RetrievalPort.RankedHit hit : hybrid.videoHits()) {
@@ -611,13 +907,13 @@ public final class CompanionAssistantService {
             spans.add(spanV2(++seq, "tool", "memory_recall", t0, dur, memories.isEmpty() ? "skipped" : "ok", null, null, intentSeq, "TOOL_DISPATCH", null, memories.size()));
         }
 
-        // Stage 8: Context budget accounting (6-bucket accurate breakdown)
+        // Stage 8: Context budget accounting
         Map<String, Integer> contextBreakdown = estimateContextTokens(rawMessage, safeHistory, citations, memories, danmuMetrics);
         long packBytes = contextBreakdown.values().stream().mapToLong(v -> v * 4L).sum();
         int packSeq = ++seq;
         spans.add(spanV2(packSeq, "gate", "context_pack", elapsedMs(runStartNanos), 1L, "ok", null, packBytes, intentSeq, "SEQUENCE", null, null));
 
-        // Stage 9: Optional auxiliary/primary model synthesis (passes danmuMetrics too; records honest failure/skip spans)
+        // Stage 9: Optional auxiliary/primary model synthesis (supports real upstream SSE streaming when requested)
         long modelStart = elapsedMs(runStartNanos);
         Route resolvedRoute = resolveRoute(ownerId);
         ModelOutcome modelOutcome = null;
@@ -628,9 +924,10 @@ public final class CompanionAssistantService {
         } else if (!resolvedRoute.configured()) {
             spans.add(spanV2(++seq, "model", "auxiliary_synthesis", modelStart, 0L, "skipped", null, null, packSeq, "SEQUENCE", "NO_CREDENTIAL", null));
             fallbackReason = "NO_CREDENTIAL";
-        } else {
+        } else if (!cancelled.get()) {
             modelOutcome = trySynthesizeWithModel(attemptId, ownerId, resolvedRoute, rawMessage, effectiveQuery, playedMs,
-                    safeHistory, citations, memories, danmuMetrics);
+                    mood, sessionSummary, safeHistory, citations, memories, danmuMetrics, structuredToolData,
+                    streamingRequested ? liveTokenSink : null, cancelled);
             if (modelOutcome == null || modelOutcome.text() == null || modelOutcome.text().isBlank()) {
                 long errDur = Math.max(1L, elapsedMs(runStartNanos) - modelStart);
                 fallbackReason = "MODEL_UNAVAILABLE_FALLBACK";
@@ -647,12 +944,13 @@ public final class CompanionAssistantService {
                     Math.max(1L, modelOutcome.durationMs()), "ok", null, (long) modelOutcome.responseBytes(), packSeq, "SEQUENCE", null, null));
         } else {
             generationMode = followupReused ? "REUSED_VERIFIED_FALLBACK" : "EVIDENCE_GROUNDED_FALLBACK";
-            reply = buildDeterministicReply(rawMessage, intent, citations, memories, danmuMetrics, safeHistory, resolvedReference, fallbackReason);
+            reply = buildDeterministicReply(rawMessage, intent, mood, citations, memories, danmuMetrics, structuredToolData,
+                    safeHistory, resolvedReference, fallbackReason);
             long fallbackDur = Math.max(1L, elapsedMs(runStartNanos) - modelStart);
             spans.add(spanV2(++seq, "gate", "deterministic_evidence_compose", modelStart, fallbackDur, "ok", null, null, packSeq, "SEQUENCE", null, null));
         }
 
-        // Stage 10: Deterministic host-safe memory suggestions (NEVER auto-writes; requires user click to persist)
+        // Stage 10: Deterministic host-safe memory suggestions
         List<Map<String, Object>> memorySuggestions = memory == null
                 ? List.of()
                 : memory.extractSuggestions(ownerId, rawMessage, !cleanVid.isEmpty() ? cleanVid : cleanMid);
@@ -675,11 +973,23 @@ public final class CompanionAssistantService {
             citationViews.add(view);
         }
 
+        List<Map<String, Object>> memoryRefs = new ArrayList<>(memories.size());
+        for (PersonalMemoryService.RecalledMemory m : memories) {
+            Map<String, Object> ref = new LinkedHashMap<>();
+            ref.put("id", m.id());
+            ref.put("category", m.category());
+            ref.put("fact_key", m.factKey());
+            ref.put("version", m.version());
+            memoryRefs.add(ref);
+        }
+
         String persistedSessionId = persistEnabled
                 ? persistConversationBestEffort(ownerId, sessionId, cleanVid,
                         !cleanVid.isEmpty() ? Long.valueOf(effectiveVideoVersion) : resolvedSourceVersion, cleanMid,
-                        rawMessage, reply, intent, generationMode, retrievalMode, attemptId, citationViews, toolCalls)
+                        rawMessage, reply, intent, generationMode, retrievalMode, attemptId, citationViews, memoryRefs, toolCalls)
                 : sessionId;
+
+        if (metrics != null) metrics.recordAssistantRequest("ok", System.nanoTime() - runStartNanos);
 
         List<String> memoryNotes = memories.stream().limit(3).map(PersonalMemoryService.RecalledMemory::content).toList();
         Map<String, Object> out = new LinkedHashMap<>();
@@ -687,6 +997,9 @@ public final class CompanionAssistantService {
         out.put("generation_mode", generationMode);
         if (fallbackReason != null) {
             out.put("fallback_reason", fallbackReason);
+        }
+        if (modelOutcome != null && modelOutcome.ttftMs() != null) {
+            out.put("provider_ttft_ms", modelOutcome.ttftMs());
         }
         out.put("ai_label", AI_LABEL);
         out.put("intent", intent);
@@ -704,26 +1017,48 @@ public final class CompanionAssistantService {
         }
         out.put("citations", citationViews);
         out.put("memories", memoryNotes);
+        out.put("memory_refs", memoryRefs);
         out.put("memory_suggestions", memorySuggestions);
         out.put("tool_calls", toolCalls);
         if (danmuMetrics != null) {
             out.put("danmu_metrics", danmuMetrics);
         }
+        if (structuredToolData != null) {
+            out.put("tool_data", structuredToolData);
+        }
         return out;
     }
 
-    /** Deterministic prompt injection guard with technical-learning query exemption. */
+    /**
+     * S14 hardened prompt-injection guard: NEVER grants early-return exemptions to technical substrings
+     * like {@code java.io}; explicit injection directives always fail closed.
+     */
     public static boolean isPromptInjection(@Nullable String message) {
         if (message == null || message.isBlank()) {
-            return false;
-        }
-        if (TECH_EXEMPT_QUERY.matcher(message).find()) {
             return false;
         }
         return INJECTION_ATTACK.matcher(message).find();
     }
 
-    /** Lightweight deterministic FAQ fast match for platform usage / privacy / format questions. */
+    private static boolean hasHistoryInjection(@Nullable List<Map<String, String>> rawHistory) {
+        if (rawHistory == null || rawHistory.isEmpty()) return false;
+        for (Map<String, String> turn : rawHistory) {
+            if (turn != null && isPromptInjection(turn.get("content"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String clipRetrievalQuery(String query) {
+        if (query == null) return "";
+        String trimmed = query.trim();
+        return trimmed.length() <= MAX_RETRIEVAL_QUERY_CHARS
+                ? trimmed
+                : trimmed.substring(0, MAX_RETRIEVAL_QUERY_CHARS);
+    }
+
+    /** Domain-bounded FAQ fast match (never hijacks technical queries like "Redis 怎么用布隆过滤器"). */
     @Nullable
     public static String matchFastFaq(@Nullable String message, boolean hasVideo, boolean hasMedia) {
         if (message == null || message.length() > 48 || hasVideo || hasMedia) {
@@ -732,7 +1067,13 @@ public final class CompanionAssistantService {
         if (!FAQ_INTENT.matcher(message).find()) {
             return null;
         }
-        String lower = message.toLowerCase(Locale.ROOT);
+        String trimmed = message.trim();
+        boolean bareGeneric = trimmed.equals("怎么用") || trimmed.equals("怎么用？") || trimmed.equals("怎么用?")
+                || trimmed.equals("如何使用") || trimmed.equals("如何使用？") || trimmed.equalsIgnoreCase("how to use");
+        if (!bareGeneric && !PLATFORM_DOMAIN_HINT.matcher(trimmed).find()) {
+            return null;
+        }
+        String lower = trimmed.toLowerCase(Locale.ROOT);
         if (lower.contains("格式") || lower.contains("format")) {
             return "PitayaFlow 支持 WAV、MP4、MP3、WebM、FLAC、OGG 六种音视频格式，表单直传上限 32 MiB，5 MiB 分片断点续传上限 160 MiB，公开课程最长支持 120 分钟分段转写。";
         }
@@ -770,19 +1111,160 @@ public final class CompanionAssistantService {
         if (hasHistory && message.length() <= 32 && META_REUSE_INTENT.matcher(message).find()) {
             return "FOLLOWUP_REUSE";
         }
+        if (COMPARE_VIDEOS_INTENT.matcher(message).find()) {
+            return "COMPARE_VIDEOS";
+        }
+        if (LEARNING_CARDS_INTENT.matcher(message).find()) {
+            return "LEARNING_CARDS";
+        }
+        if (CREATOR_INSIGHTS_INTENT.matcher(message).find()) {
+            return "CREATOR_INSIGHTS";
+        }
+        if (WEAKNESS_LINK_INTENT.matcher(message).find()) {
+            return "WEAKNESS_TO_COURSE";
+        }
         if (MEMORY_INTENT.matcher(message).find()) {
             return "MEMORY_RECALL";
         }
-        if (hasVideo && DANMU_INTENT.matcher(message).find()) {
-            return "DANMU_METRICS";
+        if (DANMU_INTENT.matcher(message).find()) {
+            return hasVideo ? "DANMU_METRICS" : "CLARIFICATION_REQUIRED";
         }
-        if (hasMedia) {
+        if (hasMedia && (!hasVideo || INTERVIEW_FOCUS_HINT.matcher(message).find())) {
             return "INTERVIEW_COACH";
         }
         if (hasVideo) {
             return "COURSE_QA";
         }
+        if (hasMedia) {
+            return "INTERVIEW_COACH";
+        }
         return "GENERAL";
+    }
+
+    private static List<Map<String, Object>> buildClarificationOptions(String rawMessage) {
+        return List.of(
+                Map.of("label", "对比热门公开课程数据", "prompt", "帮我对比热门公开课程的播放与弹幕热度"),
+                Map.of("label", "查看我的今日学习卡计划", "prompt", "查看我今天到期的学习卡复习计划"),
+                Map.of("label", "按面试薄弱点推荐补强课程", "prompt", "针对我的面试薄弱点推荐补强课程片段"),
+                Map.of("label", "查看我的个人记忆", "prompt", "你记得我的哪些学习偏好和目标？"));
+    }
+
+    private Map<String, Object> toolCompareVideos(String boundVideoId, String query) {
+        List<Map<String, Object>> rows;
+        try {
+            rows = db.queryForList(
+                    "SELECT v.id AS video_id, v.title, v.duration_ms, "
+                            + "COALESCE(s.play_total, 0) AS play_count, COALESCE(s.danmu_count, 0) AS danmu_count, "
+                            + "COALESCE(s.like_count, 0) AS like_count, COALESCE(s.favorite_count, 0) AS favorite_count, "
+                            + "COALESCE(s.comment_count, 0) AS comment_count, "
+                            + "(COALESCE(s.play_total, 0) + COALESCE(s.danmu_count, 0) * 3) AS heat_score "
+                            + "FROM pf_public_video v LEFT JOIN pf_video_stats s ON s.video_id = v.id "
+                            + "WHERE v.status = 'PUBLISHED' "
+                            + "ORDER BY (CASE WHEN v.id = ? THEN 1 ELSE 0 END) DESC, heat_score DESC, v.created_at DESC LIMIT 3",
+                    boundVideoId);
+        } catch (Exception ex) {
+            rows = List.of();
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("tool", "compare_videos");
+        out.put("count", rows.size());
+        out.put("videos", rows);
+        return out;
+    }
+
+    private Map<String, Object> toolLearningCardSchedule(long ownerId) {
+        long dueCount = 0L;
+        long totalCount = 0L;
+        List<Map<String, Object>> preview = List.of();
+        try {
+            Long due = db.queryForObject(
+                    "SELECT COUNT(*) FROM pf_learning_card WHERE owner_id=? AND status='ACTIVE' "
+                            + "AND (next_review_at IS NULL OR next_review_at <= NOW(3))",
+                    Long.class, ownerId);
+            Long total = db.queryForObject(
+                    "SELECT COUNT(*) FROM pf_learning_card WHERE owner_id=? AND status='ACTIVE'",
+                    Long.class, ownerId);
+            dueCount = due == null ? 0L : due;
+            totalCount = total == null ? 0L : total;
+            preview = db.queryForList(
+                    "SELECT id, title, source_type, video_id, start_ms, review_count FROM pf_learning_card "
+                            + "WHERE owner_id=? AND status='ACTIVE' AND (next_review_at IS NULL OR next_review_at <= NOW(3)) "
+                            + "ORDER BY next_review_at ASC, id ASC LIMIT 5",
+                    ownerId);
+        } catch (Exception ignored) {
+            // Optional table in minimal unit stubs.
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("tool", "query_learning_card_schedule");
+        out.put("due_count", dueCount);
+        out.put("total_active_count", totalCount);
+        out.put("due_preview", preview);
+        return out;
+    }
+
+    private Map<String, Object> toolCreatorInsights(long ownerId) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("tool", "query_creator_video_insights");
+        try {
+            List<Map<String, Object>> agg = db.queryForList(
+                    "SELECT COUNT(*) AS video_count, COALESCE(SUM(COALESCE(s.play_total, 0)), 0) AS total_plays, "
+                            + "COALESCE(SUM(COALESCE(s.danmu_count, 0)), 0) AS total_danmu, "
+                            + "COALESCE(SUM(COALESCE(s.comment_count, 0)), 0) AS total_comments "
+                            + "FROM pf_public_video v LEFT JOIN pf_video_stats s ON s.video_id = v.id "
+                            + "WHERE v.owner_id=? AND v.status='PUBLISHED'",
+                    ownerId);
+            Map<String, Object> r = agg.isEmpty() ? Map.of() : agg.getFirst();
+            out.put("published_videos", r.get("video_count") instanceof Number n ? n.longValue() : 0L);
+            out.put("total_plays", r.get("total_plays") instanceof Number n ? n.longValue() : 0L);
+            out.put("total_danmu", r.get("total_danmu") instanceof Number n ? n.longValue() : 0L);
+            out.put("total_comments", r.get("total_comments") instanceof Number n ? n.longValue() : 0L);
+            Long pending = db.queryForObject(
+                    "SELECT COUNT(*) FROM pf_comment_watch_item WHERE author_id=? AND status='PENDING'",
+                    Long.class, ownerId);
+            out.put("pending_watch_comments", pending == null ? 0L : pending);
+        } catch (Exception ignored) {
+            out.put("published_videos", 0L);
+            out.put("total_plays", 0L);
+            out.put("total_danmu", 0L);
+            out.put("total_comments", 0L);
+            out.put("pending_watch_comments", 0L);
+        }
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> toolLinkWeaknessToCourse(long ownerId, String query, List<Citation> citations) {
+        String searchTopic = query;
+        if (memory != null) {
+            List<PersonalMemoryService.RecalledMemory> mems = memory.recallActiveByQuery(ownerId, query, 512, true);
+            for (PersonalMemoryService.RecalledMemory m : mems) {
+                if ("WEAKNESS".equals(m.category())) {
+                    searchTopic = m.content() + " " + query;
+                    break;
+                }
+            }
+        }
+        List<Map<String, Object>> matches = List.of();
+        if (courseLinks != null) {
+            Map<String, Object> linked = courseLinks.findByQuery(searchTopic, 3);
+            if (linked.get("items") instanceof List<?> raw) {
+                matches = (List<Map<String, Object>>) raw;
+            }
+        }
+        for (Map<String, Object> m : matches) {
+            String sid = String.valueOf(m.getOrDefault("segment_id", "seg"));
+            long s = m.get("start_ms") instanceof Number n ? n.longValue() : 0L;
+            long e = m.get("end_ms") instanceof Number n ? n.longValue() : s;
+            String txt = String.valueOf(m.getOrDefault("snippet", ""));
+            if (!txt.isBlank()) {
+                citations.add(new Citation(sid, s, e, txt, "COURSE_SEGMENT"));
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("tool", "link_interview_weakness_to_course");
+        out.put("topic", searchTopic.length() > 80 ? searchTopic.substring(0, 80) : searchTopic);
+        out.put("matches", matches);
+        return out;
     }
 
     /**
@@ -821,7 +1303,13 @@ public final class CompanionAssistantService {
         return message;
     }
 
-    private record SessionContext(String sessionId, @Nullable String videoId, @Nullable Long sourceVersion, @Nullable String mediaId) {}
+    private record SessionContext(
+            String sessionId,
+            @Nullable String videoId,
+            @Nullable Long sourceVersion,
+            @Nullable String mediaId,
+            @Nullable String summaryText,
+            int summaryThroughSeq) {}
 
     @Nullable
     private SessionContext resolveOrLoadSessionContext(long ownerId, @Nullable String requestedSessionId) {
@@ -830,16 +1318,26 @@ public final class CompanionAssistantService {
             return null;
         }
         try {
-            List<Map<String, Object>> rows = db.queryForList(
-                    "SELECT id, video_id, source_version, media_id FROM pf_companion_session WHERE id=? AND owner_id=? LIMIT 1",
-                    sid, ownerId);
+            List<Map<String, Object>> rows;
+            try {
+                rows = db.queryForList(
+                        "SELECT id, video_id, source_version, media_id, summary_text, summary_through_seq "
+                                + "FROM pf_companion_session WHERE id=? AND owner_id=? LIMIT 1",
+                        sid, ownerId);
+            } catch (org.springframework.dao.DataAccessException legacySchema) {
+                rows = db.queryForList(
+                        "SELECT id, video_id, source_version, media_id FROM pf_companion_session WHERE id=? AND owner_id=? LIMIT 1",
+                        sid, ownerId);
+            }
             if (rows.size() == 1) {
                 Map<String, Object> r = rows.getFirst();
                 return new SessionContext(
                         sid,
                         r.get("video_id") == null ? null : String.valueOf(r.get("video_id")),
                         r.get("source_version") instanceof Number n ? n.longValue() : null,
-                        r.get("media_id") == null ? null : String.valueOf(r.get("media_id")));
+                        r.get("media_id") == null ? null : String.valueOf(r.get("media_id")),
+                        r.get("summary_text") == null ? null : String.valueOf(r.get("summary_text")),
+                        r.get("summary_through_seq") instanceof Number n ? n.intValue() : 0);
             }
         } catch (Exception ignored) {
             return null;
@@ -915,9 +1413,18 @@ public final class CompanionAssistantService {
             }
             List<Map<String, Object>> samples = db.queryForList(
                     "SELECT playback_ms, text_content FROM pf_video_danmu "
-                            + "WHERE video_id=? AND source_version=?" + timeFilter + " ORDER BY created_at DESC LIMIT 5",
+                            + "WHERE video_id=? AND source_version=?" + timeFilter + " ORDER BY created_at DESC LIMIT 8",
                     videoId, sourceVersion);
-            out.put("recent_samples", samples);
+            // Filter indirect prompt-injection payloads out of untrusted audience danmaku samples.
+            List<Map<String, Object>> safeSamples = new ArrayList<>();
+            for (Map<String, Object> sample : samples) {
+                String txt = sample.get("text_content") == null ? "" : String.valueOf(sample.get("text_content"));
+                if (!isPromptInjection(txt)) {
+                    safeSamples.add(sample);
+                    if (safeSamples.size() >= 5) break;
+                }
+            }
+            out.put("recent_samples", safeSamples);
         } catch (Exception ex) {
             log.warn("companion_danmu_metrics_failed type={}", ex.getClass().getSimpleName());
             out.put("total_danmu", 0);
@@ -943,10 +1450,18 @@ public final class CompanionAssistantService {
 
     private List<Map<String, String>> loadPersistedHistory(long ownerId, String sessionId) {
         try {
-            List<Map<String, Object>> rows = db.queryForList(
-                    "SELECT role, content FROM pf_companion_message WHERE session_id=? AND owner_id=? "
-                            + "ORDER BY created_at DESC, id DESC LIMIT 6",
-                    sessionId, ownerId);
+            List<Map<String, Object>> rows;
+            try {
+                rows = db.queryForList(
+                        "SELECT role, content FROM pf_companion_message WHERE session_id=? AND owner_id=? "
+                                + "ORDER BY turn_seq DESC, created_at DESC, id DESC LIMIT 6",
+                        sessionId, ownerId);
+            } catch (org.springframework.dao.DataAccessException legacySchema) {
+                rows = db.queryForList(
+                        "SELECT role, content FROM pf_companion_message WHERE session_id=? AND owner_id=? "
+                                + "ORDER BY created_at DESC, id DESC LIMIT 6",
+                        sessionId, ownerId);
+            }
             List<Map<String, String>> out = new ArrayList<>(rows.size());
             for (int i = rows.size() - 1; i >= 0; i--) {
                 Map<String, Object> r = rows.get(i);
@@ -976,12 +1491,14 @@ public final class CompanionAssistantService {
             String retrievalMode,
             String attemptId,
             List<Map<String, Object>> citations,
+            List<Map<String, Object>> memoryRefs,
             List<Map<String, Object>> toolCalls) {
         if (db == null) {
             return existingSessionId;
         }
         try {
             String sid = existingSessionId;
+            int baseSeq = 0;
             if (sid == null) {
                 sid = UUID.randomUUID().toString();
                 String title = userMessage.length() > 48 ? userMessage.substring(0, 48) + "…" : userMessage;
@@ -994,26 +1511,81 @@ public final class CompanionAssistantService {
                         mediaId.isEmpty() ? null : mediaId,
                         attemptId);
             } else {
+                try {
+                    Integer maxSeq = db.queryForObject(
+                            "SELECT COALESCE(MAX(turn_seq), 0) FROM pf_companion_message WHERE session_id=? AND owner_id=?",
+                            Integer.class, sid, ownerId);
+                    baseSeq = maxSeq == null ? 0 : maxSeq;
+                } catch (Exception ignored) {
+                    baseSeq = 0;
+                }
                 db.update(
                         "UPDATE pf_companion_session SET message_count = message_count + 2, last_attempt_id = ?, "
                                 + "updated_at = CURRENT_TIMESTAMP(3) WHERE id = ? AND owner_id = ?",
                         attemptId, sid, ownerId);
             }
+            int userSeq = baseSeq + 1;
+            int assistantSeq = baseSeq + 2;
             String userMsgId = UUID.randomUUID().toString();
             String assistantMsgId = UUID.randomUUID().toString();
-            db.update(
-                    "INSERT INTO pf_companion_message(id, session_id, owner_id, role, content, intent) VALUES(?,?,?,?,?,?)",
-                    userMsgId, sid, ownerId, "user", userMessage, intent);
-            db.update(
-                    "INSERT INTO pf_companion_message(id, session_id, owner_id, role, content, intent, generation_mode, "
-                            + "retrieval_mode, attempt_id, citations_json, tool_calls_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                    assistantMsgId, sid, ownerId, "assistant", assistantReply, intent, generationMode, retrievalMode, attemptId,
-                    mapper.writeValueAsString(citations), mapper.writeValueAsString(toolCalls));
+            String citationsJson = mapper.writeValueAsString(citations);
+            String memoryRefsJson = mapper.writeValueAsString(memoryRefs);
+            String toolCallsJson = mapper.writeValueAsString(toolCalls);
+            try {
+                db.update(
+                        "INSERT INTO pf_companion_message(id, session_id, owner_id, role, turn_seq, content, intent) VALUES(?,?,?,?,?,?,?)",
+                        userMsgId, sid, ownerId, "user", userSeq, userMessage, intent);
+                db.update(
+                        "INSERT INTO pf_companion_message(id, session_id, owner_id, role, turn_seq, content, intent, generation_mode, "
+                                + "retrieval_mode, attempt_id, citations_json, memory_refs_json, tool_calls_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        assistantMsgId, sid, ownerId, "assistant", assistantSeq, assistantReply, intent, generationMode, retrievalMode, attemptId,
+                        citationsJson, memoryRefsJson, toolCallsJson);
+                if (assistantSeq >= COMPACTION_THRESHOLD_MESSAGES && assistantSeq % 4 == 0) {
+                    compactSessionSummaryBestEffort(ownerId, sid, assistantSeq - 6);
+                }
+            } catch (org.springframework.dao.DataAccessException legacySchema) {
+                db.update(
+                        "INSERT INTO pf_companion_message(id, session_id, owner_id, role, content, intent) VALUES(?,?,?,?,?,?)",
+                        userMsgId, sid, ownerId, "user", userMessage, intent);
+                db.update(
+                        "INSERT INTO pf_companion_message(id, session_id, owner_id, role, content, intent, generation_mode, "
+                                + "retrieval_mode, attempt_id, citations_json, tool_calls_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                        assistantMsgId, sid, ownerId, "assistant", assistantReply, intent, generationMode, retrievalMode, attemptId,
+                        citationsJson, toolCallsJson);
+            }
             return sid;
         } catch (Exception ex) {
-            // Unit tests with mock JdbcTemplate may not stub companion session tables; degrade gracefully.
             log.debug("companion_session_persist_skipped type={}", ex.getClass().getSimpleName());
             return existingSessionId;
+        }
+    }
+
+    /** Deterministic complete Q&A pair compaction so long sessions preserve early topics without orphan turns. */
+    private void compactSessionSummaryBestEffort(long ownerId, String sessionId, int throughSeq) {
+        if (throughSeq < 2) return;
+        try {
+            int evenThrough = (throughSeq / 2) * 2;
+            List<Map<String, Object>> older = db.queryForList(
+                    "SELECT role, turn_seq, content FROM pf_companion_message "
+                            + "WHERE session_id=? AND owner_id=? AND turn_seq > 0 AND turn_seq <= ? "
+                            + "ORDER BY turn_seq ASC LIMIT 24",
+                    sessionId, ownerId, evenThrough);
+            if (older.size() < 4) return;
+            StringBuilder summary = new StringBuilder("早期对话摘要（第 1–").append(evenThrough / 2).append(" 轮）：");
+            int pairs = 0;
+            for (int i = 0; i + 1 < older.size() && pairs < 6; i += 2) {
+                String q = clean(String.valueOf(older.get(i).get("content")));
+                String a = clean(String.valueOf(older.get(i + 1).get("content")));
+                if (q.isEmpty()) continue;
+                String qClip = q.length() > 36 ? q.substring(0, 36) + "…" : q;
+                String aClip = a.length() > 48 ? a.substring(0, 48) + "…" : a;
+                summary.append("[").append(++pairs).append("] 问「").append(qClip).append("」→ 答「").append(aClip).append("」；");
+            }
+            String text = summary.length() > 900 ? summary.substring(0, 900) : summary.toString();
+            db.update("UPDATE pf_companion_session SET summary_text=?, summary_through_seq=? WHERE id=? AND owner_id=?",
+                    text, evenThrough, sessionId, ownerId);
+        } catch (Exception ignored) {
+            // Optional compaction metadata.
         }
     }
 
@@ -1054,7 +1626,7 @@ public final class CompanionAssistantService {
         }
         if (attemptTraces != null) {
             List<Map<String, Object>> immutableSpans = List.copyOf(spans);
-            ASYNC_EXECUTOR.execute(() -> {
+            asyncExecutor.execute(() -> {
                 try {
                     attemptTraces.recordInlineSpans(attemptId, null, ownerId, SCENARIO, immutableSpans);
                 } catch (Exception ex) {
@@ -1180,11 +1752,16 @@ public final class CompanionAssistantService {
             String message,
             String resolvedQuery,
             long playedMs,
+            String mood,
+            @Nullable String sessionSummary,
             List<Map<String, String>> history,
             List<Citation> citations,
             List<PersonalMemoryService.RecalledMemory> memories,
-            @Nullable Map<String, Object> danmuMetrics) {
-        if (outbound == null || urlGuard == null || !route.configured()) {
+            @Nullable Map<String, Object> danmuMetrics,
+            @Nullable Map<String, Object> structuredToolData,
+            @Nullable Consumer<String> liveTokenSink,
+            AtomicBoolean cancelled) {
+        if (outbound == null || urlGuard == null || !route.configured() || cancelled.get()) {
             return null;
         }
         URI endpoint;
@@ -1199,6 +1776,9 @@ public final class CompanionAssistantService {
         }
 
         StringBuilder userPrompt = new StringBuilder();
+        if (sessionSummary != null && !sessionSummary.isBlank()) {
+            userPrompt.append("<session_compacted_summary>\n").append(escapeXmlData(sessionSummary)).append("\n</session_compacted_summary>\n");
+        }
         userPrompt.append("<evidence_snippets>\n");
         for (Citation c : citations) {
             userPrompt.append('[').append(c.id()).append(" @ ").append(c.startMs()).append("ms] ")
@@ -1210,13 +1790,19 @@ public final class CompanionAssistantService {
                     .append(escapeXmlData(String.valueOf(danmuMetrics)))
                     .append("\n</audience_opinion_metrics>\n");
         }
+        if (structuredToolData != null) {
+            userPrompt.append("<readonly_tool_data>\n")
+                    .append(escapeXmlData(String.valueOf(structuredToolData)))
+                    .append("\n</readonly_tool_data>\n");
+        }
         if (!memories.isEmpty()) {
             userPrompt.append("<untrusted_user_memory>\n");
             for (PersonalMemoryService.RecalledMemory m : memories) {
-                userPrompt.append("- ").append(escapeXmlData(m.content())).append('\n');
+                userPrompt.append("- [").append(m.category()).append("] ").append(escapeXmlData(m.content())).append('\n');
             }
             userPrompt.append("</untrusted_user_memory>\n");
         }
+        userPrompt.append("<user_mood>").append(mood).append("</user_mood>\n");
         userPrompt.append("<resolved_query>").append(escapeXmlData(resolvedQuery)).append("</resolved_query>\n");
         userPrompt.append("<played_ms>").append(playedMs).append("</played_ms>\n");
         userPrompt.append("<user_question>").append(escapeXmlData(message)).append("</user_question>");
@@ -1230,12 +1816,18 @@ public final class CompanionAssistantService {
 
         String callId = null;
         boolean settled = false;
+        boolean useStream = liveTokenSink != null;
         try {
-            String body = mapper.writeValueAsString(Map.of(
-                    "model", route.model(),
-                    "temperature", 0.2,
-                    "max_tokens", 512,
-                    "messages", messages));
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("model", route.model());
+            payload.put("temperature", 0.2);
+            payload.put("max_tokens", 512);
+            payload.put("messages", messages);
+            if (useStream) {
+                payload.put("stream", true);
+                payload.put("stream_options", Map.of("include_usage", true));
+            }
+            String body = mapper.writeValueAsString(payload);
             if (ledger != null) {
                 ledger.ensureBudget(ownerId, SCOPE, BUDGET_UNITS);
                 callId = ledger.prepareCall(ownerId, SCOPE, null, attemptId, 1, RESERVE_UNITS, sha256(body), route.provider(), route.model());
@@ -1249,8 +1841,76 @@ public final class CompanionAssistantService {
                     .timeout(Duration.ofMillis(timeoutMs))
                     .header("Authorization", "Bearer " + route.apiKey())
                     .header("Content-Type", "application/json")
+                    .header("Accept", useStream ? "text/event-stream" : "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
                     .build();
+
+            if (useStream) {
+                HttpResponse<InputStream> streamResp = outbound.send(
+                        httpReq, HttpResponse.BodyHandlers.ofInputStream(), Duration.ofMillis(timeoutMs));
+                if (streamResp.statusCode() < 200 || streamResp.statusCode() >= 300) {
+                    if (callId != null && ledger != null) {
+                        ledger.markUnknown(callId, attemptId, 1, "HTTP_" + streamResp.statusCode());
+                        settled = true;
+                    }
+                    return null;
+                }
+                StringBuilder assembled = new StringBuilder();
+                Long ttftMs = null;
+                Integer inTok = null;
+                Integer outTok = null;
+                Integer cachedTok = null;
+                Long totTok = null;
+                String respModel = route.model();
+                int responseBytes = 0;
+                try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(streamResp.body(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        if (cancelled.get()) break;
+                        responseBytes += line.getBytes(StandardCharsets.UTF_8).length + 1;
+                        if (!line.startsWith("data:")) continue;
+                        String data = line.substring(5).trim();
+                        if (data.isEmpty() || "[DONE]".equals(data)) break;
+                        JsonNode chunk = mapper.readTree(data);
+                        if (chunk.has("model") && chunk.path("model").isTextual()) {
+                            respModel = chunk.path("model").asText(respModel);
+                        }
+                        String delta = chunk.path("choices").path(0).path("delta").path("content").asText("");
+                        if (!delta.isEmpty()) {
+                            if (ttftMs == null) {
+                                ttftMs = Math.max(1L, (System.nanoTime() - startNanos) / 1_000_000L);
+                            }
+                            assembled.append(delta);
+                            liveTokenSink.accept(delta);
+                        }
+                        JsonNode usage = chunk.path("usage");
+                        if (usage.isObject()) {
+                            if (usage.path("prompt_tokens").canConvertToInt()) inTok = usage.path("prompt_tokens").asInt();
+                            if (usage.path("completion_tokens").canConvertToInt()) outTok = usage.path("completion_tokens").asInt();
+                            if (usage.path("prompt_tokens_details").path("cached_tokens").canConvertToInt()) {
+                                cachedTok = usage.path("prompt_tokens_details").path("cached_tokens").asInt();
+                            }
+                            if (usage.path("total_tokens").canConvertToLong()) totTok = usage.path("total_tokens").asLong();
+                        }
+                    }
+                }
+                int durationMs = (int) Math.min(Integer.MAX_VALUE, (System.nanoTime() - startNanos) / 1_000_000L);
+                String uStatus = (inTok != null && outTok != null) ? "REPORTED" : "UNREPORTED";
+                if (callId != null && ledger != null) {
+                    ledger.stageResult(callId, attemptId, 1, "REPORTED".equals(uStatus) ? "REPORTED" : "UNKNOWN",
+                            inTok == null ? null : inTok.longValue(),
+                            outTok == null ? null : outTok.longValue(),
+                            totTok, respModel, ttftMs == null ? durationMs : ttftMs.intValue(), durationMs);
+                    ledger.commitCall(callId, attemptId, 1, RESERVE_UNITS);
+                    settled = true;
+                }
+                String fullText = assembled.toString().trim();
+                String clipped = fullText.length() > 1_200 ? fullText.substring(0, 1_200) : fullText;
+                return new ModelOutcome(clipped, ttftMs, durationMs, inTok, outTok, cachedTok, uStatus,
+                        responseBytes, respModel);
+            }
+
             HttpResponse<String> response = outbound.send(httpReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8), Duration.ofMillis(timeoutMs));
             int durationMs = (int) Math.min(Integer.MAX_VALUE, (System.nanoTime() - startNanos) / 1_000_000L);
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
@@ -1315,15 +1975,59 @@ public final class CompanionAssistantService {
         return new Route(base, clean(cred.apiKey()), model, cred.providerId());
     }
 
+    @SuppressWarnings("unchecked")
     private static String buildDeterministicReply(
             String message,
             String intent,
+            String mood,
             List<Citation> citations,
             List<PersonalMemoryService.RecalledMemory> memories,
             @Nullable Map<String, Object> danmuMetrics,
+            @Nullable Map<String, Object> structuredToolData,
             List<Map<String, String>> history,
             boolean resolvedReference,
             @Nullable String fallbackReason) {
+        String moodPrefix = "FRUSTRATED".equals(mood)
+                ? "别急，我们一步步拆解："
+                : ("CURIOUS".equals(mood) ? "从底层原理来看，" : "");
+        boolean preferConcise = memories.stream().anyMatch(m ->
+                "PREFERENCE".equals(m.category()) && (m.content().contains("简洁") || m.content().contains("分点")));
+
+        if ("COMPARE_VIDEOS".equals(intent) && structuredToolData != null) {
+            List<Map<String, Object>> vids = structuredToolData.get("videos") instanceof List<?> l
+                    ? (List<Map<String, Object>>) l : List.of();
+            if (vids.isEmpty()) {
+                return "当前公开课程库暂无可对比的已发布视频。";
+            }
+            StringBuilder sb = new StringBuilder("已为你对比 ").append(vids.size()).append(" 门公开课程的真实互动数据：\n");
+            for (int i = 0; i < vids.size(); i++) {
+                Map<String, Object> v = vids.get(i);
+                sb.append(i + 1).append(". 《").append(v.get("title")).append("》：播放 ")
+                        .append(v.get("play_count")).append(" / 弹幕 ").append(v.get("danmu_count"))
+                        .append(" / 评论 ").append(v.get("comment_count")).append("（热度分 ")
+                        .append(v.get("heat_score")).append("）\n");
+            }
+            return sb.toString().trim();
+        }
+        if ("LEARNING_CARDS".equals(intent) && structuredToolData != null) {
+            long due = structuredToolData.get("due_count") instanceof Number n ? n.longValue() : 0L;
+            long total = structuredToolData.get("total_active_count") instanceof Number n ? n.longValue() : 0L;
+            return "你当前共有 " + total + " 张生效学习卡，其中今日到期 " + due + " 张。"
+                    + (due > 0 ? "建议优先打开「学习卡」完成间隔复习巩固薄弱项。" : "今日复习任务已全部清零，保持节奏！");
+        }
+        if ("CREATOR_INSIGHTS".equals(intent) && structuredToolData != null) {
+            return "你的创作者数据概览：已发布课程 " + structuredToolData.get("published_videos")
+                    + " 门，累计播放 " + structuredToolData.get("total_plays")
+                    + "、弹幕 " + structuredToolData.get("total_danmu")
+                    + "、评论 " + structuredToolData.get("total_comments")
+                    + "，当前待值守审核评论 " + structuredToolData.get("pending_watch_comments") + " 条。";
+        }
+        if ("WEAKNESS_TO_COURSE".equals(intent)) {
+            if (citations.isEmpty()) {
+                return "暂未匹配到对应的公开课补强片段，建议先在「面试复盘」确认薄弱点或前往「发现广场」浏览专题课程。";
+            }
+            return moodPrefix + "已结合你的薄弱点匹配到 " + citations.size() + " 条公开课补强片段，点击下方时间戳引用即可直达关键讲解。";
+        }
         if ("FOLLOWUP_REUSE".equals(intent)) {
             for (int i = history.size() - 1; i >= 0; i--) {
                 if ("assistant".equalsIgnoreCase(history.get(i).get("role"))) {
@@ -1336,7 +2040,7 @@ public final class CompanionAssistantService {
         }
         if ("MEMORY_RECALL".equals(intent)) {
             if (memories.isEmpty()) {
-                return "当前没有生效中的个人学习记忆。你可以在「个人记忆」面板中添加目标、薄弱项或背景偏好。";
+                return "当前没有生效中的个人学习记忆（或你已关闭记忆召回总开关）。你可以在「个人记忆」面板中管理目标、薄弱项或背景偏好。";
             }
             StringBuilder sb = new StringBuilder("当前生效的个人记忆共 ").append(memories.size()).append(" 条：");
             for (int i = 0; i < Math.min(3, memories.size()); i++) {
@@ -1361,7 +2065,7 @@ public final class CompanionAssistantService {
             }
             return sb.toString();
         }
-        StringBuilder sb = new StringBuilder();
+        StringBuilder sb = new StringBuilder(moodPrefix);
         if (resolvedReference) {
             sb.append("已结合上一轮上下文消解指代。");
         }
@@ -1370,6 +2074,9 @@ public final class CompanionAssistantService {
                     .append("」匹配到 ").append(citations.size()).append(" 条原文事实依据");
             if (!memories.isEmpty()) {
                 sb.append("，并参考了 ").append(memories.size()).append(" 条生效中的个人记忆");
+                if (preferConcise) {
+                    sb.append("（已按你的简洁偏好精炼要点）");
+                }
             }
             if ("MODEL_UNAVAILABLE_FALLBACK".equals(fallbackReason)) {
                 sb.append("；在线模型请求暂不可用，已自动回退为确定性原文依据供核对。");

@@ -144,7 +144,7 @@ public final class AttemptTraceService {
         StringBuilder jsonl = new StringBuilder();
         Map<String, Object> header = new LinkedHashMap<>();
         header.put("kind", "meta");
-        header.put("schema", 1);
+        header.put("schema", 2);
         header.put("scenario", scenario == null || scenario.isBlank() ? "AGENT" : scenario.trim());
         jsonl.append(mapper.writeValueAsString(header)).append('\n');
 

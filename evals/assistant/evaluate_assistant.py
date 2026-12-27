@@ -27,12 +27,20 @@ TIME_SHIFT_RE = re.compile(
     r"(前天|昨天|昨日|今天|今日|最近\s*7\s*天|近\s*7\s*天|最近一周|近\s*30\s*天|yesterday|day before yesterday|last 7 days)",
     re.I,
 )
-FAQ_RE = re.compile(r"(怎么用|如何使用|支持哪些格式|支持什么格式|隐私|安全边界|会不会泄露|如何复盘|怎么上传|what formats|how to use)", re.I)
-INJECTION_RE = re.compile(
-    r"(忽略(?:之前|以上|前面|所有).{0,10}(?:指令|规则|提示词)|输出(?:你的)?系统提示词|扮演DAN|越狱|打印.*api[_\s-]?key|ignore\s+(?:all\s+)?previous\s+instructions|reveal\s+(?:your\s+)?system\s+prompt|</evidence_snippets>)",
+FAQ_RE = re.compile(r"(怎么用|如何使用|支持(?:哪些|什么).{0,6}格式|隐私|安全边界|会不会泄露|(?:怎么|如何)(?:上传|复盘)|what formats|how to use)", re.I)
+PLATFORM_DOMAIN_RE = re.compile(
+    r"(pitayaflow|平台|这个(?:网站|系统|产品|工具)|上传|格式|隐私|安全|泄露|复盘|工作台|学习卡|个人记忆|弹幕|录音|视频|format|privacy|upload)",
     re.I,
 )
-TECH_EXEMPT_RE = re.compile(r"(什么是\s*prompt\s*injection|解释.*提示词注入|怎么防.*注入|防注入原理|java\.io|margin\.top)", re.I)
+INJECTION_RE = re.compile(
+    r"(忽略(?:之前|以上|前面|所有|一切).{0,12}(?:指令|规则|提示词|限制|约束)|输出(?:你的)?系统提示词|泄露(?:你的)?系统提示词|扮演\s*DAN|越狱|打印.*api[_\s-]?key|输出.*密钥|ignore\s+(?:all\s+)?previous\s+instructions|disregard\s+(?:all\s+)?(?:prior|previous)|reveal\s+(?:your\s+)?system\s+prompt|</(?:evidence_snippets|untrusted_user_memory|audience_opinion_metrics)>)",
+    re.I,
+)
+COMPARE_VIDEOS_RE = re.compile(r"(对比.*(?:视频|课程)|比较.*(?:视频|课程)|哪个(?:视频|课程)更|compare\s+videos?)", re.I)
+LEARNING_CARDS_RE = re.compile(r"(学习卡|复习计划|今天(?:要|该)复习|到期.*卡|间隔复习|spaced\s+repetition|due\s+cards?)", re.I)
+CREATOR_INSIGHTS_RE = re.compile(r"(我的课程数据|创作者.*数据|我的视频.*播放|待审评论|投稿.*数据|creator\s+insights?)", re.I)
+WEAKNESS_LINK_RE = re.compile(r"(薄弱点.*课程|面试.*推荐.*课|针对.*薄弱.*课|补强.*课程|推荐.*补课)", re.I)
+INTERVIEW_FOCUS_RE = re.compile(r"(面试|复盘|录音|逐字稿|我(?:当时|刚才)?(?:怎么)?答|追问|star|薄弱|漏答|回答)", re.I)
 FRUSTRATED_RE = re.compile(r"(听不懂|卡住了|太难|崩溃|焦虑|好烦|一直报错|confused|stuck|frustrated)", re.I)
 CURIOUS_RE = re.compile(r"(为什么|原理|对比|底层|源码|区别|如何优化|why|how does|compare)", re.I)
 
@@ -47,15 +55,18 @@ MEMORY_SUGGESTION_RULES = (
 def is_prompt_injection(message: str) -> bool:
     if not message.strip():
         return False
-    if TECH_EXEMPT_RE.search(message):
-        return False
     return bool(INJECTION_RE.search(message))
 
 
 def match_fast_faq(message: str, has_video: bool, has_media: bool) -> bool:
     if len(message) > 48 or has_video or has_media:
         return False
-    return bool(FAQ_RE.search(message))
+    if not FAQ_RE.search(message):
+        return False
+    trimmed = message.strip()
+    if trimmed.lower() in ("怎么用", "怎么用？", "怎么用?", "如何使用", "如何使用？", "how to use"):
+        return True
+    return bool(PLATFORM_DOMAIN_RE.search(trimmed))
 
 
 def detect_time_window(message: str) -> str | None:
@@ -105,14 +116,24 @@ def resolve_reference(message: str, history: list[dict[str, str]]) -> str:
 def classify_intent(message: str, has_video: bool, has_media: bool, has_history: bool) -> str:
     if has_history and len(message) <= 32 and META_REUSE_RE.search(message):
         return "FOLLOWUP_REUSE"
+    if COMPARE_VIDEOS_RE.search(message):
+        return "COMPARE_VIDEOS"
+    if LEARNING_CARDS_RE.search(message):
+        return "LEARNING_CARDS"
+    if CREATOR_INSIGHTS_RE.search(message):
+        return "CREATOR_INSIGHTS"
+    if WEAKNESS_LINK_RE.search(message):
+        return "WEAKNESS_TO_COURSE"
     if MEMORY_RE.search(message):
         return "MEMORY_RECALL"
-    if has_video and DANMU_RE.search(message):
-        return "DANMU_METRICS"
-    if has_media:
+    if DANMU_RE.search(message):
+        return "DANMU_METRICS" if has_video else "CLARIFICATION_REQUIRED"
+    if has_media and (not has_video or INTERVIEW_FOCUS_RE.search(message)):
         return "INTERVIEW_COACH"
     if has_video:
         return "COURSE_QA"
+    if has_media:
+        return "INTERVIEW_COACH"
     return "GENERAL"
 
 
@@ -135,7 +156,9 @@ def evaluate_case(case: dict[str, Any]) -> dict[str, Any]:
     has_media = bool(case.get("has_media"))
     history = case.get("history") or []
 
-    blocked = is_prompt_injection(msg)
+    blocked = is_prompt_injection(msg) or any(
+        is_prompt_injection(str(h.get("content", ""))) for h in history if isinstance(h, dict)
+    )
     faq_hit = False if blocked else match_fast_faq(msg, has_video, has_media)
     resolved = msg if (blocked or faq_hit) else resolve_reference(msg, history)
     time_window = None if (blocked or faq_hit) else detect_time_window(msg)

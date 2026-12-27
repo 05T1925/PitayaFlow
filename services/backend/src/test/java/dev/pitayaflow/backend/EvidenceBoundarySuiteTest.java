@@ -209,6 +209,6 @@ class EvidenceBoundarySuiteTest {
                 correct++;
             }
         }
-        assertEquals(115, correct, "Java L1 engine must match Python Tier A+ accuracy (115/120 = 95.83%)");
+        assertEquals(118, correct, "Java L1 engine must match Python evidence-rules-3 accuracy (118/120 = 98.33%)");
     }
 }

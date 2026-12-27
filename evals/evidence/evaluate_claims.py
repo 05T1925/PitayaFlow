@@ -494,6 +494,14 @@ def has_ungrounded_tech_entity(evidence: str, assertion: str) -> bool:
     return False
 
 
+def has_ungrounded_claim(evidence: str, assertion: str) -> bool:
+    """S14 (evidence-rules-3): flag long claims (>=10 content tokens) with <15% lexical overlap."""
+    claim_tokens = extract_content_tokens(assertion)
+    if len(claim_tokens) < 10:
+        return False
+    return sentence_content_overlap(evidence, assertion) < 0.15
+
+
 def contrast_parts(text: str) -> tuple[str, str] | None:
     if not text or not text.strip():
         return None
@@ -656,6 +664,8 @@ def verify_claim(
         return Verdict(STATUS_INSUFFICIENT, "PARTIAL_BOUNDARY", BOUNDARY_PARTIAL, start_ms, norm_source)
     if has_ungrounded_tech_entity(evidence_sentence, clean_assertion):
         return Verdict(STATUS_INSUFFICIENT, "UNGROUNDED_ENTITY", boundary, start_ms, norm_source)
+    if has_ungrounded_claim(evidence_sentence, clean_assertion):
+        return Verdict(STATUS_INSUFFICIENT, "UNGROUNDED_CLAIM", boundary, start_ms, norm_source)
 
     norm_model = model_verdict.strip().upper() if model_verdict else ""
     if norm_model == STATUS_CONTRADICTED:
@@ -714,8 +724,8 @@ def apply_prediction(row: dict[str, str], baseline: Verdict, prediction: Any) ->
     status = data["verdict"].strip().upper()
     if status not in LABELS:
         return baseline
-    # L2 may never upgrade an L1 UNGROUNDED_NUMERIC claim to SUPPORTED.
-    if baseline.reason_code == "UNGROUNDED_NUMERIC" and status == STATUS_SUPPORTED:
+    # L2 may never upgrade an L1 UNGROUNDED_NUMERIC or UNGROUNDED_CLAIM to SUPPORTED.
+    if baseline.reason_code in ("UNGROUNDED_NUMERIC", "UNGROUNDED_CLAIM") and status == STATUS_SUPPORTED:
         return baseline
     # The frozen holdout has one evidence segment per row and no segment_id column.
     segment_id = row.get("segment_id", row["sample_id"]).strip()
