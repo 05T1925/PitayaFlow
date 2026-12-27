@@ -1,0 +1,104 @@
+{
+  "data_origin": "synthetic_fixture",
+  "cases": [
+    {
+      "case_id": "interview-short",
+      "mode": "interview-review",
+      "source_id": "e2-src-short",
+      "source_revision": 1,
+      "outline_revision": 1,
+      "segments": [
+        {"id": "s1", "start_ms": 0, "end_ms": 4000, "text": "你在项目里怎么设计热点缓存的？", "speaker_id": "spk_0", "role": "INTERVIEWER"},
+        {"id": "s2", "start_ms": 4500, "end_ms": 14000, "text": "我们把商品详情热点放在 Redis 集群里，命中率约 92%，缓存失效时回源 MySQL 主库。", "speaker_id": "spk_1", "role": "ME"}
+      ],
+      "outline": {
+        "groups": [
+          {"id": "q1", "question_ids": ["s1"], "answer_ids": ["s2"]}
+        ]
+      },
+      "materials": []
+    },
+    {
+      "case_id": "interview-medium",
+      "mode": "interview-review",
+      "source_id": "e2-src-medium",
+      "source_revision": 1,
+      "outline_revision": 1,
+      "segments": [
+        {"id": "m1", "start_ms": 0, "end_ms": 3500, "text": "消息消费怎么保证幂等和重试可观测？", "speaker_id": "spk_0", "role": "INTERVIEWER"},
+        {"id": "m2", "start_ms": 4000, "end_ms": 15000, "text": "消费端在 MySQL 用事件唯一键去重，失败进入退避重试队列，并把重试次数写入监控指标。", "speaker_id": "spk_1", "role": "ME"},
+        {"id": "m3", "start_ms": 16000, "end_ms": 19500, "text": "追问一下，死信消息怎么处理？", "speaker_id": "spk_0", "role": "INTERVIEWER"},
+        {"id": "m4", "start_ms": 20000, "end_ms": 28000, "text": "超过最大重试次数会落库死信表并告警，但还没做自动化重放。", "speaker_id": "spk_1", "role": "ME"}
+      ],
+      "outline": {
+        "groups": [
+          {"id": "q1", "question_ids": ["m1"], "answer_ids": ["m2"]},
+          {"id": "q2", "parent_id": "q1", "question_ids": ["m3"], "answer_ids": ["m4"]}
+        ]
+      },
+      "materials": [
+        {
+          "material_id": "mat-arch-1",
+          "revision": 1,
+          "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "name": "项目架构摘要.md",
+          "kind": "MD",
+          "text": "订单事件通过 Outbox 投递至消息队列，消费端基于唯一键幂等落库，失败指数退避重试 5 次后转入死信表。"
+        }
+      ]
+    },
+    {
+      "case_id": "interview-long-pending-speaker",
+      "mode": "interview-review",
+      "source_id": "e2-src-pending",
+      "source_revision": 1,
+      "outline_revision": 1,
+      "segments": [
+        {"id": "p1", "start_ms": 0, "end_ms": 4000, "text": "你们是怎么做服务拆分和故障演练的？", "speaker_id": "spk_0", "role": "INTERVIEWER"},
+        {"id": "p2", "start_ms": 4500, "end_ms": 16000, "text": "我们按订单与库存边界拆成两个服务，通过定时核对任务保证最终一致。", "speaker_id": "spk_1", "role": "ME"},
+        {"id": "p3", "start_ms": 17000, "end_ms": 26000, "text": "演练时手动注入下游超时，验证熔断器在 30 秒内切到降级提示。", "speaker_id": "spk_2", "role": "UNKNOWN"}
+      ],
+      "outline": {
+        "groups": [
+          {"id": "q1", "question_ids": ["p1"], "answer_ids": ["p2", "p3"]}
+        ]
+      },
+      "materials": []
+    },
+    {
+      "case_id": "video-answerable",
+      "mode": "video-qa",
+      "video_id": "e2-vid-1",
+      "source_version": 1,
+      "question": "这节课讲的消费端幂等去重是怎么实现的？",
+      "expected_unanswerable": false,
+      "units": [
+        {"unit_id": "u1", "source_type": "ASR", "start_ms": 10000, "end_ms": 18000, "text": "消费端在 MySQL 建立业务事件唯一键，重复消息到达时直接跳过写入实现幂等去重。"},
+        {"unit_id": "u2", "source_type": "ASR", "start_ms": 19000, "end_ms": 26000, "text": "对于瞬时网络抖动，系统采用指数退避重试并限制最大尝试次数。"}
+      ]
+    },
+    {
+      "case_id": "video-needs-retrieval",
+      "mode": "video-qa",
+      "video_id": "e2-vid-2",
+      "source_version": 1,
+      "question": "B+树为什么适合区间范围扫描？",
+      "expected_unanswerable": false,
+      "units": [
+        {"unit_id": "u10", "source_type": "ASR", "start_ms": 5000, "end_ms": 12000, "text": "前面我们先回顾了哈希索引等值点查的原理。"},
+        {"unit_id": "u11", "source_type": "ASR", "start_ms": 64000, "end_ms": 72000, "text": "B+树把全部记录指针存放在叶子节点并用有序链表串联，因此天然适合区间范围扫描。"}
+      ]
+    },
+    {
+      "case_id": "video-unanswerable",
+      "mode": "video-qa",
+      "video_id": "e2-vid-3",
+      "source_version": 1,
+      "question": "讲师在这段视频里推荐的 Kafka 分区数具体是多少？",
+      "expected_unanswerable": true,
+      "units": [
+        {"unit_id": "u20", "source_type": "ASR", "start_ms": 15000, "end_ms": 22000, "text": "TCP 慢启动阶段每经过一个往返时延，拥塞窗口大致按指数规律增长。"}
+      ]
+    }
+  ]
+}
