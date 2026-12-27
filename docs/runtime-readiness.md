@@ -1,0 +1,96 @@
+# 容器部署与本地验证指南
+
+> 架构说明见 [architecture.md](architecture.md)，产品功能见 [features.md](features.md)。
+
+## 1. 跨平台 Docker 一键启动（推荐）
+
+支持 macOS（arm64 / x64）、Linux 与 Windows（WSL2）。
+
+### 轻量模式（默认，无需 RocketMQ）
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+```
+
+服务就绪后检查健康端点：
+
+```bash
+curl -fsS http://127.0.0.1:18080/actuator/health
+curl -fsS http://127.0.0.1:18080/api/v1/auth/config
+```
+
+浏览器打开 `http://127.0.0.1:18080` 即可按 `PF_AUTH_REGISTRATION_MODE`（默认 `OPEN`，支持 `INVITE` / `ADMIN_ONLY`）注册并登录。
+
+### 全栈队列模式（启用 RocketMQ 5.3.4）
+
+```bash
+PF_MQ_ENABLED=true PF_SPRING_AUTOCONFIGURE_EXCLUDE= docker compose --profile mq up -d --build
+```
+
+### 停止与清理
+
+```bash
+# 保留数据停止
+docker compose down
+
+# 彻底清理容器与测试卷
+docker compose down -v
+```
+
+> **提示**：如在受限网络环境构建镜像，可通过环境变量传入镜像源（不写死仓库配置）：
+> `NPM_REGISTRY=... NODE_DIST_BASE=... MAVEN_MIRROR_URL=... docker compose build`
+
+## 2. 源码开发与离线验证
+
+```bash
+npm ci
+
+# 启动免登录前端体验（合成数据，不需数据库）
+npm run web:dev
+# 访问 http://127.0.0.1:5173/workbench?demo=1
+
+# 离线快速验证（Lint + 契约 + 前端单测 + 构建 + TypeScript + Python 评测）
+npm run verify:quick
+
+# Chrome MV3 扩展单测
+npm run test:extension
+
+# Java 后端单测与 ArchUnit 架构守门
+cd services/backend && ./mvnw test
+```
+
+## 3. 完整真库集成测试（MySQL 8.4.13 V1–V40 + Redis 7.4 + MinIO）
+
+> 注意：设置 `PF_VERIFY_REQUIRE=integration` 时会强制探测 MySQL、MinIO 与 Redis，任一不可达直接 `FAIL` 而非静默 `SKIP`。
+
+使用 `deploy/s1-01/compose.yml` 启动隔离基础设施，随后执行强制集成校验：
+
+```bash
+export PF_DB_ROOT_PASSWORD="local-dev-root-password"
+export PF_DB_PASSWORD="local-dev-app-password"
+export PF_REDIS_PASSWORD="local-dev-redis-password"
+export PF_MINIO_ACCESS_KEY="localdevminio"
+export PF_MINIO_SECRET_KEY="localdevminiosecret"
+export PF_MINIO_BUCKET="pf-s1-private"
+export PF_DB_PORT=23306 PF_REDIS_PORT=26379 PF_MINIO_PORT=29000 PF_MINIO_CONSOLE_PORT=29001
+export PF_DB_URL="jdbc:mysql://127.0.0.1:${PF_DB_PORT}/pitayaflow?useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true"
+export PF_REDIS_HOST="127.0.0.1"
+export PF_MINIO_ENDPOINT="http://127.0.0.1:${PF_MINIO_PORT}"
+
+docker compose -p pf-it -f deploy/s1-01/compose.yml up -d --wait
+PF_VERIFY_REQUIRE=integration npm run verify:full
+docker compose -p pf-it -f deploy/s1-01/compose.yml down -v
+```
+
+## 4. 并发压测与可选真模型评测
+
+- **k6 并发压测**：在运行中的 Docker 轻量栈执行：
+  ```bash
+  docker run --rm --network host \
+    -v "$PWD/evals/load:/load:ro" \
+    grafana/k6:0.55.0 run /load/pitayaflow-smoke-load.js
+  ```
+- **真模型 L2 / E2 对照评测**（需自备模型 API Key，默认离线不发起任何付费外网请求）：
+  - `python3 evals/evidence/run_l2_live.py --help`
+  - `python3 evals/experiments/run_e2_live.py --help`
