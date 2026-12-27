@@ -1,13 +1,13 @@
 {
-  "version": "question-review-17",
-  "rule_version": "question-review-17",
+  "version": "question-review-18",
+  "rule_version": "question-review-18",
   "model_version": "pf-scripted-s2-14",
   "tool_version": "read-review-transcript-3",
-  "accepted_at": "2026-12-27T02:21:32.165Z",
+  "accepted_at": "2026-12-27T05:48:38.484Z",
   "surface": {
     "packages/contracts/s2-review-protocol.json": "fba3ab2120c526f0e53d43a1167d7ec854bc07217f4b88b480467071da3cc549",
     "packages/contracts/s2-review-protocol.mjs": "f81df2711d3f9310dd052c2ad76214505f9c2101f6fff730ed4913211bd33052",
-    "packages/contracts/prompts/review-draft-v1.txt": "656fa07e2add0a2ba7d6996108651f58418579cbea888009837277d44fb01223",
+    "packages/contracts/prompts/review-draft-v1.txt": "9a9b8a168b9573e0de77c82a18f1a9d9799efa5a0d4d7f2b31a5781759d2da38",
     "packages/contracts/s1-agent-protocol.json": "957b5e6526253a80a6d1394dc402129117352b7b2b027cf05b2d9185cd2ddacf",
     "services/backend/src/main/java/dev/pitayaflow/backend/ReviewDraftContract.java": "ff07db7cfddcc8ad4b1587e5f9d79afa2d55d521f894391c9dd5f928ffa15ec9",
     "services/backend/src/main/java/dev/pitayaflow/backend/AnswerStatus.java": "dccdb1557183b606187b2549da1cbe5c1194c3b5287bf6821ca1600e108326e7",

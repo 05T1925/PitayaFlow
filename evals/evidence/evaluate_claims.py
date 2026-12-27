@@ -77,6 +77,8 @@ QUANTITY_PATTERN = re.compile(
 CHINESE_QUANTITY_PATTERN = re.compile(
     r"([零一二两三四五六七八九十百千万]+)\s*(毫秒|秒|分钟|小时|百分比|%|次|个|条|台|节点|人|倍|核|天|周|月|年|位)"
 )
+GENERIC_CLASSIFIERS = frozenset({"个", "次", "条", "台", "倍", "位"})
+FOLLOWING_CJK_HEAD = re.compile(r"^\s*([\u4e00-\u9fff]{2})")
 
 ANTONYM_PAIRS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = tuple(
     (pair["name"], tuple(pair["left"]), tuple(pair["right"]))
@@ -193,6 +195,14 @@ def multiplier_factor(mult: str) -> float:
     return 1.0
 
 
+def classifier_dimension(norm_unit: str, text: str, unit_end: int) -> str:
+    if norm_unit in GENERIC_CLASSIFIERS and unit_end < len(text):
+        head = FOLLOWING_CJK_HEAD.match(text[unit_end:])
+        if head:
+            return f"UNIT_{norm_unit}_{head.group(1)}"
+    return f"UNIT_{norm_unit}"
+
+
 def extract_quantities(text: str) -> list[tuple[float, str, str]]:
     quantities: list[tuple[float, str, str]] = []
     for match in QUANTITY_PATTERN.finditer(text):
@@ -235,7 +245,7 @@ def extract_quantities(text: str) -> list[tuple[float, str, str]]:
         elif norm_unit == "":
             dimension = "BARE"
         else:
-            dimension = f"UNIT_{norm_unit}"
+            dimension = classifier_dimension(norm_unit, text, match.end())
         quantities.append((canonical, dimension, match.group(0)))
     for zh_match in CHINESE_QUANTITY_PATTERN.finditer(text):
         number = parse_chinese_number(zh_match.group(1))
@@ -257,7 +267,7 @@ def extract_quantities(text: str) -> list[tuple[float, str, str]]:
         elif norm_unit in ("%", "百分比"):
             dimension = "PERCENT"
         else:
-            dimension = f"UNIT_{norm_unit}"
+            dimension = classifier_dimension(norm_unit, text, zh_match.end())
         quantities.append((canonical, dimension, zh_match.group(0)))
     return quantities
 
@@ -495,17 +505,19 @@ def load_predictions(path: Path) -> dict[str, Any]:
 def normalized_contains_quote(text: str, quote: str) -> bool:
     if not text or not quote or not quote.strip():
         return False
-    if quote in text:
-        return True
 
     def normalize(value: str) -> str:
         return "".join(
             ch for ch in value
             if not (ch.isspace() or unicodedata.category(ch).startswith("P") or unicodedata.category(ch).startswith("Z"))
-        )
+        ).lower()
 
     needle = normalize(quote)
-    return bool(needle) and needle in normalize(text)
+    has_non_ascii = any(ord(ch) > 127 for ch in needle)
+    min_len = 2 if has_non_ascii else 4
+    if len(needle) < min_len:
+        return False
+    return needle in normalize(text)
 
 
 def apply_prediction(row: dict[str, str], baseline: Verdict, prediction: Any) -> Verdict:
@@ -516,6 +528,9 @@ def apply_prediction(row: dict[str, str], baseline: Verdict, prediction: Any) ->
         return baseline
     status = data["verdict"].strip().upper()
     if status not in LABELS:
+        return baseline
+    # L2 may never upgrade an L1 UNGROUNDED_NUMERIC claim to SUPPORTED.
+    if baseline.reason_code == "UNGROUNDED_NUMERIC" and status == STATUS_SUPPORTED:
         return baseline
     # The frozen holdout has one evidence segment per row and no segment_id column.
     segment_id = row.get("segment_id", row["sample_id"]).strip()
@@ -687,7 +702,9 @@ def run_boundary_mode(input_path: Path, summary_json: bool) -> int:
     return 0 if not failures else 1
 
 
-def run_semantic_mode(input_path: Path, predictions_path: Path | None, summary_json: bool) -> int:
+def run_semantic_mode(
+    input_path: Path, predictions_path: Path | None, summary_json: bool, min_accuracy: float = 0.0
+) -> int:
     rows = read_tsv(input_path)
     predictions = load_predictions(predictions_path) if predictions_path else {}
 
@@ -730,7 +747,10 @@ def run_semantic_mode(input_path: Path, predictions_path: Path | None, summary_j
             assertion=row["assertion"],
         )
         baseline_pairs.append((gold, verdict.status))
-        if predictions_path and verdict.status == STATUS_SUPPORTED and verdict.boundary == BOUNDARY_COMPLETE:
+        l2_eligible = verdict.boundary == BOUNDARY_COMPLETE and (
+            verdict.status == STATUS_SUPPORTED or verdict.reason_code == "UNGROUNDED_NUMERIC"
+        )
+        if predictions_path and l2_eligible:
             prediction = predictions.get(sid)
             eligible_predictions.append(prediction)
             verdict = apply_prediction(row, verdict, prediction)
@@ -802,6 +822,12 @@ def run_semantic_mode(input_path: Path, predictions_path: Path | None, summary_j
         for gold in LABELS:
             row_counts = overall["confusion_matrix"][gold]
             print(f"      gold={gold:<12} -> " + ", ".join(f"{pred}={row_counts[pred]}" for pred in LABELS))
+    if min_accuracy > 0.0 and payload["overall"]["accuracy"] < min_accuracy:
+        print(
+            f"FAIL: semantic accuracy {payload['overall']['accuracy']:.4f} < min_accuracy {min_accuracy:.4f}",
+            file=sys.stderr,
+        )
+        return 1
     return 0
 
 
@@ -817,13 +843,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--input", type=Path, default=None, help="Optional custom TSV input path.")
     parser.add_argument("--predictions", type=Path, default=None, help="Optional JSON/TSV model verdicts for semantic mode.")
     parser.add_argument("--summary", action="store_true", help="Output structured JSON accuracy/recall/confusion matrix.")
+    parser.add_argument("--min-accuracy", type=float, default=0.0, help="Optional accuracy regression floor for semantic mode.")
     args = parser.parse_args(argv)
 
     if args.mode == "boundary":
         target = args.input or (eval_dir / "boundary-cases.tsv")
         return run_boundary_mode(target, args.summary)
     target = args.input or (eval_dir / "semantic-holdout.tsv")
-    return run_semantic_mode(target, args.predictions, args.summary)
+    return run_semantic_mode(target, args.predictions, args.summary, args.min_accuracy)
 
 
 if __name__ == "__main__":

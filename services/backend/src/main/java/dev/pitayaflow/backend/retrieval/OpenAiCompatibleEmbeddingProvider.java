@@ -37,6 +37,8 @@ public final class OpenAiCompatibleEmbeddingProvider implements DenseEmbeddingPr
     private static final long MIN_TIMEOUT_MS = 500L;
     private static final long MAX_TIMEOUT_MS = 60_000L;
     private static final int MAX_MODEL_NAMESPACE_LEN = 96;
+    static final int MAX_BATCH_SIZE = 32;
+    private static final int MAX_INPUT_CHARS = 8_000;
 
     private final ObjectMapper mapper;
     private final HttpClient httpClient;
@@ -105,6 +107,10 @@ public final class OpenAiCompatibleEmbeddingProvider implements DenseEmbeddingPr
 
     @Override
     public List<float[]> embedBatch(List<String> texts) {
+        return embedBatch(0L, texts);
+    }
+
+    public List<float[]> embedBatch(long ownerId, List<String> texts) {
         if (!isConfigured()) {
             throw new EmbeddingException("EMBED_UNCONFIGURED", "dense embedding provider is not configured");
         }
@@ -112,6 +118,17 @@ public final class OpenAiCompatibleEmbeddingProvider implements DenseEmbeddingPr
             return List.of();
         }
         URI endpoint = resolveEndpoint(baseUrl);
+        List<float[]> allVectors = new ArrayList<>(texts.size());
+        for (int offset = 0; offset < texts.size(); offset += MAX_BATCH_SIZE) {
+            List<String> chunk = texts.subList(offset, Math.min(offset + MAX_BATCH_SIZE, texts.size())).stream()
+                    .map(OpenAiCompatibleEmbeddingProvider::clipInput)
+                    .toList();
+            allVectors.addAll(sendSingleBatch(ownerId, endpoint, chunk));
+        }
+        return List.copyOf(allVectors);
+    }
+
+    private List<float[]> sendSingleBatch(long ownerId, URI endpoint, List<String> texts) {
         String payload;
         try {
             Map<String, Object> body = new LinkedHashMap<>();
@@ -130,7 +147,7 @@ public final class OpenAiCompatibleEmbeddingProvider implements DenseEmbeddingPr
                 .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
                 .build();
 
-        Dispatch dispatch = beginDispatch(payload);
+        Dispatch dispatch = beginDispatch(ownerId, payload);
         HttpResponse<String> response;
         try {
             response = outbound.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8), Duration.ofMillis(timeoutMs));
@@ -147,7 +164,7 @@ public final class OpenAiCompatibleEmbeddingProvider implements DenseEmbeddingPr
         }
 
         int status = response.statusCode();
-        if (status != 200) markUnknown(dispatch, "EMBED_HTTP_" + status); else settle(dispatch);
+        if (status != 200) markUnknown(dispatch, "EMBED_HTTP_" + status);
         if (status == 401 || status == 403) {
             log.warn("embedding_auth_failed model={} status={}", model, status);
             throw new EmbeddingException("EMBED_AUTH_FAILED", "embedding provider authentication rejected (" + status + ")");
@@ -165,15 +182,23 @@ public final class OpenAiCompatibleEmbeddingProvider implements DenseEmbeddingPr
             throw new EmbeddingException("EMBED_HTTP_" + status, "embedding provider rejected request (" + status + ")");
         }
 
-        return parseEmbeddings(response.body(), texts.size());
+        ParsedEmbedding parsed = parseEmbeddingsWithUsage(response.body(), texts.size());
+        settle(dispatch, parsed.usage(), parsed.responseModel());
+        return parsed.vectors();
+    }
+
+    private static String clipInput(@Nullable String raw) {
+        if (raw == null) return "";
+        return raw.length() <= MAX_INPUT_CHARS ? raw : raw.substring(0, MAX_INPUT_CHARS);
     }
 
     @Nullable
-    private Dispatch beginDispatch(String payload) {
+    private Dispatch beginDispatch(long ownerId, String payload) {
         if (ledger == null) return null;
-        ledger.ensureBudget(0L, "EMBEDDING", 1_000_000L);
+        long effectiveOwner = Math.max(0L, ownerId);
+        ledger.ensureBudget(effectiveOwner, "EMBEDDING", 1_000_000L);
         String attempt = java.util.UUID.randomUUID().toString();
-        String call = ledger.prepareCall(0L, "EMBEDDING", null, attempt, 1, 1, sha256(payload), "embedding", model);
+        String call = ledger.prepareCall(effectiveOwner, "EMBEDDING", null, attempt, 1, 1, sha256(payload), "embedding", model);
         if (!ledger.markDispatching(call, attempt, 1, Duration.ofSeconds(Math.max(15, timeoutMs / 1000 + 5)))) {
             ledger.releasePreparedOrFailedBeforeDispatch(call, attempt, 1, "DISPATCH_NOT_GRANTED");
             throw new IllegalStateException("dispatch not granted");
@@ -183,9 +208,13 @@ public final class OpenAiCompatibleEmbeddingProvider implements DenseEmbeddingPr
     private void markUnknown(@Nullable Dispatch dispatch, String code) {
         if (dispatch != null && ledger != null) ledger.markUnknown(dispatch.callId(), dispatch.attemptId(), dispatch.fence(), code);
     }
-    private void settle(@Nullable Dispatch dispatch) {
+    private void settle(@Nullable Dispatch dispatch, @Nullable JsonNode usage, @Nullable String responseModel) {
         if (dispatch == null || ledger == null) return;
-        ledger.stageResult(dispatch.callId(), dispatch.attemptId(), dispatch.fence(), "UNKNOWN", null, null, null, model, null, null);
+        Long prompt = usage != null && usage.path("prompt_tokens").canConvertToLong() ? usage.path("prompt_tokens").asLong() : null;
+        Long total = usage != null && usage.path("total_tokens").canConvertToLong() ? usage.path("total_tokens").asLong() : prompt;
+        String usageStatus = total != null ? "REPORTED" : "UNKNOWN";
+        String effectiveModel = (responseModel == null || responseModel.isBlank()) ? model : responseModel;
+        ledger.stageResult(dispatch.callId(), dispatch.attemptId(), dispatch.fence(), usageStatus, prompt, 0L, total, effectiveModel, null, null);
         ledger.commitCall(dispatch.callId(), dispatch.attemptId(), dispatch.fence(), 1);
     }
     private static String sha256(String value) {
@@ -193,7 +222,9 @@ public final class OpenAiCompatibleEmbeddingProvider implements DenseEmbeddingPr
         catch (Exception error) { throw new IllegalStateException(error); }
     }
 
-    private List<float[]> parseEmbeddings(String responseBody, int expectedCount) {
+    private record ParsedEmbedding(List<float[]> vectors, @Nullable JsonNode usage, @Nullable String responseModel) {}
+
+    private ParsedEmbedding parseEmbeddingsWithUsage(String responseBody, int expectedCount) {
         JsonNode root;
         try {
             root = mapper.readTree(responseBody == null ? "" : responseBody);
@@ -249,7 +280,9 @@ public final class OpenAiCompatibleEmbeddingProvider implements DenseEmbeddingPr
         for (IndexedVector item : parsed) {
             ordered.add(item.values());
         }
-        return List.copyOf(ordered);
+        JsonNode usage = root.path("usage").isObject() ? root.path("usage") : null;
+        String responseModel = root.path("model").isTextual() ? root.path("model").asText() : null;
+        return new ParsedEmbedding(List.copyOf(ordered), usage, responseModel);
     }
 
     static URI resolveEndpoint(String rawBaseUrl) {

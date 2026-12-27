@@ -55,6 +55,8 @@ public final class EvidenceVerificationService {
 
     private static final Pattern CHINESE_QUANTITY_PATTERN = Pattern.compile(
             "([零一二两三四五六七八九十百千万]+)\\s*(毫秒|秒|分钟|小时|百分比|%|次|个|条|台|节点|人|倍|核|天|周|月|年|位)");
+    private static final Set<String> GENERIC_CLASSIFIERS = Set.of("个", "次", "条", "台", "倍", "位");
+    private static final Pattern FOLLOWING_CJK_HEAD = Pattern.compile("^\\s*([\\u4E00-\\u9FFF]{2})");
 
     private record AntonymPair(String name, List<String> left, List<String> right) {}
 
@@ -102,8 +104,8 @@ public final class EvidenceVerificationService {
                     new AntonymPair("local_distributed", List.of("本地", "单机", "local"), List.of("分布式", "distributed")),
                     new AntonymPair("blocking_nonblocking", List.of("阻塞", "blocking"), List.of("非阻塞", "non-blocking", "nonblocking")),
                     new AntonymPair("read_write_ratio", List.of("读多写少", "read-heavy"), List.of("写多读少", "write-heavy")),
-                    new AntonymPair("increase_decrease", List.of("增加", "上升", "提升", "提高", "增长", "increase", "increased"),
-                            List.of("减少", "下降", "降低", "缩减", "decrease", "decreased", "reduced")),
+                    new AntonymPair("increase_decrease", List.of("增加", "上升", "提升", "提高", "增长", "延长", "变长", "increase", "increased"),
+                            List.of("减少", "下降", "降低", "缩减", "缩短", "变短", "decrease", "decreased", "reduced")),
                     new AntonymPair("approve_reject", List.of("通过", "允许", "放行", "approved", "allowed"),
                             List.of("拒绝", "拦截", "驳回", "rejected", "denied")),
                     new AntonymPair("support_unsupport", List.of("支持", "兼容", "supported", "supports"),
@@ -112,7 +114,9 @@ public final class EvidenceVerificationService {
                     new AntonymPair("success_failure", List.of("成功", "succeeded", "success", "successful"),
                             List.of("失败", "failed", "failure")),
                     new AntonymPair("public_private", List.of("公开", "公共", "public"), List.of("私有", "私密", "private")),
-                    new AntonymPair("optimistic_pessimistic", List.of("乐观锁", "optimistic lock"), List.of("悲观锁", "pessimistic lock")));
+                    new AntonymPair("optimistic_pessimistic", List.of("乐观锁", "optimistic lock"), List.of("悲观锁", "pessimistic lock")),
+                    new AntonymPair("fault_tolerance", List.of("熔断", "降级", "circuit breaker", "fallback", "degrade"),
+                            List.of("无限重试", "无限同步重试", "unbounded retry", "infinite retry")));
             return new RuleSet(
                     "evidence-rules-1-builtin",
                     false,
@@ -717,7 +721,7 @@ public final class EvidenceVerificationService {
                 }
                 case "%", "百分比" -> dimension = "PERCENT";
                 case "" -> dimension = "BARE";
-                default -> dimension = "UNIT_" + normalizedUnit;
+                default -> dimension = classifierDimension(normalizedUnit, text, matcher.end());
             }
             result.add(new MeasuredQuantity(canonical, dimension, matcher.group(0)));
         }
@@ -733,11 +737,21 @@ public final class EvidenceVerificationService {
                 case "分钟" -> { canonical = number * 60_000.0; yield "TIME_MS"; }
                 case "小时" -> { canonical = number * 3_600_000.0; yield "TIME_MS"; }
                 case "%", "百分比" -> "PERCENT";
-                default -> "UNIT_" + normalizedUnit;
+                default -> classifierDimension(normalizedUnit, text, zhMatcher.end());
             };
             result.add(new MeasuredQuantity(canonical, dimension, zhMatcher.group(0)));
         }
         return result;
+    }
+
+    private static String classifierDimension(String normalizedUnit, String text, int unitEnd) {
+        if (GENERIC_CLASSIFIERS.contains(normalizedUnit) && unitEnd < text.length()) {
+            Matcher head = FOLLOWING_CJK_HEAD.matcher(text.substring(unitEnd));
+            if (head.find()) {
+                return "UNIT_" + normalizedUnit + "_" + head.group(1);
+            }
+        }
+        return "UNIT_" + normalizedUnit;
     }
 
     private static double parseChineseNumber(String raw) {

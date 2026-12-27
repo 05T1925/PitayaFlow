@@ -249,6 +249,8 @@ const steps = {
   python: () => {
     const boundary = run(python, ['-X', 'utf8', 'evals/evidence/evaluate_claims.py', '--mode', 'boundary'])
     if (boundary.status !== 0) return boundary
+    const semantic = run(python, ['-X', 'utf8', 'evals/evidence/evaluate_claims.py', '--mode', 'semantic', '--min-accuracy', '0.86'])
+    if (semantic.status !== 0) return semantic
     for (const directory of ['evals/evidence', 'evals/experiments']) {
       const tests = readdirSync(path.join(root, directory)).filter(name => name.startsWith('test_') && name.endsWith('.py'))
       if (!tests.length) return {error: new Error('no test_*.py under ' + directory)}

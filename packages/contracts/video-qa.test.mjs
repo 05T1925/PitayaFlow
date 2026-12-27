@@ -98,9 +98,9 @@ test('A: a tampered video-qa surface file is refused at load time', () => {
 
 test('Q12: the review protocol surface, manifest and prompt bytes are unchanged', () => {
   const out = execFileSync(process.execPath, [join(repo, 'scripts/contract-version.mjs')], {cwd: repo, encoding: 'utf8'})
-  assert.match(out, /PASS protocol-version question-review-17 \(7 files\)/)
+  assert.match(out, /PASS protocol-version question-review-18 \(7 files\)/)
   const review = read('protocol-version.json')
-  assert.equal(review.surface['packages/contracts/prompts/review-draft-v1.txt'], '656fa07e2add0a2ba7d6996108651f58418579cbea888009837277d44fb01223')
+  assert.equal(review.surface['packages/contracts/prompts/review-draft-v1.txt'], '9a9b8a168b9573e0de77c82a18f1a9d9799efa5a0d4d7f2b31a5781759d2da38')
   assert.equal(read('policy-snapshot.json').reviewExecution.version, 'review-execution-1')
 })
 

@@ -64,7 +64,7 @@ final class QuestionReviewService implements ReviewIncrementalReuseService.Plann
      *   (report_schema 8) and ReviewDraftContract loads pending-role-text.json; the prompt and the
      *   scripted model no longer turn 待确认 words into the user's revised answer.
      */
-    static final String RULE="question-review-17", MODEL="pf-scripted-s2-14", TOOL="read-review-transcript-3";
+    static final String RULE="question-review-18", MODEL="pf-scripted-s2-14", TOOL="read-review-transcript-3";
     static final int SAFE_PAGE_BYTES = 200_000;
     private final JdbcTemplate db;private final TransactionTemplate tx;private final ObjectMapper mapper;
     private final JobLease leases;private final AgentService bridge;private final MaterialService materials;private final PracticeService practice;

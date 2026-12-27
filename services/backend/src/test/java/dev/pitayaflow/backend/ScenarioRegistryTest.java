@@ -43,7 +43,7 @@ class ScenarioRegistryTest {
     }
 
     @Test void reviewTripleIsUnchanged() {
-        assertEquals("question-review-17",QuestionReviewService.RULE);
+        assertEquals("question-review-18",QuestionReviewService.RULE);
         assertEquals("pf-scripted-s2-14",QuestionReviewService.MODEL);
         assertEquals("read-review-transcript-3",QuestionReviewService.TOOL);
     }

@@ -7,11 +7,13 @@ import dev.pitayaflow.backend.memory.PersonalMemoryService;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -35,8 +37,13 @@ public final class HybridRetrievalService implements RetrievalPort {
     private static final int DEFAULT_TOP_K = 10;
     private static final int MAX_TOP_K = 50;
     private static final int DEFAULT_MEMORY_MAX_BYTES = 4096;
-    private static final int MAX_MEMORY_CANDIDATES = 20;
+    private static final double BM25_K1 = 1.2;
+    private static final double BM25_B = 0.75;
     private static final Pattern TOKEN_RUN = Pattern.compile("[\\p{L}\\p{N}]+");
+    private static final Set<String> STOPWORDS = Set.of(
+            "请问", "为什么", "怎么样", "怎么办", "怎么", "怎样", "如何", "什么", "哪些", "哪个",
+            "是否", "能否", "有没有", "是不是", "可以", "一下", "的", "了", "吗", "呢", "吧",
+            "the", "and", "for", "with", "that", "this", "from", "what", "how", "why", "are", "was");
 
     @Nullable
     private final JdbcTemplate db;
@@ -133,7 +140,7 @@ public final class HybridRetrievalService implements RetrievalPort {
         List<PersonalMemoryService.RecalledMemory> guardedMemories = List.of();
         if (request.includePersonalMemory() && personalMemory != null) {
             guardedMemories = recallOwnerMemories(
-                    request.ownerId(), request.memoryCandidates(), memoryMaxBytes);
+                    request.ownerId(), query, request.memoryCandidates(), memoryMaxBytes);
         }
 
         return new HybridSearchResult(
@@ -168,7 +175,7 @@ public final class HybridRetrievalService implements RetrievalPort {
         List<IndexDocument> factualDocs = documents == null
                 ? List.of()
                 : documents.stream()
-                        .filter(doc -> doc != null && !"INTERACTION".equalsIgnoreCase(doc.sourceType()))
+                        .filter(doc -> doc != null && !isNonFactualSource(doc.sourceType() == null ? "" : doc.sourceType()))
                         .toList();
         vectorRetriever.upsertDocuments(videoId.trim(), sourceVersion, factualDocs);
         return new IndexWriteResult(true, null, List.of(), factualDocs.size());
@@ -298,7 +305,7 @@ public final class HybridRetrievalService implements RetrievalPort {
             int seq = 0;
             for (LexicalCandidate candidate : lexical) {
                 if (candidate == null || candidate.documentId() == null || candidate.documentId().isBlank()) continue;
-                if ("INTERACTION".equalsIgnoreCase(candidate.sourceType())) continue;
+                if (isNonFactualSource(candidate.sourceType() == null ? "" : candidate.sourceType())) continue;
                 seq++;
                 int rank = candidate.rank() > 0 ? candidate.rank() : seq;
                 MutableHit acc = merged.computeIfAbsent(candidate.documentId().trim(), id -> new MutableHit(
@@ -314,7 +321,7 @@ public final class HybridRetrievalService implements RetrievalPort {
             int seq = 0;
             for (VectorCandidate candidate : vector) {
                 if (candidate == null || candidate.documentId() == null || candidate.documentId().isBlank()) continue;
-                if ("INTERACTION".equalsIgnoreCase(candidate.sourceType())) continue;
+                if (isNonFactualSource(candidate.sourceType() == null ? "" : candidate.sourceType())) continue;
                 seq++;
                 int rank = candidate.rank() > 0 ? candidate.rank() : seq;
                 MutableHit acc = merged.computeIfAbsent(candidate.documentId().trim(), id -> new MutableHit(
@@ -370,37 +377,14 @@ public final class HybridRetrievalService implements RetrievalPort {
 
         List<Map<String, Object>> segments = db.queryForList(
                 "SELECT id, start_ms, end_ms, source_type, text_content FROM pf_video_segment "
-                        + "WHERE video_id=? AND source_version=? AND source_type<>'INTERACTION' "
+                        + "WHERE video_id=? AND source_version=? AND source_type NOT IN ('INTERACTION','DANMU','COMMENT') "
                         + "ORDER BY start_ms, id",
                 videoId, sourceVersion);
-        List<String> bigrams = extractBigrams(query);
-        if (bigrams.isEmpty()) {
+        List<String> queryTerms = extractSearchTerms(query);
+        if (queryTerms.isEmpty() || segments.isEmpty()) {
             return List.of();
         }
-
-        List<ScoredSegment> scored = new ArrayList<>();
-        for (Map<String, Object> row : segments) {
-            String rawText = row.get("text_content") == null ? "" : String.valueOf(row.get("text_content"));
-            String normalized = normalize(rawText);
-            int hits = 0;
-            for (String gram : bigrams) {
-                if (normalized.contains(gram)) hits++;
-            }
-            if (hits > 0) {
-                scored.add(new ScoredSegment(
-                        String.valueOf(row.get("id")),
-                        ((Number) row.get("start_ms")).longValue(),
-                        ((Number) row.get("end_ms")).longValue(),
-                        String.valueOf(row.get("source_type")),
-                        rawText,
-                        (double) hits / bigrams.size()));
-            }
-        }
-        scored.sort(Comparator
-                .comparingDouble(ScoredSegment::score).reversed()
-                .thenComparingLong(ScoredSegment::startMs)
-                .thenComparing(ScoredSegment::documentId));
-
+        List<ScoredSegment> scored = scoreBm25(segments, queryTerms);
         int capped = Math.min(limit, scored.size());
         List<LexicalCandidate> results = new ArrayList<>(capped);
         for (int i = 0; i < capped; i++) {
@@ -411,8 +395,64 @@ public final class HybridRetrievalService implements RetrievalPort {
         return List.copyOf(results);
     }
 
+    /** Okapi BM25 (k1=1.2, b=0.75) over stopword-filtered CJK bigrams + ASCII word tokens. */
+    static List<ScoredSegment> scoreBm25(List<Map<String, Object>> segments, List<String> queryTerms) {
+        int docCount = segments.size();
+        List<Map<String, Integer>> docTfs = new ArrayList<>(docCount);
+        int[] docLengths = new int[docCount];
+        Map<String, Integer> df = new HashMap<>();
+        long totalLen = 0L;
+
+        for (int i = 0; i < docCount; i++) {
+            String rawText = segments.get(i).get("text_content") == null ? "" : String.valueOf(segments.get(i).get("text_content"));
+            List<String> tokens = extractSearchTerms(rawText);
+            Map<String, Integer> tf = new HashMap<>();
+            for (String tok : tokens) {
+                tf.merge(tok, 1, Integer::sum);
+            }
+            docTfs.add(tf);
+            docLengths[i] = Math.max(1, tokens.size());
+            totalLen += docLengths[i];
+            for (String distinct : tf.keySet()) {
+                df.merge(distinct, 1, Integer::sum);
+            }
+        }
+        double avgdl = Math.max(1.0, (double) totalLen / Math.max(1, docCount));
+        Set<String> distinctQuery = new LinkedHashSet<>(queryTerms);
+        List<ScoredSegment> scored = new ArrayList<>();
+
+        for (int i = 0; i < docCount; i++) {
+            Map<String, Integer> tfMap = docTfs.get(i);
+            double score = 0.0;
+            for (String term : distinctQuery) {
+                Integer tfObj = tfMap.get(term);
+                if (tfObj == null) continue;
+                int termDf = df.getOrDefault(term, 0);
+                double idf = Math.log(1.0 + (docCount - termDf + 0.5) / (termDf + 0.5));
+                double tf = tfObj;
+                score += idf * (tf * (BM25_K1 + 1.0)) / (tf + BM25_K1 * (1.0 - BM25_B + BM25_B * docLengths[i] / avgdl));
+            }
+            if (score > 0.0) {
+                Map<String, Object> row = segments.get(i);
+                String rawText = row.get("text_content") == null ? "" : String.valueOf(row.get("text_content"));
+                scored.add(new ScoredSegment(
+                        String.valueOf(row.get("id")),
+                        ((Number) row.get("start_ms")).longValue(),
+                        ((Number) row.get("end_ms")).longValue(),
+                        String.valueOf(row.get("source_type")),
+                        rawText,
+                        round6(score)));
+            }
+        }
+        scored.sort(Comparator
+                .comparingDouble(ScoredSegment::score).reversed()
+                .thenComparingLong(ScoredSegment::startMs)
+                .thenComparing(ScoredSegment::documentId));
+        return scored;
+    }
+
     private List<PersonalMemoryService.RecalledMemory> recallOwnerMemories(
-            long ownerId, @Nullable List<MemoryCandidate> explicitCandidates, int maxBytes) {
+            long ownerId, String query, @Nullable List<MemoryCandidate> explicitCandidates, int maxBytes) {
         List<String> ids = new ArrayList<>();
         Map<String, Long> expectedVersions = new LinkedHashMap<>();
         if (explicitCandidates != null && !explicitCandidates.isEmpty()) {
@@ -423,16 +463,7 @@ public final class HybridRetrievalService implements RetrievalPort {
                 expectedVersions.put(id, candidate.expectedVersion());
             }
         } else if (db != null) {
-            List<Map<String, Object>> rows = db.queryForList(
-                    "SELECT id, version FROM pf_memory_item WHERE owner_id=? AND status='ACTIVE' "
-                            + "ORDER BY updated_at DESC, id DESC LIMIT ?",
-                    ownerId, MAX_MEMORY_CANDIDATES);
-            for (Map<String, Object> row : rows) {
-                if (row.get("id") == null || !(row.get("version") instanceof Number ver)) continue;
-                String id = String.valueOf(row.get("id"));
-                ids.add(id);
-                expectedVersions.put(id, ver.longValue());
-            }
+            return personalMemory.recallActiveByQuery(ownerId, query, maxBytes);
         }
         if (ids.isEmpty()) {
             return List.of();
@@ -444,27 +475,36 @@ public final class HybridRetrievalService implements RetrievalPort {
         return Normalizer.normalize(text == null ? "" : text, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
     }
 
-    private static List<String> extractBigrams(String query) {
-        LinkedHashSet<String> grams = new LinkedHashSet<>();
-        Matcher matcher = TOKEN_RUN.matcher(normalize(query));
+    static List<String> extractSearchTerms(String text) {
+        List<String> terms = new ArrayList<>();
+        Matcher matcher = TOKEN_RUN.matcher(normalize(text));
         while (matcher.find()) {
-            int[] points = matcher.group().codePoints().toArray();
-            if (points.length == 1) {
-                grams.add(new String(points, 0, 1));
+            String run = matcher.group();
+            if (STOPWORDS.contains(run)) continue;
+            boolean ascii = run.chars().allMatch(c -> c <= 127);
+            if (ascii) {
+                if (run.length() >= 2) terms.add(run);
+            } else {
+                int[] points = run.codePoints().toArray();
+                if (points.length == 1) {
+                    terms.add(run);
+                } else {
+                    for (int i = 0; i + 1 < points.length; i++) {
+                        String gram = new String(points, i, 2);
+                        if (!STOPWORDS.contains(gram)) terms.add(gram);
+                    }
+                }
             }
-            for (int i = 0; i + 1 < points.length; i++) {
-                grams.add(new String(points, i, 2));
-                if (grams.size() >= 64) return List.copyOf(grams);
-            }
+            if (terms.size() >= 128) break;
         }
-        return List.copyOf(grams);
+        return terms;
     }
 
     private static double round6(double value) {
         return Math.round(value * 1_000_000.0) / 1_000_000.0;
     }
 
-    private record ScoredSegment(
+    record ScoredSegment(
             String documentId, long startMs, long endMs, String sourceType, String text, double score) {}
 
     private static final class MutableHit {

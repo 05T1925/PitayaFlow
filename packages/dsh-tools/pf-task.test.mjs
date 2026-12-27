@@ -18,7 +18,7 @@ const sha256 = bytes => createHash('sha256').update(Buffer.from(bytes.toString('
 const fileSha = relative => sha256(readFileSync(fileURLToPath(new URL(relative, contracts))))
 
 // The interview review prompt is a frozen protocol surface; the literal matches protocol-version.json (LF-normalized).
-const REVIEW_PROMPT_SHA256 = '656fa07e2add0a2ba7d6996108651f58418579cbea888009837277d44fb01223'
+const REVIEW_PROMPT_SHA256 = '9a9b8a168b9573e0de77c82a18f1a9d9799efa5a0d4d7f2b31a5781759d2da38'
 
 let generation = 0
 

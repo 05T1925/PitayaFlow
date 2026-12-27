@@ -189,6 +189,70 @@ public final class PersonalMemoryService {
     }
 
     /**
+     * Query-ranked guarded recall: loads active items owned by {@code ownerId}, ranks them by lexical
+     * relevance to {@code query} (recency tie-breaker), then re-verifies ownership/ACTIVE/version
+     * through {@link #recallGuarded} within {@code maxBytes}.
+     */
+    public List<RecalledMemory> recallActiveByQuery(long ownerId, @Nullable String query, int maxBytes) {
+        if (ownerId <= 0 || maxBytes <= 0) return List.of();
+        List<Map<String, Object>> rows = db.queryForList(
+                "SELECT id, version, fact_key, content FROM pf_memory_item "
+                        + "WHERE owner_id=? AND status='ACTIVE' ORDER BY updated_at DESC, id DESC LIMIT 64",
+                ownerId);
+        if (rows.isEmpty()) return List.of();
+        Set<String> queryGrams = lexicalGrams(query);
+        record CandidateRow(String id, long version, int hits, int order) {}
+        List<CandidateRow> scored = new ArrayList<>(rows.size());
+        for (int i = 0; i < rows.size(); i++) {
+            Map<String, Object> row = rows.get(i);
+            if (row.get("id") == null || !(row.get("version") instanceof Number ver)) continue;
+            String combined = (row.get("fact_key") == null ? "" : String.valueOf(row.get("fact_key"))) + " "
+                    + (row.get("content") == null ? "" : String.valueOf(row.get("content")));
+            int hits = 0;
+            if (!queryGrams.isEmpty()) {
+                String lower = combined.toLowerCase(Locale.ROOT);
+                for (String gram : queryGrams) {
+                    if (lower.contains(gram)) hits++;
+                }
+            }
+            scored.add(new CandidateRow(String.valueOf(row.get("id")), ver.longValue(), hits, i));
+        }
+        scored.sort((a, b) -> {
+            int cmp = Integer.compare(b.hits(), a.hits());
+            return cmp != 0 ? cmp : Integer.compare(a.order(), b.order());
+        });
+        int limit = Math.min(20, scored.size());
+        List<String> ids = new ArrayList<>(limit);
+        Map<String, Long> versions = new LinkedHashMap<>(limit);
+        for (int i = 0; i < limit; i++) {
+            ids.add(scored.get(i).id());
+            versions.put(scored.get(i).id(), scored.get(i).version());
+        }
+        return recallGuarded(ownerId, ids, versions, maxBytes);
+    }
+
+    private static Set<String> lexicalGrams(@Nullable String text) {
+        if (text == null || text.isBlank()) return Set.of();
+        String lower = text.toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{P}\\p{Z}]+", " ").trim();
+        Set<String> out = new LinkedHashSet<>();
+        for (String token : lower.split("\\s+")) {
+            if (token.isEmpty()) continue;
+            boolean ascii = token.chars().allMatch(c -> c <= 127);
+            if (ascii) {
+                if (token.length() >= 2) out.add(token);
+            } else {
+                int[] cps = token.codePoints().toArray();
+                for (int i = 0; i + 1 < cps.length; i++) {
+                    out.add(new String(cps, i, 2));
+                    if (out.size() >= 48) return out;
+                }
+            }
+            if (out.size() >= 48) return out;
+        }
+        return out;
+    }
+
+    /**
      * Host-side version-guarded memory recall: re-verifies ownership, {@code ACTIVE} status, and
      * exact version against {@code pf_memory_item} before returning entries within {@code maxBytes}.
      */

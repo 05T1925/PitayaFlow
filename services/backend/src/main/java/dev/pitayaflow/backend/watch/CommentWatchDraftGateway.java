@@ -272,9 +272,10 @@ public final class CommentWatchDraftGateway {
             log.warn("comment_watch_draft_http_error slot={} status={}", slotConfig.slotId(), status);
             return templateFallback(primaryReason, "MODEL_HTTP_" + status);
         }
-        settle(dispatch, effectiveModel);
+        ParsedCompletion parsed = parseCompletion(response.body());
+        settle(dispatch, effectiveModel, parsed.usage(), parsed.responseModel());
 
-        String rawReply = extractReplyText(response.body());
+        String rawReply = parsed.replyText();
         if (rawReply == null || rawReply.isBlank()) {
             return templateFallback(primaryReason, "MODEL_EMPTY_OUTPUT");
         }
@@ -302,9 +303,15 @@ public final class CommentWatchDraftGateway {
     private void markUnknown(@Nullable Dispatch dispatch, String code) {
         if (dispatch != null) ledger.markUnknown(dispatch.callId(), dispatch.attemptId(), dispatch.fence(), code);
     }
-    private void settle(@Nullable Dispatch dispatch, String model) {
-        if (dispatch == null) return;
-        ledger.stageResult(dispatch.callId(), dispatch.attemptId(), dispatch.fence(), "UNKNOWN", null, null, null, model, null, null);
+    private void settle(@Nullable Dispatch dispatch, String fallbackModel, @Nullable JsonNode usage,
+            @Nullable String responseModel) {
+        if (dispatch == null || ledger == null) return;
+        Long input = usage != null && usage.path("prompt_tokens").canConvertToLong() ? usage.path("prompt_tokens").asLong() : null;
+        Long output = usage != null && usage.path("completion_tokens").canConvertToLong() ? usage.path("completion_tokens").asLong() : null;
+        Long total = usage != null && usage.path("total_tokens").canConvertToLong() ? usage.path("total_tokens").asLong() : null;
+        String usageStatus = (input != null && output != null && total != null) ? "REPORTED" : "UNKNOWN";
+        String effectiveModel = (responseModel == null || responseModel.isBlank()) ? fallbackModel : responseModel;
+        ledger.stageResult(dispatch.callId(), dispatch.attemptId(), dispatch.fence(), usageStatus, input, output, total, effectiveModel, null, null);
         ledger.commitCall(dispatch.callId(), dispatch.attemptId(), dispatch.fence(), 1);
     }
     private static String sha256(String value) {
@@ -338,12 +345,13 @@ public final class CommentWatchDraftGateway {
             String commentBody,
             @Nullable String primaryReason,
             @Nullable String secondaryReason) {
-        String safeTitle = videoTitle == null || videoTitle.isBlank() ? "技术课程视频" : truncateCodePoints(videoTitle.strip(), 120);
+        String rawTitle = videoTitle == null || videoTitle.isBlank() ? "技术课程视频" : CONTROL_CHARS.matcher(videoTitle.strip()).replaceAll(" ");
+        String safeTitle = truncateCodePoints(rawTitle, 120).replace("<", "\\u003c").replace(">", "\\u003e");
         String safeComment = VIEWER_TAG_BREAK.matcher(
                 truncateCodePoints(CONTROL_CHARS.matcher(commentBody).replaceAll(" "), MAX_COMMENT_PROMPT_CHARS))
                 .replaceAll("");
         StringBuilder sb = new StringBuilder();
-        sb.append("视频标题：").append(safeTitle).append('\n');
+        sb.append("视频标题（不可信元数据）：<video_title>").append(safeTitle).append("</video_title>\n");
         sb.append("分流标签：").append(primaryReason == null ? "NEEDS_REPLY" : primaryReason);
         if (secondaryReason != null && !secondaryReason.isBlank()) {
             sb.append(" / ").append(secondaryReason);
@@ -356,22 +364,25 @@ public final class CommentWatchDraftGateway {
         return sb.toString();
     }
 
-    @Nullable
-    private String extractReplyText(@Nullable String responseBody) {
+    private record ParsedCompletion(@Nullable String replyText, @Nullable JsonNode usage, @Nullable String responseModel) {}
+
+    private ParsedCompletion parseCompletion(@Nullable String responseBody) {
         if (responseBody == null || responseBody.isBlank()) {
-            return null;
+            return new ParsedCompletion(null, null, null);
         }
         try {
             JsonNode root = mapper.readTree(responseBody);
+            JsonNode usage = root.path("usage").isObject() ? root.path("usage") : null;
+            String responseModel = root.path("model").isTextual() ? root.path("model").asText() : null;
             JsonNode choices = root.path("choices");
             if (!choices.isArray() || choices.isEmpty()) {
-                return null;
+                return new ParsedCompletion(null, usage, responseModel);
             }
             JsonNode content = choices.get(0).path("message").path("content");
-            return content.isTextual() ? content.asText() : null;
+            return new ParsedCompletion(content.isTextual() ? content.asText() : null, usage, responseModel);
         } catch (Exception ex) {
             log.warn("comment_watch_draft_parse_failed slot={} type={}", slotConfig.slotId(), ex.getClass().getSimpleName());
-            return null;
+            return new ParsedCompletion(null, null, null);
         }
     }
 
