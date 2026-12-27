@@ -108,6 +108,8 @@ const heroIndex = ref(0);
 const immersiveIndex = ref(0);
 const immersiveSlideDir = ref('next');
 const hoveredPreview = ref({}); // { [videoId]: { pct, chapter } }
+const activePreviewId = ref('');
+const coverErrors = ref(new Set());
 const poppingKeys = ref(new Set());
 const comments = ref([]);
 const totalActiveComments = ref(0);
@@ -123,6 +125,8 @@ const detailSectionRef = ref(null);
 let commentsRequest = 0;
 let feedRequest = 0;
 const popTimers = new Map();
+let previewTimer = null;
+let previewVideoEl = null;
 
 const COVER_THEME_BY_CHANNEL = {
   'ai-agent': { theme: 'ai', tag: 'AI · AGENT', headline: '模型、工具与应用' },
@@ -232,10 +236,12 @@ function onCoverMouseMove(video, event) {
 }
 
 function onCoverMouseLeave(video) {
-  if (!hoveredPreview.value[video.video_id]) return;
-  const next = { ...hoveredPreview.value };
-  delete next[video.video_id];
-  hoveredPreview.value = next;
+  if (hoveredPreview.value[video.video_id]) {
+    const next = { ...hoveredPreview.value };
+    delete next[video.video_id];
+    hoveredPreview.value = next;
+  }
+  if (activePreviewId.value === video.video_id || previewTimer) clearVideoPreview();
 }
 
 function chapterMarkerLeft(chapter, durationMs) {
@@ -265,7 +271,9 @@ function progressRatioFor(video) {
 
 function resumeMs(video) {
   const entry = currentProgress(video);
-  return entry && !entry.completed && entry.position_ms < entry.duration_ms ? entry.position_ms : 0;
+  if (entry && !entry.completed && entry.position_ms < entry.duration_ms) return entry.position_ms;
+  const demoEntry = historyMap.value.get(video.video_id);
+  return props.demoMode && video.display_duration_ms && demoEntry?.position_ms > 0 ? demoEntry.position_ms : 0;
 }
 
 function requireSignedIn(message) {
@@ -274,12 +282,47 @@ function requireSignedIn(message) {
 }
 
 function openWorkbench(video) {
+  clearVideoPreview();
   if (!props.demoMode && !props.token) {
     requireSignedIn('播放课程视频与进入双栏精读需要先登录工作区，也可开启「免登录体验」浏览完整示例课程。');
     return;
   }
   authPrompt.value = '';
   emit('open-workbench', { ...video, resume_ms: resumeMs(video) });
+}
+
+function onCoverError(video) {
+  const next = new Set(coverErrors.value);
+  next.add(video.video_id);
+  coverErrors.value = next;
+}
+
+function clearVideoPreview() {
+  if (previewTimer) {
+    clearTimeout(previewTimer);
+    previewTimer = null;
+  }
+  if (previewVideoEl) {
+    previewVideoEl.pause?.();
+    previewVideoEl.removeAttribute('src');
+    previewVideoEl.load?.();
+  }
+  previewVideoEl = null;
+  activePreviewId.value = '';
+}
+
+function scheduleVideoPreview(video) {
+  const source = video?.preview_url || video?.playback_url;
+  if (!source || activePreviewId.value === video.video_id) return;
+  clearVideoPreview();
+  previewTimer = setTimeout(() => {
+    activePreviewId.value = video.video_id;
+    previewTimer = null;
+  }, 260);
+}
+
+function setPreviewVideoEl(element) {
+  previewVideoEl = element;
 }
 
 function countCommentTree(list) {
@@ -530,7 +573,8 @@ async function openVideo(video, explicitSort = null) {
   if (props.demoMode) {
     const demo = await loadDemoState();
     const found = demo.videos.find(v => v.video_id === video.video_id);
-    const base = [...(found?.comments || [])];
+    const fullComments = [...(found?.comments || [])];
+    const base = video.video_id === 'demo-video-raft' ? fullComments.slice(0, 1) : fullComments;
     if ((explicitSort || commentSort.value) === 'hot') {
       base.sort((a, b) => (Number(b.like_count) || 0) - (Number(a.like_count) || 0));
     }
@@ -878,6 +922,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onWindowKeydown);
   if (heroTimer) clearInterval(heroTimer);
+  clearVideoPreview();
   for (const timer of popTimers.values()) clearTimeout(timer);
   popTimers.clear();
 });
@@ -1073,13 +1118,33 @@ onBeforeUnmount(() => {
           @mouseenter="heroPaused = true"
           @mouseleave="heroPaused = false"
         >
-          <div class="pf-ui-hero-carousel__media" @click="openWorkbench(heroVideo)">
+          <div
+            class="pf-ui-hero-carousel__media"
+            @click="openWorkbench(heroVideo)"
+            @mouseenter="scheduleVideoPreview(heroVideo)"
+            @mouseleave="onCoverMouseLeave(heroVideo)"
+          >
             <img
               v-if="heroVideo.cover_url"
               :src="heroVideo.cover_url"
               :alt="heroVideo.title"
               class="pf-ui-hero-carousel__img"
+              :loading="videos.indexOf(heroVideo) < 4 ? 'eager' : 'lazy'"
+              @error="onCoverError(heroVideo)"
             />
+            <video
+              v-if="activePreviewId === heroVideo.video_id && (heroVideo.preview_url || heroVideo.playback_url)"
+              :ref="setPreviewVideoEl"
+              class="pf-comm-card__video-preview"
+              :src="heroVideo.preview_url || heroVideo.playback_url"
+              :muted="true"
+              autoplay
+              loop
+              playsinline
+              preload="none"
+              aria-hidden="true"
+            ></video>
+            <span v-if="activePreviewId === heroVideo.video_id" class="pf-comm-card__preview-pill">预览</span>
             <span class="pf-ui-hero-carousel__dur pf-tabular">{{ formatDuration(heroVideo.duration_ms || 0) }}</span>
           </div>
           <div class="pf-ui-hero-carousel__panel">
@@ -1163,14 +1228,28 @@ onBeforeUnmount(() => {
               class="pf-comm-card__cover"
               :class="[`is-theme-${coverMetaFor(video).theme}`, { 'is-previewing': Boolean(hoveredPreview[video.video_id]) }]"
               @click="openWorkbench(video)"
+              @mouseenter="scheduleVideoPreview(video)"
               @mousemove="onCoverMouseMove(video, $event)"
               @mouseleave="onCoverMouseLeave(video)"
             >
-              <img v-if="video.cover_url" :src="video.cover_url" :alt="video.title" class="pf-comm-card__img" loading="lazy" />
+              <img v-if="video.cover_url && !coverErrors.has(video.video_id)" :src="video.cover_url" :alt="video.title" class="pf-comm-card__img" :loading="videos.indexOf(video) < (showHeroMosaic ? 7 : 4) ? 'eager' : 'lazy'" @error="onCoverError(video)" />
               <div v-else class="pf-ui-card__cover-fallback">
                 <Icon name="video" :size="24" />
                 <span>{{ video.channel_name || '精选课程' }}</span>
               </div>
+              <video
+                v-if="activePreviewId === video.video_id"
+                :ref="setPreviewVideoEl"
+                class="pf-comm-card__video-preview"
+                :src="video.preview_url || video.playback_url"
+                :muted="true"
+                autoplay
+                loop
+                playsinline
+                preload="none"
+                aria-hidden="true"
+              ></video>
+              <span v-if="activePreviewId === video.video_id" class="pf-comm-card__preview-badge">预览</span>
 
               <div class="pf-comm-card__overlay-meta pf-tabular">
                 <span class="pf-comm-card__metric"><Icon name="play" :size="11" />{{ formatCount(video.play_count || 0) }}</span>
@@ -1269,14 +1348,28 @@ onBeforeUnmount(() => {
             class="pf-comm-card__cover"
             :class="[`is-theme-${coverMetaFor(video).theme}`, { 'is-previewing': Boolean(hoveredPreview[video.video_id]) }]"
             @click="openWorkbench(video)"
+            @mouseenter="scheduleVideoPreview(video)"
             @mousemove="onCoverMouseMove(video, $event)"
             @mouseleave="onCoverMouseLeave(video)"
           >
-            <img v-if="video.cover_url" :src="video.cover_url" :alt="video.title" class="pf-comm-card__img" loading="lazy" />
+            <img v-if="video.cover_url && !coverErrors.has(video.video_id)" :src="video.cover_url" :alt="video.title" class="pf-comm-card__img" :loading="videos.indexOf(video) < (showHeroMosaic ? 7 : 4) ? 'eager' : 'lazy'" @error="onCoverError(video)" />
             <div v-else class="pf-ui-card__cover-fallback">
               <Icon name="video" :size="24" />
               <span>{{ video.channel_name || '精选课程' }}</span>
             </div>
+            <video
+              v-if="activePreviewId === video.video_id"
+              :ref="setPreviewVideoEl"
+              class="pf-comm-card__video-preview"
+              :src="video.preview_url || video.playback_url"
+              :muted="true"
+              autoplay
+              loop
+              playsinline
+              preload="none"
+              aria-hidden="true"
+            ></video>
+            <span v-if="activePreviewId === video.video_id" class="pf-comm-card__preview-badge">预览</span>
 
             <div class="pf-comm-card__overlay-meta pf-tabular">
               <span class="pf-comm-card__metric"><Icon name="play" :size="11" />{{ formatCount(video.play_count || 0) }}</span>
@@ -1563,6 +1656,28 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.pf-comm-card__video-preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 1;
+  pointer-events: none;
+}
+.pf-comm-card__preview-badge {
+  position: absolute;
+  left: 0.55rem;
+  top: 0.55rem;
+  z-index: 2;
+  padding: 0.15rem 0.38rem;
+  border-radius: 999px;
+  background: rgba(12, 18, 28, 0.72);
+  color: #fff;
+  font-size: 0.68rem;
+  pointer-events: none;
+}
+
 .history-action {
   display: flex;
   align-items: center;

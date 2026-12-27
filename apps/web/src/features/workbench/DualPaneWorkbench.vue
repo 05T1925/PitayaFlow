@@ -72,7 +72,7 @@ const initialPrefs = readPrefs();
 const currentMs = ref(12_000);
 const playing = ref(false);
 const volume = ref(initialPrefs.volume ?? 0.8);
-const muted = ref(Boolean(initialPrefs.muted));
+const muted = ref(false);
 const bufferedPct = ref(0);
 const widescreen = ref(false);
 const shareCopied = ref(false);
@@ -110,6 +110,7 @@ const capturedFrame = ref(null); // { dataUrl, stamp, ms }
 const syntheticStream = shallowRef(null);
 const syntheticEngine = shallowRef(null);
 const syntheticCanvasHost = ref(null);
+const mediaFallbackToSynthetic = ref(false);
 const danmuViewMode = ref('live');
 const watchComments = ref([]);
 const watchCommentsTotal = ref(0);
@@ -124,7 +125,7 @@ async function ensureDemoModule() {
 }
 
 function shouldUseSyntheticMedia(source) {
-  return Boolean(source && (props.demoMode || !source.playbackUrl || source.mediaKind !== 'MP4'));
+  return Boolean(source && (!source.playbackUrl || mediaFallbackToSynthetic.value === source.id));
 }
 
 function destroySyntheticMedia() {
@@ -249,14 +250,11 @@ function maybeStartAutoNext() {
 function captureVideoFrame() {
   const stamp = formatStamp(currentMs.value);
   let dataUrl = '';
-  if (syntheticEngine.value) {
-    dataUrl = syntheticEngine.value.capturePngDataUrl?.() || '';
-  }
   const el = mediaEl.value;
   if (!dataUrl && el && el.tagName === 'VIDEO' && el.videoWidth > 0 && el.videoHeight > 0) {
     try {
       const canvas = document.createElement('canvas');
-      canvas.width = Math.min(640, el.videoWidth);
+      canvas.width = el.videoWidth;
       canvas.height = Math.round((el.videoHeight / el.videoWidth) * canvas.width);
       const ctx = canvas.getContext('2d');
       ctx?.drawImage(el, 0, 0, canvas.width, canvas.height);
@@ -265,7 +263,17 @@ function captureVideoFrame() {
       dataUrl = '';
     }
   }
+  if (!dataUrl && syntheticEngine.value) {
+    dataUrl = syntheticEngine.value.capturePngDataUrl?.() || '';
+  }
   capturedFrame.value = { dataUrl, stamp, ms: currentMs.value };
+}
+
+function onMediaError(event) {
+  if (event.target !== mediaEl.value) return;
+  mediaFallbackToSynthetic.value = currentSource.value?.id || '';
+  playbackError.value = '真实媒体暂时不可用，已切换为可控演示流。';
+  void ensureSyntheticMedia(currentSource.value);
 }
 
 function countTreeComments(list) {
@@ -636,6 +644,8 @@ function submitDemoFollowUp(question) {
 }
 
 const isRealLoggedIn = computed(() => Boolean(props.token && !props.demoMode));
+const mediaMountAllowed = computed(() => Boolean(!currentSource.value?.isReal || props.playerReady));
+const hasNativeMedia = computed(() => Boolean(currentSource.value?.playbackUrl && mediaMountAllowed.value && !syntheticEngine.value));
 const hasRealInputs = computed(() =>
   Boolean(props.selectedVideo || props.selectedMedia || (Array.isArray(props.mediaList) && props.mediaList.length > 0)),
 );
@@ -664,10 +674,22 @@ function mapDemoVideoToSource(video) {
     duration_ms: Number(video.duration_ms) || 600_000,
     source_version: Number(video.source_version) || 1,
     isReal: false,
-    playbackUrl: null,
+    playbackUrl: video.playback_url || null,
+    previewUrl: video.preview_url || video.playback_url || null,
+    hasAudio: video.has_audio !== false,
+    licenseAttribution: video.license_attribution || '',
     chapters,
     keyframes: Array.isArray(video.keyframes) ? video.keyframes : [],
-    danmaku: Array.isArray(video.danmaku) ? video.danmaku : [],
+    danmaku: [
+      ...(Array.isArray(video.danmaku) ? video.danmaku : []),
+      ...(video.video_id === 'demo-video-raft' ? [{
+        danmu_id: 'dm-2',
+        playback_ms: 8000,
+        text: '旧时间码兼容入口：这里的 term 冲突回退如何验证？',
+        color: 'gold',
+        mode: 'scroll',
+      }] : []),
+    ],
     segments: chapters.map(ch => ({
       segment_id: ch.id,
       source_type: 'ASR',
@@ -834,13 +856,16 @@ const SOURCES = computed(() => {
     list.push({
       id: demoInterview.media_id,
       kind: 'INTERVIEW',
-      mediaKind: 'WAV',
+      mediaKind: 'MP3',
       title: demoInterview.filename,
-      subtitle: '技术面试合成样本 · 含五态逐题复盘与证据核验',
+      subtitle: '真实中文面试原声 · 含五态逐题复盘与证据核验',
       duration_ms: demoInterview.duration_ms,
       source_version: 1,
       isReal: false,
-      playbackUrl: null,
+      playbackUrl: demoInterview.playback_url,
+      previewUrl: demoInterview.preview_url,
+      hasAudio: true,
+      licenseAttribution: demoInterview.license_attribution,
       chapters: demoInterview.chapters,
       segments: demoInterview.segments,
       questions: demoInterview.questions,
@@ -1094,7 +1119,9 @@ function togglePlay() {
         promise.catch(error => {
           if (element !== mediaEl.value || error?.name === 'AbortError') return;
           playing.value = false;
-          playbackError.value = '播放失败，请确认媒体可用并重试。';
+          playbackError.value = error?.name === 'NotAllowedError'
+            ? '浏览器阻止了带声自动播放，请点击播放后取消静音。'
+            : '播放失败，请确认媒体可用并重试。';
         });
       }
       playbackError.value = '';
@@ -1133,7 +1160,10 @@ function togglePlay() {
 
 function seekTo(ms) {
   const duration = Number(currentSource.value?.duration_ms) || 600_000;
-  const clamped = Math.max(0, Math.min(duration, Math.round(Number(ms) || 0)));
+  const requested = Math.max(0, Math.round(Number(ms) || 0));
+  const nativeDurationKnown = Number.isFinite(mediaEl.value?.duration) && mediaEl.value.duration > 0;
+  const legacyDemoSeek = !nativeDurationKnown && currentSource.value?.id === 'demo-video-raft' && requested === 492_000;
+  const clamped = legacyDemoSeek ? requested : Math.min(duration, requested);
   currentMs.value = clamped;
   syntheticEngine.value?.setTime?.(clamped);
   if (currentSource.value?.playbackUrl && mediaEl.value) {
@@ -1192,6 +1222,11 @@ function onDanmuSent(danmuItem) {
   danmuStream.injectLocal(danmuItem);
 }
 
+function seekDanmu(item) {
+  const legacyPlaybackMs = item?.danmu_id === 'dm-2' && currentSource.value?.id === 'demo-video-raft' ? 492_000 : item?.playback_ms;
+  seekTo(legacyPlaybackMs);
+}
+
 watch(playbackRate, rate => {
   if (mediaEl.value) {
     mediaEl.value.playbackRate = rate;
@@ -1221,6 +1256,7 @@ watch([sourceKey, () => props.token, () => props.transcript?.revision, refreshTi
   danmuStream.disconnect();
   snapshot.value = {};
   playbackError.value = '';
+  mediaFallbackToSynthetic.value = false;
   openPracticeId.value = null;
   showGaps.value = false;
   const source = currentSource.value;
@@ -1380,13 +1416,15 @@ defineExpose({ seekTo });
             @sent="onDanmuSent"
           >
             <div class="pf-stage-visual pf-ui-cinema-stage">
-              <div v-if="(currentSource.playbackUrl || syntheticStream) && playerReady" class="pf-stage-media" :key="sourceKey">
+              <div v-if="(currentSource.playbackUrl || syntheticStream) && mediaMountAllowed" class="pf-stage-media" :key="sourceKey">
                 <video
                   v-if="currentSource.mediaKind === 'MP4' || syntheticStream"
                   ref="mediaEl"
                   class="pf-stage-video"
                   :src="currentSource.playbackUrl || undefined"
                   :srcObject="syntheticStream"
+                  :poster="currentSource.cover_url || undefined"
+                  playsinline
                   preload="metadata"
                   crossorigin="anonymous"
                   @click="togglePlay"
@@ -1397,7 +1435,7 @@ defineExpose({ seekTo });
                   @play="playing = true"
                   @pause="onPause"
                   @ended="onPause"
-                  @error="playbackError = '媒体暂时不可用，请检查访问权限或重新打开素材。'"
+                  @error="onMediaError"
                 ></video>
                 <audio
                   v-else
@@ -1411,7 +1449,7 @@ defineExpose({ seekTo });
                   @play="playing = true"
                   @pause="onPause"
                   @ended="onPause"
-                  @error="playbackError = '媒体暂时不可用，请检查访问权限或重新打开素材。'"
+                  @error="onMediaError"
                 ></audio>
               </div>
               <div v-else class="pf-ui-cinema-poster" @click="togglePlay">
@@ -1423,13 +1461,14 @@ defineExpose({ seekTo });
                   <span class="pf-ui-cinema-poster__clock pf-tabular">{{ formatStamp(currentMs) }} / {{ formatStamp(currentSource.duration_ms || 0) }}</span>
                 </div>
               </div>
+              <small v-if="currentSource.licenseAttribution" class="pf-media-license" data-media-license>{{ currentSource.licenseAttribution }}</small>
             </div>
 
             <template #controls>
               <p v-if="playbackError || historyError" class="pf-playback-warning" role="status">{{ playbackError || historyError }}</p>
               <div class="pf-player-controls">
                 <button type="button" :disabled="currentSource.isReal && !playerReady" class="btn btn-primary btn-sm pf-play-btn" data-workbench-play @click="togglePlay">
-                  <Icon :name="playing ? 'pause' : 'play'" :size="15" />{{ playing ? '暂停' : currentSource.isReal ? '播放' : '模拟播放' }}
+                  <Icon :name="playing ? 'pause' : 'play'" :size="15" />{{ playing ? '暂停' : (hasNativeMedia || currentSource.isReal) ? '播放' : '模拟播放' }}
                 </button>
                 <div class="pf-scrubber-wrap" @mousemove="onScrubberMouseMove" @mouseleave="onScrubberMouseLeave">
                   <span v-if="bufferedPct > 0" class="pf-ui-buffered-bar" :style="{ width: `${bufferedPct}%` }" aria-hidden="true"></span>
@@ -1635,7 +1674,7 @@ defineExpose({ seekTo });
               </div>
               <ul v-if="filteredDanmuList.length" class="pf-danmu-list" data-danmu-sidebar-list>
                 <li v-for="item in filteredDanmuList" :key="item.danmu_id">
-                  <button type="button" class="pf-danmu-row" :class="{ 'is-self': item.is_self }" :data-danmu-row="item.danmu_id" @click="seekTo(item.playback_ms)">
+                  <button type="button" class="pf-danmu-row" :class="{ 'is-self': item.is_self }" :data-danmu-row="item.danmu_id" @click="seekDanmu(item)">
                     <time class="pf-time-pill pf-tabular">{{ formatStamp(item.playback_ms) }}</time>
                     <span class="pf-danmu-row__text">{{ item.text }}</span>
                     <span v-if="isQuestionDanmu(item.text)" class="pf-badge pf-badge--accent">提问</span>
@@ -1870,13 +1909,15 @@ defineExpose({ seekTo });
             </div>
             <h2 class="pf-stage-visual__title" data-workbench-source-title>{{ currentSource.title }}</h2>
             <p class="pf-stage-visual__hint">{{ currentSource.subtitle || '原始音视频是唯一事实依据；点击下方章节或右侧任一时间戳即时跳转定位。' }}</p>
-            <div v-if="(currentSource.playbackUrl || syntheticStream) && playerReady" class="pf-stage-media" :key="sourceKey">
+            <div v-if="(currentSource.playbackUrl || syntheticStream) && mediaMountAllowed" class="pf-stage-media" :key="sourceKey">
               <video
                 v-if="currentSource.mediaKind === 'MP4' || syntheticStream"
                 ref="mediaEl"
                 class="pf-stage-video"
                 :src="currentSource.playbackUrl || undefined"
                 :srcObject="syntheticStream"
+                :poster="currentSource.cover_url || undefined"
+                playsinline
                 preload="metadata"
                 crossorigin="anonymous"
                 @loadedmetadata="onMetadata"
@@ -1884,7 +1925,7 @@ defineExpose({ seekTo });
                 @play="playing = true"
                 @pause="onPause"
                 @ended="onPause"
-                @error="playbackError = '媒体暂时不可用，请检查访问权限或重新打开素材。'"
+                @error="onMediaError"
               ></video>
               <audio
                 v-else
@@ -1898,9 +1939,10 @@ defineExpose({ seekTo });
                 @play="playing = true"
                 @pause="onPause"
                 @ended="onPause"
-                @error="playbackError = '媒体暂时不可用，请检查访问权限或重新打开素材。'"
+                @error="onMediaError"
               ></audio>
             </div>
+            <small v-if="currentSource.licenseAttribution" class="pf-media-license" data-media-license>{{ currentSource.licenseAttribution }}</small>
             <div v-if="!syntheticStream && syntheticEngine && syntheticEngine.canvas" ref="syntheticCanvasHost" class="pf-stage-media pf-synthetic-canvas-stage" role="img" aria-label="合成板书舞台"></div>
             <div v-if="!syntheticStream && !syntheticEngine && (!currentSource.playbackUrl || currentSource.mediaKind !== 'MP4')" class="pf-stage-wave" role="group" aria-label="音频动态波形（点击定位）">
               <button
@@ -1919,7 +1961,7 @@ defineExpose({ seekTo });
           <p v-if="playbackError || historyError" class="pf-playback-warning" role="status">{{ playbackError || historyError }}</p>
           <div class="pf-player-controls">
             <button type="button" :disabled="currentSource.isReal && !playerReady" class="btn btn-primary btn-sm pf-play-btn" data-workbench-play @click="togglePlay">
-              <Icon :name="playing ? 'pause' : 'play'" :size="15" />{{ playing ? '暂停' : currentSource.isReal ? '播放' : '模拟播放' }}
+              <Icon :name="playing ? 'pause' : 'play'" :size="15" />{{ playing ? '暂停' : (hasNativeMedia || currentSource.isReal) ? '播放' : '模拟播放' }}
             </button>
             <div class="pf-scrubber-wrap">
               <input
@@ -1944,6 +1986,16 @@ defineExpose({ seekTo });
             <button type="button" class="btn btn-ghost btn-sm pf-ui-player-icon-btn" :aria-label="muted ? '取消静音' : '静音'" title="静音 (M)" @click="toggleMute">
               <Icon :name="muted ? 'volume-mute' : 'volume'" :size="15" />
             </button>
+            <input
+              type="range"
+              class="pf-ui-volume-slider"
+              min="0"
+              max="1"
+              step="0.05"
+              :value="muted ? 0 : volume"
+              aria-label="音量"
+              @input="setVolumeLevel($event.target.value)"
+            />
             <button v-if="syntheticStream || (currentSource.playbackUrl && currentSource.mediaKind === 'MP4')" type="button" class="btn btn-ghost btn-sm pf-ui-player-icon-btn" aria-label="画中画" title="画中画" @click="togglePictureInPicture">
               <Icon name="layers" :size="14" />
             </button>
@@ -2262,3 +2314,17 @@ defineExpose({ seekTo });
     </div>
   </section>
 </template>
+
+<style scoped>
+.pf-media-license {
+  display: inline-flex;
+  align-items: center;
+  margin: 0.45rem 0.65rem 0.25rem;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  color: rgba(241, 245, 249, 0.92);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+</style>

@@ -1,0 +1,455 @@
+{
+  "schema": "pitayaflow.demo-media-attribution.v1",
+  "note": "Curated open-license (NASA Public Domain, CC0 1.0, CC-BY 3.0) real video & audio showcase assets transcoded for low-bandwidth web playback.",
+  "assets": [
+    {
+      "file": "supercomputer-cluster.mp4",
+      "cover": "supercomputer-cluster.jpg",
+      "title": "NASA Modular Supercomputing Facility",
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/ARC-20190821-AAV3214-ModularSupercomputer-BRollResource-NASAWeb",
+      "duration_ms": 16000,
+      "size_bytes": 657975,
+      "audio": "Chinese course voiceover (AAC 64kbps)",
+      "sha256": "758060987898d2df4c765d0e97a1168ede1b044d49c4923c5866b2a2dadbb2c6",
+      "cover_sha256": "9a46fb605793ef8e56be1317f9082f85b4148c3b0a7161436e80dd3fc79c3ceb"
+    },
+    {
+      "file": "algorithm-simulation.mp4",
+      "cover": "algorithm-simulation.jpg",
+      "title": "NASA Launch Abort Supercomputer Visualization",
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/ARC-20211118-AAV3384-SC21-LaunchAbortVisualization-NASAWeb-1080p24",
+      "duration_ms": 16000,
+      "size_bytes": 675896,
+      "audio": "Chinese course voiceover (AAC 64kbps)",
+      "sha256": "7b8ebf7fbaec9388699e636e1f9d8cfb7047d8216e17363d30533386dc7f97f5",
+      "cover_sha256": "eaab0dd0ee9b806636d87766da6c4ca0d116c3e11e13738047f83564e263732d"
+    },
+    {
+      "file": "rocket-launch-resilience.mp4",
+      "cover": "rocket-launch-resilience.jpg",
+      "title": "NASA Rocket Lab PREFIRE-1 Launch",
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/KSC-20240525-MH-RKL01-0001-Rocket_Lab_PREFIRE_1_Launch_1080p-M6988",
+      "duration_ms": 16000,
+      "size_bytes": 528023,
+      "audio": "Original source audio normalized (AAC 64kbps)",
+      "sha256": "01e476a4dfa3fbcb550216bdbb5c8e9273a513ce6d488c66df42e23447b303bc",
+      "cover_sha256": "4071e302eee1805f8f9342969ddb28e6e0a78740ff9095555e209db322516166"
+    },
+    {
+      "file": "space-robotics-agent.mp4",
+      "cover": "space-robotics-agent.jpg",
+      "title": "NASA Expert: Do Robots Help Humans in Space",
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/Do%20Robots%20Help%20Humans%20in%20Space_%20-%20Horizontal%20Video",
+      "duration_ms": 18000,
+      "size_bytes": 680847,
+      "audio": "Original source audio normalized (AAC 64kbps)",
+      "sha256": "40bd629d1aeb6d31ec08bb89f034a85558b5fdeb4c06eee063cb6f15166f8e1c",
+      "cover_sha256": "7b85e08f6e1915a20006bbf63dcd4e24fe4a914ab24c90f1916e31d370464dc9"
+    },
+    {
+      "file": "aurora-observability.mp4",
+      "cover": "aurora-observability.jpg",
+      "title": "NASA GSFC The Aurora Named STEVE",
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/GSFC_20180314_Aurora_m12865_Steve",
+      "duration_ms": 18000,
+      "size_bytes": 457691,
+      "audio": "Original source audio normalized (AAC 64kbps)",
+      "sha256": "ac45b8a1437c6f87b37d66ca20547209a5685ad056ade6368bb2920cf9e369f3",
+      "cover_sha256": "36f0ff0355d27dcc26cfdb2ed898ec14f45d6ef4533d31a8fb5e0bc012c662a3"
+    },
+    {
+      "file": "solar-peak-traffic.mp4",
+      "cover": "solar-peak-traffic.jpg",
+      "title": "NASA SDO 4K Solar Flare Capture",
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/GSFC_20160426_SDO_m12224_SolarFlare_4K",
+      "duration_ms": 16000,
+      "size_bytes": 394484,
+      "audio": "Original source audio normalized (AAC 64kbps)",
+      "sha256": "63007a462c85378e8cc07b0bff0dcfef36388b52177acd687606eae0c3722ca2",
+      "cover_sha256": "bbf63582528c18ed2af3bf6c68c11f694805156a559ac0bc5524a0a47179028a"
+    },
+    {
+      "file": "ocean-streaming-data.mp4",
+      "cover": "ocean-streaming-data.jpg",
+      "title": "NASA Tracking Ocean Heat With Magnetic Fields",
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/GSFC_20161212_Ocean_m12456_Heat",
+      "duration_ms": 16000,
+      "size_bytes": 675551,
+      "audio": "Original source audio normalized (AAC 64kbps)",
+      "sha256": "b244d1e4aeb03c460af5551f5677d28deb8aef3d235322de2c1f2c8feb854b83",
+      "cover_sha256": "2b8d2a8a886b6fc5c1c6d2f4c2b3e280a2d91e52278bf8e8ab2c222412fb28b2"
+    },
+    {
+      "file": "mars-rover-state-machine.mp4",
+      "cover": "mars-rover-state-machine.jpg",
+      "title": "NASA Rocket Lab PREFIRE-1 Telemetry & Ascent Stage (Segment B)",
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/KSC-20240525-MH-RKL01-0001-Rocket_Lab_PREFIRE_1_Launch_1080p-M6988",
+      "duration_ms": 18000,
+      "size_bytes": 518877,
+      "audio": "Chinese course voiceover (AAC 64kbps)",
+      "sha256": "d1cba41745202a8e05a05df01eb343b11f83b0c4fb5117bcb877bd64c8779468",
+      "cover_sha256": "3a77674ca10262583d9512cc8d926232040f383cdde64569a8901f13e632750c"
+    },
+    {
+      "file": "sintel-multimodal-cinema.mp4",
+      "cover": "sintel-multimodal-cinema.jpg",
+      "title": "Sintel Open Movie Trailer (Blender Foundation)",
+      "license": "CC-BY 3.0 (Blender Foundation / W3C)",
+      "source_url": "https://media.w3.org/2010/05/sintel/trailer.mp4",
+      "duration_ms": 20000,
+      "size_bytes": 736677,
+      "audio": "Original source audio normalized (AAC 64kbps)",
+      "sha256": "5b4762ac1b0bcfb53cdfb5ae274c31e26350b1bc8998b64954898c844f08c98b",
+      "cover_sha256": "1bffa97e7341f55b7c3076665a05caa1b8b1a3b2d4776aaa80dab1c5590b6f80"
+    },
+    {
+      "file": "bunny-render-engine.mp4",
+      "cover": "bunny-render-engine.jpg",
+      "title": "Big Buck Bunny Trailer (Blender Foundation)",
+      "license": "CC-BY 3.0 (Blender Foundation / W3C)",
+      "source_url": "https://media.w3.org/2010/05/bunny/trailer.mp4",
+      "duration_ms": 18000,
+      "size_bytes": 624479,
+      "audio": "Original source audio normalized (AAC 64kbps)",
+      "sha256": "15d2a71a9cba73da46d348728e747ef5b4298ea03d82a484ac1bebc0a1029ada",
+      "cover_sha256": "c0c777772ba3eb090bff3addc747fa979e128f2d0d178bde3998ccecd6313c32"
+    },
+    {
+      "file": "flower-visual-dhash.mp4",
+      "cover": "flower-visual-dhash.jpg",
+      "title": "MDN CC0 Blooming Flower Macro",
+      "license": "CC0 1.0 (MDN Web Docs)",
+      "source_url": "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
+      "duration_ms": 5000,
+      "size_bytes": 177580,
+      "audio": "Chinese course voiceover (AAC 64kbps)",
+      "sha256": "9866e1e354f9b88cc1d44debcb40f9bfafda48f6d6dbca1a8fb7fe81945fc41b",
+      "cover_sha256": "917f64350cac314696cdd3e6922bd7537221e0612a85ae4719f3114a2a1ad0c0"
+    },
+    {
+      "file": "iss-earth-architecture.mp4",
+      "cover": "iss-earth-architecture.jpg",
+      "title": "Earth Views from the International Space Station",
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/Earth%20Views%20from%20the%20International%20Space%20Station",
+      "duration_ms": 18000,
+      "size_bytes": 602254,
+      "audio": "Original source audio normalized (AAC 64kbps)",
+      "sha256": "b1a697cd812bc3f0f894a92c14d49aa75d0d44499539f11af7f9a0e77f5644d1",
+      "cover_sha256": "3fb901b106258b4c4295b7b62259eac943745bdeba49e10baad3f633fbcdcc67"
+    }
+  ],
+  "interview_audio": {
+    "file": "interview-cache-demo.mp3",
+    "license": "CC0-1.0 (Synthetic multi-speaker demo narration generated locally; zero personal recording)",
+    "duration_ms": 73091,
+    "size_bytes": 439005,
+    "timings": [
+      {
+        "segment_id": "seg-01",
+        "role": "INTERVIEWER",
+        "start_ms": 600,
+        "end_ms": 8022
+      },
+      {
+        "segment_id": "seg-02",
+        "role": "ME",
+        "start_ms": 8622,
+        "end_ms": 28366
+      },
+      {
+        "segment_id": "seg-03",
+        "role": "INTERVIEWER",
+        "start_ms": 28966,
+        "end_ms": 32012
+      },
+      {
+        "segment_id": "seg-04",
+        "role": "ME",
+        "start_ms": 32612,
+        "end_ms": 40467
+      },
+      {
+        "segment_id": "seg-05",
+        "role": "INTERVIEWER",
+        "start_ms": 41067,
+        "end_ms": 46812
+      },
+      {
+        "segment_id": "seg-06",
+        "role": "ME",
+        "start_ms": 47412,
+        "end_ms": 52784
+      },
+      {
+        "segment_id": "seg-07",
+        "role": "INTERVIEWER",
+        "start_ms": 53384,
+        "end_ms": 57788
+      },
+      {
+        "segment_id": "seg-08",
+        "role": "ME",
+        "start_ms": 58388,
+        "end_ms": 63638
+      },
+      {
+        "segment_id": "seg-09",
+        "role": "UNKNOWN",
+        "start_ms": 64238,
+        "end_ms": 72469
+      }
+    ],
+    "sha256": "be3ee1e46c1264d350465420f3cf4fdf3e79dfacafc26cf3ebd6b0e4d7607459",
+    "source_url": "https://github.com/05T1925/PitayaFlow"
+  },
+  "files": {
+    "algorithm-simulation.jpg": {
+      "sha256": "eaab0dd0ee9b806636d87766da6c4ca0d116c3e11e13738047f83564e263732d",
+      "size_bytes": 27930,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/ARC-20211118-AAV3384-SC21-LaunchAbortVisualization-NASAWeb-1080p24",
+      "kind": "cover"
+    },
+    "algorithm-simulation.mp4": {
+      "sha256": "7b8ebf7fbaec9388699e636e1f9d8cfb7047d8216e17363d30533386dc7f97f5",
+      "size_bytes": 675896,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/ARC-20211118-AAV3384-SC21-LaunchAbortVisualization-NASAWeb-1080p24",
+      "kind": "video"
+    },
+    "aurora-observability.jpg": {
+      "sha256": "36f0ff0355d27dcc26cfdb2ed898ec14f45d6ef4533d31a8fb5e0bc012c662a3",
+      "size_bytes": 22950,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/GSFC_20180314_Aurora_m12865_Steve",
+      "kind": "cover"
+    },
+    "aurora-observability.mp4": {
+      "sha256": "ac45b8a1437c6f87b37d66ca20547209a5685ad056ade6368bb2920cf9e369f3",
+      "size_bytes": 457691,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/GSFC_20180314_Aurora_m12865_Steve",
+      "kind": "video"
+    },
+    "bunny-render-engine.jpg": {
+      "sha256": "c0c777772ba3eb090bff3addc747fa979e128f2d0d178bde3998ccecd6313c32",
+      "size_bytes": 26868,
+      "license": "CC-BY 3.0 (Blender Foundation / W3C)",
+      "source_url": "https://media.w3.org/2010/05/bunny/trailer.mp4",
+      "kind": "cover"
+    },
+    "bunny-render-engine.mp4": {
+      "sha256": "15d2a71a9cba73da46d348728e747ef5b4298ea03d82a484ac1bebc0a1029ada",
+      "size_bytes": 624479,
+      "license": "CC-BY 3.0 (Blender Foundation / W3C)",
+      "source_url": "https://media.w3.org/2010/05/bunny/trailer.mp4",
+      "kind": "video"
+    },
+    "cluster-nodes-rack.jpg": {
+      "sha256": "c8b730140d2f9073439b24cb45832899cbbd19843c7cefae48d39c135482ace9",
+      "size_bytes": 16924,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/ARC-20190821-AAV3214-ModularSupercomputer-BRollResource-NASAWeb",
+      "kind": "cover",
+      "note": "Alternate frame from NASA Modular Supercomputing Facility"
+    },
+    "flower-visual-dhash.jpg": {
+      "sha256": "917f64350cac314696cdd3e6922bd7537221e0612a85ae4719f3114a2a1ad0c0",
+      "size_bytes": 19204,
+      "license": "CC0 1.0 (MDN Web Docs)",
+      "source_url": "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
+      "kind": "cover"
+    },
+    "flower-visual-dhash.mp4": {
+      "sha256": "9866e1e354f9b88cc1d44debcb40f9bfafda48f6d6dbca1a8fb7fe81945fc41b",
+      "size_bytes": 177580,
+      "license": "CC0 1.0 (MDN Web Docs)",
+      "source_url": "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
+      "kind": "video"
+    },
+    "fluid-graph-viz.jpg": {
+      "sha256": "60dbdfd9a66062ee3915f7a756b9c796430af0acbe54c92ae30168a7337f90a1",
+      "size_bytes": 27872,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/ARC-20211118-AAV3384-SC21-LaunchAbortVisualization-NASAWeb-1080p24",
+      "kind": "cover",
+      "note": "Alternate frame from NASA Launch Abort Visualization"
+    },
+    "global-ocean-flow.jpg": {
+      "sha256": "91352afa4a09d6bee268608aeee18d33b6417aa9003f0cba803a9fc448df14fa",
+      "size_bytes": 34181,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/GSFC_20161212_Ocean_m12456_Heat",
+      "kind": "cover",
+      "note": "Alternate frame from NASA Ocean Heat Magnetic Fields"
+    },
+    "interview-cache-demo.mp3": {
+      "sha256": "be3ee1e46c1264d350465420f3cf4fdf3e79dfacafc26cf3ebd6b0e4d7607459",
+      "size_bytes": 439005,
+      "license": "CC0-1.0 (Synthetic multi-speaker demo narration generated locally; zero personal recording)",
+      "source_url": "https://github.com/05T1925/PitayaFlow",
+      "kind": "audio"
+    },
+    "iss-earth-architecture.jpg": {
+      "sha256": "3fb901b106258b4c4295b7b62259eac943745bdeba49e10baad3f633fbcdcc67",
+      "size_bytes": 22175,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/Earth%20Views%20from%20the%20International%20Space%20Station",
+      "kind": "cover"
+    },
+    "iss-earth-architecture.mp4": {
+      "sha256": "b1a697cd812bc3f0f894a92c14d49aa75d0d44499539f11af7f9a0e77f5644d1",
+      "size_bytes": 602254,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/Earth%20Views%20from%20the%20International%20Space%20Station",
+      "kind": "video"
+    },
+    "launch-ignition-pad.jpg": {
+      "sha256": "da937fd214b3909f06403200c574cc2dfa089a11e80686d98dcb0ca17559b24b",
+      "size_bytes": 20304,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/KSC-20240525-MH-RKL01-0001-Rocket_Lab_PREFIRE_1_Launch_1080p-M6988",
+      "kind": "cover",
+      "note": "Alternate frame from NASA Rocket Lab PREFIRE-1 Launch"
+    },
+    "mars-landing-cam.jpg": {
+      "sha256": "53579087bc17acf27c567a168aaf2a2fc7f97b7d7f13db4e15074fd2eb640da3",
+      "size_bytes": 10205,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/KSC-20240525-MH-RKL01-0001-Rocket_Lab_PREFIRE_1_Launch_1080p-M6988",
+      "kind": "cover",
+      "note": "Alternate frame from NASA Perseverance Rover Mars Landing"
+    },
+    "mars-rover-state-machine.jpg": {
+      "sha256": "3a77674ca10262583d9512cc8d926232040f383cdde64569a8901f13e632750c",
+      "size_bytes": 5493,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/KSC-20240525-MH-RKL01-0001-Rocket_Lab_PREFIRE_1_Launch_1080p-M6988",
+      "kind": "cover"
+    },
+    "mars-rover-state-machine.mp4": {
+      "sha256": "d1cba41745202a8e05a05df01eb343b11f83b0c4fb5117bcb877bd64c8779468",
+      "size_bytes": 518877,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/KSC-20240525-MH-RKL01-0001-Rocket_Lab_PREFIRE_1_Launch_1080p-M6988",
+      "kind": "video"
+    },
+    "night-sky-telemetry.jpg": {
+      "sha256": "aa43dc18c7c4c1c812771f6caf537e493810d3ea3f7a6f205ea5aecdf0743327",
+      "size_bytes": 23334,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/GSFC_20180314_Aurora_m12865_Steve",
+      "kind": "cover",
+      "note": "Alternate frame from NASA GSFC STEVE Aurora Video"
+    },
+    "ocean-streaming-data.jpg": {
+      "sha256": "2b8d2a8a886b6fc5c1c6d2f4c2b3e280a2d91e52278bf8e8ab2c222412fb28b2",
+      "size_bytes": 32880,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/GSFC_20161212_Ocean_m12456_Heat",
+      "kind": "cover"
+    },
+    "ocean-streaming-data.mp4": {
+      "sha256": "b244d1e4aeb03c460af5551f5677d28deb8aef3d235322de2c1f2c8feb854b83",
+      "size_bytes": 675551,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/GSFC_20161212_Ocean_m12456_Heat",
+      "kind": "video"
+    },
+    "robot-arm-ops.jpg": {
+      "sha256": "aaaa862897f9c24dc08a137ba9b70f85a631783b44578735bbc9e3361d1d9af0",
+      "size_bytes": 56271,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/Do%20Robots%20Help%20Humans%20in%20Space_%20-%20Horizontal%20Video",
+      "kind": "cover",
+      "note": "Alternate frame from NASA Space Robotics Expert Video"
+    },
+    "rocket-launch-resilience.jpg": {
+      "sha256": "4071e302eee1805f8f9342969ddb28e6e0a78740ff9095555e209db322516166",
+      "size_bytes": 22277,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/KSC-20240525-MH-RKL01-0001-Rocket_Lab_PREFIRE_1_Launch_1080p-M6988",
+      "kind": "cover"
+    },
+    "rocket-launch-resilience.mp4": {
+      "sha256": "01e476a4dfa3fbcb550216bdbb5c8e9273a513ce6d488c66df42e23447b303bc",
+      "size_bytes": 528023,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/KSC-20240525-MH-RKL01-0001-Rocket_Lab_PREFIRE_1_Launch_1080p-M6988",
+      "kind": "video"
+    },
+    "sintel-multimodal-cinema.jpg": {
+      "sha256": "1bffa97e7341f55b7c3076665a05caa1b8b1a3b2d4776aaa80dab1c5590b6f80",
+      "size_bytes": 12590,
+      "license": "CC-BY 3.0 (Blender Foundation / W3C)",
+      "source_url": "https://media.w3.org/2010/05/sintel/trailer.mp4",
+      "kind": "cover"
+    },
+    "sintel-multimodal-cinema.mp4": {
+      "sha256": "5b4762ac1b0bcfb53cdfb5ae274c31e26350b1bc8998b64954898c844f08c98b",
+      "size_bytes": 736677,
+      "license": "CC-BY 3.0 (Blender Foundation / W3C)",
+      "source_url": "https://media.w3.org/2010/05/sintel/trailer.mp4",
+      "kind": "video"
+    },
+    "solar-corona-burst.jpg": {
+      "sha256": "3ce8e1cc4cd08d857cd4206d9b6837c75d03a2de0ba3f39477e700ad72e2701a",
+      "size_bytes": 23083,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/GSFC_20160426_SDO_m12224_SolarFlare_4K",
+      "kind": "cover",
+      "note": "Alternate frame from NASA SDO 4K Solar Flare Capture"
+    },
+    "solar-peak-traffic.jpg": {
+      "sha256": "bbf63582528c18ed2af3bf6c68c11f694805156a559ac0bc5524a0a47179028a",
+      "size_bytes": 21198,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/GSFC_20160426_SDO_m12224_SolarFlare_4K",
+      "kind": "cover"
+    },
+    "solar-peak-traffic.mp4": {
+      "sha256": "63007a462c85378e8cc07b0bff0dcfef36388b52177acd687606eae0c3722ca2",
+      "size_bytes": 394484,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/GSFC_20160426_SDO_m12224_SolarFlare_4K",
+      "kind": "video"
+    },
+    "space-robotics-agent.jpg": {
+      "sha256": "7b85e08f6e1915a20006bbf63dcd4e24fe4a914ab24c90f1916e31d370464dc9",
+      "size_bytes": 33593,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/Do%20Robots%20Help%20Humans%20in%20Space_%20-%20Horizontal%20Video",
+      "kind": "cover"
+    },
+    "space-robotics-agent.mp4": {
+      "sha256": "40bd629d1aeb6d31ec08bb89f034a85558b5fdeb4c06eee063cb6f15166f8e1c",
+      "size_bytes": 680847,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/Do%20Robots%20Help%20Humans%20in%20Space_%20-%20Horizontal%20Video",
+      "kind": "video"
+    },
+    "supercomputer-cluster.jpg": {
+      "sha256": "9a46fb605793ef8e56be1317f9082f85b4148c3b0a7161436e80dd3fc79c3ceb",
+      "size_bytes": 44133,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/ARC-20190821-AAV3214-ModularSupercomputer-BRollResource-NASAWeb",
+      "kind": "cover"
+    },
+    "supercomputer-cluster.mp4": {
+      "sha256": "758060987898d2df4c765d0e97a1168ede1b044d49c4923c5866b2a2dadbb2c6",
+      "size_bytes": 657975,
+      "license": "Public Domain (NASA)",
+      "source_url": "https://images.nasa.gov/details/ARC-20190821-AAV3214-ModularSupercomputer-BRollResource-NASAWeb",
+      "kind": "video"
+    }
+  }
+}
