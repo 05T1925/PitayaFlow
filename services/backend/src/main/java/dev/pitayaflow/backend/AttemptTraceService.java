@@ -31,8 +31,13 @@ import org.springframework.stereotype.Service;
 @Service
 public final class AttemptTraceService {
     private static final Logger log = LoggerFactory.getLogger(AttemptTraceService.class);
-    /** Defence in depth: trace.mjs already emits only these fields; refuse anything else at the boundary. */
-    private static final Set<String> SPAN_FIELDS = Set.of("seq", "type", "name", "at_ms", "duration_ms", "status", "error_code", "bytes");
+    /**
+     * Defence in depth: allow only structural non-text metadata fields; refuse prompts, transcripts,
+     * messages, or secrets at the persistence boundary.
+     */
+    private static final Set<String> SPAN_FIELDS = Set.of(
+            "seq", "type", "name", "at_ms", "duration_ms", "status", "error_code", "bytes",
+            "parent_seq", "edge_type", "cache_state", "hit_count");
     private final JdbcTemplate db;
     private final ObjectStore store;
     private final ObjectMapper mapper;

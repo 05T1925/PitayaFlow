@@ -38,4 +38,10 @@ public final class GlobalSearchController {
             @RequestParam(name = "limit", required = false, defaultValue = "8") Integer limit) {
         return searchService.suggest(query, limit);
     }
+
+    @GetMapping("/trending")
+    public Map<String, Object> trending(
+            @RequestParam(name = "limit", required = false, defaultValue = "8") Integer limit) {
+        return searchService.trendingQueries(limit);
+    }
 }

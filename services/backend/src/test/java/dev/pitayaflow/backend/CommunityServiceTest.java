@@ -166,8 +166,8 @@ class CommunityServiceTest {
         verify(db).update(contains("INSERT INTO pf_user_follow"), eq(7L), eq(42L));
 
         // User public space aggregates published videos and social counts.
-        when(db.queryForList(contains("SELECT id, username, created_at FROM pf_user WHERE id=?"), eq(42L)))
-                .thenReturn(List.of(Map.of("id", 42L, "username", "creator_42", "created_at", Timestamp.from(Instant.now()))));
+        when(db.queryForList(contains("FROM pf_user WHERE id=?"), eq(42L)))
+                .thenReturn(List.of(Map.of("id", 42L, "username", "creator_42", "bio", "后端架构与分布式课程", "created_at", Timestamp.from(Instant.now()))));
         when(db.queryForObject(contains("FROM pf_public_video WHERE owner_id=? AND status='PUBLISHED'"), eq(Long.class), eq(42L)))
                 .thenReturn(2L);
         when(db.queryForObject(contains("FROM pf_user_follow WHERE follower_id=?"), eq(Long.class), eq(42L)))
