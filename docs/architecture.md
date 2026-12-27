@@ -10,8 +10,8 @@ PitayaFlow 采用 **模块化单体业务后端（Java 21 + Spring Boot 3.5.9，
 flowchart TB
     Web["Vue 3 发现广场 / 影院工作台 / 个人助手 / 创作中心 / Trace Studio"] --> API["Java 业务 API (PF_ROLE=api)"]
     Ext["Chrome MV3 三标签全站视频侧边栏"] --> API
-    API --> DB[("MySQL 8.4.13 (Flyway V1-V48 / 零 filesort 覆盖索引 / ngram / 三账预算)")]
-    API --> Redis[("Redis 7.4 (单 RTT Lua 会话 / 分层缓存三防 / 热搜 Top500 / PubSub 弹幕)")]
+    API --> DB[("MySQL 8.4.13 (Flyway V1-V49 / 弹幕微批入队 / 零 filesort 覆盖索引 / ngram / 三账预算)")]
+    API --> Redis[("Redis 7.4 (单 RTT Lua 会话 / 分层缓存三防 / 搜索代际失效 / 热搜 Top500 / PubSub 弹幕)")]
     API --> MinIO[("MinIO (私有媒体 / 滑窗 dHash 关键帧 / 160 MiB 分片 / 8 字段 Span)")]
     API -->|无锁转写与跨节点实时弹幕 SSE| Web
     DB --> Outbox["Outbox 投递 / 管理员死信重放 / 轻量轮询 / 可选 RocketMQ 5.3.4"]
@@ -33,13 +33,14 @@ flowchart TB
 2. **轨 A 事实证据与轨 B AI 诊断显式分离（`question-review-18` & `evidence-rules-3`）**：
    - **轨 A**：录音是实际发言的唯一事实来源；五态（`no_answer` / `uncertain` / `declined` / `too_brief` / `answered`）由 Java 服务端确定性派生；结构化 `covered_points`（`{summary, segment_id, quote}`）必须命中绑定 `answer_refs` 中的精确 `segment_id` 且去标点引文命中原文；跨语言 **`evidence-rules-3`** L1 规则门确保边界对抗 `92/92 (100%)`、v1 72 题 `97.22%`、v2 120 题 `98.33%` 且 Java/Python 100% 同源一致。
    - **轨 B**：`quality_diagnosis` 诊断卡完整 5 字段及枚举值与 `## 不可信数据` 防注入段由单源协议 `packages/contracts/s2-review-protocol.json` 自动编译进提示词，服务端强制追加只读 `ai_label="AI_SUGGESTION"` 与免责声明；个人助手的弹幕统计路径强制打标 `AUDIENCE_OPINION_NOT_FACT`，观众弹幕绝不混入权威讲解证据。
-3. **分层缓存三防、零 `filesort` 索引、领域事件解耦、IP 钉扎出网与三账预算**：
-   - `CommunityReadCache` 落地 **缓存三防**（SingleFlight 19/20 + `__PF_404__` 空值哨兵 + `+20%` 正向 TTL 抖动 + 单 RTT 批量失效 + Redis 断连 0 5xx 优雅降级）、**500 评论登录态分层缓存**、**`trending` Top 20 切片缓存**与 **Redis ZSET 热搜榜 Top 500 截断**（私有面试独有词严禁入榜）；MySQL 8.4 `pf_video_stats` 采用 `ORDER BY metric DESC, s.video_id ASC` + `beforeMetric` 复合游标消除 `Using filesort`（`using_filesort_count = 0`）；`CommunityService` 与 `CommentWatchService` 通过 Spring 领域事件 `CommentWatchBatchEvent` 单向解耦；`OutboxAdminService` 支持管理员安全原子重放 `DEAD` 死信（非管理员返回 404）。
+3. **弹幕分片微批合写、分层缓存三防、零 `filesort` 索引、三层多模态隔离、IP 钉扎出网与三账预算**：
+   - `DanmuMicroBatchService` 针对热门视频写热点提供 `POST /api/v1/videos/{id}/danmu/batch-ingest` 无锁幂等入队（`pf_danmu_ingest`，冲突 payload 返回 `409`），后台每 25ms `FOR UPDATE SKIP LOCKED` 按 `video_id` 升序批落盘 + `batchUpdate("INSERT IGNORE")` + 增量更新消灭 `COUNT(*)` + 事务提交后发 SSE；`TemporalVideoContextService`、`VideoModeReportService` 与 `CommentWatchService`（`pf_feedback_snapshot` + CSP 转义 HTML + 编辑/删弹幕触发 `feedback_revision` fail-closed 失效）严格落实「事实证据 / AI 建议 / 观众观点」三层隔离。
+   - `CommunityReadCache` 落地 **缓存三防**（SingleFlight 19/20 + `__PF_404__` 空值哨兵 + `+20%` 正向 TTL 抖动 + 单 RTT 批量失效 + Redis `pf:gen:public_search` 代际原子失效 + 断连 0 5xx 降级）、**500 评论登录态分层缓存**、**`trending` Top 20 切片缓存**与 **Redis ZSET 热搜榜 Top 500 截断**（私有面试独有词严禁入榜）；MySQL 8.4 `pf_video_stats` 采用 `ORDER BY metric DESC, s.video_id ASC` + `beforeMetric` 复合游标消除 `Using filesort`（`using_filesort_count = 0`）；`CommunityService` 与 `CommentWatchService` 通过 Spring 领域事件 `CommentWatchBatchEvent` 单向解耦；`OutboxAdminService` 支持管理员安全原子重放 `DEAD` 死信（非管理员返回 404）。
    - 全部外部调用路径收口于 `OutboundHttpGateway`（单次 DNS 预解析 + 流式 `Flow.Subscription` IP 钉扎消除 DNS Rebinding TOCTOU）+ `DurableCallLedgerService`，并受 `ArchRules`（ArchUnit 9 条规则）静态守护。
    - MySQL 原生预算三账（`pf_budget_ledger`、`pf_agent_call_ledger`、`pf_agent_usage_slot`）配合按 `(owner_id, scope)` 惰性周期重置、`SKIP LOCKED` 对账与滞留 `UNKNOWN` 自动结转，确保并发不超扣且不永久泄漏预留额度。
-4. **最小环境白名单子进程与 Trace Studio 2.0（V41–V48）**：
-   - 全部子进程（Node 受控运行时与 FFmpeg 9.1 / FFprobe 媒体工具）均经 `MediaProcessGuard` 并发信号量守卫、清空父进程环境并仅注入最小系统白名单；Node 运行时主循环真实接入 `model-budget.mjs` 动态输出裁剪与 `context-policy.mjs` 上下文压缩。
-   - Flyway **V41** 解除未上报指标列伪零（保持真实 SQL `NULL`），**V46–V48** 统一承接个人助手内联追踪、覆盖索引与 45 轮 `turn_seq` 摘要压缩；`AttemptTraceService` 热写缓存配合 7→2 SQL 合并实现首访 `5.13ms` / P50 `4.56ms`，支持 `/api/v1/traces/compare` A/B 对比（`15.9ms`）与 `/api/v1/traces/analytics` 30 天 P50/P95 聚合；MinIO 仅落盘 8 字段脱敏结构化 Span，原话、提示词与密钥零落盘。
+4. **最小环境白名单子进程、跨 Attempt 熔断、稳定前缀与 Trace Studio 2.0（V41–V49）**：
+   - 全部子进程（Node 受控运行时与 FFmpeg 9.1 / FFprobe 媒体工具）均经 `MediaProcessGuard` 并发信号量守卫、清空父进程环境并仅注入最小系统白名单；Node 运行时主循环真实接入 `model-budget.mjs` 动态输出裁剪、`context-policy.mjs` 上下文压缩、`createPrefixTracker()` 稳定前缀跟踪与 `PF_TOOL_CIRCUIT_SNAPSHOT`（关联 MySQL `pf_tool_failure_state` 跨 Attempt 持久化恢复）。
+   - Flyway **V41** 解除未上报指标列伪零（保持真实 SQL `NULL`），**V46–V49** 统一承接个人助手内联追踪、覆盖索引、45 轮 `turn_seq` 摘要压缩、Java 21 虚拟线程三路并行前置识别（Mood 独立超时降级）与 `StablePrefix` / `DynamicTail` 拆分；`AttemptTraceService` 热写缓存配合 7→2 SQL 合并实现首访 `5.13ms` / P50 `4.56ms`，支持 `/api/v1/traces/compare` A/B 对比（`15.9ms`）与 `/api/v1/traces/analytics` 30 天 P50/P95 聚合；MinIO 仅落盘 8 字段脱敏结构化 Span，原话、提示词与密钥零落盘。
 
 ## 3. 受控运行时与开源工程参考
 
@@ -49,10 +50,10 @@ flowchart TB
 
 ## 4. 代码目录结构
 
-- `apps/web/`：Vue 3.5 + Vite 7 前端（零静态 `demoData` 导入、首屏 `151.22 kB` / gzip `49.12 kB`、**80 文件 / 477 用例 PASS**，包含发现广场、影院工作台、全页流式个人助手、创作者 7 日趋势中心、UP 主自定义收藏夹空间与 Trace Studio 2.0）
+- `apps/web/`：Vue 3.5 + Vite 7 前端（零静态 `demoData`/`syntheticMediaEngine` 导入、首屏 `151.88 kB` / gzip `49.33 kB`、**81 文件 / 480 用例 PASS**，包含零二进制 `1280×720` 演示视频流、发现广场、多模态融合影院工作台、全页流式个人助手、创作者 7 日趋势/Outbox 运维中心、UP 主自定义收藏夹空间与 Trace Studio 2.0）
 - `apps/extension/`：零打包依赖 Chrome MV3 三标签侧边栏扩展（最小权限、`Alt+Shift+P` 快捷打点、`allFrames` 穿透、追踪参数剥离与离线队列，**13/13 PASS**）
-- `services/backend/`：Java 21 Spring Boot 3.5.9 业务服务、Flyway **V1–V48** 迁移、18+ 项 Prometheus 指标、MDC 慢请求日志、ArchUnit 9 条规则与 **634 项单元/34 类 170 项真库集成测试**
-- `services/agent-runtime/`：Node 受控运行时、隔离桥接、**9 模型槽位（含 `companion`）**、主循环预算/压缩接线与真实 `NULL` 语义 Trace 采集
+- `services/backend/`：Java 21 Spring Boot 3.5.9 业务服务、Flyway **V1–V49** 迁移、18+ 项 Prometheus 指标、MDC 慢请求日志、ArchUnit 9 条规则与 **648 项单元/35 类 171 项真库集成测试**
+- `services/agent-runtime/`：Node 受控运行时、隔离桥接、**9 模型槽位（含 `companion`）**、主循环预算/压缩/前缀跟踪与跨 Attempt 熔断恢复及真实 `NULL` 语义 Trace 采集
 - `packages/contracts/`：Java / JS / Python 跨语言共享 JSON 契约、错误码、协议版本锁（`question-review-18`）与证据规则单一真源（**`evidence-rules-3`**）
-- `evals/`：L1（**`98.33%`** v2 / **`97.22%`** v1 / `92/92` 边界）/ L2 证据评测、**100 题个人助手双语言确定性评测（Python 100/100 + Java 100/100）**、50 查询三路检索基准、24 用例 E2 架构对照、双轨复盘配对评测、S10–S14 真实栈压测与 4 大故障演练及 k6 压测套件
+- `evals/`：L1（**`98.33%`** v2 / **`97.22%`** v1 / `92/92` 边界）/ L2 证据评测、**120 题个人助手双语言确定性评测（Python 120/120 + Java 100/100）**、50 查询三路检索基准、24 用例 E2 架构对照、双轨复盘配对评测、S10–S15 真实栈压测（含多格式真视音频、1,000 条微批弹幕与 4 大故障演练）及 k6 压测套件
 - `deploy/` & 根目录 `Dockerfile` / `docker-compose.yml`：跨平台容器编排、Nginx SSE 反代模板与备份恢复脚本

@@ -60,9 +60,9 @@ npm run test:extension
 cd services/backend && ./mvnw test
 ```
 
-## 3. 完整真库集成测试（MySQL 8.4.13 V1–V48 + Redis 7.4 + MinIO）
+## 3. 完整真库集成测试（MySQL 8.4.13 V1–V49 + Redis 7.4 + MinIO）
 
-> 注意：设置 `PF_VERIFY_REQUIRE=integration` 时会强制探测 MySQL、MinIO 与 Redis，任一不可达直接 `FAIL` 而非静默 `SKIP`；共覆盖 **34 类 / 170 项**真实基础设施集成测试（Java 21 全部 **634 项**测试含真实 Java 100 题助手评测、ArchUnit 9 条与 Checkstyle 0 违规）。
+> 注意：设置 `PF_VERIFY_REQUIRE=integration` 时会强制探测 MySQL、MinIO 与 Redis，任一不可达直接 `FAIL` 而非静默 `SKIP`；共覆盖 **35 类 / 171 项**真实基础设施集成测试（Java 21 全部 **648 项**测试含真实 Java 100 题助手评测、ArchUnit 9 条与 Checkstyle 0 违规）。
 
 使用根目录 `docker-compose.yml`（或 `deploy/s1-01/compose.yml`）启动隔离基础设施，随后执行强制集成校验：
 
