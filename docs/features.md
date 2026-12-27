@@ -1,6 +1,6 @@
 # 产品功能说明
 
-> 架构与边界见 [architecture.md](architecture.md)，快速启动与验证见 [runtime-readiness.md](runtime-readiness.md)，S10 真实设施压测与多格式真媒体实测报告见 `evals/reports/s10-performance-benchmark-2026-12-27.json`。
+> 架构与边界见 [architecture.md](architecture.md)，快速启动与验证见 [runtime-readiness.md](runtime-readiness.md)，S11 缓存三防、真实开源媒体与评测报告见 `evals/reports/s11-performance-and-eval-benchmark-2026-12-27.json`。
 
 ## 1. 双轨面试复盘闭环
 
@@ -17,7 +17,7 @@
 - **公开课程发布、120 分钟断点 ASR 与视觉关键帧**：创作者上传最长 **120 分钟**课程，支持基于 `pf_pipeline_checkpoint`（V43）的 20 分钟重叠窗分段转写断点续跑、版本绑定强 `ETag / 304` 封面缓存，以及 `POST /api/v1/videos/{id}/visual-index` 触发的 FFmpeg 场景切分 + 纯 JVM 64 位 dHash 去重与可选 OCR（写入 `VISUAL` 关键帧并通过 `GET /keyframes` 展示）。
 - **全站双语检索与引用问答**：MySQL 8.4 原生 `FULLTEXT ngram` 驱动全站分组检索与建议（`GET /api/v1/search`、`/search/suggest`，严禁零命中回退全表 `LIKE` DoS，私有面试严格按 `owner_id` 隔离）；多轮视频问答支持可选 Okapi BM25 + 向量 RRF 混合召回，服务端硬门过滤非法引用，无依据时拒答。
 - **分章课程笔记（含思维导图视图）与学习卡**：默认本地确定性抽取（`EXTRACTIVE_LOCAL`），支持按需开启受控模型模式（`MODEL_GENERATED`，经 8 项引文硬门与多单元 L1 矛盾过滤校验且失败无损回退）；支持列表/时间戳思维导图切换、单章修订、Markdown 导出与「今日待复习」间隔复习队列。
-- **证据核验流水线**：L1 确定性规则快速门（边界对抗 **82/82 = 100%**，72 题语义集 **88.89%**，120 题多场景 v2 集 **82.50%** / `ocr_slide` **91.67%**）+ 可选 L2 受控语义核验（严格 Rule-First 且失败回退）。
+- **证据核验流水线**：L1 确定性规则快速门（`evidence-rules-2` Tier A+，边界对抗 **`92/92 = 100%`**，72 题 v1 语义集 **`93.06%`**，120 题多场景 v2 集 **`95.83%`** / `multi_turn_trap` **`100%`** / `ocr_slide` **`100%`**，Java/Python 100% 同源）+ 可选 L2 受控语义核验（严格 Rule-First 且失败回退）。
 
 ## 3. 高能学习社区、跨节点弹幕与四合一创作者中心
 

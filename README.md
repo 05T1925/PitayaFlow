@@ -43,16 +43,16 @@
 ## 核心能力
 
 - **双轨逐题面试复盘（`question-review-18`）**：
-  - **轨 A（确定性事实证据层）**：私有 `WAV / MP4 / MP3 / WebM / FLAC / OGG` 上传（流式 SHA-256 与 MinIO 无状态 5 MiB 断点续传、写前预登记与过期清理）、异步转写与无锁 SSE 增量续读、自动 `speaker_id` 预标（`AUTO_PRELABEL`）与一键草稿题界确认、服务端确定性五态派生（`未作答 / 待确认 / 明确表示未接触 / 回答过短 / 有作答`）、结构化 `covered_points` 精确锚定 `segment_id`、零模型消耗的**表达节奏与跨场薄弱点雷达**（语速 / 发言占比 / 长停顿定位 / 跨场高频缺口聚合）、V37 单题增量复用与 7 节同源纯文本导出。
-  - **轨 B（显式标注 AI 质量诊断与教练层）**：单题 `quality_diagnosis` 诊断卡由单源协议编译进含 `## 不可信数据` 注入隔离的提示词并强制打标 `ai_label="AI_SUGGESTION"`；支持接入精准记忆召回与 KV Prefix Cache 排序的单题 4 轮模拟追问教练、零打分练习稿 LCS Diff、多轮指代消解真实伴随式助手（`POST /api/v1/companion/chat`）与 V36 面试缺口 → 公开课精准跳播学习飞轮。
-- **120 分钟断点续跑课程管线、多模态视觉关键帧、全文检索与思维导图笔记**：
-  - 公开课程支持 **120 分钟上传探测、160 MiB 分片断点续传（MinIO 无状态暂存）与分段重叠转写 + MySQL `pf_pipeline_checkpoint` 崩溃断点续跑**；暴露 `POST /api/v1/videos/{id}/visual-index` 与 `GET /keyframes`，内置 FFmpeg 场景切分 + 纯 JVM **64 位感知哈希（dHash）去重 + 可插拔 OCR 视觉管线**（`VideoVisualPipelineService`），实测 1080p 教室视频去重率 **71.4%**，写入 `VISUAL`/`OCR` 单元统一检索。
-  - 基于 **MySQL 8.4 原生 `FULLTEXT ngram`** 实现单库全局分组搜索与建议（`GET /api/v1/search`、`/search/suggest`，零命中严禁回退全表 `LIKE` DoS，私有面试严格按 `owner_id` 隔离）与 Okapi BM25 + 可选 RRF 混合召回；分章课程笔记支持列表与**时间戳思维导图**双视图（`EXTRACTIVE_LOCAL` 默认 + 可选 `MODEL_GENERATED` 8 项引文硬门、多单元 L1 矛盾过滤与失败无损回退）；L1 确定性规则 + L2 可选反先验语义核验。
-- **高能学习社区、彩色定位弹幕、跨节点 SSE 与四合一创作者中心**：
-  - `OPEN / INVITE / ADMIN_ONLY` 可配置多用户注册、多管理员 RBAC（含最后管理员防降级保护）、`token_epoch` 全端吊销、真 CIDR 可信代理限流与顶栏实时站内通知中心（`/api/v1/notifications`）。
-  - B站式亮暗双主题（WCAG AA ≥4.5:1）、6 频道发现广场与排序胶囊（最新/热度/播放/弹幕）、右侧「本周高能学习榜」（`/community/trending`）、UP 主空间（`/space/:userId`）、播放器 40 桶 SVG **高能进度条** / 宽屏 / 一键三连栏、彩色定位弹幕（`scroll`/`top`/`bottom` + 半屏防挡字幕）与基于 **Redis Pub/Sub** 的跨 API 实例实时弹幕 SSE 广播；创作者中心（`/creator`）四合一聚合评论值守（P1-B 优先分/中文风险标签 + 10 秒撤销）、专属投稿管理（`/community/my-videos` + 关键帧索引 + 观众反馈 HTML 导出）、Trace Studio 与多管理员权限管理。
-- **性能工程、纵深安全、工业可观测与全站 `<video>` 扩展**：
-  - Java 21 + Spring Boot 3.5.9 模块化单体（API / Worker 同制品分角色）、**Redis 读穿缓存（`CommunityReadCache` 显式写失效，热点命中率 >99%）+ HTTP Gzip + 封面强 `ETag / 304 Not Modified` + Flyway V44 高频复合索引**、统一 `OutboundHttpGateway` 按需流式请求体 + IP 钉扎多地址回退彻底消除 DNS Rebinding TOCTOU、全子进程最小环境变量白名单、MySQL 8.4 原生三账预算与孤立 `UNKNOWN` 自动对账、HKDF-SHA256 + AES-256-GCM 用户级 BYOK 密文托管、Flyway V41 真实 `NULL` 观测指标、**9 个自定义 Micrometer Prometheus 业务指标**（`/actuator/prometheus`）+ JSON MDC 日志 + `scripts/backup_restore.sh`、Nginx SSE 反代模板，以及零打包带品牌图标的 Chrome MV3 全站 `<video>`（含 Shadow DOM/iframe 深度嗅探）侧边栏扩展。
+  - **轨 A（确定性事实证据层）**：私有 `WAV / MP4 / MP3 / WebM / FLAC / OGG` 上传（流式 SHA-256 与 MinIO 无状态 5 MiB 断点续传、写前预登记与过期清理）、异步转写与无锁 SSE 增量续读、自动 `speaker_id` 预标（`AUTO_PRELABEL`）与一键草稿题界确认、服务端确定性五态派生（`未作答 / 待确认 / 明确表示未接触 / 回答过短 / 有作答`）、结构化 `covered_points` 精确锚定 `segment_id`、零模型消耗的**表达节奏与跨场薄弱点雷达**（语速 / 响应延迟 P50/P95 / `>200ms` 抢话重叠 / 逐轮节奏曲线 / 确定性 STAR 要素线索 / 零 N+1 纵向趋势 `trend_series` 与 `trend_deltas`）、V37 单题增量复用与 7 节同源纯文本导出。
+  - **轨 B（显式标注 AI 质量诊断与教练层）**：单题 `quality_diagnosis` 诊断卡由单源协议编译进含 `## 不可信数据` 注入隔离的提示词并强制打标 `ai_label="AI_SUGGESTION"`；支持接入精准记忆召回与 KV Prefix Cache 排序的单题 4 轮模拟追问教练、零打分练习稿 LCS Diff、BM25 驱动的多轮指代消解真实伴随式助手（`POST /api/v1/companion/chat`）与 V36 面试缺口 → 公开课精准跳播学习飞轮。
+- **120 分钟断点续跑课程管线、FFmpeg 9.1 关键帧持久化、全文检索与 L1 Tier A+ 证据引擎**：
+  - 公开课程支持 **120 分钟上传探测、160 MiB 分片断点续传（MinIO 无状态暂存）与分段重叠转写 + MySQL `pf_pipeline_checkpoint` 崩溃断点续跑**；暴露 `POST /api/v1/videos/{id}/visual-index`、`GET /keyframes` 与 `GET /keyframes/{unitId}/image`，采用 **FFmpeg 9.1 `-fps_mode vfr -skip_frame nokey` + `showinfo` 精确 PTS** 与纯 JVM 64 位 dHash 去重，将关键帧 JPEG 缩略图持久化至 MinIO 并支持强 `ETag / 304 Not Modified` 及活跃引用保护。
+  - 基于 **MySQL 8.4 原生 `FULLTEXT ngram` + Deferred Join + 15s 公开搜索 SingleFlight 缓存** 实现单库全局分组搜索与建议（`GET /api/v1/search`、`/search/suggest`，私有面试严格绕过缓存按 `owner_id` 直查）与共享 `LexicalTokenizer` Okapi BM25 + 本地/远端 RRF 混合召回；分章课程笔记支持列表与**时间戳思维导图**双视图；跨语言 **`evidence-rules-2`（Tier A+）** L1 确定性规则门（边界 **`92/92 = 100%`**、v1 72 题 **`93.06%`**、v2 120 题 **`95.83%`**，Java/Python 100% 同源一致）+ 可选 L2 反先验语义核验。
+- **B 站影院级学习社区、彩色定位弹幕、跨节点 SSE 与四合一创作者中心**：
+  - `OPEN / INVITE / ADMIN_ONLY` 可配置多用户注册、多管理员 RBAC（含最后管理员防降级保护）、**单 RTT Redis Lua 会话解析**、`token_epoch` 全端吊销、真 CIDR 可信代理限流与顶栏实时站内通知中心（`/api/v1/notifications`）。
+  - B 站式亮/暗 4 层中性灰阶双主题（WCAG AA ≥4.5:1）、6 频道与「换一换」洗牌、卡片骨架屏、排序胶囊、右侧 Top 10 榜首缩略图「本周高能学习榜」、双层 5 项统计 UP 主空间（`/space/:userId`）；**真 B 站影院解剖结构播放器**（控制栏位于黑框底部、白色弹幕条独立紧贴其下、40 桶 SVG 高能进度条、真实缩略图胶片条、可折叠弹幕列表抽屉、`Space/F/D/?` 快捷键弹框、持久化一键三连与热度/点赞/UP 置顶评论区）与 **Redis Pub/Sub** 跨 API 实例实时弹幕 SSE；四合一创作者中心（`/creator`）聚合评论值守、投稿管理、Trace Studio 与多管理员权限管理。
+- **缓存三防、纵深安全、工业可观测与三标签 `<video>` 扩展**：
+  - Java 21 + Spring Boot 3.5.9 模块化单体（API / Worker 同制品分角色）、**Flyway V45 物化计数/关键帧/点赞表 + `CommunityReadCache` 缓存三防（SingleFlight 防击穿 + `__PF_404__` 空值哨兵防穿透 + `+20%` 随机 TTL 抖动防雪崩 + 单 RTT 批量失效）+ HTTP Gzip + 强 `ETag / 304`**、统一 `OutboundHttpGateway` 按需流式请求体 + IP 钉扎多地址回退、全子进程 `MediaProcessGuard` 并发信号量与最小环境变量白名单、MySQL 8.4 原生三账预算与孤立 `UNKNOWN` 自动对账、HKDF-SHA256 + AES-256-GCM 用户级 BYOK 密文托管、**18 项自定义 Micrometer Prometheus 业务指标家族** + >300ms 慢请求 MDC 日志 + `SECURITY.md` + `scripts/backup_restore.sh`、Nginx 反代模板，以及零打包三标签页 Chrome MV3 全站 `<video>` 伴随侧边栏扩展。
 
 ---
 
@@ -96,13 +96,13 @@ docker compose down -v
 
 | 验证维度 | 证据层级与环境 | 实测结果 | 可复现入口 / 报告 |
 | :--- | :--- | :--- | :--- |
-| **真库全栈集成** | 真实 Docker MySQL 8.4.13（Flyway **V1–V44**）+ Redis 7.4（含读穿缓存与真 Pub/Sub）+ MinIO（无状态分片暂存） | **30/30 集成测试类、166/166 PASS**；Java 21 单测 **603 PASS**（含 9 条 ArchUnit 规则）；`verify:full` **15 passed / 0 failed** | `PF_VERIFY_REQUIRE=integration npm run verify:full` |
-| **真实设施 Before / After 性能压测** | 真实 Docker MySQL 8.4 + Redis 7.4 + MinIO（50 课程 / 12,000 片段 / 2,500 评论 / 3,000 弹幕，20 并发同口径对照） | `feed` QPS **`634.81 → 1,960.68`（3.09×）** / P95 **`-76.2%`** / 带宽 **`-82.3%`**；`userSpace` **`2.40×`**；`search` 12k 命中 **`5.85×`**（P95 `96.1 → 17.6ms`）、零命中 **`7.15×`**；评论限流 `EXPLAIN` **`2,462 → 1` 行**；缓存命中 **99.2%–99.5%** | [s10-performance-benchmark-2026-12-27.json](evals/reports/s10-performance-benchmark-2026-12-27.json) |
-| **真实开源音视频多格式全链路** | 真实开源许可媒体本地实测（不入库）经真实后端 + FFmpeg/ffprobe + MinIO | **6 格式（WAV/MP4/MP3/WEBM/FLAC/OGG）** 100% 入库 + `206` 精确 MIME 播放；**58.87 MB** 音视频 12 分片 **`39.34 MB/s`**；**75.37 分钟**长课 267.6ms 入库；**1080p 教室视频** dHash 去重 **`71.4%`**；封面强 ETag **`304`（0 B）** | [s10-performance-benchmark-2026-12-27.json](evals/reports/s10-performance-benchmark-2026-12-27.json) |
-| **前端构建、单测与视觉巡检** | Vitest 5 + Vite 7 路由级懒加载 + 实机浏览器（Desktop `1440×900` 浅/深、`1270×900`、Mobile `390×844`） | **76 文件 / 457 用例 PASS**；Vite 1.02s 构建（入口 `index.js` gzip `52.54 kB`，0 循环块）；三轮实机浏览器全路由 **0 横向溢出 / 0 重叠 / 0 控制台错误** | `npm run web:test && npm run web:build` |
-| **受控运行时与扩展** | Node 24（固定 DSH 运行时 + 8 模型槽位 + Chrome MV3 扩展） | 运行时与契约 **118 项（115 pass / 3 DSH-env skip）**；Chrome 扩展 **12/12 PASS**（含 16/48/128 PNG 品牌图标） | `npm run test:runtime && npm run test:extension` |
-| **分层证据规则门** | 离线确定性评测（Java / Python 同源规则，纳入 `verify:quick` 回归门） | 边界对抗 **82/82 (100%)**；72 题语义集 **88.89%**（Macro F1 `0.8870`）；120 题多场景留出集 `semantic-holdout-v2.tsv` 基线 **82.50%**（`ocr_slide` **91.67%**） | [l1-hardening-baseline-2026-12-27.json](evals/reports/l1-hardening-baseline-2026-12-27.json) |
-| **50 查询双语检索基准** | 离线确定性双语技术语料（40 文档含长转写干扰项 × 50 查询，忠实滑动双字 `LIKE2` 对照） | BM25 vs 滑动双字 LIKE2：**MRR@10 `0.8750` vs `0.8450` (+0.0300)**；**nDCG@10 `0.8920` vs `0.8752` (+0.0168)**；Recall@5 `0.9400` 持平 | `python3 evals/retrieval/benchmark_retrieval.py` |
+| **真库全栈集成** | 真实 Docker MySQL 8.4.13（Flyway **V1–V45**）+ Redis 7.4（缓存三防、Lua 鉴权与真 Pub/Sub）+ MinIO + FFmpeg 9.1 | **31/31 集成测试类、167/167 PASS**；Java 21 单测 **609 PASS**（含 9 条 ArchUnit 规则 + Checkstyle 0 违规）；`verify:full` **15 passed / 0 failed** | `PF_VERIFY_REQUIRE=integration npm run verify:full` |
+| **S11 缓存三防与高并发基准** | 真实 Docker MySQL 8.4.13 + Redis 7.4 + MinIO（50 课程 / 12,000 片段 / 2,500 评论 / 3,000 弹幕，20 并发 × 200 请求） | SingleFlight 20 并发冷击穿合并 **`19/20`**；404 空值穿透 **`988 QPS`**；`search_suggest` **`3,804 QPS`**；`global_search` **`2,559 QPS` (3.27× vs S10)**；`feed_search` **`2,430 QPS` (2.90×)**；单 RTT Lua 鉴权 **`2,311 QPS`**；热度评论 **`2,189 QPS`**；**18 项** Prometheus 业务指标 | [s11-performance-and-eval-benchmark-2026-12-27.json](evals/reports/s11-performance-and-eval-benchmark-2026-12-27.json) |
+| **真实开源音视频 FFmpeg 9.1 全链路** | 真实开源许可媒体本地实测（不入库）经真实后端 + FFmpeg 9.1 + MinIO | 50s 720p 视频 **`336.5ms`** 持久化 `5/5` 关键帧（真实 PTS `[23..40023]ms`）、缩略图 **`21,116 B → 304 (0 B)`**、`206 Range` **`437 QPS`**；32.8s 1080p 视频 **`337.5ms`** dHash `4→3` 去重、`206 Range 391 QPS`；6 格式 100% 精确 MIME 播放；58.87 MB 续传 `39.34 MB/s` | [s11-performance-and-eval-benchmark-2026-12-27.json](evals/reports/s11-performance-and-eval-benchmark-2026-12-27.json) · [s10-performance-benchmark-2026-12-27.json](evals/reports/s10-performance-benchmark-2026-12-27.json) |
+| **前端构建、单测与实机 Chromium 巡检** | Vitest 5 + Vite 7 路由级懒加载 + 实机 Chromium（Desktop `1440×900` 浅/暗与 Mobile `390×844`） | **77 文件 / 461 用例 PASS**；Vite 1.01s 构建（0 循环块）；两轮实机浏览器全路由（含折叠弹幕抽屉、影院解剖与单行标签）**0 横向溢出 / 0 重叠 / 0 控制台错误** | `npm run web:test && npm run web:build` |
+| **受控运行时与三标签扩展** | Node 24（固定 DSH 运行时 + 8 模型槽位 + Chrome MV3 三标签侧栏扩展） | 运行时与契约 **118 项（115 pass / 3 DSH-env skip）**；Chrome 扩展 **12/12 PASS**（含 16/48/128 PNG 品牌图标） | `npm run test:runtime && npm run test:extension` |
+| **分层证据规则门（`evidence-rules-2`）** | 离线确定性评测（Java / Python 100% 同源规则，纳入 `verify:quick` 与 `EvidenceBoundarySuiteTest` 回归门） | 边界对抗 **`92/92 (100%)`**；72 题 v1 语义集 **`93.06%`**（Macro F1 `0.9302`）；**120 题多场景 v2 集 `95.83%`**（Java/Python **115/120 一致**，`multi_turn_trap` **`100%`**、`ocr_slide` **`100%`**） | [l1-v2-tier-a-plus-2026-12-27.json](evals/reports/l1-v2-tier-a-plus-2026-12-27.json) |
+| **50 查询三路双语检索基准** | 离线确定性双语技术语料（40 文档含长转写干扰项 × 50 查询，`LIKE2` vs `BM25` vs `LocalHybrid RRF`） | `LIKE2` (`MRR@10 0.9067 / nDCG@10 0.9276`) → **`BM25` (`0.9367 / 0.9444`)** → **`LocalHybrid RRF` (`0.9367 / 0.9422`)**（Recall@5 均 `1.0000`） | [retrieval-three-way-2026-12-27.json](evals/reports/retrieval-three-way-2026-12-27.json) |
 | **公平 E2 & 双轨配对** | 确定性契约配对（6 用例双轨 + 24 用例 E2 对称判分与精确 McNemar 检验） | 轨 A 引用准确率 **5/5**、伪造拦截 **6/6**、五态回归 **0%**；E2 24 用例含分页长转写与双侧 McNemar `HYBRID_ADAPTIVE_ROUTE` 裁决框架 | [dual-track-q15-vs-q16-paired-2026-12-27.json](evals/reports/dual-track-q15-vs-q16-paired-2026-12-27.json) |
 | **单机容器烟雾压测** | `grafana/k6:0.55.0` 压测单机 Docker 轻量栈（8 VUs × 30s，认证/健康/社区读路径） | **8,052 HTTP 请求 / 266.36 req/s / 0.00% 错误率 / P50 0.80ms / P95 31.41ms**（非公网多副本写密集压测） | [k6-local-benchmark-2026-12-27.json](evals/reports/k6-local-benchmark-2026-12-27.json) · [压测说明](evals/load/README.md) |
 
@@ -111,7 +111,7 @@ docker compose down -v
 ## 技术栈与架构参考
 
 - **前端与浏览器扩展**：Vue 3.5、Vite 7（路由级懒加载与零循环分包）、Vitest 5、原生 ESM Chrome MV3 扩展
-- **业务后端**：Java 21、Spring Boot 3.5.9、Spring JDBC、Flyway（V1–V44）、Micrometer Prometheus（9 项业务指标）、ArchUnit
+- **业务后端**：Java 21、Spring Boot 3.5.9、Spring JDBC、Flyway（V1–V45）、Micrometer Prometheus（18 项业务指标家族）、ArchUnit
 - **基础设施**：MySQL 8.4.13（`FULLTEXT ngram`）、Redis 7.4（会话 / Lua 限流 / 读穿缓存 / Pub/Sub 跨节点弹幕）、MinIO（对象存储与无状态分片暂存）、RocketMQ 5.3.4（可选 profile）、FFmpeg / ffprobe、Nginx 反代模板
 - **Agent 运行时与设计参考**：
   - **DeepSeek Harness（DSH）**：作为当前受控 Agent 外部运行依赖（固定提交 `ce7073d5`），以独占子进程、临时隔离 Home 与单场景单只读工具白名单接入；同时预建了默认关闭的进程内 `DirectFeedExecutionGateway` 与 24 用例对称 McNemar E2 配对评测框架，供操作者凭真实模型数据客观裁决是否切换至进程内网关。
@@ -124,6 +124,7 @@ docker compose down -v
 - 产品功能与使用闭环：[docs/features.md](docs/features.md)
 - 运行前置与环境检查：[docs/runtime-readiness.md](docs/runtime-readiness.md)
 - 贡献与验证规范：[CONTRIBUTING.md](CONTRIBUTING.md)
+- 安全策略与隐私边界：[SECURITY.md](SECURITY.md)
 
 ## 安全与诚实边界
 
