@@ -207,7 +207,7 @@ describe('No-login ?demo=1 interactive replay in App.vue', () => {
     await vi.waitFor(() => expect(document.querySelector('[data-studio-tab="traces"]')).not.toBeNull());
     document.querySelector('[data-studio-tab="traces"]').click();
     await vi.waitFor(() => expect(document.querySelector('[data-trace-studio]')).not.toBeNull());
-    expect(document.querySelectorAll('[data-trace-run]')).toHaveLength(2);
+    expect(document.querySelectorAll('[data-trace-run]')).toHaveLength(4);
   });
 
   test('navigating from CommunityHub to DualPaneWorkbench carries the selected video context', async () => {
@@ -302,9 +302,9 @@ describe('Cross-account privacy cleanup on logout & task detach', () => {
     app.mount('#logout-app');
     await settle();
 
-    document.querySelector('.bili-avatar-btn').click();
+    document.querySelector('.pf-ui-avatar-btn').click();
     await settle();
-    const logoutBtn = [...document.querySelectorAll('.bili-account-menu button')].find(btn => btn.textContent.includes('退出'));
+    const logoutBtn = [...document.querySelectorAll('.pf-ui-account-menu button')].find(btn => btn.textContent.includes('退出'));
     expect(logoutBtn).not.toBeNull();
     logoutBtn.click();
     await settle();

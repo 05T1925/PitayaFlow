@@ -10,6 +10,8 @@ const CommunityHub=lazy(()=>import('./features/community/CommunityHub.vue'));
 const CreatorSpaceView=lazy(()=>import('./features/community/CreatorSpaceView.vue'));
 const CreatorStudioView=lazy(()=>import('./features/creator/CreatorStudioView.vue'));
 const CompanionAssistant=lazy(()=>import('./features/assistant/CompanionAssistant.vue'));
+const AssistantStudioView=lazy(()=>import('./features/assistant/AssistantStudioView.vue'));
+const TraceStudioView=lazy(()=>import('./features/trace/TraceStudioView.vue'));
 import MediaPlayer from './MediaPlayer.vue';
 import SpeakerMapPanel from './SpeakerMapPanel.vue';
 import Icon from './Icon.vue';
@@ -52,6 +54,14 @@ const prefs=ref(readPrefs());
 const settingsOpen=ref(false),settingsTrigger=ref(null);
 const userMenuOpen=ref(false);
 const accountWrapRef=ref(null);
+const quickBarRef=ref(null);
+const quickPopover=ref(null); // null | 'favorites' | 'history'
+const quickFavItems=ref([]);
+const quickHistoryItems=ref([]);
+const quickLoading=ref(false);
+const communityFeedScope=ref('all'); // 'all' | 'following'
+const companionRef=ref(null);
+const workbenchRef=ref(null);
 const globalSearchInput=ref('');
 const communitySearchQuery=ref('');
 const workbenchMode=ref('library'); // 'library' | 'dual'
@@ -115,6 +125,84 @@ function onGlobalDocClick(e){
   if(userMenuOpen.value&&!accountWrapRef.value?.contains?.(e.target)){
     userMenuOpen.value=false;
   }
+  if(quickPopover.value&&!quickBarRef.value?.contains?.(e.target)){
+    quickPopover.value=null;
+  }
+}
+async function toggleQuickPopover(kind){
+  if(quickPopover.value===kind){quickPopover.value=null;return;}
+  quickPopover.value=kind;
+  userMenuOpen.value=false;
+  quickLoading.value=true;
+  try{
+    if(demoMode.value||!token.value){
+      const mod=await import('./features/demo/demoData.js');
+      const state=mod.createDemoState();
+      if(kind==='favorites'){
+        quickFavItems.value=(state.videos||[]).filter(v=>v.favorited);
+      }else{
+        quickHistoryItems.value=state.history||[];
+      }
+      return;
+    }
+    if(kind==='favorites'){
+      const res=await api('/community/me/reactions?kind=FAVORITE&limit=12');
+      quickFavItems.value=Array.isArray(res?.items)?res.items:[];
+    }else{
+      const res=await api('/community/history');
+      quickHistoryItems.value=Array.isArray(res?.items)?res.items:[];
+    }
+  }catch{
+    if(kind==='favorites')quickFavItems.value=[];
+    else quickHistoryItems.value=[];
+  }finally{
+    quickLoading.value=false;
+  }
+}
+async function deleteQuickHistoryItem(videoId){
+  if(!videoId)return;
+  if(demoMode.value||!token.value){
+    quickHistoryItems.value=quickHistoryItems.value.filter(i=>i.video_id!==videoId);
+    return;
+  }
+  try{
+    await api(`/community/history/${encodeURIComponent(videoId)}`,{method:'DELETE'});
+    quickHistoryItems.value=quickHistoryItems.value.filter(i=>i.video_id!==videoId);
+  }catch{/* ignore */}
+}
+async function clearQuickHistory(){
+  if(demoMode.value||!token.value){quickHistoryItems.value=[];return;}
+  try{
+    await api('/community/history',{method:'DELETE'});
+    quickHistoryItems.value=[];
+  }catch{/* ignore */}
+}
+function openQuickVideo(item){
+  quickPopover.value=null;
+  if(!item?.video_id)return;
+  openVideoInWorkbench({
+    ...item,
+    source_version:Number(item.source_version)||1,
+    duration_ms:Number(item.duration_ms)||600_000,
+    resume_ms:Number(item.position_ms)||0,
+    status:'PUBLISHED',
+  });
+}
+function onCompanionSeek(ms){
+  const target=Math.max(0,Number(ms)||0);
+  if(workbenchRef.value?.seekTo){workbenchRef.value.seekTo(target);return;}
+  playerRef.value?.seek?.(target);
+}
+function onAssistantOpenVideo(payload){
+  if(!payload?.videoId){goHome();return;}
+  openVideoInWorkbench({
+    video_id:payload.videoId,
+    title:payload.title||payload.videoId,
+    source_version:1,
+    duration_ms:600_000,
+    resume_ms:Number(payload.startMs)||0,
+    status:'PUBLISHED',
+  });
 }
 const sessionToken=ref(sessionStorage.getItem('pf_token')||'');
 const token=computed(()=>demoMode.value?'':sessionToken.value);
@@ -156,6 +244,9 @@ const isVideos=computed(()=>route.value.name==='videos');
 const isCommunity=computed(()=>route.value.name==='community');
 const isCreator=computed(()=>route.value.name==='creator');
 const isSpace=computed(()=>route.value.name==='space');
+const isAssistant=computed(()=>route.value.name==='assistant');
+const isTraces=computed(()=>route.value.name==='traces');
+const tracesAttemptParam=computed(()=>route.value.params?.attemptId||query.value?.attempt||'');
 const hasAccess=computed(()=>Boolean(token.value)||demoMode.value);
 const showDualPaneWorkbench=computed(()=>isWorkbench.value&&!isWorkbenchSession.value&&(demoMode.value||workbenchMode.value==='dual'||Boolean(workbenchVideo.value)));
 const companionTitle=computed(()=>isWorkbenchSession.value?selected.value?.filename||'':isWorkbench.value?workbenchContext.value.title:'');
@@ -284,13 +375,14 @@ function openInterviewFromLearningCard(card){
   void openMedia(mediaId,{mediaId,questionId:card.interview_question_id||null});
 }
 function goView(name,extra={}){
-  menuOpen.value=false;userMenuOpen.value=false;
+  menuOpen.value=false;userMenuOpen.value=false;quickPopover.value=null;
   if(name==='workbench'&&!extra.params?.mediaId&&!workbenchVideo.value){
     selected.value=null;
   }
   void go({name,...extra});
 }
-function goHome(){goView('community');}
+function goHome(){communityFeedScope.value='all';goView('community');}
+function goFollowing(){communityFeedScope.value='following';goView('community');}
 function goWorkbench(){
   workbenchVideo.value=null;
   workbenchMode.value=demoMode.value?'dual':'library';
@@ -298,6 +390,11 @@ function goWorkbench(){
 }
 function goVideos(){goView('videos');}
 function goCreator(tab='watch'){goView('creator',{query:{tab}});}
+function goAssistant(){goView('assistant');}
+function goTraces(attemptId=''){
+  if(attemptId)goView('traces',{params:{attemptId:String(attemptId)}});
+  else goView('traces');
+}
 function openSpace(userId){
   if(!userId)return;
   menuOpen.value=false;userMenuOpen.value=false;
@@ -595,12 +692,12 @@ async function syncRoute(target=route.value){
     communitySearchQuery.value=query.value.q;
   }
   if(demoMode.value){
-    if(!['community','workbench','creator','space'].includes(target.name)){
+    if(!['community','workbench','creator','space','assistant','traces'].includes(target.name)){
       await go({name:'community'},{replace:true});
     }
     return;
   }
-  // 发现广场与 UP主个人空间支持未登录匿名浏览；私有工作台与创作中心需登录。
+  // 发现广场与 UP主个人空间支持未登录匿名浏览；私有工作台、创作中心、个人助手与追踪台需登录。
   if(!token.value){
     if(['community','space','login'].includes(target.name)){
       if(target.name==='login')void loadAuthConfig();
@@ -613,7 +710,7 @@ async function syncRoute(target=route.value){
   }
   if(target.name==='login'){await go({name:'workbench'},{replace:true});return;}
   denied.value=false;missing.value=false;
-  if(['community','videos','run','creator','space'].includes(target.name)){return;}
+  if(['community','videos','run','creator','space','assistant','traces'].includes(target.name)){return;}
   if(target.name==='workbench'){
     if(!mediaLoaded.value)await loadMedia();
     if(target.params?.mediaId){
@@ -677,11 +774,11 @@ onBeforeUnmount(()=>{
 
 <template>
   <main class="shell" :class="{'is-session':isWorkbenchSession}">
-    <!-- B站式三区吸顶导航栏：左(品牌+4主导航) · 中(胶囊全局搜索) · 右(任务+头像菜单+投稿按钮) -->
-    <header class="topbar bili-header">
-      <div class="bili-header__left">
+    <!-- 双强调影院式三区吸顶导航栏：左(品牌+4主导航) · 中(胶囊全局搜索) · 右(任务+头像菜单+投稿按钮) -->
+    <header class="topbar pf-ui-header">
+      <div class="pf-ui-header__left">
         <a class="brand" href="/" aria-label="PitayaFlow 发现首页" @click.prevent="goHome">
-          <span class="bili-logo-mark" aria-hidden="true">
+          <span class="pf-ui-logo-mark" aria-hidden="true">
             <svg viewBox="0 0 28 28" width="24" height="24" fill="none">
               <rect x="3" y="7" width="22" height="16" rx="4.5" stroke="currentColor" stroke-width="2.2" />
               <path d="M9.5 3.8 L12.5 7 M18.5 3.8 L15.5 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
@@ -691,7 +788,7 @@ onBeforeUnmount(()=>{
           <span class="brand-copy"><strong>PitayaFlow</strong></span>
         </a>
 
-        <nav class="topnav bili-nav" :class="{'is-open':menuOpen}" aria-label="主导航">
+        <nav class="topnav pf-ui-nav" :class="{'is-open':menuOpen}" aria-label="主导航">
           <a class="nav-link" :class="{active:isCommunity||isSpace}" href="/" @click.prevent="goHome">发现</a>
           <a class="nav-link" :class="{active:isWorkbench}" href="/workbench" @click.prevent="goWorkbench">工作台</a>
           <a v-if="!demoMode" class="nav-link" :class="{active:isVideos}" href="/videos" @click.prevent="goVideos">课程</a>
@@ -709,7 +806,89 @@ onBeforeUnmount(()=>{
         @open-interview="onSearchOpenInterview"
       />
 
-      <div class="topbar-right bili-header__right">
+      <div class="topbar-right pf-ui-header__right">
+        <!-- 现代视频社区经典图标在上+文字在下快捷栏（动态 / 收藏弹层 / 历史弹层 / 追踪） -->
+        <div v-if="hasAccess" ref="quickBarRef" class="pf-ui-quick-links" aria-label="快捷入口">
+          <button
+            type="button"
+            class="pf-ui-quick-item"
+            :class="{ 'is-active': isCommunity && communityFeedScope === 'following' }"
+            data-quick-following
+            @click="goFollowing"
+          >
+            <Icon name="compass" :size="16" /><span>动态</span>
+          </button>
+
+          <div class="pf-ui-quick-anchor">
+            <button
+              type="button"
+              class="pf-ui-quick-item"
+              :class="{ 'is-active': quickPopover === 'favorites' }"
+              :aria-expanded="quickPopover === 'favorites' ? 'true' : 'false'"
+              data-quick-favorites
+              @click="toggleQuickPopover('favorites')"
+            >
+              <Icon name="bookmark" :size="16" /><span>收藏</span>
+            </button>
+            <div v-if="quickPopover === 'favorites'" class="pf-ui-quick-popover" role="dialog" aria-label="我的收藏" data-quick-favorites-popover>
+              <header class="pf-ui-quick-popover__head">
+                <strong>我的收藏</strong>
+                <small class="muted pf-tabular">{{ quickFavItems.length }} 项</small>
+              </header>
+              <p v-if="quickLoading" class="muted pf-ui-quick-popover__empty">加载中…</p>
+              <p v-else-if="!quickFavItems.length" class="muted pf-ui-quick-popover__empty">暂无收藏课程，在发现页点收藏即可同步。</p>
+              <ul v-else class="pf-ui-quick-popover__list">
+                <li v-for="item in quickFavItems" :key="item.video_id">
+                  <button type="button" class="pf-ui-quick-row" @click="openQuickVideo(item)">
+                    <strong class="pf-ui-quick-row__title">{{ item.title }}</strong>
+                    <small class="muted">{{ item.author_name || '学习社区' }}</small>
+                  </button>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="pf-ui-quick-anchor">
+            <button
+              type="button"
+              class="pf-ui-quick-item"
+              :class="{ 'is-active': quickPopover === 'history' }"
+              :aria-expanded="quickPopover === 'history' ? 'true' : 'false'"
+              data-quick-history
+              @click="toggleQuickPopover('history')"
+            >
+              <Icon name="clock" :size="16" /><span>历史</span>
+            </button>
+            <div v-if="quickPopover === 'history'" class="pf-ui-quick-popover" role="dialog" aria-label="观看历史" data-quick-history-popover>
+              <header class="pf-ui-quick-popover__head">
+                <strong>观看历史</strong>
+                <button v-if="quickHistoryItems.length" type="button" class="pf-link-btn" data-clear-history-btn @click="clearQuickHistory">清空</button>
+              </header>
+              <p v-if="quickLoading" class="muted pf-ui-quick-popover__empty">加载中…</p>
+              <p v-else-if="!quickHistoryItems.length" class="muted pf-ui-quick-popover__empty">暂无观看记录。</p>
+              <ul v-else class="pf-ui-quick-popover__list">
+                <li v-for="item in quickHistoryItems" :key="item.video_id" class="pf-ui-quick-row-wrap">
+                  <button type="button" class="pf-ui-quick-row" @click="openQuickVideo(item)">
+                    <strong class="pf-ui-quick-row__title">{{ item.title }}</strong>
+                    <small class="muted pf-tabular">{{ item.completed ? '已学完' : `看到 ${formatStamp(item.position_ms || 0)}` }}</small>
+                  </button>
+                  <button type="button" class="pf-ui-quick-del" aria-label="删除此条记录" title="删除" @click.stop="deleteQuickHistoryItem(item.video_id)">×</button>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            class="pf-ui-quick-item"
+            :class="{ 'is-active': isTraces }"
+            data-quick-traces
+            @click="goTraces('')"
+          >
+            <Icon name="activity" :size="16" /><span>追踪</span>
+          </button>
+        </div>
+
         <NotificationBell
           v-if="hasAccess"
           :token="token"
@@ -719,7 +898,7 @@ onBeforeUnmount(()=>{
 
         <button
           type="button"
-          class="btn btn-ghost btn-sm bili-theme-btn"
+          class="btn btn-ghost btn-sm pf-ui-theme-btn"
           :aria-label="resolvedTheme==='dark'?'切换浅色主题':'切换深色主题'"
           :title="resolvedTheme==='dark'?'切换浅色主题':'切换深色主题'"
           data-quick-theme-toggle
@@ -756,11 +935,11 @@ onBeforeUnmount(()=>{
           <Icon name="sparkle" :size="14" />演示
         </button>
 
-        <div ref="accountWrapRef" class="bili-account-wrap">
+        <div ref="accountWrapRef" class="pf-ui-account-wrap">
           <button
             v-if="token"
             type="button"
-            class="bili-avatar-btn"
+            class="pf-ui-avatar-btn"
             :aria-expanded="userMenuOpen?'true':'false'"
             aria-label="账号菜单"
             @click="userMenuOpen=!userMenuOpen"
@@ -770,34 +949,37 @@ onBeforeUnmount(()=>{
           <button
             v-else-if="route.name!=='login'"
             type="button"
-            class="bili-login-pill"
+            class="pf-ui-login-pill"
             @click="goView('login')"
           >
             登录
           </button>
 
-          <div v-if="token && userMenuOpen" class="bili-account-menu" role="menu">
-            <div class="bili-account-menu__head">
+          <div v-if="token && userMenuOpen" class="pf-ui-account-menu" role="menu">
+            <div class="pf-ui-account-menu__head">
               <strong>{{ currentUser?.username || '当前账号' }}</strong>
               <small>{{ currentUser?.role || 'USER' }} · 私有工作区</small>
             </div>
-            <button v-if="currentUser?.user_id" type="button" class="bili-account-menu__item" @click="openSpace(currentUser.user_id)">
+            <button v-if="currentUser?.user_id" type="button" class="pf-ui-account-menu__item" @click="openSpace(currentUser.user_id)">
               <Icon name="users" :size="15" />个人空间
             </button>
-            <button type="button" class="bili-account-menu__item" data-open-due-cards @click="openDueCards">
+            <button type="button" class="pf-ui-account-menu__item" data-open-due-cards @click="openDueCards">
               <Icon name="layers" :size="15" />待复习学习卡
             </button>
-            <button type="button" class="bili-account-menu__item" @click="goCreator('traces')">
+            <button type="button" class="pf-ui-account-menu__item" @click="goTraces('')">
               <Icon name="activity" :size="15" />Trace 运行观测
             </button>
-            <button type="button" class="bili-account-menu__item" @click="openSettings">
+            <button type="button" class="pf-ui-account-menu__item" @click="goWorkbench">
+              <Icon name="upload" :size="15" />上传面试复盘
+            </button>
+            <button type="button" class="pf-ui-account-menu__item" @click="openSettings">
               <Icon name="settings" :size="15" />账号安全 / 模型密钥 / 外观
             </button>
-            <button v-if="!demoMode" type="button" class="bili-account-menu__item" data-enter-demo @click="enterDemo">
+            <button v-if="!demoMode" type="button" class="pf-ui-account-menu__item" data-enter-demo @click="enterDemo">
               <Icon name="sparkle" :size="15" />免登录合成演示
             </button>
-            <hr class="bili-account-menu__sep" />
-            <button type="button" class="bili-account-menu__item is-danger" @click="logout">
+            <hr class="pf-ui-account-menu__sep" />
+            <button type="button" class="pf-ui-account-menu__item is-danger" @click="logout">
               <Icon name="logout" :size="15" />退出登录
             </button>
           </div>
@@ -807,12 +989,14 @@ onBeforeUnmount(()=>{
 
         <button
           type="button"
-          class="bili-upload-cta"
-          aria-label="上传复盘"
-          title="上传复盘"
-          @click="goWorkbench"
+          class="pf-ui-upload-cta"
+          :class="{ 'is-active': isAssistant }"
+          aria-label="个人助手"
+          title="打开全屏个人助手工作台"
+          data-open-assistant-cta
+          @click="goAssistant"
         >
-          <Icon name="upload" :size="15" /><span>上传复盘</span>
+          <Icon name="sparkle" :size="15" /><span>个人助手</span>
         </button>
 
         <button class="menu-toggle" :aria-expanded="menuOpen?'true':'false'" aria-label="展开导航" @click="toggleMenu"><Icon :name="menuOpen?'x':'menu'" :size="20" /></button>
@@ -897,14 +1081,44 @@ onBeforeUnmount(()=>{
 
     <RunTrace v-else-if="isRun&&token" :token="token" :attempt-id="route.params.attemptId" @back="goWorkbench" />
 
+    <AssistantStudioView
+      v-else-if="isAssistant"
+      :key="'Assistant-' + demoMode"
+      :token="token"
+      :demo-mode="demoMode"
+      :initial-video-id="companionVideoId"
+      :initial-video-title="companionTitle"
+      :initial-media-id="isWorkbenchSession ? selected?.media_id || '' : ''"
+      @open-trace="goTraces"
+      @open-video="onAssistantOpenVideo"
+      @open-workbench="goWorkbench"
+      @back-home="goHome"
+    />
+
+    <TraceStudioView
+      v-else-if="isTraces"
+      :key="'Traces-' + demoMode"
+      :token="token"
+      :demo-mode="demoMode"
+      :initial-attempt-id="tracesAttemptParam"
+      @open-assistant="goAssistant"
+    />
+
     <CommunityHub
       v-else-if="isCommunity"
       :key="'CommunityHub-' + demoMode"
       :token="token"
       :demo-mode="demoMode"
       :initial-query="communitySearchQuery"
+      :initial-feed-scope="communityFeedScope"
+      :resolved-theme="resolvedTheme"
       @open-workbench="openVideoInWorkbench"
       @open-space="openSpace"
+      @open-traces="goTraces('')"
+      @open-assistant="goAssistant"
+      @open-workbench-tab="goWorkbench"
+      @open-creator="goCreator('watch')"
+      @feed-scope-change="communityFeedScope = $event"
     />
 
     <CreatorSpaceView
@@ -913,6 +1127,7 @@ onBeforeUnmount(()=>{
       :user-id="route.params.userId"
       :token="token"
       :demo-mode="demoMode"
+      :resolved-theme="resolvedTheme"
       @open-workbench="openVideoInWorkbench"
       @back="goHome"
     />
@@ -941,6 +1156,7 @@ onBeforeUnmount(()=>{
     <template v-else-if="isWorkbench">
       <DualPaneWorkbench
         v-if="showDualPaneWorkbench"
+        ref="workbenchRef"
         :key="'DualPaneWorkbench-' + demoMode"
         :token="token"
         :demo-mode="demoMode"
@@ -956,6 +1172,8 @@ onBeforeUnmount(()=>{
         @open-course="openCourseFromGap"
         @open-library="workbenchVideo=null;workbenchMode='library'"
         @open-community="goHome"
+        @open-space="openSpace"
+        @open-assistant="prompt=>companionRef?.openDrawer?.(prompt)"
         @imported="onImported"
       />
 
@@ -1103,7 +1321,8 @@ onBeforeUnmount(()=>{
     </template>
 
     <CompanionAssistant
-      v-if="hasAccess"
+      v-if="hasAccess && !isAssistant"
+      ref="companionRef"
       :key="'CompanionAssistant-' + demoMode"
       :token="token"
       :demo-mode="demoMode"
@@ -1113,6 +1332,9 @@ onBeforeUnmount(()=>{
       :active-video-id="companionVideoId"
       :active-media-id="isWorkbenchSession ? selected?.media_id || '' : ''"
       :active-source-version="companionSourceVersion"
+      @seek="onCompanionSeek"
+      @open-trace="goTraces"
+      @open-full-assistant="goAssistant"
     />
   </main>
 </template>

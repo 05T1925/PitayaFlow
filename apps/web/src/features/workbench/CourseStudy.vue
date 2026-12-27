@@ -46,11 +46,11 @@ function jumpToSection(elRef) {
       {{ source.loadError }} <button class="btn btn-sm" @click="$emit('retry')">重试</button>
     </p>
     <template v-else>
-      <nav class="bili-study-anchors" aria-label="课程精读分区跳转" data-course-study-anchors>
-        <button v-if="source.isReal && token" type="button" class="bili-study-anchor-pill" @click="jumpToSection(qaAnchorRef)">证据问答</button>
-        <button type="button" class="bili-study-anchor-pill" @click="jumpToSection(notesAnchorRef)">分章笔记</button>
-        <button v-if="source.isReal && token" type="button" class="bili-study-anchor-pill" @click="jumpToSection(cardsAnchorRef)">学习卡</button>
-        <button type="button" class="bili-study-anchor-pill" @click="jumpToSection(scriptAnchorRef)">讲解原文 ({{ matches.length }})</button>
+      <nav class="pf-ui-study-anchors" aria-label="课程精读分区跳转" data-course-study-anchors>
+        <button v-if="source.isReal && token" type="button" class="pf-ui-study-anchor-pill" @click="jumpToSection(qaAnchorRef)">证据问答</button>
+        <button type="button" class="pf-ui-study-anchor-pill" @click="jumpToSection(notesAnchorRef)">分章笔记</button>
+        <button v-if="source.isReal && token" type="button" class="pf-ui-study-anchor-pill" @click="jumpToSection(cardsAnchorRef)">学习卡</button>
+        <button type="button" class="pf-ui-study-anchor-pill" @click="jumpToSection(scriptAnchorRef)">讲解原文 ({{ matches.length }})</button>
       </nav>
       <template v-if="source.isReal && token">
         <div ref="qaAnchorRef"><VideoQa :video="source.rawRef" :token="token" @seek="$emit('seek', $event)" @search="findText" /></div>

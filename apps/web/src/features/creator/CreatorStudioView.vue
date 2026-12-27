@@ -257,21 +257,21 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="bili-studio" aria-label="创作中心" data-creator-studio>
-    <aside class="bili-studio__rail" aria-label="创作中心导航">
-      <div class="bili-studio__brand">
-        <span class="bili-studio__badge"><Icon name="sparkle" :size="16" /></span>
+  <section class="pf-ui-studio" aria-label="创作中心" data-creator-studio>
+    <aside class="pf-ui-studio__rail" aria-label="创作中心导航">
+      <div class="pf-ui-studio__brand">
+        <span class="pf-ui-studio__badge"><Icon name="sparkle" :size="16" /></span>
         <div>
           <strong>创作中心</strong>
           <small>Creator Studio</small>
         </div>
       </div>
-      <nav class="bili-studio__nav">
+      <nav class="pf-ui-studio__nav">
         <button
           v-for="item in NAV_ITEMS"
           :key="item.id"
           type="button"
-          class="bili-studio__tab"
+          class="pf-ui-studio__tab"
           :class="{ 'is-active': activeTab === item.id }"
           :data-studio-tab="item.id"
           @click="selectTab(item.id)"
@@ -280,10 +280,10 @@ onMounted(() => {
           <span>{{ item.label }}</span>
         </button>
       </nav>
-      <p class="bili-studio__tip muted">{{ currentNav.desc }}</p>
+      <p class="pf-ui-studio__tip muted">{{ currentNav.desc }}</p>
     </aside>
 
-    <div class="bili-studio__main">
+    <div class="pf-ui-studio__main">
       <CommentWatchWorkbench
         v-if="activeTab === 'watch'"
         :key="'studio-watch-' + demoMode"
@@ -291,7 +291,7 @@ onMounted(() => {
         :demo-mode="demoMode"
       />
 
-      <section v-else-if="activeTab === 'manage'" class="bili-studio__manage" data-creator-manage>
+      <section v-else-if="activeTab === 'manage'" class="pf-ui-studio__manage" data-creator-manage>
         <header class="pf-page-bar">
           <div>
             <h1>投稿与频道管理</h1>
@@ -307,11 +307,11 @@ onMounted(() => {
 
         <div v-if="manageLoading" class="panel muted">正在加载你的课程视频列表…</div>
         <div v-else-if="!myVideos.length" class="panel muted">暂无本人上传的公开课程。前往「课程」页面上传后即可在此管理。</div>
-        <div v-else class="bili-manage-list">
-          <article v-for="video in myVideos" :key="video.video_id" class="bili-manage-row">
-            <div class="bili-manage-row__info">
-              <div class="bili-manage-row__head">
-                <strong class="bili-manage-row__title" @click="emit('open-workbench', video)">{{ video.title }}</strong>
+        <div v-else class="pf-ui-manage-list">
+          <article v-for="video in myVideos" :key="video.video_id" class="pf-ui-manage-row">
+            <div class="pf-ui-manage-row__info">
+              <div class="pf-ui-manage-row__head">
+                <strong class="pf-ui-manage-row__title" @click="emit('open-workbench', video)">{{ video.title }}</strong>
                 <span class="pf-badge" :class="video.status === 'PUBLISHED' ? 'pf-badge--ok' : 'pf-badge--muted'">
                   {{ video.status === 'PUBLISHED' ? '已发布' : video.status || '草稿' }}
                 </span>
@@ -320,8 +320,8 @@ onMounted(() => {
                 {{ formatDuration(video.duration_ms || 0) }} · 播放 {{ formatCount(video.play_count || 0) }} · 弹幕 {{ formatCount(video.danmu_count || 0) }} · 评论 {{ formatCount(video.comment_count || 0) }}
               </span>
             </div>
-            <div class="bili-manage-row__actions">
-              <label class="bili-manage-select">
+            <div class="pf-ui-manage-row__actions">
+              <label class="pf-ui-manage-select">
                 <span>频道</span>
                 <select
                   :value="video.channel_slug || ''"
@@ -355,7 +355,7 @@ onMounted(() => {
         </div>
       </section>
 
-      <section v-else-if="activeTab === 'admin' && isAdmin" class="bili-studio__admin" data-creator-admin>
+      <section v-else-if="activeTab === 'admin' && isAdmin" class="pf-ui-studio__admin" data-creator-admin>
         <header class="pf-page-bar">
           <div>
             <h1>多管理员 RBAC 与邀请码管理</h1>
@@ -369,30 +369,30 @@ onMounted(() => {
         <p v-if="adminError" class="message alert-error" role="alert"><Icon name="alert" /><span>{{ adminError }}</span></p>
         <p v-if="adminNotice" class="message alert-success" role="status"><Icon name="check" /><span>{{ adminNotice }}</span></p>
 
-        <div class="panel panel-compact bili-invite-box">
-          <div class="bili-invite-box__row">
-            <label class="bili-manage-select">
+        <div class="panel panel-compact pf-ui-invite-box">
+          <div class="pf-ui-invite-box__row">
+            <label class="pf-ui-manage-select">
               <Icon name="key" :size="15" />
               <span>邀请码可用次数</span>
-              <input v-model.number="inviteMaxUses" type="number" min="1" max="100" class="bili-invite-input" />
+              <input v-model.number="inviteMaxUses" type="number" min="1" max="100" class="pf-ui-invite-input" />
             </label>
             <button type="button" class="btn btn-primary btn-sm" @click="createInviteCode">签发注册邀请码</button>
-            <code v-if="latestInviteCode" class="bili-invite-code">{{ latestInviteCode }}</code>
+            <code v-if="latestInviteCode" class="pf-ui-invite-code">{{ latestInviteCode }}</code>
           </div>
         </div>
 
         <div v-if="adminLoading" class="panel muted">正在拉取账号列表…</div>
-        <div v-else class="bili-manage-list">
-          <article v-for="u in adminUsers" :key="u.user_id" class="bili-manage-row">
-            <div class="bili-manage-row__info">
-              <div class="bili-manage-row__head">
+        <div v-else class="pf-ui-manage-list">
+          <article v-for="u in adminUsers" :key="u.user_id" class="pf-ui-manage-row">
+            <div class="pf-ui-manage-row__info">
+              <div class="pf-ui-manage-row__head">
                 <strong>{{ u.display_name || u.username }}</strong>
                 <span class="muted">@{{ u.username }}</span>
                 <span class="pf-badge" :class="u.role === 'ADMIN' ? 'pf-badge--brand' : 'pf-badge--muted'">{{ u.role }}</span>
                 <span class="pf-badge" :class="u.status === 'ACTIVE' ? 'pf-badge--ok' : 'pf-badge--conflict'">{{ u.status }}</span>
               </div>
             </div>
-            <div class="bili-manage-row__actions">
+            <div class="pf-ui-manage-row__actions">
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"

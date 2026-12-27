@@ -251,14 +251,18 @@ async function submitDanmu() {
       </div>
     </div>
 
-    <!-- 无缝黑底播放控制条插槽（置于 16:9 影院画面底部、白色弹幕发射条之上，还原 B 站播放器解剖结构） -->
+    <!-- 无缝黑底播放控制条插槽（置于 16:9 影院画面底部、白色弹幕发射条之上，还原 影院级播放器解剖结构） -->
     <div v-if="$slots.controls" class="pf-cinema-controls-slot">
       <slot name="controls" />
     </div>
 
-    <!-- 播放器下方实时弹幕发射条 -->
-    <div class="pf-danmu-bar" data-danmu-composer>
+    <!-- 播放器下方 双强调影院风单行精炼实时弹幕发射条 -->
+    <div class="pf-danmu-bar pf-ui-danmu-slim-bar" data-danmu-composer>
       <div class="pf-danmu-bar__controls">
+        <span class="pf-danmu-status" :class="`is-${statusBadge.tone}`" data-danmu-stream-status>
+          <i></i>{{ Math.max(1, subscribers || (connectionStatus === 'demo' ? 18 : 1)) }} 人正在看，已装填 {{ items.length }} 条弹幕
+        </span>
+
         <button
           type="button"
           class="pf-danmu-switch"
@@ -347,10 +351,6 @@ async function submitDanmu() {
             @click="selectedColor = opt.id"
           ></button>
         </div>
-
-        <span class="pf-danmu-status" :class="`is-${statusBadge.tone}`" data-danmu-stream-status>
-          <i></i>{{ statusBadge.label }}
-        </span>
       </div>
 
       <form class="pf-danmu-form" @submit.prevent="submitDanmu">
@@ -359,7 +359,7 @@ async function submitDanmu() {
           type="text"
           maxlength="160"
           :disabled="!canSend || sending"
-          :placeholder="canSend ? '发一条弹幕记录此刻思考（仅观众观点，不写入原片事实）' : '登录后可发送实时弹幕'"
+          :placeholder="canSend ? '发条弹幕，一起聊聊（观众观点，不写入原片事实）' : '登录后可发送实时弹幕'"
           aria-label="输入实时弹幕"
           data-danmu-input
         />
@@ -369,7 +369,7 @@ async function submitDanmu() {
           :disabled="!canSend || sending || !draftText.trim()"
           data-danmu-send
         >
-          <Icon name="send" :size="13" />{{ sending ? '发送中…' : '发送弹幕' }}
+          {{ sending ? '发送中…' : '发送' }}
         </button>
       </form>
       <p v-if="sendError" class="pf-danmu-err" role="alert">{{ sendError }}</p>

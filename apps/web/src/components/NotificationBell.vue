@@ -130,21 +130,21 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="rootRef" class="bili-notif-wrap" data-notification-bell>
+  <div ref="rootRef" class="pf-ui-notif-wrap" data-notification-bell>
     <button
       type="button"
-      class="btn btn-ghost btn-sm bili-notif-btn"
+      class="btn btn-ghost btn-sm pf-ui-notif-btn"
       :aria-expanded="open ? 'true' : 'false'"
       aria-label="消息通知"
       title="消息通知"
       @click="toggleOpen"
     >
       <Icon name="bell" :size="17" />
-      <span v-if="unreadCount > 0" class="bili-notif-badge pf-tabular">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
+      <span v-if="unreadCount > 0" class="pf-ui-notif-badge pf-tabular">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
     </button>
 
-    <div v-if="open" class="bili-notif-popover" role="dialog" aria-label="通知收件箱" data-notification-popover>
-      <header class="bili-notif-popover__head">
+    <div v-if="open" class="pf-ui-notif-popover" role="dialog" aria-label="通知收件箱" data-notification-popover>
+      <header class="pf-ui-notif-popover__head">
         <strong>消息通知 <small v-if="unreadCount" class="pf-tabular">({{ unreadCount }} 未读)</small></strong>
         <button
           v-if="unreadCount > 0"
@@ -155,20 +155,20 @@ onBeforeUnmount(() => {
           全部已读
         </button>
       </header>
-      <p v-if="loading" class="muted bili-notif-state">正在同步消息…</p>
-      <p v-else-if="errorText" class="bili-notif-state is-err">{{ errorText }}</p>
-      <p v-else-if="!items.length" class="muted bili-notif-state">暂无通知消息。</p>
-      <ul v-else class="bili-notif-list">
+      <p v-if="loading" class="muted pf-ui-notif-state">正在同步消息…</p>
+      <p v-else-if="errorText" class="pf-ui-notif-state is-err">{{ errorText }}</p>
+      <p v-else-if="!items.length" class="muted pf-ui-notif-state">暂无通知消息。</p>
+      <ul v-else class="pf-ui-notif-list">
         <li v-for="item in items" :key="item.id">
           <button
             type="button"
-            class="bili-notif-item"
+            class="pf-ui-notif-item"
             :class="{ 'is-unread': !item.read_at }"
             @click="markRead(item)"
           >
-            <div class="bili-notif-item__top">
+            <div class="pf-ui-notif-item__top">
               <strong>{{ item.title }}</strong>
-              <span v-if="!item.read_at" class="bili-notif-dot" aria-label="未读"></span>
+              <span v-if="!item.read_at" class="pf-ui-notif-dot" aria-label="未读"></span>
             </div>
             <p v-if="item.body">{{ item.body }}</p>
           </button>
@@ -179,13 +179,13 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.bili-notif-wrap {
+.pf-ui-notif-wrap {
   position: relative;
 }
-.bili-notif-btn {
+.pf-ui-notif-btn {
   position: relative;
 }
-.bili-notif-badge {
+.pf-ui-notif-badge {
   position: absolute;
   top: 2px;
   right: 2px;
@@ -200,7 +200,7 @@ onBeforeUnmount(() => {
   line-height: 16px;
   text-align: center;
 }
-.bili-notif-popover {
+.pf-ui-notif-popover {
   position: absolute;
   top: calc(100% + 10px);
   right: 0;
@@ -217,7 +217,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 8px;
 }
-.bili-notif-popover__head {
+.pf-ui-notif-popover__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -226,14 +226,14 @@ onBeforeUnmount(() => {
   font-size: 13px;
   color: var(--text-strong);
 }
-.bili-notif-state {
+.pf-ui-notif-state {
   margin: 8px 4px;
   font-size: 12.5px;
 }
-.bili-notif-state.is-err {
+.pf-ui-notif-state.is-err {
   color: var(--danger-600);
 }
-.bili-notif-list {
+.pf-ui-notif-list {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -241,7 +241,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 4px;
 }
-.bili-notif-item {
+.pf-ui-notif-item {
   width: 100%;
   padding: 8px 10px;
   border: 0;
@@ -253,23 +253,23 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 3px;
 }
-.bili-notif-item.is-unread {
+.pf-ui-notif-item.is-unread {
   background: var(--brand-50);
 }
-.bili-notif-item:hover {
+.pf-ui-notif-item:hover {
   background: var(--surface-2);
 }
-.bili-notif-item__top {
+.pf-ui-notif-item__top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
-.bili-notif-item__top strong {
+.pf-ui-notif-item__top strong {
   font-size: 12.5px;
   color: var(--text-strong);
 }
-.bili-notif-item p {
+.pf-ui-notif-item p {
   margin: 0;
   font-size: 12px;
   color: var(--text-muted);
@@ -278,7 +278,7 @@ onBeforeUnmount(() => {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.bili-notif-dot {
+.pf-ui-notif-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;

@@ -59,9 +59,9 @@ describe('Grid + Immersive Feed CommunityHub', () => {
     mount(CommunityHub, { token: '', demoMode: true, onOpenWorkbench: opened });
     await settle();
 
-    // 6 courses covering all 6 channels -> 2 full rows of 3 cards, zero empty slots
+    // 16 courses covering all 6 channels (6 hero cards + 2 full 5-col rows = zero empty slots)
     const cards = [...document.querySelectorAll('[data-community-video]')];
-    expect(cards).toHaveLength(6);
+    expect(cards).toHaveLength(16);
     expect(document.querySelector('[data-community-hero]')).not.toBeNull();
     expect(document.querySelectorAll('[data-channel-slug]')).toHaveLength(6);
 
@@ -77,13 +77,13 @@ describe('Grid + Immersive Feed CommunityHub', () => {
     await settle();
     expect(document.querySelector('[data-immersive-feed]')).not.toBeNull();
     expect(document.querySelector('[data-community-grid]')).toBeNull();
-    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('1 / 6');
+    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('1 / 16');
     const firstTitle = document.querySelector('[data-immersive-title]').textContent;
 
     // ArrowDown steps to 2nd course
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
     await settle();
-    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('2 / 6');
+    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('2 / 16');
     const secondTitle = document.querySelector('[data-immersive-title]').textContent;
     expect(secondTitle).not.toBe(firstTitle);
 
@@ -91,12 +91,12 @@ describe('Grid + Immersive Feed CommunityHub', () => {
     const commentInput = document.querySelector('[data-comment-input]');
     commentInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
     await settle();
-    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('2 / 6');
+    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('2 / 16');
 
     // ArrowUp returns to 1st course
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
     await settle();
-    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('1 / 6');
+    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('1 / 16');
     expect(document.querySelector('[data-immersive-title]').textContent).toBe(firstTitle);
 
     // Demo mode never issues real network requests
