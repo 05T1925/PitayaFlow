@@ -7,6 +7,8 @@ name: verify
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       mode:
@@ -83,7 +85,7 @@ jobs:
         ports:
           - 19001:9000
       redis:
-        image: redis:7.4-alpine
+        image: redis:7.4-alpine@sha256:8da19c7399dca900c6822a1cf30f9d2285585e2c4b457ff4095b0f4500054d3f
         ports:
           - 16381:6379
         options: >-

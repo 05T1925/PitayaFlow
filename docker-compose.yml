@@ -1,6 +1,7 @@
 services:
   mysql:
     image: mysql:8.4.13@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+    restart: unless-stopped
     environment:
       MYSQL_DATABASE: pitayaflow
       MYSQL_USER: ${PF_DB_USER:-pf_s1}
@@ -16,6 +17,7 @@ services:
 
   redis:
     image: redis:7.4-alpine@sha256:8da19c7399dca900c6822a1cf30f9d2285585e2c4b457ff4095b0f4500054d3f
+    restart: unless-stopped
     command: ["sh", "-c", "redis-server --appendonly yes --requirepass \"$$PF_REDIS_PASSWORD\""]
     environment:
       PF_REDIS_PASSWORD: ${PF_REDIS_PASSWORD:-pitayaflow-local-redis}
@@ -35,6 +37,7 @@ services:
 
   minio:
     image: bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20
+    restart: unless-stopped
     environment:
       MINIO_ROOT_USER: ${PF_MINIO_ACCESS_KEY:-pitayaflow}
       MINIO_ROOT_PASSWORD: ${PF_MINIO_SECRET_KEY:-pitayaflow-local-minio}
@@ -53,6 +56,7 @@ services:
 
   api:
     image: pitayaflow:local
+    restart: unless-stopped
     build:
       context: .
       args:
@@ -79,12 +83,18 @@ services:
       PF_MINIO_BUCKET: ${PF_MINIO_BUCKET:-pf-s1-private}
       PF_MQ_NAMESRV: namesrv:9876
       PF_AUTH_REGISTRATION_MODE: ${PF_AUTH_REGISTRATION_MODE:-OPEN}
+      PF_AUTH_TRUST_FORWARDED_HEADERS: ${PF_AUTH_TRUST_FORWARDED_HEADERS:-false}
       PF_BOOTSTRAP_TOKEN: ${PF_BOOTSTRAP_TOKEN:-replace-with-a-local-bootstrap-token-of-32-chars}
       PF_BYOK_MASTER_KEY: ${PF_BYOK_MASTER_KEY:-}
+      PF_MODEL_API_KEY: ${PF_MODEL_API_KEY:-}
+      PF_ASR_ENDPOINT: ${PF_ASR_ENDPOINT:-}
+      PF_ASR_API_KEY: ${PF_ASR_API_KEY:-}
+      PF_DSH_SOURCE: ${PF_DSH_SOURCE:-}
     ports: ["127.0.0.1:${PF_HTTP_PORT:-18080}:18080"]
 
   worker:
     image: pitayaflow:local
+    restart: unless-stopped
     depends_on:
       api: {condition: service_healthy}
       mysql: {condition: service_healthy}
@@ -93,7 +103,8 @@ services:
     environment:
       <<: *backend-env
       PF_ROLE: worker
-      PF_AGENT_BRIDGE_URL: http://api:18080
+      SPRING_FLYWAY_ENABLED: "false"
+      PF_AGENT_BRIDGE_URL: http://127.0.0.1:18080
 
   namesrv:
     image: apache/rocketmq:5.3.4@sha256:d57ee4ebbd9d7bb6e185775bde41c128e98f185b25bf0b05c77d4e6c010572b8

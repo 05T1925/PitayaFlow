@@ -6,7 +6,7 @@
 //   node scripts/verify.mjs --only=contracts,drift,web,trace,docs,diff
 // Steps: lint, contracts, fixtures, prompt, protocol, drift, web, trace, build, docs, diff, live, typecheck, python, java, integration.
 import {spawnSync} from 'node:child_process'
-import {existsSync,readdirSync,rmSync} from 'node:fs'
+import {existsSync,readFileSync,readdirSync,rmSync} from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 
@@ -36,14 +36,72 @@ for (const step of selected) {
 const npm = isWindows ? 'npm.cmd' : 'npm'
 const maven = isWindows ? 'mvnw.cmd' : './mvnw'
 const javaRoot = path.join(root, 'services', 'backend')
-const python = existsSync(path.join(root, 'scripts', 'check_docs.py')) ? detectPython() : 'python'
+const python = detectPython()
 
 function detectPython() {
-  for (const candidate of ['python', 'python3']) {
+  const candidates = isWindows ? ['python', 'python3'] : ['python3', 'python']
+  for (const candidate of candidates) {
     const probe = spawnSync(candidate, ['--version'], {stdio: 'ignore'})
     if (probe.status === 0) return candidate
   }
-  return 'python'
+  return isWindows ? 'python' : 'python3'
+}
+
+function publicDriftCheck() {
+  const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
+  const scriptNames = new Set(Object.keys(pkg.scripts || {}))
+  const failures = []
+  for (const file of ['README.md', 'CONTRIBUTING.md', 'docs/runtime-readiness.md']) {
+    const full = path.join(root, file)
+    if (!existsSync(full)) continue
+    const text = readFileSync(full, 'utf8')
+    for (const match of text.matchAll(/npm run ([A-Za-z0-9:_-]+)/g)) {
+      if (!scriptNames.has(match[1])) failures.push(`${file}: unknown npm script "${match[1]}"`)
+    }
+  }
+  const verifyYml = path.join(root, '.github', 'workflows', 'verify.yml')
+  const composeYml = path.join(root, 'deploy', 's1-01', 'compose.yml')
+  if (existsSync(verifyYml) && existsSync(composeYml)) {
+    const m1 = readFileSync(verifyYml, 'utf8').match(/image:\s*(mysql:\S+)/)?.[1]
+    const m2 = readFileSync(composeYml, 'utf8').match(/\$\{PF_MYSQL_IMAGE:-(mysql:[^}\s]+)\}/)?.[1]
+    if (!m1 || !m2 || m1 !== m2) failures.push(`MySQL image pin mismatch: verify.yml=${m1} vs compose.yml=${m2}`)
+  }
+  if (failures.length) {
+    for (const line of failures) console.error(`FAIL: ${line}`)
+    return {status: 1}
+  }
+  console.log('PASS: public drift check (npm scripts + MySQL pin)')
+  return {status: 0}
+}
+
+function publicDocsLinkCheck() {
+  const mdFiles = ['README.md', 'CONTRIBUTING.md', 'apps/web/README.md']
+  const docsDir = path.join(root, 'docs')
+  if (existsSync(docsDir)) {
+    for (const entry of readdirSync(docsDir)) {
+      if (entry.endsWith('.md')) mdFiles.push(path.join('docs', entry))
+    }
+  }
+  const broken = []
+  let checked = 0
+  for (const rel of mdFiles) {
+    const full = path.join(root, rel)
+    if (!existsSync(full)) continue
+    const text = readFileSync(full, 'utf8')
+    for (const match of text.matchAll(/\[[^\]]*\]\(([^)#\s]+)(?:#[^)]*)?\)/g)) {
+      const target = match[1]
+      if (/^(?:https?:|mailto:|#)/i.test(target)) continue
+      checked += 1
+      const resolved = path.resolve(path.dirname(full), target)
+      if (!existsSync(resolved)) broken.push(`${rel} -> ${target}`)
+    }
+  }
+  if (broken.length) {
+    for (const line of broken) console.error(`FAIL broken link: ${line}`)
+    return {status: 1}
+  }
+  console.log(`PASS: public docs link check (${mdFiles.filter(f => existsSync(path.join(root, f))).length} files, ${checked} local links)`)
+  return {status: 0}
 }
 
 function run(command, commandArgs, options = {}) {
@@ -141,36 +199,51 @@ const steps = {
     if (artifacts.status !== 0) return artifacts
     const review = run(process.execPath, ['packages/contracts/check-s2-review.mjs'])
     if (review.status !== 0) return review
-    // PF-OPS-MYSQL84 4: the LV offline probe tests (metrics, benchmarks, judge strings) run here too;
-    // no new step, so quick stays 11/0/1. An empty probe directory fails instead of passing silently.
+    // PF-OPS-MYSQL84 4: run private offline probe tests when scripts/dev/lv-probes exists;
+    // in exported public trees, run the exported journey-args contract test cleanly.
     const probeDir = path.join('scripts', 'dev', 'lv-probes')
-    const probes = readdirSync(path.join(root, probeDir)).filter(name => name.endsWith('.test.mjs')).sort().map(name => path.join(probeDir, name))
-    if (!probes.length) return {error: new Error(`no *.test.mjs under ${probeDir}`)}
-    // PF-OPS-JOURNEY-01 J6: the journey's Chromium-argument test rides along in the same run.
-    return run(process.execPath, ['--test', ...probes, path.join('scripts', 'journey-args.test.mjs')])
+    const probeFull = path.join(root, probeDir)
+    const testTargets = []
+    if (existsSync(probeFull)) {
+      const probes = readdirSync(probeFull).filter(name => name.endsWith('.test.mjs')).sort().map(name => path.join(probeDir, name))
+      if (!probes.length) return {error: new Error(`no *.test.mjs under ${probeDir}`)}
+      testTargets.push(...probes)
+    }
+    testTargets.push(path.join('scripts', 'journey-args.test.mjs'))
+    return run(process.execPath, ['--test', ...testTargets])
   },
   // PF-EVIDENCE-01 E: every synthetic fixture declares what it does not prove.
   fixtures: () => {
     const fixtureCheck = run(process.execPath, ['scripts/check-fixtures.mjs'])
     if (fixtureCheck.status !== 0) return fixtureCheck
-    return run(process.execPath, ['--test', 'scripts/dev/chain-04-batch-policy.test.mjs'])
+    const batchPolicyTest = path.join('scripts', 'dev', 'chain-04-batch-policy.test.mjs')
+    if (existsSync(path.join(root, batchPolicyTest))) {
+      return run(process.execPath, ['--test', batchPolicyTest])
+    }
+    return {status: 0}
   },
   // PF-PROMPT-01 A: the task prompt's field list must match the draft contract.
   prompt: () => run(process.execPath, ['scripts/gen-task-prompt.mjs', '--check']),
   // PF-PROVENANCE-01 A: the protocol surface must match its pinned version. Same position as the
   // other generated-artifact check, because both answer "is this file still what the contract says".
   protocol: () => run(process.execPath, ['scripts/contract-version.mjs']),
-  drift: () => run(process.execPath, ['scripts/check_docs_drift.mjs']),
+  drift: () => existsSync(path.join(root, 'scripts', 'check_docs_drift.mjs'))
+    ? run(process.execPath, ['scripts/check_docs_drift.mjs'])
+    : publicDriftCheck(),
   web: () => run(npm, ['run', 'web:test']),
   trace: () => run(npm, ['run', 'test:runtime']),
   build: buildStep,
-  docs: () => run(python, ['-X', 'utf8', 'scripts/check_docs.py']),
+  docs: () => existsSync(path.join(root, 'scripts', 'check_docs.py'))
+    ? run(python, ['-X', 'utf8', 'scripts/check_docs.py'])
+    : publicDocsLinkCheck(),
   diff: () => run('git', ['diff', '--check']),
   // PF-PROMPT-01 E: the live review check needs a real provider credential; CI reports the skip.
   live: async () => {
     if (!process.env.PF_MODEL_API_KEY) return skip('PF_MODEL_API_KEY not set; live review needs a real provider credential')
     if (process.env.PF_LIVE !== '1') return skip('PF_LIVE is not 1; live review runs only when explicitly enabled')
-    return run(process.execPath, ['scripts/dev/agent-checks/check-live-review.mjs'])
+    const liveScript = path.join('scripts', 'dev', 'agent-checks', 'check-live-review.mjs')
+    if (!existsSync(path.join(root, liveScript))) return skip('private live-review script not present in public export')
+    return run(process.execPath, [liveScript])
   },
   typecheck: () => run(npm, ['run', 'typecheck']),
   python: () => {

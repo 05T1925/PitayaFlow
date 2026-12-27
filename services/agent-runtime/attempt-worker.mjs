@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -18,9 +18,43 @@ import { PAGE_TOO_LARGE, requireDeliverableEvidence } from '../../packages/dsh-t
 // PF-HARNESS-02 D: Node measures from its own time origin, so these marks are process-relative.
 const bootMarks = { node_ms: performance.now(), sdk_import_ms: 0, plugin_setup_ms: 0, run_prep_ms: 0 }
 
+const PINNED_DSH_SHA = 'ce7073d51254c26cd63b22a60835b8f948deb447'
+function resolveGitHeadWithoutCli(repoRoot) {
+  let gitDir = resolve(repoRoot, '.git')
+  if (!existsSync(gitDir)) return ''
+  try {
+    const pointer = readFileSync(gitDir, 'utf8').trim()
+    if (pointer.startsWith('gitdir:')) gitDir = resolve(repoRoot, pointer.slice(7).trim())
+  } catch { /* .git is a directory */ }
+  const headPath = resolve(gitDir, 'HEAD')
+  if (!existsSync(headPath)) return ''
+  const head = readFileSync(headPath, 'utf8').trim()
+  if (/^[0-9a-f]{40}$/i.test(head)) return head.toLowerCase()
+  if (!head.startsWith('ref:')) return ''
+  const refName = head.slice(4).trim()
+  const looseRef = resolve(gitDir, refName)
+  if (existsSync(looseRef)) return readFileSync(looseRef, 'utf8').trim().toLowerCase()
+  const packedRefs = resolve(gitDir, 'packed-refs')
+  if (existsSync(packedRefs)) {
+    for (const line of readFileSync(packedRefs, 'utf8').split(/\r?\n/)) {
+      if (!line || line.startsWith('#') || line.startsWith('^')) continue
+      const [sha, name] = line.trim().split(/\s+/)
+      if (name === refName && /^[0-9a-f]{40}$/i.test(sha || '')) return sha.toLowerCase()
+    }
+  }
+  return ''
+}
+
+function resolveDshHeadSha(repoRoot) {
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).trim().toLowerCase()
+  } catch {
+    return resolveGitHeadWithoutCli(repoRoot)
+  }
+}
+
 const root = process.env.PF_DSH_SOURCE
-if (!root || execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim() !==
-    'ce7073d51254c26cd63b22a60835b8f948deb447') throw new Error('DSH source SHA mismatch')
+if (!root || resolveDshHeadSha(root) !== PINNED_DSH_SHA) throw new Error('DSH source SHA mismatch')
 const sdkDir = resolve(root, 'packages/sdk/client')
 const sdkManifest = JSON.parse(readFileSync(resolve(sdkDir, 'package.json'), 'utf8'))
 const { DeepSeekHarness } = await import(pathToFileURL(resolve(sdkDir, sdkManifest.main)).href)

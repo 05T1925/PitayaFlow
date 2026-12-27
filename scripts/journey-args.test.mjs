@@ -2,7 +2,7 @@
 // Run: node --test scripts/journey-args.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
 import {BASE_CHROME_ARGS, journeyChromeArgs} from './journey-args.mjs';
 
 const LOCAL_WINDOWS = '--disable-gpu --disable-features=RendererCodeIntegrity';
@@ -41,8 +41,13 @@ test('the default reads process.env and a returned list never changes the shared
   assert.deepEqual([...BASE_CHROME_ARGS], ['--no-sandbox']);
 });
 
-test('journey.mjs launches Chromium with these arguments instead of a hard-coded list and documents the variable', () => {
-  const source = readFileSync(new URL('./journey.mjs', import.meta.url), 'utf8');
+test('journey.mjs launches Chromium with these arguments instead of a hard-coded list and documents the variable', t => {
+  const journeyUrl = new URL('./journey.mjs', import.meta.url);
+  if (!existsSync(journeyUrl)) {
+    t.skip('private journey.mjs script not present in public export');
+    return;
+  }
+  const source = readFileSync(journeyUrl, 'utf8');
   assert.match(source, /import \{journeyChromeArgs\} from '\.\/journey-args\.mjs';/);
   assert.match(source, /chromium\.launch\(\{executablePath: chromePath, args: journeyChromeArgs\(\)\}\)/);
   assert.doesNotMatch(source, /args: \['--no-sandbox'\]/);

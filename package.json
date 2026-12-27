@@ -1,5 +1,5 @@
 {
-  "name": "pitayaflow-s0-dsh-bootstrap",
+  "name": "pitayaflow",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,16 +9,10 @@
     "demo:unknown-speaker": "node services/agent-runtime/bootstrap.mjs unknown-speaker",
     "demo:startup-failure": "node services/agent-runtime/bootstrap.mjs startup-failure",
     "demo:malformed": "node services/agent-runtime/bootstrap.mjs malformed",
-    "check:b": "node scripts/dev/agent-checks/check-b.mjs",
-    "check:b-r2": "node scripts/dev/agent-checks/check-b-r2.mjs",
-    "check:b-r3": "node scripts/dev/agent-checks/check-b-r3.mjs",
-    "check:d": "node scripts/dev/agent-checks/check-d.mjs",
-    "check:c": "node scripts/dev/agent-checks/check-c.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "check:s1-protocol": "node packages/contracts/check-s1-agent-protocol.mjs",
     "check:s2-review": "node packages/contracts/check-s2-review.mjs",
     "check:protocol": "node scripts/contract-version.mjs",
-    "check:cleanup": "node scripts/dev/agent-checks/check-cleanup.mjs",
     "web:dev": "vite --config apps/web/vite.config.js",
     "web:build": "vite build --config apps/web/vite.config.js",
     "web:test": "vitest run --config apps/web/vite.config.js",
@@ -27,7 +21,7 @@
     "test:runtime": "node --test services/agent-runtime/tests/trace.test.mjs services/agent-runtime/tests/draft-parse.test.mjs services/agent-runtime/tests/review-diagnostics.test.mjs services/agent-runtime/tests/sampling.test.mjs services/agent-runtime/tests/delivery.test.mjs services/agent-runtime/tests/observations.test.mjs services/agent-runtime/tests/runtime-controls.test.mjs services/agent-runtime/tests/model-slots.test.mjs services/agent-runtime/tests/attempt-host-stop.test.mjs services/agent-runtime/tests/s7-runtime-hardening.test.mjs packages/dsh-tools/scripted-review-draft.test.mjs packages/dsh-tools/pf-task.test.mjs packages/contracts/scenario.test.mjs packages/contracts/video-qa.test.mjs services/agent-runtime/tests/scenario-runtime.test.mjs apps/extension/tests/extension.test.mjs",
     "verify:quick": "node scripts/verify.mjs --quick",
     "verify:full": "node scripts/verify.mjs --full",
-    "check": "node --check services/agent-runtime/bootstrap.mjs && node --check services/agent-runtime/run.mjs && node --check services/agent-runtime/cleanup.mjs && node --check services/agent-runtime/attempt-host.mjs && node --check services/agent-runtime/attempt-worker.mjs && node --check services/agent-runtime/trace.mjs && node --check services/agent-runtime/bridge.mjs && node --check services/agent-runtime/model-slots.mjs && node --check services/agent-runtime/runtime-metrics.mjs && node --check packages/dsh-tools/pf-tools.mjs && node --check packages/dsh-tools/pf-scripted-model.mjs && node --check packages/dsh-tools/pf-sampling.mjs && node --check services/agent-runtime/sampling-audit.mjs && node --check packages/contracts/validate-draft.mjs && node packages/contracts/check.mjs && npm run check:s1-protocol && npm run check:s2-review && npm run check:protocol && npm run check:cleanup && npm run test:runtime && npm run typecheck"
+    "check": "node --check services/agent-runtime/bootstrap.mjs && node --check services/agent-runtime/run.mjs && node --check services/agent-runtime/cleanup.mjs && node --check services/agent-runtime/attempt-host.mjs && node --check services/agent-runtime/attempt-worker.mjs && node --check services/agent-runtime/trace.mjs && node --check services/agent-runtime/bridge.mjs && node --check services/agent-runtime/model-slots.mjs && node --check services/agent-runtime/runtime-metrics.mjs && node --check packages/dsh-tools/pf-tools.mjs && node --check packages/dsh-tools/pf-scripted-model.mjs && node --check packages/dsh-tools/pf-sampling.mjs && node --check services/agent-runtime/sampling-audit.mjs && node --check packages/contracts/validate-draft.mjs && node packages/contracts/check.mjs && npm run check:s1-protocol && npm run check:s2-review && npm run check:protocol && npm run test:runtime && npm run typecheck"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
