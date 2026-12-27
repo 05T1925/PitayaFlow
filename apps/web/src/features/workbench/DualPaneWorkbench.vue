@@ -1,0 +1,923 @@
+<script setup>
+import {computed, onBeforeUnmount, ref, watch} from 'vue';
+import Icon from '../../Icon.vue';
+import TimelineTrack from './TimelineTrack.vue';
+import EvidenceDiagnostics from './EvidenceDiagnostics.vue';
+import UploadAndImportPanel from './UploadAndImportPanel.vue';
+import LiveDanmuStage from './LiveDanmuStage.vue';
+import PracticeDiffPanel from './PracticeDiffPanel.vue';
+import GapCourseLinksPanel from './GapCourseLinksPanel.vue';
+import MaterialExcerptDrawer from './MaterialExcerptDrawer.vue';
+import {formatStamp} from '../../lib/format.js';
+import {readWorkbenchSource} from './workbenchSource.js';
+import {useCoursePlayback} from './useCoursePlayback.js';
+import {isQuestionDanmu, useDanmuStream} from '../community/useDanmuStream.js';
+import {questionStatusLabel} from '../../lib/answer-status.js';
+import CourseStudy from './CourseStudy.vue';
+import {DEMO_INTERVIEW_SESSION, DEMO_VIDEOS} from '../demo/demoData.js';
+
+const props = defineProps({
+  token: { type: String, default: '' },
+  demoMode: { type: Boolean, default: false },
+  playerReady: { type: Boolean, default: true },
+  strictReal: { type: Boolean, default: false },
+  mediaList: { type: Array, default: () => [] },
+  selectedMedia: { type: Object, default: null },
+  selectedVideo: { type: Object, default: null },
+  transcript: { type: Object, default: null },
+});
+
+const emit = defineEmits([
+  'time-change',
+  'active-context',
+  'open-session',
+  'open-course',
+  'open-library',
+  'open-community',
+  'imported',
+]);
+
+const WAVEFORM_BARS = [28, 46, 62, 38, 78, 92, 54, 42, 84, 68, 36, 72, 95, 60, 48, 80, 64, 40, 88, 74, 52, 66, 44, 58, 82, 48, 34, 62];
+const PROGRESS_BARS = [...WAVEFORM_BARS, ...WAVEFORM_BARS.slice().reverse(), ...WAVEFORM_BARS];
+const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2];
+
+const ROLE_LABELS = {
+  INTERVIEWER: '面试官',
+  ME: '我',
+  UNKNOWN: '待确认',
+};
+
+const snapshot = ref({});
+const refreshTick = ref(0);
+const showGaps = ref(false);
+const playbackError = ref('');
+const history = useCoursePlayback();
+const {historyError} = history;
+const danmuStream = useDanmuStream();
+const danmuQuestionsOnly = ref(false);
+const selectedSourceId = ref('');
+const activeTab = ref('report'); // 'report' | 'danmu' | 'evidence' | 'import'
+const currentMs = ref(12_000);
+const playing = ref(false);
+const playbackRate = ref(1);
+const openPracticeId = ref(null);
+const practiceDrafts = ref({});
+const mediaEl = ref(null);
+let tickTimer = null;
+
+const isRealLoggedIn = computed(() => Boolean(props.token && !props.demoMode));
+const hasRealInputs = computed(() =>
+  Boolean(props.selectedVideo || props.selectedMedia || (Array.isArray(props.mediaList) && props.mediaList.length > 0)),
+);
+const useOnlyRealSources = computed(() => isRealLoggedIn.value && (props.strictReal || hasRealInputs.value));
+
+function mapDemoVideoToSource(video) {
+  const chapters = Array.isArray(video.chapters) ? video.chapters : [];
+  return {
+    id: video.video_id,
+    kind: 'VIDEO',
+    mediaKind: 'MP4',
+    title: video.title,
+    subtitle: `${video.author_name || '学习社区'} · ${video.channel_name || '精选课程'}`,
+    duration_ms: Number(video.duration_ms) || 600_000,
+    source_version: Number(video.source_version) || 1,
+    isReal: false,
+    playbackUrl: null,
+    chapters,
+    danmaku: Array.isArray(video.danmaku) ? video.danmaku : [],
+    segments: chapters.map(ch => ({
+      segment_id: ch.id,
+      source_type: 'ASR',
+      start_ms: ch.start_ms,
+      end_ms: ch.end_ms,
+      text: `${ch.title}：${ch.summary}`,
+    })),
+    questions: [],
+    evidence_report: {
+      citation_match_rate: 1.0,
+      claim_binding_rate: 1.0,
+      claim_evidence_support_rate: 1.0,
+      supported_count: 1,
+      contradicted_count: 0,
+      insufficient_count: 0,
+      verdicts: [
+        {
+          claim_id: 'v-claim-1',
+          segment_id: chapters[0]?.id || 'ch-1',
+          status: 'SUPPORTED',
+          reason_code: 'VERIFIED',
+          boundary: 'COMPLETE_SENTENCE',
+          timestamp_ms: chapters[0]?.start_ms || 0,
+          source_type: 'ASR',
+          quote: chapters[0] ? `${chapters[0].title}：${chapters[0].summary}` : video.title,
+          assertion: chapters[0]?.summary || video.title,
+        },
+      ],
+    },
+  };
+}
+
+function buildRealVideoSource(video) {
+  const cached = snapshot.value.key === `VIDEO:${video.video_id}:${video.source_version}` ? snapshot.value : {};
+  const rawSegments = cached.segments || [];
+  const chapters = rawSegments.map((seg, i) => ({
+    id: seg.segment_id,
+    title: `片段 ${i + 1}`,
+    start_ms: seg.start_ms,
+    end_ms: seg.end_ms,
+    summary: seg.text,
+  }));
+  return {
+    id: video.video_id,
+    kind: 'VIDEO',
+    mediaKind: 'MP4',
+    title: video.title || video.video_id,
+    subtitle: `${video.author_name || '学习社区'} · ${video.channel_name || '公开视频'}`,
+    duration_ms: Number(video.duration_ms) || 600_000,
+    source_version: Number(video.source_version) || 1,
+    isReal: true,
+    playbackUrl: `/api/v1/videos/${encodeURIComponent(video.video_id)}/play?sourceVersion=${video.source_version}`,
+    // Community listings omit status. The versioned public segments request gates the study panel.
+    rawRef: {...video, status: video.status ?? 'PUBLISHED'},
+    chapters,
+    danmaku: Array.isArray(video.danmaku) ? video.danmaku : [],
+    segments: rawSegments,
+    questions: [],
+    evidence_report: null,
+    loading: Boolean(cached.loading),
+    loadError: cached.error || '',
+    hasReview: chapters.length > 0,
+  };
+}
+
+function buildRealMediaSource(mediaItem) {
+  const mediaId = mediaItem.media_id;
+  const cached = snapshot.value.key === `INTERVIEW:${mediaId}:1` ? snapshot.value : {};
+  const segments = cached.segments || [];
+  const questions = Array.isArray(cached.questions) ? cached.questions : [];
+  const chapters = questions.length
+    ? questions.map((q, idx) => ({
+        id: q.id || `rq-${idx + 1}`,
+        title: `Q${idx + 1} · ${q.title}`,
+        start_ms: q.start_ms || 0,
+        end_ms: q.end_ms || 0,
+        status: q.status,
+        summary: q.quote_text || q.advice || '',
+      }))
+    : segments.slice(0, 10).map((seg, i) => ({
+        id: seg.segment_id || `rm-ch-${i + 1}`,
+        title: `片段 ${String(i + 1).padStart(2, '0')} · ${ROLE_LABELS[seg.role] || '待确认'}`,
+        start_ms: seg.start_ms,
+        end_ms: seg.end_ms,
+        summary: seg.text,
+      }));
+
+  return {
+    id: mediaId,
+    kind: 'INTERVIEW',
+    mediaKind: String(mediaItem.kind || 'WAV').toUpperCase(),
+    title: mediaItem.filename || mediaId,
+    subtitle: `${String(mediaItem.kind || 'WAV').toUpperCase()} · 私有面试素材`,
+    duration_ms: cached.duration || Number(mediaItem.duration_ms) || segments.at(-1)?.end_ms || 0,
+    source_version: 1,
+    isReal: true,
+    playbackUrl: `/api/v1/media/${encodeURIComponent(mediaId)}/play`,
+    rawRef: mediaItem,
+    chapters,
+    segments,
+    questions,
+    materials: [],
+    evidence_report: null,
+    loading: Boolean(cached.loading),
+    loadError: cached.error || '',
+    stale: cached.stale,
+    revision: cached.revision,
+    reviewTaskId: cached.reviewTaskId,
+  };
+}
+
+const SOURCES = computed(() => {
+  const list = [];
+  const seen = new Set();
+
+  if (useOnlyRealSources.value) {
+    if (props.selectedVideo?.video_id && Number.isSafeInteger(props.selectedVideo.source_version) && props.selectedVideo.source_version > 0) {
+      seen.add(props.selectedVideo.video_id);
+      list.push(buildRealVideoSource(props.selectedVideo));
+    }
+    if (props.selectedMedia?.media_id && !seen.has(props.selectedMedia.media_id)) {
+      seen.add(props.selectedMedia.media_id);
+      list.push(buildRealMediaSource(props.selectedMedia));
+    }
+    for (const item of props.mediaList || []) {
+      if (item?.media_id && !seen.has(item.media_id)) {
+        seen.add(item.media_id);
+        list.push(buildRealMediaSource(item));
+      }
+    }
+    return list;
+  }
+
+  // 体验模式或独立单元测试默认样本
+  if (props.selectedVideo?.video_id && !DEMO_VIDEOS.some(v => v.video_id === props.selectedVideo.video_id)) {
+    seen.add(props.selectedVideo.video_id);
+    list.push(mapDemoVideoToSource(props.selectedVideo));
+  }
+  if (!seen.has(DEMO_INTERVIEW_SESSION.media_id)) {
+    seen.add(DEMO_INTERVIEW_SESSION.media_id);
+    list.push({
+      id: DEMO_INTERVIEW_SESSION.media_id,
+      kind: 'INTERVIEW',
+      mediaKind: 'WAV',
+      title: DEMO_INTERVIEW_SESSION.filename,
+      subtitle: '技术面试合成样本 · 含五态逐题复盘与证据核验',
+      duration_ms: DEMO_INTERVIEW_SESSION.duration_ms,
+      source_version: 1,
+      isReal: false,
+      playbackUrl: null,
+      chapters: DEMO_INTERVIEW_SESSION.chapters,
+      segments: DEMO_INTERVIEW_SESSION.segments,
+      questions: DEMO_INTERVIEW_SESSION.questions,
+      materials: DEMO_INTERVIEW_SESSION.materials || [],
+      evidence_report: DEMO_INTERVIEW_SESSION.evidence_report,
+      hasReview: true,
+    });
+  }
+  for (const video of DEMO_VIDEOS) {
+    if (!seen.has(video.video_id)) {
+      seen.add(video.video_id);
+      list.push(mapDemoVideoToSource(video));
+    }
+  }
+  return list;
+});
+
+const currentSource = computed(() => {
+  if (!SOURCES.value.length) return null;
+  const found = SOURCES.value.find(item => item.id === selectedSourceId.value);
+  return found || SOURCES.value[0];
+});
+
+const progressPct = computed(() => {
+  const duration = Math.max(1, Number(currentSource.value?.duration_ms) || 1);
+  return Math.min(100, Math.max(0, Math.round((currentMs.value / duration) * 100)));
+});
+
+const isCourse = computed(() => currentSource.value?.kind === 'VIDEO');
+
+const TABS = computed(() => {
+  const list = [
+    { id: 'report', label: isCourse.value ? '原文与问答' : '结构化报告', icon: 'file' },
+  ];
+  if (isCourse.value) {
+    list.push({ id: 'danmu', label: '弹幕互动', icon: 'message', count: danmuStream.items.value.length });
+  }
+  list.push(
+    { id: 'evidence', label: '证据核验', icon: 'shield' },
+    { id: 'import', label: '上传与导入', icon: 'upload' },
+  );
+  return list;
+});
+
+const filteredDanmuList = computed(() => {
+  const list = danmuStream.items.value;
+  return danmuQuestionsOnly.value ? list.filter(item => isQuestionDanmu(item.text)) : list;
+});
+
+const sourceKey = computed(() => {
+  const source = currentSource.value;
+  return source ? [source.kind, source.id, source.source_version].join(':') : '';
+});
+const questions = computed(() => (currentSource.value?.questions || []).map((item, index) => ({ ...item, number: index + 1 })));
+const gaps = computed(() => questions.value.filter(item => !['answered', 'declined'].includes(item.status) || item.gaps?.length));
+const visibleQuestions = computed(() => showGaps.value ? gaps.value : questions.value);
+
+const pendingCourseSeek = ref(null);
+const gapCardNoticeByQuestion = ref({});
+
+function onGapCardCreated(questionId) {
+  if (!questionId) return;
+  gapCardNoticeByQuestion.value = {
+    ...gapCardNoticeByQuestion.value,
+    [questionId]: '学习卡已同步到你的私有学习卡列表。',
+  };
+}
+
+function openCourse(item) {
+  const videoId = item?.video_id;
+  const startMs = Number(item?.start_ms);
+  if (videoId && SOURCES.value.some(source => source.id === videoId)) {
+    pendingCourseSeek.value = Number.isFinite(startMs) && startMs >= 0 ? { videoId, ms: startMs } : null;
+    selectedSourceId.value = videoId;
+    activeTab.value = 'report';
+    if (currentSource.value?.id === videoId && pendingCourseSeek.value) {
+      const target = pendingCourseSeek.value.ms;
+      pendingCourseSeek.value = null;
+      seekTo(target);
+    }
+    return;
+  }
+  if (videoId) {
+    emit('open-course', item);
+    return;
+  }
+  emit('open-community', item);
+}
+
+function openInterviewFromCard(card) {
+  const mediaId = card?.interview_media_id;
+  if (!mediaId) return;
+  const matched = (props.mediaList || []).find(item => item?.media_id === mediaId)
+    || (props.selectedMedia?.media_id === mediaId ? props.selectedMedia : { media_id: mediaId });
+  emit('open-session', matched, { mediaId, questionId: card.interview_question_id || null });
+}
+
+function stopPlayback() {
+  playing.value = false;
+  if (tickTimer !== null) {
+    clearInterval(tickTimer);
+    tickTimer = null;
+  }
+  if (mediaEl.value && typeof mediaEl.value.pause === 'function') {
+    mediaEl.value.pause();
+  }
+}
+
+function togglePlay() {
+  if (!currentSource.value) return;
+  if (currentSource.value.isReal && !mediaEl.value) return;
+  if (currentSource.value.playbackUrl && mediaEl.value) {
+    if (playing.value) {
+      mediaEl.value.pause?.();
+      playing.value = false;
+    } else {
+      mediaEl.value.playbackRate = playbackRate.value;
+      const promise = mediaEl.value.play?.();
+      if (promise && typeof promise.catch === 'function') {
+        const element = mediaEl.value;
+        promise.catch(error => {
+          if (element !== mediaEl.value || error?.name === 'AbortError') return;
+          playing.value = false;
+          playbackError.value = '播放失败，请确认媒体可用并重试。';
+        });
+      }
+      playbackError.value = '';
+    }
+    return;
+  }
+  if (playing.value) {
+    stopPlayback();
+    return;
+  }
+  playing.value = true;
+  tickTimer = setInterval(() => {
+    const duration = Number(currentSource.value?.duration_ms) || 600_000;
+    const next = currentMs.value + Math.round(500 * playbackRate.value);
+    if (next >= duration) {
+      currentMs.value = duration;
+      stopPlayback();
+    } else {
+      currentMs.value = next;
+    }
+    emit('time-change', currentMs.value);
+  }, 500);
+}
+
+function seekTo(ms) {
+  const duration = Number(currentSource.value?.duration_ms) || 600_000;
+  const clamped = Math.max(0, Math.min(duration, Math.round(Number(ms) || 0)));
+  currentMs.value = clamped;
+  if (currentSource.value?.playbackUrl && mediaEl.value) {
+    try {
+      mediaEl.value.currentTime = clamped / 1000;
+    } catch {
+      // metadata may not be loaded yet
+    }
+  }
+  emit('time-change', currentMs.value);
+}
+
+function onScrub(event) {
+  seekTo(Number(event.target?.value) || 0);
+}
+
+function onMetadata(event) {
+  if (event.target !== mediaEl.value) return;
+  const duration = Math.round(event.target.duration * 1000);
+  if (duration > 0 && Number.isFinite(duration)) snapshot.value.duration = duration;
+  event.target.playbackRate = playbackRate.value;
+  seekTo(currentMs.value);
+}
+
+function onMediaTimeUpdate(event) {
+  if (event.target !== mediaEl.value) return;
+  const ms = Math.round((event.target.currentTime || 0) * 1000);
+  currentMs.value = ms;
+  if (playing.value) history.record(ms);
+  emit('time-change', ms);
+}
+
+function onPause(event) {
+  if (event.target !== mediaEl.value) return;
+  playing.value = false;
+  if (event.type === 'ended') history.record(currentSource.value.duration_ms, true);
+  else history.flush();
+}
+
+function selectSource(id) {
+  selectedSourceId.value = id;
+}
+
+function togglePractice(questionId) {
+  openPracticeId.value = openPracticeId.value === questionId ? null : questionId;
+}
+
+function onDanmuSent(danmuItem) {
+  danmuStream.injectLocal(danmuItem);
+}
+
+watch(playbackRate, rate => {
+  if (mediaEl.value) {
+    mediaEl.value.playbackRate = rate;
+  }
+});
+
+watch(isCourse, course => {
+  if (!course && activeTab.value === 'danmu') {
+    activeTab.value = 'report';
+  }
+});
+
+watch(
+  () => props.selectedVideo,
+  video => {
+    if (video?.video_id) {
+      selectedSourceId.value = video.video_id;
+    }
+  },
+  { immediate: true },
+);
+
+watch([sourceKey, () => props.token, () => props.transcript?.revision, refreshTick], async (_current, _previous, onCleanup) => {
+  stopPlayback();
+  danmuStream.disconnect();
+  snapshot.value = {};
+  playbackError.value = '';
+  openPracticeId.value = null;
+  showGaps.value = false;
+  const source = currentSource.value;
+  history.bind(source, props.token);
+  emit('active-context', {
+    title: source?.title || '',
+    videoId: source?.kind === 'VIDEO' ? source.id : '',
+    sourceVersion: source?.source_version || 1,
+  });
+  const pending = pendingCourseSeek.value && pendingCourseSeek.value.videoId === source?.id
+    ? pendingCourseSeek.value.ms : null;
+  pendingCourseSeek.value = null;
+  const resume = source?.kind === 'VIDEO' ? Number(source.rawRef?.resume_ms) : 0;
+  currentMs.value = pending !== null
+    ? Math.max(0, Math.min(Number(source?.duration_ms) || 600_000, Math.round(pending)))
+    : resume > 0 && resume < source.duration_ms ? resume : source?.chapters?.[0]?.start_ms || 0;
+  emit('time-change', currentMs.value);
+
+  if (source?.kind === 'VIDEO') {
+    danmuStream.connect({
+      videoId: source.id,
+      sourceVersion: source.source_version,
+      token: props.token,
+      demoMode: props.demoMode,
+      isReal: source.isReal,
+      seedItems: source.danmaku || [],
+      getPlaybackMs: () => currentMs.value,
+    });
+  }
+
+  if (!source?.isReal || !isRealLoggedIn.value) return;
+  const controller = new AbortController();
+  onCleanup(() => controller.abort());
+  const key = sourceKey.value;
+  snapshot.value = { key, loading: true };
+  try {
+    const data = await readWorkbenchSource(source, props.token, controller.signal);
+    if (!controller.signal.aborted) snapshot.value = { ...data, key, duration: snapshot.value.duration };
+  } catch (err) {
+    if (!controller.signal.aborted) snapshot.value = { key, error: String(err?.message || err) };
+  }
+}, { immediate: true });
+
+onBeforeUnmount(() => {
+  danmuStream.disconnect();
+  history.flush();
+  stopPlayback();
+});
+</script>
+
+<template>
+  <section class="pf-dual-shell" aria-label="双栏联动工作台" data-dual-workbench>
+    <header class="pf-page-bar">
+      <div>
+        <h1>{{ isCourse ? '课程精读' : '面试复盘' }}</h1>
+        <p class="muted">{{ isCourse ? '查找讲解原文、观看实时弹幕并沿着引用回看视频。' : '从回答里的缺口出发，回听原话，对照新版练习稿再练一次。' }}</p>
+      </div>
+      <div v-if="SOURCES.length" class="pf-source-picker">
+        <label class="field">
+          切换素材
+          <select :value="currentSource?.id" aria-label="切换双栏工作台素材" data-workbench-source-select @change="selectSource($event.target.value)">
+            <option v-for="item in SOURCES" :key="item.id" :value="item.id">
+              {{ item.kind === 'INTERVIEW' ? '[面试]' : '[课程]' }} {{ item.title }}
+            </option>
+          </select>
+        </label>
+      </div>
+    </header>
+
+    <section v-if="!currentSource" class="panel pf-workbench-empty" data-workbench-empty>
+      <div class="empty">
+        <span class="empty-icon"><Icon name="split" :size="26" /></span>
+        <strong>当前工作区暂无可审阅素材</strong>
+        <p>上传私有面试录音/视频，或从学习社区任选一节课程点击「在双栏工作台精读」，即可进入双栏联动分析。</p>
+        <div class="pf-inline-actions">
+          <button type="button" class="btn btn-primary btn-sm" @click="emit('open-library')">
+            <Icon name="upload" :size="15" />前往媒体库上传
+          </button>
+          <button type="button" class="btn btn-sm" @click="emit('open-community')">
+            <Icon name="compass" :size="15" />逛逛学习社区
+          </button>
+        </div>
+      </div>
+      <div class="pf-workbench-empty__import">
+        <UploadAndImportPanel :token="token" :demo-mode="demoMode" @imported="emit('imported', $event)" />
+      </div>
+    </section>
+
+    <div v-else class="pf-dual-grid">
+      <!-- 左栏：高质感播放器 + 实时弹幕舞台/发射条 + 自适应时间轴章节轨 -->
+      <div class="pf-dual-pane pf-dual-pane--left" aria-label="媒体播放与章节轨道">
+        <article class="pf-stage-card" data-workbench-player>
+          <component
+            :is="isCourse ? LiveDanmuStage : 'div'"
+            v-bind="isCourse ? {
+              videoId: currentSource.id,
+              sourceVersion: currentSource.source_version,
+              items: danmuStream.items.value,
+              liveQueue: danmuStream.liveQueue.value,
+              currentMs,
+              paused: !playing,
+              connectionStatus: danmuStream.status.value,
+              subscribers: danmuStream.subscribers.value,
+              token,
+              demoMode,
+              isReal: currentSource.isReal,
+            } : {}"
+            @sent="onDanmuSent"
+          >
+            <div class="pf-stage-visual">
+              <div class="pf-stage-visual__top">
+                <span class="pf-badge pf-badge--brand">{{ currentSource.kind === 'INTERVIEW' ? '面试原声' : '课程原片' }}</span>
+                <span class="pf-stage-clock pf-tabular">{{ formatStamp(currentMs) }} / {{ formatStamp(currentSource.duration_ms || 0) }}</span>
+              </div>
+              <h2 class="pf-stage-visual__title" data-workbench-source-title>{{ currentSource.title }}</h2>
+              <p class="pf-stage-visual__hint">{{ currentSource.subtitle || '原始音视频是唯一事实依据；点击下方章节或右侧任一时间戳即时跳转定位。' }}</p>
+
+              <!-- 真实媒体受控播放元素（非 Demo 登录态） -->
+              <div v-if="currentSource.playbackUrl && playerReady" class="pf-stage-media" :key="sourceKey">
+                <video
+                  v-if="currentSource.mediaKind === 'MP4'"
+                  ref="mediaEl"
+                  class="pf-stage-video"
+                  :src="currentSource.playbackUrl"
+                  preload="metadata"
+                  crossorigin="anonymous"
+                  @loadedmetadata="onMetadata"
+                  @timeupdate="onMediaTimeUpdate"
+                  @play="playing = true"
+                  @pause="onPause"
+                  @ended="onPause"
+                  @error="playbackError = '媒体暂时不可用，请检查访问权限或重新打开素材。'"
+                ></video>
+                <audio
+                  v-else
+                  ref="mediaEl"
+                  class="pf-stage-audio"
+                  :src="currentSource.playbackUrl"
+                  preload="metadata"
+                  crossorigin="anonymous"
+                  @loadedmetadata="onMetadata"
+                  @timeupdate="onMediaTimeUpdate"
+                  @play="playing = true"
+                  @pause="onPause"
+                  @ended="onPause"
+                  @error="playbackError = '媒体暂时不可用，请检查访问权限或重新打开素材。'"
+                ></audio>
+              </div>
+
+              <!-- 声波进度可视化条 -->
+              <div v-if="!currentSource.playbackUrl || currentSource.mediaKind !== 'MP4'" class="pf-stage-wave" aria-hidden="true">
+                <span
+                  v-for="(h, idx) in PROGRESS_BARS"
+                  :key="idx"
+                  class="pf-stage-wave__bar"
+                  :class="{ 'is-passed': (idx / PROGRESS_BARS.length) * 100 <= progressPct }"
+                  :style="{ height: `${h}%` }"
+                ></span>
+              </div>
+            </div>
+          </component>
+
+          <p v-if="playbackError || historyError" class="pf-playback-warning" role="status">{{ playbackError || historyError }}</p>
+          <div class="pf-player-controls">
+            <button type="button" :disabled="currentSource.isReal && !playerReady" class="btn btn-primary btn-sm pf-play-btn" data-workbench-play @click="togglePlay">
+              <Icon :name="playing ? 'pause' : 'play'" :size="15" />{{ playing ? '暂停' : currentSource.isReal ? '播放' : '模拟播放' }}
+            </button>
+            <div class="pf-scrubber-wrap">
+              <input
+                type="range"
+                class="pf-scrubber"
+                min="0"
+                :max="currentSource.duration_ms || 1000"
+                :value="currentMs"
+                aria-label="播放进度"
+                data-workbench-scrubber
+                @input="onScrub"
+              />
+            </div>
+            <div class="pf-time-pair pf-tabular">
+              <span class="pf-time-readout" data-workbench-time>{{ formatStamp(currentMs) }}</span>
+              <span class="pf-time-sep">/</span>
+              <span class="pf-time-total">{{ formatStamp(currentSource.duration_ms || 0) }}</span>
+            </div>
+            <select v-model.number="playbackRate" class="pf-rate-select pf-tabular" aria-label="播放倍速">
+              <option v-for="rate in PLAYBACK_RATES" :key="rate" :value="rate">{{ rate.toFixed(rate % 1 === 0 ? 1 : 2) }}x</option>
+            </select>
+          </div>
+        </article>
+
+        <TimelineTrack
+          :chapters="currentSource.chapters || []"
+          :current-ms="currentMs"
+          :duration-ms="currentSource.duration_ms || 0"
+          @seek="seekTo"
+        />
+      </div>
+
+      <!-- 右栏：标签页（结构化报告/原文问答 · 弹幕互动 · 证据核验 · 上传导入） -->
+      <div class="pf-dual-pane pf-dual-pane--right" aria-label="报告核验与导入工作区">
+        <div class="pf-pane-tabs" role="tablist" aria-label="工作台右侧标签页">
+          <button
+            v-for="tab in TABS"
+            :key="tab.id"
+            type="button"
+            role="tab"
+            class="pf-pane-tab"
+            :class="{ 'is-active': activeTab === tab.id }"
+            :aria-selected="activeTab === tab.id ? 'true' : 'false'"
+            :data-workbench-tab="tab.id"
+            @click="activeTab = tab.id"
+          >
+            <Icon :name="tab.icon" :size="15" />
+            <span>{{ tab.label }}</span>
+            <small v-if="typeof tab.count === 'number'" class="pf-pane-tab__count pf-tabular">{{ tab.count }}</small>
+          </button>
+        </div>
+
+        <div class="pf-pane-content">
+          <CourseStudy
+            v-if="isCourse"
+            v-show="activeTab === 'report'"
+            :key="sourceKey"
+            :source="currentSource"
+            :token="token"
+            @seek="seekTo"
+            @retry="refreshTick++"
+            @open-interview="openInterviewFromCard"
+          />
+
+          <!-- 课程弹幕互动侧栏 Tab（点击任意弹幕跳播至对应秒数） -->
+          <section v-if="isCourse && activeTab === 'danmu'" class="pf-danmu-panel" data-workbench-panel="danmu">
+            <header class="pf-report-banner">
+              <div>
+                <h3>实时弹幕互动 <small class="pf-tabular">共 {{ danmuStream.items.value.length }} 条</small></h3>
+                <p class="muted">点击任意弹幕即可跳播至对应秒数。弹幕为观众观点，不写入原片事实。</p>
+              </div>
+              <div class="pf-review-filters" aria-label="筛选弹幕">
+                <button type="button" :aria-pressed="!danmuQuestionsOnly" @click="danmuQuestionsOnly = false">全部</button>
+                <button type="button" :aria-pressed="danmuQuestionsOnly" @click="danmuQuestionsOnly = true">仅看提问</button>
+              </div>
+            </header>
+
+            <div class="pf-opinion-disclaimer" role="note">
+              <Icon name="info" :size="15" />
+              <span>弹幕仅反映观众即时讨论与提问，不写入视频事实索引或个人面试复盘数据。</span>
+            </div>
+
+            <ul v-if="filteredDanmuList.length" class="pf-danmu-list" data-danmu-sidebar-list>
+              <li v-for="item in filteredDanmuList" :key="item.danmu_id">
+                <button
+                  type="button"
+                  class="pf-danmu-row"
+                  :class="{ 'is-self': item.is_self }"
+                  :data-danmu-row="item.danmu_id"
+                  @click="seekTo(item.playback_ms)"
+                >
+                  <time class="pf-time-pill pf-tabular">{{ formatStamp(item.playback_ms) }}</time>
+                  <span class="pf-danmu-row__text">{{ item.text }}</span>
+                  <span v-if="isQuestionDanmu(item.text)" class="pf-badge pf-badge--accent">提问</span>
+                  <span v-if="item.is_self" class="pf-badge pf-badge--brand">我发送的</span>
+                </button>
+              </li>
+            </ul>
+            <p v-else class="pf-empty-inline muted">
+              {{ danmuQuestionsOnly ? '当前暂无提问类弹幕，切换「全部」或在下方发射条发一条弹幕。' : '当前暂无弹幕，在左侧播放器下方发一条弹幕试试。' }}
+            </p>
+          </section>
+
+          <section v-if="!isCourse && activeTab === 'report'" class="pf-report-panel" data-workbench-panel="report">
+            <header class="pf-report-banner">
+              <div>
+                <h3>逐题复盘 <small v-if="currentSource.revision">转写 v{{ currentSource.revision }}</small></h3>
+                <p class="muted">作答状态只描述录音中的回应。练习建议需自行核实。</p>
+              </div>
+              <div v-if="questions.length" class="pf-review-filters" aria-label="筛选题目">
+                <button type="button" :aria-pressed="!showGaps" @click="showGaps = false">全部 {{ questions.length }}</button>
+                <button type="button" :aria-pressed="showGaps" @click="showGaps = true">待核对 {{ gaps.length }}</button>
+              </div>
+            </header>
+
+            <!-- 超长材料按题摘录预览（UTF-8 字节预算透明披露） -->
+            <MaterialExcerptDrawer
+              :media-id="currentSource.id"
+              :questions="questions"
+              :demo-materials="currentSource.materials || []"
+              :token="token"
+              :demo-mode="demoMode"
+              :is-real="currentSource.isReal"
+            />
+
+            <p v-if="currentSource.loading" class="muted">正在拉取最新复盘与片段证据…</p>
+            <p v-else-if="currentSource.loadError" class="message alert-error" role="alert">
+              <Icon name="alert" /><span>{{ currentSource.loadError }}</span><button type="button" class="btn btn-sm" @click="refreshTick++">重试</button>
+            </p>
+
+            <div v-else-if="!currentSource.questions?.length" class="pf-empty-inline" data-workbench-no-review>
+              <p><strong>{{ currentSource.stale ? '输入已更新，旧版报告已收起' : '还没有逐题复盘报告' }}</strong></p>
+              <p class="muted">{{ currentSource.stale ? '请到单场复盘查看历史，核对转写、题界、材料与练习稿后重新生成。' : '完成转写与说话人确认后，在单场复盘生成报告。' }}</p>
+              <div v-if="currentSource.kind === 'INTERVIEW' && currentSource.rawRef" class="pf-inline-actions pf-center-actions">
+                <button type="button" class="btn btn-primary btn-sm" @click="emit('open-session', currentSource.rawRef)">
+                  <Icon name="target" :size="15" />前往单场复盘生成报告
+                </button>
+              </div>
+            </div>
+
+            <p v-else-if="!visibleQuestions.length" class="pf-empty-inline">当前没有需要核对的题目。</p>
+            <div v-else class="pf-question-stack">
+              <article
+                v-for="q in visibleQuestions"
+                :key="q.id"
+                class="pf-report-card"
+                :data-report-question="q.id"
+              >
+                <div class="pf-report-card__head">
+                  <span class="q-index pf-tabular">Q{{ q.number }}</span>
+                  <h4>{{ q.title }}</h4>
+                  <span class="status-badge" :class="q.status">{{ questionStatusLabel(q.status) }}</span>
+                  <button
+                    type="button"
+                    class="pf-time-pill pf-tabular"
+                    v-if="Number.isFinite(q.start_ms)"
+                    :data-report-jump="q.id"
+                    @click="seekTo(q.start_ms)"
+                  >
+                    <Icon name="play" :size="11" />{{ formatStamp(q.start_ms || 0) }}
+                  </button>
+                </div>
+
+                <blockquote v-if="q.quote_text" class="pf-report-quote" @click="seekTo(q.start_ms)">
+                  <small v-if="q.quote_kind">{{ q.quote_kind }}</small>「{{ q.quote_text }}」
+                </blockquote>
+
+                <div class="qa-grid">
+                  <div class="qa-box covered">
+                    <span class="qa-label">已覆盖要点</span>
+                    <ul v-if="q.covered_points?.length" class="pf-plain-list">
+                      <li v-for="(pt, idx) in q.covered_points" :key="idx">
+                        <button
+                          v-if="typeof pt === 'object' && pt !== null && pt.start_ms != null"
+                          type="button"
+                          class="quote-btn compact"
+                          @click="seekTo(pt.start_ms)"
+                        >
+                          {{ pt.summary }}
+                        </button>
+                        <span v-else>{{ typeof pt === 'string' ? pt : (pt?.summary || pt?.quote || '') }}</span>
+                      </li>
+                    </ul>
+                    <span v-else class="muted">无明确覆盖项</span>
+                  </div>
+
+                  <div class="qa-box gap">
+                    <span class="qa-label">缺口 / 待核对</span>
+                    <ul v-if="q.gaps?.length" class="pf-plain-list">
+                      <li v-for="(gap, idx) in q.gaps" :key="idx">{{ gap }}</li>
+                    </ul>
+                    <span v-else class="muted">暂无明显缺口</span>
+                  </div>
+                </div>
+
+                <GapCourseLinksPanel
+                  v-if="currentSource.kind === 'INTERVIEW' && q.gaps?.length"
+                  :media-id="currentSource.id"
+                  :question-id="q.id"
+                  :question-text="q.title"
+                  :gaps="q.gaps"
+                  :token="token"
+                  :demo-mode="demoMode"
+                  :is-real="currentSource.isReal"
+                  @open-course="openCourse"
+                  @card-created="onGapCardCreated(q.id)"
+                />
+                <p v-if="gapCardNoticeByQuestion[q.id]" class="muted" role="status">{{ gapCardNoticeByQuestion[q.id] }}</p>
+
+                <p v-if="q.advice" class="pf-advice-note"><Icon name="sparkle" :size="14" />{{ q.advice }}</p>
+
+                <div v-if="currentSource.isReal" class="pf-practice-inline">
+                  <p v-if="q.practice_prompt"><strong>练习建议</strong> · {{ q.practice_prompt }}</p>
+                  <p v-if="q.practice_outline" class="muted">{{ q.practice_outline }}</p>
+                  <div class="pf-inline-actions">
+                    <button type="button" class="btn btn-sm" :data-open-question="q.id"
+                      @click="emit('open-session', currentSource.rawRef, {mediaId: currentSource.id, taskId: currentSource.reviewTaskId, questionId: q.id})">
+                      <Icon name="edit" :size="14" />打开本题与练习稿
+                    </button>
+                    <button type="button" class="btn btn-ghost btn-sm" :data-toggle-practice-diff="q.id" @click="togglePractice(q.id)">
+                      <Icon name="columns" :size="14" />{{ openPracticeId === q.id ? '收起原回答对照' : '原回答 vs 练习稿对照' }}
+                    </button>
+                  </div>
+                  <div v-if="openPracticeId === q.id" class="pf-practice-drawer">
+                    <textarea
+                      v-model="practiceDrafts[q.id]"
+                      rows="3"
+                      placeholder="在此试写新版口述稿，点击下方按钮调用服务端零打分对比原回答与缺口覆盖…"
+                      :data-practice-draft-input="q.id"
+                    ></textarea>
+                    <PracticeDiffPanel
+                      :media-id="currentSource.id"
+                      :question-id="q.id"
+                      :original-answer="q.quote_text || ''"
+                      :revised-answer="practiceDrafts[q.id] || ''"
+                      :gaps="q.gaps || []"
+                      :token="token"
+                      :demo-mode="demoMode"
+                      :is-real="currentSource.isReal"
+                    />
+                  </div>
+                </div>
+                <div v-else-if="q.practice_prompt" class="pf-practice-inline">
+                  <button type="button" class="btn btn-ghost btn-sm" :data-toggle-practice-diff="q.id" @click="togglePractice(q.id)">
+                    <Icon name="edit" :size="14" />{{ openPracticeId === q.id ? '收起追问练习与对照' : '展开追问练习与对照' }}
+                  </button>
+                  <div v-if="openPracticeId === q.id" class="pf-practice-drawer">
+                    <p><strong>追问场景：</strong>{{ q.practice_prompt }}</p>
+                    <p class="muted"><strong>参考结构：</strong>{{ q.practice_outline }}</p>
+                    <textarea
+                      v-model="practiceDrafts[q.id]"
+                      rows="3"
+                      placeholder="输入新版口述草稿（体验草稿仅在当前页面保留，可点击下方对照原回答与缺口变化）…"
+                      :data-practice-draft-input="q.id"
+                    ></textarea>
+                    <PracticeDiffPanel
+                      :media-id="currentSource.id"
+                      :question-id="q.id"
+                      :original-answer="q.quote_text || ''"
+                      :revised-answer="practiceDrafts[q.id] || ''"
+                      :gaps="q.gaps || []"
+                      :token="token"
+                      :demo-mode="demoMode"
+                      :is-real="false"
+                    />
+                  </div>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <EvidenceDiagnostics
+            v-else-if="activeTab === 'evidence'"
+            :key="'evidence-' + sourceKey"
+            :token="token"
+            :demo-mode="demoMode"
+            :segments="currentSource.segments || []"
+            :initial-report="currentSource.evidence_report"
+            @seek="seekTo"
+          />
+
+          <UploadAndImportPanel
+            v-else-if="activeTab === 'import'"
+            :token="token"
+            :demo-mode="demoMode"
+            @imported="emit('imported', $event)"
+          />
+        </div>
+      </div>
+    </div>
+  </section>
+</template>
