@@ -69,7 +69,7 @@ final class VideoSearchService {
      * would otherwise pick.
      */
     private static final String SOURCE=" FROM pf_video_segment FORCE INDEX (idx_video_segment_source)"
-            + " WHERE video_id=? AND source_version=? AND source_type<>'INTERACTION'";
+            + " WHERE video_id=? AND source_version=? AND source_type<>'INTERACTION' AND COALESCE(origin,'')<>'KEYFRAME'";
     private static final String LIKE="text_content LIKE ? ESCAPE '\\\\'";
 
     private final JdbcTemplate db;

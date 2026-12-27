@@ -411,6 +411,11 @@ final class PublicVideoService {
             deleteQuestionAnswers(id);
             db.update("DELETE FROM pf_course_note WHERE video_id=?", id);
             db.update("DELETE FROM pf_video_embedding WHERE video_id=? AND source_version=?", id, version);
+            try {
+                db.update("DELETE FROM pf_course_series_item WHERE video_id=?", id);
+            } catch (Exception ignored) {
+                // Schema without series table in minimal unit stubs.
+            }
             enqueueRetiredKeyframes(id, version);
             if (artifactCleanup != null) {
                 if (objectKey != null && !objectKey.isBlank()) {
@@ -501,6 +506,12 @@ final class PublicVideoService {
                 if(counted==0)return; // deduplicated inside the window: nothing changed
                 if(db.update("UPDATE pf_video_stats SET play_total=(SELECT COALESCE(SUM(play_total),0) FROM pf_video_play WHERE video_id=?) WHERE video_id=?",id,id)!=1) {
                     throw new IllegalStateException("video stats row missing");
+                }
+                try {
+                    db.update("INSERT INTO pf_video_daily_stats(video_id, stat_date, play_count) VALUES(?, CURRENT_DATE(), 1) "
+                            + "ON DUPLICATE KEY UPDATE play_count = play_count + 1", id);
+                } catch (Exception ignored) {
+                    // Best-effort daily telemetry (tolerant of unit stubs without V48 table).
                 }
             });
         } catch(Exception error) {

@@ -133,18 +133,24 @@ final class IdentityService {
         if(rows.size()!=1||rows.getFirst().get("disabled_at")!=null)throw ApiError.unauthorized();
         if(!passwords.test(currentPassword,String.valueOf(rows.getFirst().get("password_hash"))))throw ApiError.unauthorized();
         String nextHash=PasswordCodec.hash(newPassword);
-        db.update("UPDATE pf_user SET password_hash=?,token_epoch=token_epoch+1 WHERE id=?",nextHash,userId);
-        long epoch=db.queryForObject("SELECT token_epoch FROM pf_user WHERE id=?",Long.class,userId);
-        safeRedisSet(epochKey(userId),Long.toString(epoch),EPOCH_TTL.toSeconds());
+        inTransaction(()->{
+            db.update("UPDATE pf_user SET password_hash=?,token_epoch=token_epoch+1 WHERE id=?",nextHash,userId);
+            long epoch=db.queryForObject("SELECT token_epoch FROM pf_user WHERE id=?",Long.class,userId);
+            safeRedisSet(epochKey(userId),Long.toString(epoch),EPOCH_TTL.toSeconds());
+            return null;
+        });
         logout(currentToken);
         return Map.of("status","password_changed");
     }
     Map<String,Object> disableUser(long adminId,long targetUserId){
         requireAdmin(adminId);
         if(adminId==targetUserId)throw ApiError.bad("USER_INPUT_INVALID");
-        int updated=db.update("UPDATE pf_user SET disabled_at=NOW(3),token_epoch=token_epoch+1 WHERE id=? AND disabled_at IS NULL",targetUserId);
-        if(updated!=1)throw ApiError.missing();
-        safeRedisSet(epochKey(targetUserId),"DISABLED",EPOCH_TTL.toSeconds());
+        inTransaction(()->{
+            int updated=db.update("UPDATE pf_user SET disabled_at=NOW(3),token_epoch=token_epoch+1 WHERE id=? AND disabled_at IS NULL",targetUserId);
+            if(updated!=1)throw ApiError.missing();
+            safeRedisSet(epochKey(targetUserId),"DISABLED",EPOCH_TTL.toSeconds());
+            return null;
+        });
         return Map.of("status","disabled","user_id",targetUserId);
     }
     Map<String,Object> updateRole(long adminId,long targetUserId,String rawRole){
@@ -184,14 +190,35 @@ final class IdentityService {
         String display=users.getFirst().get("display_name")==null?null:String.valueOf(users.getFirst().get("display_name")); return issueSession(id,username,display,String.valueOf(users.getFirst().get("role")),epoch);
     }
     Map<String,Object> me(long userId){
-        var rows=db.queryForList("SELECT username,display_name,role FROM pf_user WHERE id=? AND disabled_at IS NULL",userId); if(rows.size()!=1)throw ApiError.unauthorized(); var row=rows.getFirst();
+        List<Map<String,Object>> rows;
+        try {
+            rows=db.queryForList("SELECT username,display_name,role,COALESCE(bio,'') AS bio,COALESCE(memory_enabled,1) AS memory_enabled FROM pf_user WHERE id=? AND disabled_at IS NULL",userId);
+        } catch (DataAccessException legacySchema) {
+            rows=db.queryForList("SELECT username,display_name,role FROM pf_user WHERE id=? AND disabled_at IS NULL",userId);
+        }
+        if(rows.size()!=1)throw ApiError.unauthorized(); var row=rows.getFirst();
         Integer published=db.queryForObject("SELECT COUNT(*) FROM pf_public_video WHERE owner_id=? AND status='PUBLISHED'",Integer.class,userId);
-        return Map.of("user_id",userId,"username",row.get("username"),"display_name",row.get("display_name")==null?"":row.get("display_name"),"role",row.get("role"),"has_published_videos",published!=null&&published>0);
+        Object rawMem = row.get("memory_enabled");
+        boolean memoryEnabled = rawMem == null || (rawMem instanceof Boolean b ? b : (rawMem instanceof Number n ? n.intValue() != 0 : !"0".equals(String.valueOf(rawMem))));
+        var out = new java.util.LinkedHashMap<String,Object>();
+        out.put("user_id",userId);
+        out.put("username",row.get("username"));
+        out.put("display_name",row.get("display_name")==null?"":row.get("display_name"));
+        out.put("role",row.get("role"));
+        out.put("bio",row.get("bio")==null?"":row.get("bio"));
+        out.put("memory_enabled",memoryEnabled);
+        out.put("has_published_videos",published!=null&&published>0);
+        return out;
     }
     void logout(String token){if(token!=null&&!token.isBlank())safeRedisDelete(key(token));}
     void logoutAll(long userId,String token){
-        db.update("UPDATE pf_user SET token_epoch=token_epoch+1 WHERE id=?",userId); long epoch=db.queryForObject("SELECT token_epoch FROM pf_user WHERE id=?",Long.class,userId);
-        safeRedisSet(epochKey(userId),Long.toString(epoch),EPOCH_TTL.toSeconds()); logout(token);
+        inTransaction(()->{
+            db.update("UPDATE pf_user SET token_epoch=token_epoch+1 WHERE id=?",userId);
+            long epoch=db.queryForObject("SELECT token_epoch FROM pf_user WHERE id=?",Long.class,userId);
+            safeRedisSet(epochKey(userId),Long.toString(epoch),EPOCH_TTL.toSeconds());
+            return null;
+        });
+        logout(token);
     }
     long resolve(String authorization){
         if(authorization==null||!authorization.startsWith("Bearer "))throw ApiError.unauthorized(); String token=authorization.substring(7).trim(); if(token.length()<32||token.length()>200)throw ApiError.unauthorized();

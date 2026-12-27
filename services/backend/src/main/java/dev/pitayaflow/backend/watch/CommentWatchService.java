@@ -734,6 +734,7 @@ public final class CommentWatchService implements CommentWatchIntake {
 
             String batchKey = "batch-" + UUID.randomUUID();
             List<String> publishedCommentIds = new ArrayList<>();
+            List<Long> notifiedUserIds = new ArrayList<>();
 
             for (Map<String, Object> item : eligible) {
                 String itemId = String.valueOf(item.get("id"));
@@ -757,6 +758,9 @@ public final class CommentWatchService implements CommentWatchIntake {
                     Map<String, Object> target = targetComments.getFirst();
                     String rootId = String.valueOf(target.get("root_id"));
                     Long replyToUserId = target.get("author_id") instanceof Number num ? num.longValue() : null;
+                    if (replyToUserId != null && replyToUserId != creatorId && !notifiedUserIds.contains(replyToUserId)) {
+                        notifiedUserIds.add(replyToUserId);
+                    }
                     String publishedCommentId = UUID.randomUUID().toString();
                     db.update(
                             "INSERT INTO pf_video_comment("
@@ -810,11 +814,16 @@ public final class CommentWatchService implements CommentWatchIntake {
             out.put("undo_expires_at", undoExpiresAtIso);
             out.put("undo_window_seconds", UNDO_WINDOW_SECONDS);
             out.put("published_comment_ids", publishedCommentIds);
+            out.put("_notified_user_ids", List.copyOf(notifiedUserIds));
             return out;
         });
-        Map<String, Object> committed = Objects.requireNonNull(result, "executeBatch transaction returned null");
+        Map<String, Object> committed = new LinkedHashMap<>(Objects.requireNonNull(result, "executeBatch transaction returned null"));
+        Object rawNotified = committed.remove("_notified_user_ids");
+        List<Long> notifiedUsers = rawNotified instanceof List<?> list
+                ? list.stream().filter(Number.class::isInstance).map(n -> ((Number) n).longValue()).toList()
+                : List.of();
         if ("APPROVE".equals(action)) {
-            syncBatchStatsAndNotify(cleanVideoId, creatorId, "APPROVE", List.of());
+            syncBatchStatsAndNotify(cleanVideoId, creatorId, "APPROVE", notifiedUsers);
         }
         return committed;
     }

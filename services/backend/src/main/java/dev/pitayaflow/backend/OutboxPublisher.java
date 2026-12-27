@@ -1,5 +1,6 @@
 package dev.pitayaflow.backend;
 
+import dev.pitayaflow.backend.observability.PitayaMetrics;
 import dev.pitayaflow.backend.resilience.ContentLeaseDeferralService;
 import java.util.List;
 import java.util.Map;
@@ -34,19 +35,30 @@ final class OutboxPublisher {
     private final RocketMQTemplate mq;
     @Nullable
     private final ContentLeaseDeferralService contentDeferral;
+    @Nullable
+    private final PitayaMetrics metrics;
 
     @Autowired
     OutboxPublisher(
             JdbcTemplate db,
             RocketMQTemplate mq,
-            @Nullable ContentLeaseDeferralService contentDeferral) {
+            @Nullable ContentLeaseDeferralService contentDeferral,
+            @Nullable PitayaMetrics metrics) {
         this.db = db;
         this.mq = mq;
         this.contentDeferral = contentDeferral;
+        this.metrics = metrics;
+    }
+
+    OutboxPublisher(
+            JdbcTemplate db,
+            RocketMQTemplate mq,
+            @Nullable ContentLeaseDeferralService contentDeferral) {
+        this(db, mq, contentDeferral, null);
     }
 
     OutboxPublisher(JdbcTemplate db, RocketMQTemplate mq) {
-        this(db, mq, null);
+        this(db, mq, null, null);
     }
 
     @Scheduled(fixedDelay = 500, initialDelay = 1000)
@@ -83,6 +95,9 @@ final class OutboxPublisher {
                         "UPDATE pf_outbox SET delivered_at = NOW(3), claim_until = NULL, last_error = NULL "
                                 + "WHERE id = ? AND delivery_seq = ? AND delivered_at IS NULL",
                         rowId, nextSeq);
+                if (metrics != null) {
+                    metrics.recordOutboxEvent("delivered");
+                }
             } catch (Exception ex) {
                 int nextAttempt = attempts + 1;
                 String safeError = sanitizeError(ex);
@@ -96,6 +111,9 @@ final class OutboxPublisher {
                                 "UPDATE pf_job SET status='FAILED', failure_code='OUTBOX_DEAD_LETTERED', updated_at=NOW(3) "
                                         + "WHERE id=? AND status='QUEUED'",
                                 jobId);
+                        if (metrics != null) {
+                            metrics.recordOutboxEvent("dead_lettered");
+                        }
                     }
                     log.error("outbox_relay_dead_lettered job_id={} attempts={} error={}", jobId, nextAttempt, safeError);
                     continue;
@@ -107,6 +125,9 @@ final class OutboxPublisher {
                                 + "next_send_at = DATE_ADD(NOW(3), INTERVAL ? SECOND) "
                                 + "WHERE id = ? AND delivery_seq = ? AND delivered_at IS NULL",
                         nextAttempt, safeError, jittered, rowId, nextSeq);
+                if (metrics != null) {
+                    metrics.recordOutboxEvent("deferred");
+                }
                 log.warn("outbox_relay_deferred job_id={} attempts={} retry_in_s={}", jobId, nextAttempt, jittered);
                 // A poison message is isolated by its retry timestamp. Continue this batch so a
                 // healthy owner behind it can be delivered in the same relay round.

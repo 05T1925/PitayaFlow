@@ -18,11 +18,11 @@ import org.springframework.web.filter.CorsFilter;
  */
 @Configuration
 public class CorsConfig {
-    private static final List<String> ALLOWED_METHODS = List.of("GET", "POST", "PUT", "DELETE", "OPTIONS");
+    private static final List<String> ALLOWED_METHODS = List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS");
     private static final List<String> ALLOWED_HEADERS = List.of(
-            "Authorization", "Content-Type", "Idempotency-Key", "Last-Event-ID", "Accept", "Range");
+            "Authorization", "Content-Type", "Idempotency-Key", "Last-Event-ID", "Accept", "Range", "X-Request-Id");
     private static final List<String> EXPOSED_HEADERS = List.of(
-            "X-Has-More", "X-Next-Before-Created-At", "X-Next-Before-Id", "Content-Range", "Accept-Ranges");
+            "X-Has-More", "X-Next-Before-Created-At", "X-Next-Before-Id", "Content-Range", "Accept-Ranges", "X-Request-Id");
 
     private final String configuredOrigins;
     private final String allowedExtensionIds;

@@ -92,9 +92,10 @@ public final class CommunityController {
             @RequestParam(required = false) String sort,
             @RequestParam(required = false) String beforeCreatedAt,
             @RequestParam(required = false) String beforeId,
+            @RequestParam(required = false) Long beforeMetric,
             @RequestParam(defaultValue = "" + CommunityService.FEED_DEFAULT_LIMIT) int limit,
             HttpServletRequest req) {
-        return community.feed(channel, q, beforeCreatedAt, beforeId, limit, optionalUser(req), sort);
+        return community.feed(channel, q, beforeCreatedAt, beforeId, beforeMetric, limit, optionalUser(req), sort);
     }
 
     @GetMapping("/trending")
@@ -265,6 +266,16 @@ public final class CommunityController {
                 requireUser(req), videoId, input.sourceVersion(), input.body(), input.parentId(), input.replyToUserId());
     }
 
+    public record CommentEditRequest(String body) {}
+
+    @org.springframework.web.bind.annotation.PatchMapping("/comments/{commentId}")
+    public Map<String, Object> editComment(
+            @PathVariable String commentId,
+            @RequestBody CommentEditRequest input,
+            HttpServletRequest req) {
+        return community.editComment(requireUser(req), commentId, input == null ? "" : input.body());
+    }
+
     @DeleteMapping("/comments/{commentId}")
     public Map<String, Object> deleteComment(
             @PathVariable String commentId,
@@ -276,9 +287,63 @@ public final class CommunityController {
 
     public record SeriesCreateRequest(String title, String description, List<String> video_ids) {}
 
+    public record SeriesItemRequest(@JsonAlias({"video_id", "videoId"}) String videoId, @JsonAlias({"part_title", "partTitle"}) @Nullable String partTitle) {}
+
+    public record FavoriteFolderRequest(String name, @Nullable String description) {}
+
     @org.springframework.web.bind.annotation.PatchMapping("/me/profile")
     public Map<String, Object> updateProfile(@RequestBody ProfileUpdateRequest input, HttpServletRequest req) {
         return community.updateMyProfile(requireUser(req), input == null ? "" : input.bio());
+    }
+
+    @GetMapping("/me/folders")
+    public Map<String, Object> listFolders(HttpServletRequest req) {
+        return community.listFavoriteFolders(requireUser(req));
+    }
+
+    @PostMapping("/me/folders")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String, Object> createFolder(@RequestBody FavoriteFolderRequest input, HttpServletRequest req) {
+        if (input == null) throw ApiError.bad("request body is required");
+        return community.createFavoriteFolder(requireUser(req), input.name(), input.description());
+    }
+
+    @org.springframework.web.bind.annotation.PatchMapping("/me/folders/{folderId}")
+    public Map<String, Object> updateFolder(
+            @PathVariable String folderId,
+            @RequestBody FavoriteFolderRequest input,
+            HttpServletRequest req) {
+        if (input == null) throw ApiError.bad("request body is required");
+        return community.updateFavoriteFolder(requireUser(req), folderId, input.name(), input.description());
+    }
+
+    @DeleteMapping("/me/folders/{folderId}")
+    public Map<String, Object> deleteFolder(@PathVariable String folderId, HttpServletRequest req) {
+        return community.deleteFavoriteFolder(requireUser(req), folderId);
+    }
+
+    @PutMapping("/me/folders/{folderId}/videos/{videoId}")
+    public Map<String, Object> addVideoToFolder(
+            @PathVariable String folderId,
+            @PathVariable String videoId,
+            HttpServletRequest req) {
+        return community.addVideoToFolder(requireUser(req), folderId, videoId);
+    }
+
+    @DeleteMapping("/me/folders/{folderId}/videos/{videoId}")
+    public Map<String, Object> removeVideoFromFolder(
+            @PathVariable String folderId,
+            @PathVariable String videoId,
+            HttpServletRequest req) {
+        return community.removeVideoFromFolder(requireUser(req), folderId, videoId);
+    }
+
+    @GetMapping("/me/folders/{folderId}/videos")
+    public Map<String, Object> listFolderVideos(
+            @PathVariable String folderId,
+            @RequestParam(defaultValue = "50") int limit,
+            HttpServletRequest req) {
+        return community.listFolderVideos(requireUser(req), folderId, limit);
     }
 
     @GetMapping("/series")
@@ -295,6 +360,42 @@ public final class CommunityController {
             throw ApiError.bad("request body is required");
         }
         return community.createSeries(requireUser(req), input.title(), input.description(), input.video_ids());
+    }
+
+    @org.springframework.web.bind.annotation.PatchMapping("/series/{seriesId}")
+    public Map<String, Object> updateSeries(
+            @PathVariable String seriesId,
+            @RequestBody SeriesCreateRequest input,
+            HttpServletRequest req) {
+        if (input == null) {
+            throw ApiError.bad("request body is required");
+        }
+        return community.updateSeries(requireUser(req), seriesId, input.title(), input.description(), input.video_ids());
+    }
+
+    @PostMapping("/series/{seriesId}/items")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String, Object> addSeriesItem(
+            @PathVariable String seriesId,
+            @RequestBody SeriesItemRequest input,
+            HttpServletRequest req) {
+        if (input == null) {
+            throw ApiError.bad("request body is required");
+        }
+        return community.addSeriesItem(requireUser(req), seriesId, input.videoId(), input.partTitle());
+    }
+
+    @DeleteMapping("/series/{seriesId}/items/{videoId}")
+    public Map<String, Object> removeSeriesItem(
+            @PathVariable String seriesId,
+            @PathVariable String videoId,
+            HttpServletRequest req) {
+        return community.removeSeriesItem(requireUser(req), seriesId, videoId);
+    }
+
+    @DeleteMapping("/series/{seriesId}")
+    public Map<String, Object> deleteSeries(@PathVariable String seriesId, HttpServletRequest req) {
+        return community.deleteSeries(requireUser(req), seriesId);
     }
 
     @GetMapping("/videos/{videoId}/series")

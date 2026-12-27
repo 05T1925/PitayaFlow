@@ -320,6 +320,7 @@ public final class GlobalSearchService {
                                 + "FROM pf_video_segment s JOIN pf_public_video v "
                                 + "ON v.id = s.video_id AND v.source_version = s.source_version "
                                 + "WHERE v.status = 'PUBLISHED' AND s.source_type IN ('NARRATION','VISUAL') "
+                                + "AND COALESCE(s.origin, '') <> 'KEYFRAME' "
                                 + "AND MATCH(s.text_content) AGAINST(? IN BOOLEAN MODE) "
                                 + "ORDER BY score DESC, s.start_ms ASC LIMIT ?",
                         booleanQuery, booleanQuery, limit);
@@ -334,6 +335,7 @@ public final class GlobalSearchService {
                         + "FROM pf_video_segment s JOIN pf_public_video v "
                         + "ON v.id = s.video_id AND v.source_version = s.source_version "
                         + "WHERE v.status = 'PUBLISHED' AND s.source_type IN ('NARRATION','VISUAL') "
+                        + "AND COALESCE(s.origin, '') <> 'KEYFRAME' "
                         + "AND s.text_content LIKE ? ESCAPE '\\\\' "
                         + "ORDER BY s.start_ms ASC LIMIT ?",
                 likePattern, limit);

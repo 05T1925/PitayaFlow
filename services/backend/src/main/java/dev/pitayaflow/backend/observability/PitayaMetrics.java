@@ -37,6 +37,9 @@ public final class PitayaMetrics {
             counter("pitayaflow_http_rate_limited_total", "scope", "media_process");
             counter("pitayaflow_media_process_total", "tool", "ffmpeg", "outcome", "ok");
             counter("pitayaflow_visual_frames_total", "outcome", "kept");
+            counter("pitayaflow_danmu_sse_rejected_total", "reason", "user_limit");
+            counter("pitayaflow_assistant_requests_total", "outcome", "ok");
+            counter("pitayaflow_outbox_events_total", "outcome", "delivered");
         }
     }
 
@@ -148,6 +151,34 @@ public final class PitayaMetrics {
         incrementBy("pitayaflow_visual_frames_total", "outcome", "scanned", scanned);
         incrementBy("pitayaflow_visual_frames_total", "outcome", "kept", kept);
         incrementBy("pitayaflow_visual_frames_total", "outcome", "persisted", persisted);
+    }
+
+    public void recordDanmuSseRejected(String reason) {
+        Counter c = counter("pitayaflow_danmu_sse_rejected_total", "reason", reason == null ? "limit" : reason);
+        if (c != null) {
+            c.increment();
+        }
+    }
+
+    public void recordAssistantRequest(String outcome, long durationNanos) {
+        String norm = outcome == null ? "ok" : outcome;
+        Counter c = counter("pitayaflow_assistant_requests_total", "outcome", norm);
+        if (c != null) {
+            c.increment();
+        }
+        if (registry != null && durationNanos > 0L) {
+            Timer.builder("pitayaflow_assistant_latency_seconds")
+                    .tag("outcome", norm)
+                    .register(registry)
+                    .record(durationNanos, TimeUnit.NANOSECONDS);
+        }
+    }
+
+    public void recordOutboxEvent(String outcome) {
+        Counter c = counter("pitayaflow_outbox_events_total", "outcome", outcome == null ? "unknown" : outcome);
+        if (c != null) {
+            c.increment();
+        }
     }
 
     private void incrementBy(String name, String tagKey, String tagVal, int amount) {

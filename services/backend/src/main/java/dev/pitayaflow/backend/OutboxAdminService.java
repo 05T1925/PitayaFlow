@@ -1,0 +1,91 @@
+package dev.pitayaflow.backend;
+
+import dev.pitayaflow.backend.observability.PitayaMetrics;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.lang.Nullable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** Service owning dead-letter outbox inspection and atomic replay transitions. */
+@Service
+final class OutboxAdminService {
+    private final JdbcTemplate db;
+    private final TransactionTemplate transaction;
+    private final IdentityService identity;
+    @Nullable
+    private final PitayaMetrics metrics;
+
+    @Autowired
+    OutboxAdminService(
+            JdbcTemplate db,
+            TransactionTemplate transaction,
+            IdentityService identity,
+            @Nullable PitayaMetrics metrics) {
+        this.db = db;
+        this.transaction = transaction;
+        this.identity = identity;
+        this.metrics = metrics;
+    }
+
+    Map<String, Object> listDeadLetters(long adminId, int limit) {
+        identity.requireAdmin(adminId);
+        int bounded = Math.clamp(limit <= 0 ? 50 : limit, 1, 200);
+        List<Map<String, Object>> rows = db.queryForList(
+                "SELECT o.id AS outbox_id, o.job_id, o.attempts, o.last_error, o.dead_lettered_at, "
+                        + "o.created_at, j.operation, j.status AS job_status, j.failure_code "
+                        + "FROM pf_outbox o LEFT JOIN pf_job j ON j.id = o.job_id "
+                        + "WHERE o.dead_lettered_at IS NOT NULL AND o.delivered_at IS NULL "
+                        + "ORDER BY o.dead_lettered_at DESC, o.id DESC LIMIT ?",
+                bounded);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("count", rows.size());
+        out.put("items", rows);
+        return out;
+    }
+
+    Map<String, Object> replayDeadLetter(long adminId, long outboxId) {
+        identity.requireAdmin(adminId);
+        if (outboxId <= 0) {
+            throw ApiError.missing();
+        }
+        Map<String, Object> result = Objects.requireNonNull(transaction.execute(tx -> {
+            List<Map<String, Object>> rows = db.queryForList(
+                    "SELECT id, job_id, delivered_at, dead_lettered_at FROM pf_outbox WHERE id = ? FOR UPDATE",
+                    outboxId);
+            if (rows.size() != 1) {
+                throw ApiError.missing();
+            }
+            Map<String, Object> row = rows.getFirst();
+            if (row.get("delivered_at") != null || row.get("dead_lettered_at") == null) {
+                throw ApiError.conflict("outbox row is not dead-lettered");
+            }
+            String jobId = String.valueOf(row.get("job_id"));
+            db.update(
+                    "UPDATE pf_outbox SET dead_lettered_at = NULL, attempts = 0, claim_until = NULL, "
+                            + "last_error = NULL, next_send_at = NOW(3), delivery_seq = delivery_seq + 1 "
+                            + "WHERE id = ?",
+                    outboxId);
+            int jobRequeued = db.update(
+                    "UPDATE pf_job SET status = 'QUEUED', failure_code = NULL, lease_until = NULL, "
+                            + "claim_token = NULL, deadline_at = DATE_ADD(NOW(3), INTERVAL 10 MINUTE), "
+                            + "updated_at = NOW(3) "
+                            + "WHERE id = ? AND status = 'FAILED' AND failure_code = 'OUTBOX_DEAD_LETTERED'",
+                    jobId);
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("outbox_id", outboxId);
+            body.put("job_id", jobId);
+            body.put("status", "REQUEUED");
+            body.put("job_requeued", jobRequeued == 1);
+            return body;
+        }));
+        if (metrics != null) {
+            metrics.recordOutboxEvent("replayed");
+        }
+        return result;
+    }
+}
