@@ -1,0 +1,162 @@
+package dev.pitayaflow.backend;
+
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
+import java.util.Map;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
+
+@RestController
+@ConditionalOnProperty(name="pf.role",havingValue="api",matchIfMissing=true)
+@RequestMapping("/api/v1/videos")
+final class PublicVideoController {
+    record Version(long sourceVersion) {}
+    record SegmentInput(long sourceVersion,long startMs,long endMs,String sourceType,String text,boolean synthetic) {}
+    /** PF-S3-03: clientEventId is required (a UUID chosen by the client per send; a resend repeats it). */
+    record DanmuInput(long sourceVersion,long playbackMs,String text,String clientEventId) {}
+    record Question(long sourceVersion,String question) {}
+    private final PublicVideoService videos;
+    private final VideoLearningService learning;
+    PublicVideoController(PublicVideoService videos,VideoLearningService learning){this.videos=videos;this.learning=learning;}
+    private long user(HttpServletRequest request){return (long)request.getAttribute("pf_user_id");}
+
+    /**
+     * PF-S3-02: newest first, 100 per page. The body stays a JSON array so older clients keep working;
+     * the cursor travels in headers: X-Has-More, and when it is true X-Next-Before-Created-At and
+     * X-Next-Before-Id to pass back as beforeCreatedAt / beforeId.
+     */
+    @GetMapping ResponseEntity<List<Map<String,Object>>> list(@RequestParam(required=false) String beforeCreatedAt,
+            @RequestParam(required=false) String beforeId){
+        return paged(videos.publishedPage(instant(beforeCreatedAt),beforeId));
+    }
+    @GetMapping("/mine") ResponseEntity<List<Map<String,Object>>> mine(@RequestParam(required=false) String beforeCreatedAt,
+            @RequestParam(required=false) String beforeId,HttpServletRequest request){
+        return paged(videos.minePage(user(request),instant(beforeCreatedAt),beforeId));
+    }
+    private static java.time.Instant instant(String value) {
+        if(value==null||value.isBlank())return null;
+        try {return java.time.Instant.parse(value);}
+        catch(java.time.format.DateTimeParseException error) {throw ApiError.bad("beforeCreatedAt must be an ISO-8601 instant");}
+    }
+    private static ResponseEntity<List<Map<String,Object>>> paged(PublicVideoService.Page page) {
+        var response=ResponseEntity.ok().header("X-Has-More",String.valueOf(page.hasMore()));
+        if(page.hasMore()) {
+            response.header("X-Next-Before-Created-At",page.nextBeforeCreatedAt().toString()).header("X-Next-Before-Id",page.nextBeforeId());
+        }
+        return response.body(page.items());
+    }
+    @PostMapping(consumes=MediaType.MULTIPART_FORM_DATA_VALUE) @ResponseStatus(HttpStatus.CREATED)
+    Map<String,Object> upload(@RequestPart("file") MultipartFile file,@RequestParam String title,
+            @RequestParam boolean rightsConfirmed,HttpServletRequest request) throws Exception {
+        return videos.upload(user(request),title,rightsConfirmed,file);
+    }
+    @PostMapping(value="/{id}/revisions",consumes=MediaType.MULTIPART_FORM_DATA_VALUE) @ResponseStatus(HttpStatus.CREATED)
+    Map<String,Object> replace(@PathVariable String id,@RequestPart("file") MultipartFile file,@RequestParam String title,
+            @RequestParam boolean rightsConfirmed,@RequestParam long expectedVersion,HttpServletRequest request) throws Exception {
+        return videos.replace(id,user(request),expectedVersion,title,rightsConfirmed,file);
+    }
+    @GetMapping("/{id}") Map<String,Object> get(@PathVariable String id){return videos.viewFor(videos.visible(id));}
+    @PostMapping("/{id}/publish") Map<String,Object> publish(@PathVariable String id,@RequestBody Version input,HttpServletRequest request){
+        videos.publish(id,user(request),input.sourceVersion());return videos.viewFor(videos.owned(id,user(request)));
+    }
+    @PostMapping("/{id}/withdraw") Map<String,Object> withdraw(@PathVariable String id,@RequestBody Version input,HttpServletRequest request){
+        videos.withdraw(id,user(request),input.sourceVersion());return videos.viewFor(videos.owned(id,user(request)));
+    }
+    @PostMapping("/{id}/segments") @ResponseStatus(HttpStatus.CREATED)
+    Map<String,Object> addSegment(@PathVariable String id,@RequestBody SegmentInput input,HttpServletRequest request){
+        return learning.addSegment(id,user(request),input.sourceVersion(),input.startMs(),input.endMs(),input.sourceType(),input.text(),input.synthetic());
+    }
+    @GetMapping("/{id}/segments") List<Map<String,Object>> segments(@PathVariable String id,@RequestParam long sourceVersion){
+        return learning.segments(id,sourceVersion);
+    }
+    @GetMapping("/{id}/mine/segments") List<Map<String,Object>> ownSegments(@PathVariable String id,@RequestParam long sourceVersion,HttpServletRequest request){
+        return learning.ownSegments(id,user(request),sourceVersion);
+    }
+    @GetMapping("/{id}/author-feedback") Map<String,Object> authorFeedback(@PathVariable String id,@RequestParam long sourceVersion,HttpServletRequest request){
+        return learning.authorFeedback(id,user(request),sourceVersion);
+    }
+    @PostMapping("/{id}/danmu") @ResponseStatus(HttpStatus.CREATED)
+    Map<String,Object> danmu(@PathVariable String id,@RequestBody DanmuInput input,HttpServletRequest request){
+        return learning.sendDanmu(id,user(request),input.sourceVersion(),input.playbackMs(),input.text(),input.clientEventId());
+    }
+    /**
+     * Legacy first screen (first 500 rows, no cursor). Deprecated by PF-S3-02 in favour of
+     * {@code /danmu/window}; kept unchanged so an older client still renders.
+     */
+    @SuppressWarnings("deprecation")
+    @GetMapping("/{id}/danmu") ResponseEntity<List<Map<String,Object>>> danmu(@PathVariable String id,@RequestParam long sourceVersion){
+        return ResponseEntity.ok().header("Deprecation","true")
+                .header(HttpHeaders.LINK,"</api/v1/videos/"+id+"/danmu/window?sourceVersion="+sourceVersion+">; rel=\"successor-version\"")
+                .body(learning.danmu(id,sourceVersion));
+    }
+    /** PF-S3-02: one page of the timeline after the (afterMs, afterId) cursor; limit 1..500, default 200. */
+    @GetMapping("/{id}/danmu/window") Map<String,Object> danmuWindow(@PathVariable String id,@RequestParam long sourceVersion,
+            @RequestParam(defaultValue="0") long afterMs,@RequestParam(defaultValue="0") long afterId,
+            @RequestParam(defaultValue=""+VideoLearningService.WINDOW_DEFAULT) int limit){
+        return learning.window(id,sourceVersion,afterMs,afterId,limit);
+    }
+    @PostMapping("/{id}/ask") Map<String,Object> ask(@PathVariable String id,@RequestBody Question input){
+        return learning.ask(id,input.sourceVersion(),input.question());
+    }
+    /**
+     * PF-MEDIA-03: version-bound cover from the private bucket. Same controlled path as play;
+     * no public bucket, no signed URL. A stale version (or a withdrawn video) is a plain 404.
+     */
+    @GetMapping("/{id}/cover") ResponseEntity<byte[]> cover(@PathVariable String id,@RequestParam long sourceVersion){
+        byte[] bytes=videos.coverBytes(videos.coverKey(id,sourceVersion));
+        return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL,"private, no-store")
+                .header(HttpHeaders.CONTENT_DISPOSITION,"inline")
+                .contentType(MediaType.IMAGE_JPEG).contentLength(bytes.length).body(bytes);
+    }
+    @GetMapping("/{id}/play") ResponseEntity<StreamingResponseBody> play(@PathVariable String id,
+            @RequestParam(value="sourceVersion",required=false) Long expectedVersion,
+            @RequestHeader(value="Range",required=false) String range,HttpServletRequest request) {
+        var video=videos.visible(id);
+        // PF-S5-01: a versioned play link (issued by a learning card) must fail
+        // closed if the public source was replaced/withdrawn between the card's
+        // source check and this request. Unversioned play stays backwards
+        // compatible with the existing S3 player.
+        if(expectedVersion!=null && video.version()!=expectedVersion.longValue())throw ApiError.missing();
+        long size=video.size();long start=0,end=size-1;
+        boolean partial=range!=null;
+        if(partial){
+            var match=java.util.regex.Pattern.compile("^bytes=(\\d*)-(\\d*)$").matcher(range);
+            if(!match.matches()||(match.group(1).isEmpty()&&match.group(2).isEmpty()))throw invalidRange();
+            try {
+                if(match.group(1).isEmpty()){
+                    long suffix=Long.parseLong(match.group(2));if(suffix<=0)throw new NumberFormatException();start=Math.max(0,size-suffix);
+                } else {start=Long.parseLong(match.group(1));if(!match.group(2).isEmpty())end=Math.min(size-1,Long.parseLong(match.group(2)));}
+            } catch(NumberFormatException error){throw invalidRange();}
+            if(start>=size||end<start)throw invalidRange();
+        }
+        long offset=start,length=end-start+1;
+        // Only a body that actually streams counts as a play: HEAD/preflight never run this
+        // lambda, so they cannot inflate the counter.
+        Object attribute=request==null?null:request.getAttribute("pf_user_id");
+        Long viewer=attribute instanceof Number number?number.longValue():null;
+        StreamingResponseBody body=output->{
+            var current=videos.visible(id);
+            if(current.version()!=video.version()||!current.objectKey().equals(video.objectKey()))throw new java.io.IOException("video source changed");
+            if(expectedVersion!=null && current.version()!=expectedVersion.longValue())throw new java.io.IOException("video source version changed");
+            try(var input=videos.openRange(current.objectKey(),offset,length)){input.transferTo(output);}
+            if(viewer!=null)videos.recordPlay(id,viewer);
+        };
+        var response=ResponseEntity.status(partial?HttpStatus.PARTIAL_CONTENT:HttpStatus.OK)
+                .header(HttpHeaders.ACCEPT_RANGES,"bytes").header(HttpHeaders.CACHE_CONTROL,"private, no-store")
+                .header(HttpHeaders.CONTENT_DISPOSITION,"inline").contentType(MediaType.parseMediaType("video/mp4"))
+                .contentLength(length);
+        if(partial)response.header(HttpHeaders.CONTENT_RANGE,"bytes "+start+"-"+end+"/"+size);
+        return response.body(body);
+    }
+    /** Test seam: same streaming contract without an HTTP request (play counting stays off). */
+    ResponseEntity<StreamingResponseBody> play(String id,Long expectedVersion,String range){
+        return play(id,expectedVersion,range,null);
+    }
+    private static ApiError invalidRange(){return new ApiError(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE,"invalid range");}
+}
