@@ -326,6 +326,8 @@ final class VideoLearningService {
             db.queryForList("SELECT danmu_revision FROM pf_video_stats WHERE video_id=? FOR UPDATE",id);
             int deleted=db.update("DELETE FROM pf_video_danmu WHERE id=? AND video_id=?",danmuId,id);
             if(deleted!=1)throw ApiError.missing();
+            db.update("UPDATE pf_public_video SET feedback_revision=feedback_revision+1, updated_at=updated_at "
+                    + "WHERE id=? AND source_version=?", id, curVer);
             db.update("UPDATE pf_video_stats SET danmu_count=(SELECT COUNT(*) FROM pf_video_danmu WHERE video_id=? AND source_version=?),"
                     + "danmu_revision=danmu_revision+1 WHERE video_id=?",id,curVer,id);
             Map<String,Object> out=new LinkedHashMap<>();
@@ -396,8 +398,11 @@ final class VideoLearningService {
     Map<String,Object> authorFeedback(String id,long owner,long version) {
         var video=videos.owned(id,owner);
         if(!"PUBLISHED".equals(video.status())||video.version()!=version)throw ApiError.missing();
-        var rows=db.query("SELECT playback_ms,sender_id,text_content,created_at FROM pf_video_danmu WHERE video_id=? AND source_version=? AND playback_ms>=0 AND playback_ms<=? ORDER BY created_at DESC,id DESC LIMIT 500",
-                (rs,n)->Map.of("playback_ms",rs.getLong("playback_ms"),"sender_id",rs.getLong("sender_id"),"text",rs.getString("text_content"),"sent_at",rs.getTimestamp("created_at").toInstant().toString()),id,version,video.durationMs());
+        var rows=db.query("SELECT playback_ms,sender_id,text_content,created_at FROM pf_video_danmu "
+                        + "WHERE video_id=? AND source_version=? AND sender_id<>? AND playback_ms>=0 AND playback_ms<=? "
+                        + "ORDER BY created_at DESC,id DESC LIMIT 500",
+                (rs,n)->Map.of("playback_ms",rs.getLong("playback_ms"),"sender_id",rs.getLong("sender_id"),"text",rs.getString("text_content"),"sent_at",rs.getTimestamp("created_at").toInstant().toString()),
+                id,version,owner,video.durationMs());
         var buckets=new TreeMap<Long,QuestionBucket>();
         for(var row:rows){
             String text=(String)row.get("text");if(!isQuestion(text))continue;

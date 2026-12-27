@@ -14,6 +14,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -29,6 +31,7 @@ import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
@@ -960,7 +963,7 @@ public final class CommentWatchService implements CommentWatchIntake {
 
         // Current read is required even when the caller has already opened an older RR snapshot.
         List<Map<String, Object>> commentRows = db.queryForList(
-                "SELECT id, author_id, body, created_at "
+                "SELECT id, author_id, root_id, like_count, body, created_at "
                         + "FROM pf_video_comment "
                         + "WHERE video_id = ? AND source_version = ? AND author_id <> ? AND status = 'ACTIVE' "
                         + "ORDER BY created_at DESC, id DESC LIMIT 500 FOR SHARE",
@@ -975,6 +978,28 @@ public final class CommentWatchService implements CommentWatchIntake {
         String clustersJson = writeJsonObject(clusters);
         String reportId = UUID.randomUUID().toString();
         Instant createdAt = clock.instant();
+        String snapshotId = UUID.randomUUID().toString();
+        int rawDanmuCount = safeCount("SELECT COUNT(*) FROM pf_video_danmu WHERE video_id=? AND source_version=?",
+                cleanVideoId, sourceVersion, danmuRows.size());
+        int rawCommentCount = safeCount("SELECT COUNT(*) FROM pf_video_comment WHERE video_id=? AND source_version=?",
+                cleanVideoId, sourceVersion, commentRows.size());
+        long danmuRevision = 0L;
+        try {
+            Long revision = db.queryForObject("SELECT danmu_revision FROM pf_video_stats WHERE video_id=?", Long.class, cleanVideoId);
+            if (revision != null) danmuRevision = revision;
+        } catch (DataAccessException unavailable) {
+            log.warn("feedback_snapshot_revision_unavailable video_id={} type={}", cleanVideoId,
+                    unavailable.getClass().getSimpleName());
+        }
+        List<Map<String, Object>> anchors = db.queryForList(
+                "SELECT id,start_ms,end_ms,source_type,text_content,origin FROM pf_video_segment "
+                        + "WHERE video_id=? AND source_version=? ORDER BY start_ms,id", cleanVideoId, sourceVersion);
+        int deduplicatedCount = deduplicatedCount(danmuRows, commentRows);
+        String snapshotHash = sha256(clustersJson + "|" + writeJsonObject(anchors) + "|" + feedbackRevision + "|" + danmuRevision);
+        persistFeedbackSnapshot(snapshotId, cleanVideoId, sourceVersion, feedbackRevision, danmuRevision,
+                snapshotHash, rawDanmuCount, rawCommentCount,
+                Math.max(0, rawDanmuCount - danmuRows.size()) + Math.max(0, rawCommentCount - commentRows.size()),
+                deduplicatedCount, clustersJson, anchors);
 
         db.update(
                 "INSERT INTO pf_creator_feedback_report("
@@ -985,13 +1010,13 @@ public final class CommentWatchService implements CommentWatchIntake {
                 cleanVideoId,
                 creatorId,
                 sourceVersion,
-                danmuRows.size(),
-                commentRows.size(),
+                rawDanmuCount,
+                rawCommentCount,
                 clustersJson,
                 summaryMarkdown,
                 feedbackRevision);
 
-        return buildReportView(
+        Map<String, Object> reportView = buildReportView(
                 reportId,
                 cleanVideoId,
                 creatorId,
@@ -1001,13 +1026,60 @@ public final class CommentWatchService implements CommentWatchIntake {
                 clusters,
                 summaryMarkdown,
                 createdAt.toString(),
-                feedbackRevision);
+                feedbackRevision, snapshotId, snapshotHash, deduplicatedCount);
+        reportView.put("raw_danmu_count", rawDanmuCount);
+        reportView.put("raw_comment_count", rawCommentCount);
+        reportView.put("excluded_count", Math.max(0, rawDanmuCount - danmuRows.size())
+                + Math.max(0, rawCommentCount - commentRows.size()));
+        reportView.put("video_anchors", anchors);
+        return reportView;
     }
 
     /** Retrieve the latest generated audience feedback report for an owned video. */
     public Map<String, Object> latestFeedbackReport(long creatorId, String videoId) {
         String cleanVideoId = requireId(videoId);
         return Objects.requireNonNull(transaction.execute(tx -> readFeedbackReport(creatorId, cleanVideoId)));
+    }
+
+    /** Returns a standalone, escaped creator report with a restrictive content-security policy. */
+    @SuppressWarnings("unchecked")
+    public String feedbackReportHtml(long creatorId, String videoId) {
+        Map<String, Object> video = requireOwnedVideo(creatorId, requireId(videoId));
+        Map<String, Object> report = latestFeedbackReport(creatorId, videoId);
+        StringBuilder html = new StringBuilder("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"UTF-8\">");
+        html.append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
+                .append("<title>观众反馈报告 · ").append(escapeHtml(String.valueOf(video.get("title"))))
+                .append("</title><style>body{font-family:system-ui,sans-serif;max-width:920px;margin:24px auto;padding:0 16px;line-height:1.6}"
+                        + ".cluster{border:1px solid #d9dde3;padding:14px;margin:12px 0}"
+                        + ".meta{color:#5f6875;font-size:13px}</style></head><body>");
+        html.append("<h1>").append(escapeHtml(String.valueOf(video.get("title")))).append(" · 观众反馈报告</h1>")
+                .append("<p class=\"meta\">").append(escapeHtml(String.valueOf(report.get("disclaimer")))).append("</p>");
+        Object rawClusters = report.get("question_clusters");
+        if (rawClusters instanceof List<?> clusters) {
+            for (Object rawCluster : clusters) {
+                if (!(rawCluster instanceof Map<?, ?> cluster)) continue;
+                Object topic = cluster.get("topic");
+                Object questionCount = cluster.get("question_count");
+                Object participantCount = cluster.get("participant_count");
+                html.append("<section class=\"cluster\"><h2>")
+                        .append(escapeHtml(String.valueOf(topic == null ? "时间窗口反馈" : topic)))
+                        .append("</h2><p class=\"meta\">问题 ")
+                        .append(escapeHtml(String.valueOf(questionCount == null ? 0 : questionCount)))
+                        .append(" 条，参与者 ").append(escapeHtml(String.valueOf(participantCount == null ? 0 : participantCount)))
+                        .append(" 人</p>");
+                Object quotes = cluster.get("quotes");
+                if (quotes instanceof List<?> quoteList) {
+                    for (Object rawQuote : quoteList) {
+                        if (rawQuote instanceof Map<?, ?> quote) {
+                            html.append("<blockquote>").append(escapeHtml(String.valueOf(quote.get("text"))))
+                                    .append("</blockquote>");
+                        }
+                    }
+                }
+                html.append("</section>");
+            }
+        }
+        return html.append("</body></html>").toString();
     }
 
     private Map<String, Object> readFeedbackReport(long creatorId, String cleanVideoId) {
@@ -1025,8 +1097,25 @@ public final class CommentWatchService implements CommentWatchIntake {
             throw ApiError.missing();
         }
         Map<String, Object> row = rows.getFirst();
-        List<Map<String, Object>> clusters = parseJsonClusterList(row.get("question_clusters_json"));
-        return buildReportView(
+        JsonClusterResult parsedClusters = parseJsonClusterList(row.get("question_clusters_json"));
+        List<Map<String, Object>> clusters = parsedClusters.items();
+        if (parsedClusters.corrupt()) {
+            Map<String, Object> corrupt = buildReportView(
+                    String.valueOf(row.get("id")),
+                    String.valueOf(row.get("video_id")),
+                    longOrZero(row.get("author_id")),
+                    longOrZero(row.get("source_version")),
+                    intOrZero(row.get("total_danmu")),
+                    intOrZero(row.get("total_comments")),
+                    List.of(),
+                    String.valueOf(row.get("summary_markdown")),
+                    formatTimestamp(row.get("created_at")),
+                    feedbackRevision, null, null, 0);
+            corrupt.put("status", "CORRUPT");
+            corrupt.put("corruption_reason", "question_clusters_json 解析失败");
+            return corrupt;
+        }
+        Map<String, Object> report = buildReportView(
                 String.valueOf(row.get("id")),
                 String.valueOf(row.get("video_id")),
                 longOrZero(row.get("author_id")),
@@ -1036,7 +1125,34 @@ public final class CommentWatchService implements CommentWatchIntake {
                 clusters,
                 String.valueOf(row.get("summary_markdown")),
                 formatTimestamp(row.get("created_at")),
-                feedbackRevision);
+                feedbackRevision, null, null, 0);
+        attachLatestSnapshot(report, cleanVideoId, sourceVersion, feedbackRevision);
+        return report;
+    }
+
+    private void attachLatestSnapshot(Map<String, Object> report, String videoId, long sourceVersion, long feedbackRevision) {
+        try {
+            List<Map<String, Object>> snapshots = db.queryForList(
+                    "SELECT snapshot_id,snapshot_hash,raw_danmu_count,raw_comment_count,excluded_count,"
+                            + "deduplicated_count,video_anchors_json,status FROM pf_feedback_snapshot "
+                            + "WHERE video_id=? AND source_version=? AND feedback_revision=? "
+                            + "ORDER BY captured_at DESC LIMIT 1",
+                    videoId, sourceVersion, feedbackRevision);
+            if (!snapshots.isEmpty()) {
+                Map<String, Object> snapshot = snapshots.getFirst();
+                report.put("snapshot_id", snapshot.get("snapshot_id"));
+                report.put("snapshot_hash", snapshot.get("snapshot_hash"));
+                report.put("raw_danmu_count", snapshot.get("raw_danmu_count"));
+                report.put("raw_comment_count", snapshot.get("raw_comment_count"));
+                report.put("excluded_count", snapshot.get("excluded_count"));
+                report.put("deduplicated_count", snapshot.get("deduplicated_count"));
+                report.put("video_anchors_json", snapshot.get("video_anchors_json"));
+                if ("CORRUPT".equals(snapshot.get("status"))) report.put("status", "CORRUPT");
+            }
+        } catch (DataAccessException unavailable) {
+            log.warn("feedback_snapshot_read_skipped video_id={} type={}", videoId,
+                    unavailable.getClass().getSimpleName());
+        }
     }
 
     private record WatchConfig(boolean enabled, boolean autoClearChatter, List<String> praiseReplyPool) {}
@@ -1086,9 +1202,11 @@ public final class CommentWatchService implements CommentWatchIntake {
             DanmuBucket bucket = buckets.computeIfAbsent(bucketStart, DanmuBucket::new);
             bucket.count++;
             bucket.participants.add(longOrZero(row.get("sender_id")));
+            bucket.topicCounts.merge(topicOf(text), 1, Integer::sum);
             if (bucket.seenTexts.add(text) && bucket.quotes.size() < 5) {
                 Map<String, Object> quote = new LinkedHashMap<>();
                 quote.put("playback_ms", playbackMs);
+                quote.put("danmu_id", row.get("id"));
                 quote.put("timestamp_label", formatClock(playbackMs));
                 quote.put("sent_at", formatTimestamp(row.get("created_at")));
                 quote.put("text", text);
@@ -1102,6 +1220,9 @@ public final class CommentWatchService implements CommentWatchIntake {
             bucket.quotes.sort(Comparator.comparingLong(q -> longOrZero(q.get("playback_ms"))));
             Map<String, Object> cluster = new LinkedHashMap<>();
             cluster.put("source", "DANMU");
+            cluster.put("topic", bucket.topicCounts.size() == 1
+                    ? bucket.topicCounts.keySet().iterator().next() : "多主题时序反馈");
+            cluster.put("topic_counts", bucket.topicCounts);
             cluster.put("start_ms", bucket.startMs);
             cluster.put("end_ms", endMs);
             cluster.put("timestamp_label", formatClock(bucket.startMs) + "-" + formatClock(endMs));
@@ -1115,32 +1236,32 @@ public final class CommentWatchService implements CommentWatchIntake {
     private static void buildCommentQuestionCluster(
             List<Map<String, Object>> commentRows,
             List<Map<String, Object>> out) {
-        int count = 0;
-        Set<Long> participants = new LinkedHashSet<>();
-        Set<String> seen = new LinkedHashSet<>();
-        List<Map<String, Object>> quotes = new ArrayList<>();
+        Map<String, CommentTopicBucket> buckets = new LinkedHashMap<>();
         for (Map<String, Object> row : commentRows) {
             String body = row.get("body") == null ? "" : String.valueOf(row.get("body")).strip();
             if (!isQuestionText(body)) {
                 continue;
             }
-            count++;
-            participants.add(longOrZero(row.get("author_id")));
-            if (seen.add(body) && quotes.size() < 8) {
+            CommentTopicBucket bucket = buckets.computeIfAbsent(topicOf(body), CommentTopicBucket::new);
+            bucket.count++;
+            bucket.participants.add(longOrZero(row.get("author_id")));
+            if (bucket.seen.add(body) && bucket.quotes.size() < 8) {
                 Map<String, Object> quote = new LinkedHashMap<>();
                 quote.put("comment_id", row.get("id"));
+                quote.put("root_id", row.get("root_id"));
+                quote.put("like_count", row.get("like_count"));
                 quote.put("sent_at", formatTimestamp(row.get("created_at")));
                 quote.put("text", body);
-                quotes.add(quote);
+                bucket.quotes.add(quote);
             }
         }
-        if (count > 0) {
+        for (CommentTopicBucket bucket : buckets.values()) {
             Map<String, Object> cluster = new LinkedHashMap<>();
             cluster.put("source", "COMMENT");
-            cluster.put("topic", "评论区高频疑问与讨论");
-            cluster.put("question_count", count);
-            cluster.put("participant_count", participants.size());
-            cluster.put("quotes", quotes);
+            cluster.put("topic", bucket.topic);
+            cluster.put("question_count", bucket.count);
+            cluster.put("participant_count", bucket.participants.size());
+            cluster.put("quotes", bucket.quotes);
             out.add(cluster);
         }
     }
@@ -1170,7 +1291,7 @@ public final class CommentWatchService implements CommentWatchIntake {
             if ("DANMU".equals(source)) {
                 md.append("## [弹幕热点 ").append(cluster.get("timestamp_label")).append("] ");
             } else {
-                md.append("## [评论区疑问] ");
+                md.append("## [评论区疑问·").append(cluster.getOrDefault("topic", "主题讨论")).append("] ");
             }
             md.append("共 ").append(qCount).append(" 条疑问（").append(pCount).append(" 位观众）\n");
             Object rawQuotes = cluster.get("quotes");
@@ -1200,13 +1321,20 @@ public final class CommentWatchService implements CommentWatchIntake {
             List<Map<String, Object>> clusters,
             String summaryMarkdown,
             @Nullable String createdAt,
-            long feedbackRevision) {
+            long feedbackRevision,
+            @Nullable String snapshotId,
+            @Nullable String snapshotHash,
+            int deduplicatedCount) {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("report_id", reportId);
+        view.put("status", "READY");
         view.put("video_id", videoId);
         view.put("author_id", authorId);
         view.put("source_version", sourceVersion);
         view.put("feedback_revision", feedbackRevision);
+        view.put("snapshot_id", snapshotId);
+        view.put("snapshot_hash", snapshotHash);
+        view.put("deduplicated_count", deduplicatedCount);
         view.put("total_danmu", totalDanmu);
         view.put("total_comments", totalComments);
         view.put("disclaimer", AUDIENCE_OPINION_DISCLAIMER);
@@ -1222,11 +1350,24 @@ public final class CommentWatchService implements CommentWatchIntake {
         final Set<Long> participants = new LinkedHashSet<>();
         final Set<String> seenTexts = new LinkedHashSet<>();
         final List<Map<String, Object>> quotes = new ArrayList<>();
+        final Map<String, Integer> topicCounts = new LinkedHashMap<>();
 
         DanmuBucket(long startMs) {
             this.startMs = startMs;
         }
     }
+
+    private static final class CommentTopicBucket {
+        final String topic;
+        int count;
+        final Set<Long> participants = new LinkedHashSet<>();
+        final Set<String> seen = new LinkedHashSet<>();
+        final List<Map<String, Object>> quotes = new ArrayList<>();
+
+        CommentTopicBucket(String topic) { this.topic = topic; }
+    }
+
+    private record JsonClusterResult(List<Map<String, Object>> items, boolean corrupt) {}
 
     private static boolean isQuestionText(String text) {
         return text != null && !text.isBlank() && QUESTION_TEXT.matcher(text).find();
@@ -1237,6 +1378,81 @@ public final class CommentWatchService implements CommentWatchIntake {
         long minutes = totalSeconds / 60L;
         long seconds = totalSeconds % 60L;
         return String.format(Locale.ROOT, "%02d:%02d", minutes, seconds);
+    }
+
+    private static String escapeHtml(String raw) {
+        if (raw == null) return "";
+        return raw.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                .replace("\"", "&quot;").replace("'", "&#39;");
+    }
+
+    private int deduplicatedCount(List<Map<String, Object>> danmuRows, List<Map<String, Object>> commentRows) {
+        Set<String> unique = new LinkedHashSet<>();
+        int total = 0;
+        for (Map<String, Object> row : danmuRows) {
+            total++;
+            unique.add("D:" + String.valueOf(row.get("text_content")));
+        }
+        for (Map<String, Object> row : commentRows) {
+            total++;
+            unique.add("C:" + String.valueOf(row.get("body")));
+        }
+        return Math.max(0, total - unique.size());
+    }
+
+    private int safeCount(String sql, Object first, Object second, int fallback) {
+        try {
+            Integer count = db.queryForObject(sql, Integer.class, first, second);
+            return count == null ? fallback : Math.max(0, count);
+        } catch (DataAccessException unavailable) {
+            return fallback;
+        }
+    }
+
+    private void persistFeedbackSnapshot(
+            String snapshotId,
+            String videoId,
+            long sourceVersion,
+            long feedbackRevision,
+            long danmuRevision,
+            String snapshotHash,
+            int rawDanmuCount,
+            int rawCommentCount,
+            int excludedCount,
+            int deduplicatedCount,
+            String clustersJson,
+            List<Map<String, Object>> anchors) {
+        try {
+            db.update("INSERT INTO pf_feedback_snapshot(snapshot_id,video_id,source_version,feedback_revision,"
+                            + "danmu_revision,snapshot_hash,raw_danmu_count,raw_comment_count,excluded_count,"
+                            + "deduplicated_count,clusters_json,video_anchors_json,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    snapshotId, videoId, sourceVersion, feedbackRevision, danmuRevision, snapshotHash,
+                    rawDanmuCount, rawCommentCount, excludedCount, deduplicatedCount, clustersJson,
+                    writeJsonObject(anchors), "READY");
+        } catch (DataAccessException unavailable) {
+            log.warn("feedback_snapshot_persist_skipped video_id={} type={}", videoId,
+                    unavailable.getClass().getSimpleName());
+        }
+    }
+
+    private static String sha256(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+            StringBuilder out = new StringBuilder(64);
+            for (byte item : digest) out.append(String.format(Locale.ROOT, "%02x", item));
+            return out.toString();
+        } catch (java.security.NoSuchAlgorithmException failure) {
+            throw new IllegalStateException("SHA-256 unavailable", failure);
+        }
+    }
+
+    private static String topicOf(String body) {
+        if (body.contains("报错") || body.contains("错误") || body.contains("异常")) return "错误与排查";
+        if (body.contains("怎么") || body.contains("如何") || body.contains("步骤") || body.contains("方法")) return "方法与步骤";
+        if (body.contains("为什么") || body.contains("为何") || body.contains("原因")) return "原理与原因";
+        if (body.contains("价格") || body.contains("成本") || body.contains("性能") || body.contains("速度")) return "成本与性能";
+        if (body.contains("例子") || body.contains("示例") || body.contains("案例")) return "示例与案例";
+        return "事实与定义";
     }
 
     private List<String> validatePraisePool(List<String> rawPool) {
@@ -1369,17 +1585,17 @@ public final class CommentWatchService implements CommentWatchIntake {
         }
     }
 
-    private List<Map<String, Object>> parseJsonClusterList(@Nullable Object raw) {
-        if (raw == null) return List.of();
+    private JsonClusterResult parseJsonClusterList(@Nullable Object raw) {
+        if (raw == null) return new JsonClusterResult(List.of(), true);
         String text = String.valueOf(raw);
-        if (text.isBlank()) return List.of();
+        if (text.isBlank()) return new JsonClusterResult(List.of(), true);
         try {
             List<Map<String, Object>> parsed = mapper.readValue(
                     text, new TypeReference<List<Map<String, Object>>>() {});
-            return parsed == null ? List.of() : parsed;
+            return new JsonClusterResult(parsed == null ? List.of() : parsed, false);
         } catch (Exception malformed) {
             log.warn("creator_report_clusters_malformed type={}", malformed.getClass().getSimpleName());
-            return List.of();
+            return new JsonClusterResult(List.of(), true);
         }
     }
 

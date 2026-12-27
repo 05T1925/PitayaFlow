@@ -207,8 +207,8 @@ public final class ArtifactCleanupService {
                             + "WHERE s.thumbnail_object_key = ? AND v.status <> 'WITHDRAWN'",
                     Integer.class, objectKey);
             return count == null ? 0 : count;
-        } catch (Exception ignored) {
-            return 0;
+        } catch (Exception failure) {
+            throw new IllegalStateException("active keyframe reference check failed", failure);
         }
     }
 

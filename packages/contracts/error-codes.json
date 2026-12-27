@@ -199,7 +199,10 @@
     {"code": "OUTBOX_NOT_DEAD_LETTERED", "status": 409, "message_zh": "该 Outbox 记录当前不处于死信状态，无法重放", "legacy_reasons": ["outbox row is not dead-lettered"]},
     {"code": "DANMU_SEARCH_INVALID", "status": 400, "message_zh": "弹幕搜索关键词长度须在 1 到 80 字符之间", "legacy_reasons": ["danmu search query must be 1..80 chars"]},
     {"code": "DANMU_DELETE_FORBIDDEN", "status": 403, "message_zh": "只有弹幕发送者本人或视频作者可以删除该弹幕", "legacy_reasons": ["only danmu sender or video owner can delete"]},
-    {"code": "DANMU_REPORT_INVALID", "status": 400, "message_zh": "弹幕举报原因不合法或不能举报自己的弹幕", "legacy_reasons": ["report reason must be 1..120 chars", "cannot report your own danmu"]}
+    {"code": "DANMU_REPORT_INVALID", "status": 400, "message_zh": "弹幕举报原因不合法或不能举报自己的弹幕", "legacy_reasons": ["report reason must be 1..120 chars", "cannot report your own danmu"]},
+    {"code": "DANMU_BATCH_INVALID", "status": 400, "message_zh": "批量弹幕参数不合法，单批需包含 1 到 500 条有效弹幕", "legacy_reasons": ["invalid danmu event", "batch must contain 1..500 danmu events", "batch event is required"]},
+    {"code": "DANMU_INGEST_QUEUE_FULL", "status": 429, "message_zh": "实时弹幕写入队列繁忙，请稍后重试", "legacy_reasons": ["danmu ingest queue is full"]},
+    {"code": "VIDEO_EVIDENCE_CONTEXT_EMPTY", "status": 409, "message_zh": "当前视频尚未生成可绑定的音画证据单元，请先完成转写或关键帧索引", "legacy_reasons": ["video evidence context is empty"]}
   ],
   "job": []
 }

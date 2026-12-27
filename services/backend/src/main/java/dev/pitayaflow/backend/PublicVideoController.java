@@ -24,16 +24,24 @@ final class PublicVideoController {
     /** PF-S3-03: clientEventId is required (a UUID chosen by the client per send; a resend repeats it). */
     record DanmuInput(long sourceVersion,long playbackMs,String text,String clientEventId,@Nullable String color,@Nullable String mode) {}
     record DanmuReportInput(String reason) {}
+    record BatchDanmuInput(long sourceVersion, long playbackMs, String text, String clientEventId,
+            @Nullable String color, @Nullable String mode) {}
     record Question(long sourceVersion,String question) {}
     private final PublicVideoService videos;
     private final VideoLearningService learning;
     @Nullable
+    private final DanmuMicroBatchService microBatch;
+    @Nullable
     private final PitayaMetrics metrics;
     @Autowired
-    PublicVideoController(PublicVideoService videos,VideoLearningService learning,@Nullable PitayaMetrics metrics){
-        this.videos=videos;this.learning=learning;this.metrics=metrics;
+    PublicVideoController(PublicVideoService videos,VideoLearningService learning,@Nullable PitayaMetrics metrics,
+            @Nullable DanmuMicroBatchService microBatch){
+        this.videos=videos;this.learning=learning;this.metrics=metrics;this.microBatch=microBatch;
     }
-    PublicVideoController(PublicVideoService videos,VideoLearningService learning){this(videos,learning,null);}
+    PublicVideoController(PublicVideoService videos,VideoLearningService learning,@Nullable PitayaMetrics metrics){
+        this(videos,learning,metrics,null);
+    }
+    PublicVideoController(PublicVideoService videos,VideoLearningService learning){this(videos,learning,null,null);}
     private long user(HttpServletRequest request){return (long)request.getAttribute("pf_user_id");}
 
     /**
@@ -103,6 +111,27 @@ final class PublicVideoController {
     @PostMapping("/{id}/danmu") @ResponseStatus(HttpStatus.CREATED)
     Map<String,Object> danmu(@PathVariable String id,@RequestBody DanmuInput input,HttpServletRequest request){
         return learning.sendDanmu(id,user(request),input.sourceVersion(),input.playbackMs(),input.text(),input.clientEventId(),input.color(),input.mode());
+    }
+    @PostMapping("/{id}/danmu/batch-ingest")
+    @ResponseStatus(HttpStatus.CREATED)
+    List<Map<String,Object>> batchIngest(@PathVariable String id, @RequestBody List<BatchDanmuInput> inputs,
+            HttpServletRequest request) {
+        if (microBatch == null) {
+            throw ApiError.serviceUnavailable("danmu micro-batch is unavailable");
+        }
+        if (inputs == null || inputs.isEmpty() || inputs.size() > 500) {
+            throw ApiError.bad("batch must contain 1..500 danmu events");
+        }
+        long sender = user(request);
+        List<Map<String,Object>> out = new java.util.ArrayList<>(inputs.size());
+        for (BatchDanmuInput input : inputs) {
+            if (input == null) {
+                throw ApiError.bad("batch event is required");
+            }
+            out.add(microBatch.enqueue(id, sender, input.sourceVersion(), input.playbackMs(), input.text(),
+                    input.clientEventId(), input.color(), input.mode()));
+        }
+        return out;
     }
     /**
      * Legacy first screen (first 500 rows, no cursor). Deprecated by PF-S3-02 in favour of

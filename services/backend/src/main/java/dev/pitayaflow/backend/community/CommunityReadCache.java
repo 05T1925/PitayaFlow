@@ -13,6 +13,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,6 +53,7 @@ public final class CommunityReadCache {
     private final PitayaMetrics metrics;
     private final int ttlJitterPercent;
     private final ConcurrentHashMap<String, CompletableFuture<Object>> inFlight = new ConcurrentHashMap<>();
+    private final AtomicLong localPublicSearchGeneration = new AtomicLong();
 
     @Autowired
     public CommunityReadCache(
@@ -318,6 +320,39 @@ public final class CommunityReadCache {
         } catch (Exception ex) {
             log.debug("cache_evict_skipped key={} type={}", cacheName, ex.getClass().getSimpleName());
         }
+    }
+
+    /** Returns the current public-search cache generation, using Redis when available. */
+    public long publicSearchGeneration() {
+        if (redis != null) {
+            try {
+                String raw = redis.opsForValue().get("pf:gen:public_search");
+                if (raw != null && !raw.isBlank()) {
+                    long generation = Long.parseLong(raw);
+                    localPublicSearchGeneration.accumulateAndGet(generation, Math::max);
+                    return generation;
+                }
+            } catch (Exception ex) {
+                log.debug("public_search_generation_read_skipped type={}", ex.getClass().getSimpleName());
+            }
+        }
+        return localPublicSearchGeneration.get();
+    }
+
+    /** Advances public-search generation so withdrawn or replaced videos cannot remain in cached results. */
+    public void evictPublicSearch() {
+        if (redis != null) {
+            try {
+                Long generation = redis.opsForValue().increment("pf:gen:public_search");
+                if (generation != null) {
+                    localPublicSearchGeneration.accumulateAndGet(generation, Math::max);
+                    return;
+                }
+            } catch (Exception ex) {
+                log.debug("public_search_generation_evict_skipped type={}", ex.getClass().getSimpleName());
+            }
+        }
+        localPublicSearchGeneration.incrementAndGet();
     }
 
     private void evictBatch(String cacheName, Collection<String> fullKeys) {
