@@ -1,1 +1,54 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PitayaFlow 转写回听</title></head><body><div id="app"></div><script type="module" src="/src/main.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <!-- PF-UI-04 A: 在样式与模块脚本之前读取同一份偏好（pf-prefs，旧 pf-theme 仅兜底），
+       写显式 data-theme 与减少动效标记，避免刷新时先亮后暗或动画先跑。 -->
+  <script>
+    (function () {
+      var preference = null;
+      var forceReduceMotion = false;
+      try {
+        var raw = window.localStorage.getItem('pf-prefs');
+        if (raw) {
+          var stored = JSON.parse(raw);
+          if (stored && typeof stored === 'object') {
+            if (stored.theme === 'light' || stored.theme === 'dark' || stored.theme === 'system') preference = stored.theme;
+            forceReduceMotion = stored.forceReducedMotion === true;
+          }
+        }
+      } catch (error) {
+        preference = null;
+      }
+      if (preference !== 'light' && preference !== 'dark' && preference !== 'system') {
+        try {
+          var legacy = window.localStorage.getItem('pf-theme');
+          if (legacy === 'light' || legacy === 'dark' || legacy === 'system') preference = legacy;
+        } catch (error) {
+          preference = 'system';
+        }
+      }
+      if (preference !== 'light' && preference !== 'dark' && preference !== 'system') preference = 'system';
+      var dark = preference === 'dark';
+      if (preference === 'system') {
+        try {
+          dark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        } catch (error) {
+          dark = false;
+        }
+      }
+      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+      if (forceReduceMotion) document.documentElement.setAttribute('data-reduce-motion', 'true');
+    })();
+  </script>
+  <meta name="theme-color" content="#e11d74">
+  <meta name="description" content="PitayaFlow · 可回听、可追溯的面试复盘工作台">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23e11d74'/%3E%3Cpath d='M16 6c0 0-7 4.5-7 12a7 7 0 0 0 14 0c0-7.5-7-12-7-12z' fill='white'/%3E%3C/svg%3E">
+  <title>PitayaFlow · 面试复盘工作台</title>
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
