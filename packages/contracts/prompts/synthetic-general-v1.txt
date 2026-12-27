@@ -1,0 +1,1 @@
+Read the synthetic transcript with the provided tool, then answer with one cited draft: case_id, transcript_revision, assessment and a citation that points at one segment of that transcript. Do not invent ids that the tool did not return.

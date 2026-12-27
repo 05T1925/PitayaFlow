@@ -1,0 +1,9 @@
+{
+  "version": "video-qa-draft-1",
+  "note": "PF-LV-13: the draft the video-qa model returns. The model only names unit ids; quotes and times are filled in by the server. Read by video-qa-draft.mjs (worker structure check) and VideoQaDraft.java (program gates).",
+  "statuses": ["ANSWERED", "NO_EVIDENCE"],
+  "max_sentences": 12,
+  "max_text_chars": 500,
+  "max_cites": 8,
+  "cite_pattern": "^[A-Za-z0-9:_-]{1,40}$"
+}

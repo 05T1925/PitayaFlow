@@ -13,5 +13,9 @@
 - id: llm-deepseek
   disabled: true
 - insert:
-    - id: pf-controlled-synthetic
-      name: './controlled-plugin.mjs'
+    - id: pf-request-guard
+      name: './pf-request-guard.mjs'
+    - id: pf-tools
+      name: './pf-tools.mjs'
+    - id: pf-scripted-model
+      name: './pf-scripted-model.mjs'

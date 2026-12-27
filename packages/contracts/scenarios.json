@@ -1,0 +1,50 @@
+{
+  "version": "scenario-registry-v1",
+  "scenarios": [
+    {
+      "id": "synthetic-general",
+      "modes": ["synthetic", "live"],
+      "tool": "read_synthetic_transcript",
+      "tool_endpoint": "grants",
+      "tool_description": "Read one fixed synthetic transcript case",
+      "tool_parameters": [
+        {"name": "case_id", "required": true},
+        {"name": "owner_id", "required": true},
+        {"name": "authorization_revision", "required": true}
+      ],
+      "prompt": "prompts/synthetic-general-v1.txt",
+      "policy_operation": "AGENT",
+      "protocol_manifest": null,
+      "request_guard": false
+    },
+    {
+      "id": "interview-review",
+      "modes": ["review", "review-live"],
+      "tool": "read_review_transcript",
+      "tool_endpoint": "review/grants",
+      "tool_description": "Read the task-bound transcript. Pass next_cursor back as cursor to continue; pages never repeat or skip.",
+      "tool_parameters": [
+        {"name": "cursor", "required": false}
+      ],
+      "prompt": "prompts/review-draft-v1.txt",
+      "policy_operation": "REVIEW",
+      "protocol_manifest": "protocol-version.json",
+      "request_guard": true
+    },
+    {
+      "id": "video-qa",
+      "modes": ["video-qa", "video-qa-live"],
+      "tool": "read_video_units",
+      "tool_endpoint": "video-qa/grants",
+      "tool_description": "Read the units of the video this question is about. The first call takes no arguments; the question, earlier turns and the units arrive inside context_envelope. Pass next_cursor back as cursor to continue; pass query (1-100 characters) to search again with other words, at most twice per attempt.",
+      "tool_parameters": [
+        {"name": "cursor", "required": false},
+        {"name": "query", "required": false}
+      ],
+      "prompt": "prompts/video-qa-v1.txt",
+      "policy_operation": "VIDEO_QA",
+      "protocol_manifest": "video-qa-protocol.json",
+      "request_guard": true
+    }
+  ]
+}
