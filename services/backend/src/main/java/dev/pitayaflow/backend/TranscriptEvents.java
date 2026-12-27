@@ -1,7 +1,6 @@
 package dev.pitayaflow.backend;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,8 +20,9 @@ final class TranscriptEvents {
             var rows=db.queryForList("SELECT status,epoch,claim_token,cancel_requested FROM pf_job WHERE id=? FOR UPDATE",claim.taskId());
             if(rows.size()!=1||media.size()!=1)throw new IllegalStateException("transcript event task absent");var row=rows.getFirst();
             if(!"RUNNING".equals(row.get("status"))||!"ACTIVE".equals(media.getFirst().get("status"))||
-                    ((Number)row.get("epoch")).longValue()!=claim.epoch()||!claim.token().equals(row.get("claim_token"))||yes(row.get("cancel_requested")))
+                    ((Number)row.get("epoch")).longValue()!=claim.epoch()||!claim.token().equals(row.get("claim_token"))||yes(row.get("cancel_requested"))) {
                 throw new IllegalStateException("transcript event claim stale");
+            }
             long seq=db.queryForObject("SELECT COALESCE(MAX(seq),0) FROM pf_transcript_event WHERE job_id=?",Long.class,claim.taskId());
             for(var segment:segments){
                 String json;try{json=mapper.writeValueAsString(segment);}catch(Exception error){throw new IllegalStateException(error);}
@@ -53,35 +53,38 @@ final class TranscriptEvents {
     }
     SseEmitter stream(long owner,String mediaId,String taskId,long after){
         state(owner,mediaId,taskId);SseEmitter emitter=new SseEmitter(40_000L);
+        var closed=new java.util.concurrent.atomic.AtomicBoolean(false);
+        emitter.onCompletion(()->closed.set(true));
+        emitter.onTimeout(()->closed.set(true));
+        emitter.onError(err->closed.set(true));
         Thread.startVirtualThread(()->{
             long cursor=after;long until=System.nanoTime()+35_000_000_000L;
-            try{while(System.nanoTime()<until){
+            try{while(!closed.get()&&System.nanoTime()<until){
                 var state=state(owner,mediaId,taskId);
                 if(yes(state.get("cancel_requested"))||"CANCELLED".equals(state.get("status")))break;
                 var events=after(owner,mediaId,taskId,cursor);
                 for(var event:events){
-                    // Recheck immediately before emitting private body after cancel/deletion.
-                    if(!sendIfLive(owner,mediaId,taskId,event,emitter))break;
+                    if(closed.get()||!sendIfLive(owner,mediaId,taskId,event,emitter))break;
                     cursor=((Number)event.get("seq")).longValue();
                 }
+                if(closed.get())break;
                 if(List.of("SUCCEEDED","FAILED","CANCELLED").contains(state.get("status"))){
                     emitter.send(SseEmitter.event().name("terminal").data(Map.of("status",state.get("status"),"after",cursor)));break;
                 }
                 Thread.sleep(400);
-            }emitter.complete();}
-            catch(Exception error){emitter.completeWithError(error);}
+            }if(!closed.get())emitter.complete();}
+            catch(Exception error){if(!closed.get())emitter.completeWithError(error);}
         });return emitter;
     }
+    /** Check live ownership in a short read query BEFORE writing SSE bytes; never hold DB locks across network I/O. */
     private boolean sendIfLive(long owner,String mediaId,String taskId,Map<String,Object> event,SseEmitter emitter){
-        return Boolean.TRUE.equals(tx.execute(status->{
-            var media=db.queryForList("SELECT status FROM pf_media WHERE id=? AND owner_id=? FOR UPDATE",mediaId,owner);
-            if(media.size()!=1||!"ACTIVE".equals(media.getFirst().get("status")))return false;
-            var jobs=db.queryForList("SELECT status,cancel_requested FROM pf_job WHERE id=? AND owner_id=? AND media_id=? AND operation='TRANSCRIBE' FOR UPDATE",taskId,owner,mediaId);
-            if(jobs.size()!=1||yes(jobs.getFirst().get("cancel_requested"))||"CANCELLED".equals(jobs.getFirst().get("status")))return false;
-            try{long seq=((Number)event.get("seq")).longValue();
-                emitter.send(SseEmitter.event().id(Long.toString(seq)).name((String)event.get("kind")).data(event));return true;}
-            catch(Exception error){throw new IllegalStateException(error);}
-        }));
+        var media=db.queryForList("SELECT status FROM pf_media WHERE id=? AND owner_id=?",mediaId,owner);
+        if(media.size()!=1||!"ACTIVE".equals(media.getFirst().get("status")))return false;
+        var jobs=db.queryForList("SELECT status,cancel_requested FROM pf_job WHERE id=? AND owner_id=? AND media_id=? AND operation='TRANSCRIBE'",taskId,owner,mediaId);
+        if(jobs.size()!=1||yes(jobs.getFirst().get("cancel_requested"))||"CANCELLED".equals(jobs.getFirst().get("status")))return false;
+        try{long seq=((Number)event.get("seq")).longValue();
+            emitter.send(SseEmitter.event().id(Long.toString(seq)).name((String)event.get("kind")).data(event));return true;}
+        catch(Exception error){throw new IllegalStateException(error);}
     }
     private static boolean yes(Object value){return Boolean.TRUE.equals(value)||value instanceof Number number&&number.intValue()==1;}
 }

@@ -18,7 +18,11 @@ final class MediaController {
     private long user(HttpServletRequest req) { return (long) req.getAttribute("pf_user_id"); }
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE) @ResponseStatus(HttpStatus.CREATED)
     Map<String,Object> upload(@RequestPart("file") MultipartFile file, HttpServletRequest req) throws Exception { return service.upload(user(req), file); }
-    @GetMapping List<Map<String,Object>> list(HttpServletRequest req) { return service.list(user(req)); }
+    /** PF-LV-M1 D1: still a JSON array; X-Has-More and the next cursor are response headers. */
+    @GetMapping ResponseEntity<List<Map<String,Object>>> list(@RequestParam(required=false) String beforeCreatedAt,
+            @RequestParam(required=false) String beforeId,HttpServletRequest req) {
+        return ListCursor.response(service.page(user(req),ListCursor.instant(beforeCreatedAt),beforeId));
+    }
     @GetMapping("/{id}") Map<String,Object> get(@PathVariable String id, HttpServletRequest req) { return service.owned(id,user(req)).publicView(); }
     @GetMapping({"/{id}/download","/{id}/play"}) ResponseEntity<StreamingResponseBody> play(@PathVariable String id,
             @RequestHeader(value="Range",required=false) String range,HttpServletRequest req) {

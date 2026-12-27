@@ -1,0 +1,98 @@
+package dev.pitayaflow.backend;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.TypeMismatchException;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.ErrorResponse;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.bind.ServletRequestBindingException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
+
+/**
+ * PF-LV-M1 B2 (C4): one error body for every endpoint, {@code {status, code, message}}.
+ *
+ * <ul>
+ *   <li>{@code status} is the HTTP status;</li>
+ *   <li>{@code code} is the reason when it is a registered code, the code a registered legacy sentence
+ *       maps to, or {@code HTTP_<status>} (logged without the reason text);</li>
+ *   <li>{@code message} is always the Chinese text from {@code error-codes.json}; the English reason,
+ *       stack and request are never echoed.</li>
+ * </ul>
+ *
+ * <p>Controller-local {@code @ExceptionHandler}s (narration, video questions) run before this advice and
+ * keep their bodies; the transcript and internal-agent controllers answer their classified refusals
+ * themselves and rethrow the rest, which then lands here. New endpoints add no local handler (B5).
+ * The upload limit (formerly {@code UploadLimitAdvice}) is handled here as {@code MEDIA_TOO_LARGE}.
+ */
+@RestControllerAdvice
+final class ErrorEnvelopeAdvice {
+    private static final Logger log=LoggerFactory.getLogger(ErrorEnvelopeAdvice.class);
+    private final ErrorCodes codes;
+    ErrorEnvelopeAdvice(ErrorCodes codes){this.codes=codes;}
+
+    /** The three envelope fields, in this order, and nothing else. */
+    static Map<String,Object> body(int status,ErrorCodes.Resolved resolved) {
+        var body=new LinkedHashMap<String,Object>();
+        body.put("status",status);body.put("code",resolved.code());body.put("message",resolved.message());
+        return body;
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    ResponseEntity<Map<String,Object>> refused(ResponseStatusException error) {
+        return envelope(error.getStatusCode().value(),error.getReason(),error.getHeaders(),error);
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    ResponseEntity<Map<String,Object>> tooLarge(MaxUploadSizeExceededException error) {
+        return envelope(HttpStatus.PAYLOAD_TOO_LARGE.value(),"MEDIA_TOO_LARGE",HttpHeaders.EMPTY,error);
+    }
+
+    /** Spring's own request refusals (wrong method or content type, missing part, unknown path): no reason, so HTTP_<status>. */
+    @ExceptionHandler({HttpRequestMethodNotSupportedException.class,HttpMediaTypeNotSupportedException.class,
+            MissingServletRequestParameterException.class,MissingServletRequestPartException.class,
+            ServletRequestBindingException.class,NoResourceFoundException.class})
+    ResponseEntity<Map<String,Object>> framework(Exception error) {
+        if(error instanceof ErrorResponse response)return envelope(response.getStatusCode().value(),null,response.getHeaders(),error);
+        return envelope(HttpStatus.BAD_REQUEST.value(),null,HttpHeaders.EMPTY,error);
+    }
+
+    @ExceptionHandler({HttpMessageNotReadableException.class,TypeMismatchException.class})
+    ResponseEntity<Map<String,Object>> unreadable(Exception error) {
+        return envelope(HttpStatus.BAD_REQUEST.value(),null,HttpHeaders.EMPTY,error);
+    }
+
+    @ExceptionHandler(Exception.class)
+    ResponseEntity<Map<String,Object>> internal(Exception error) {
+        String topFrame = java.util.Arrays.stream(error.getStackTrace())
+                .filter(f -> f.getClassName().startsWith("dev.pitayaflow."))
+                .findFirst()
+                .map(StackTraceElement::toString)
+                .orElseGet(() -> error.getStackTrace().length > 0 ? error.getStackTrace()[0].toString() : "unknown");
+        log.error("unhandled_request_exception type={} at={} summary={}",
+                error.getClass().getSimpleName(), topFrame, LogRedactor.redact(error.getMessage(), 160));
+        return envelope(HttpStatus.INTERNAL_SERVER_ERROR.value(), "INTERNAL_ERROR", HttpHeaders.EMPTY, error);
+    }
+
+    private ResponseEntity<Map<String,Object>> envelope(int status,String reason,HttpHeaders headers,Exception error) {
+        ErrorCodes.Resolved resolved=codes.resolve(status,reason);
+        if(!resolved.registered()) {
+            log.warn("error_code_unregistered status={} exception_type={} code={}",status,error.getClass().getSimpleName(),resolved.code());
+        }
+        // The body is JSON even when the request asked for an event stream, so the refusal is still readable.
+        return ResponseEntity.status(status).headers(headers).contentType(MediaType.APPLICATION_JSON).body(body(status,resolved));
+    }
+}

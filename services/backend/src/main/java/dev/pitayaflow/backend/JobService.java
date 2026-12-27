@@ -9,6 +9,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -29,9 +30,20 @@ final class JobService {
     private final AgentService agents;
     private final TranscriptService transcripts;
     private final QuestionReviewService reviews;
+    private final PolicySnapshots policies;
     private final ObjectMapper mapper;
-    JobService(JdbcTemplate db, TransactionTemplate transaction, MediaService media, ObjectStore objects, Probe probe, ObjectMapper mapper, ProbeTempFiles tempFiles, JobLease leases, AgentService agents, TranscriptService transcripts, QuestionReviewService reviews) {
-        this.db=db; this.transaction=transaction; this.media=media; this.objects=objects; this.probe=probe; this.mapper=mapper; this.tempFiles=tempFiles; this.leases=leases; this.agents=agents;this.transcripts=transcripts;this.reviews=reviews;
+    /** PF-LV-10: VIDEO_ASR jobs (subject_kind PUBLIC_VIDEO); null only in tests that never run one. */
+    private final PublicVideoNarration narrations;
+    /** PF-LV-13: VIDEO_QA jobs (subject_kind PUBLIC_VIDEO, a PUBLISHED video); null only in tests that never run one. */
+    private final VideoQaService videoQa;
+    JobService(JdbcTemplate db, TransactionTemplate transaction, MediaService media, ObjectStore objects, Probe probe, ObjectMapper mapper, ProbeTempFiles tempFiles, JobLease leases, AgentService agents, TranscriptService transcripts, QuestionReviewService reviews, PolicySnapshots policies) {
+        this(db,transaction,media,objects,probe,mapper,tempFiles,leases,agents,transcripts,reviews,policies,null);
+    }
+    JobService(JdbcTemplate db, TransactionTemplate transaction, MediaService media, ObjectStore objects, Probe probe, ObjectMapper mapper, ProbeTempFiles tempFiles, JobLease leases, AgentService agents, TranscriptService transcripts, QuestionReviewService reviews, PolicySnapshots policies, PublicVideoNarration narrations) {
+        this(db,transaction,media,objects,probe,mapper,tempFiles,leases,agents,transcripts,reviews,policies,narrations,null);
+    }
+    @Autowired JobService(JdbcTemplate db, TransactionTemplate transaction, MediaService media, ObjectStore objects, Probe probe, ObjectMapper mapper, ProbeTempFiles tempFiles, JobLease leases, AgentService agents, TranscriptService transcripts, QuestionReviewService reviews, PolicySnapshots policies, PublicVideoNarration narrations, VideoQaService videoQa) {
+        this.db=db; this.transaction=transaction; this.media=media; this.objects=objects; this.probe=probe; this.mapper=mapper; this.tempFiles=tempFiles; this.leases=leases; this.agents=agents;this.transcripts=transcripts;this.reviews=reviews;this.policies=policies;this.narrations=narrations;this.videoQa=videoQa;
     }
     Map<String,Object> accept(long owner, String mediaId, String idem) {
         if (idem == null || !idem.matches("[A-Za-z0-9_-]{8,100}")) throw ApiError.bad("invalid idempotency key");
@@ -50,13 +62,15 @@ final class JobService {
                 String id = UUID.randomUUID().toString();
                 db.update("INSERT INTO pf_job(id,owner_id,media_id,media_version,operation,idempotency_key,request_digest,status,deadline_at) VALUES(?,?,?,?,'PROBE',?,?,'QUEUED',DATE_ADD(NOW(3),INTERVAL 90 SECOND))",
                         id,owner,mediaId,version,idem,digest);
+                policies.record(id);
                 db.update("INSERT INTO pf_outbox(job_id) VALUES(?)",id);
                 return view(id,owner);
             });
         } catch (DuplicateKeyException e) { throw ApiError.conflict("concurrent idempotency request"); }
     }
     Map<String,Object> view(String id,long owner) {
-        var rows = db.queryForList("SELECT j.id,j.media_id,j.media_version,j.status,j.cancel_requested,j.epoch,j.result_json,j.failure_code,m.status AS media_status FROM pf_job j JOIN pf_media m ON m.id=j.media_id WHERE j.id=? AND j.owner_id=?",id,owner);
+        var rows = db.queryForList("SELECT j.id,j.media_id,j.media_version,j.status,j.cancel_requested,j.epoch,j.result_json,j.failure_code,m.status AS media_status FROM pf_job j JOIN pf_media m ON m.id=j.media_id WHERE j.id=? AND j.owner_id=? AND j.subject_kind='MEDIA'",id,owner);
+        if (rows.isEmpty()) return videoView(id,owner);
         if (rows.size()!=1) throw ApiError.missing();
         var row=rows.getFirst();
         Map<String,Object> out=new java.util.LinkedHashMap<>();
@@ -66,15 +80,43 @@ final class JobService {
         if (row.get("failure_code")!=null) out.put("failure_code",row.get("failure_code"));
         return out;
     }
+    /** PF-LV-10: a PUBLIC_VIDEO job, shaped for the video page; the interview shape above is unchanged. */
+    private Map<String,Object> videoView(String id,long owner) {
+        var rows=db.queryForList("SELECT j.id,j.media_id,j.media_version,j.operation,j.status,j.cancel_requested,j.epoch,j.result_json,j.failure_code FROM pf_job j JOIN pf_public_video v ON v.id=j.media_id WHERE j.id=? AND j.owner_id=? AND j.subject_kind='PUBLIC_VIDEO'",id,owner);
+        if (rows.size()!=1) throw ApiError.missing();
+        var row=rows.getFirst();
+        Map<String,Object> out=new java.util.LinkedHashMap<>();
+        out.put("task_id",row.get("id")); out.put("subject_kind","PUBLIC_VIDEO"); out.put("operation",row.get("operation"));
+        out.put("video_id",row.get("media_id")); out.put("source_version",row.get("media_version"));
+        out.put("status",row.get("status")); out.put("cancel_requested",row.get("cancel_requested")); out.put("epoch",row.get("epoch"));
+        if (row.get("result_json")!=null) try { out.put("result",mapper.readTree((String)row.get("result_json"))); } catch (Exception e) { throw new IllegalStateException(e); }
+        if (row.get("failure_code")!=null) out.put("failure_code",row.get("failure_code"));
+        if (VideoQaService.OPERATION.equals(row.get("operation"))) {
+            // PF-LV-13: where the answer lives; the turn rows go away with a withdrawn video.
+            var turns=db.queryForList("SELECT id,thread_id,turn_no FROM pf_video_qa_turn WHERE job_id=?",id);
+            if (turns.size()==1) { out.put("thread_id",turns.getFirst().get("thread_id")); out.put("turn_id",turns.getFirst().get("id")); out.put("turn_no",turns.getFirst().get("turn_no")); }
+        }
+        return out;
+    }
     void cancel(String id,long owner) {
-        if (db.update("UPDATE pf_job SET cancel_requested=TRUE,status=CASE WHEN status='QUEUED' THEN 'CANCELLED' ELSE status END,updated_at=NOW(3) WHERE id=? AND owner_id=? AND status IN ('QUEUED','RUNNING')",id,owner)==0) {
+        if (db.update("UPDATE pf_job SET cancel_requested=TRUE,failure_code=CASE WHEN status='QUEUED' THEN 'CANCELLED' ELSE failure_code END,status=CASE WHEN status='QUEUED' THEN 'CANCELLED' ELSE status END,updated_at=NOW(3) WHERE id=? AND owner_id=? AND status IN ('QUEUED','RUNNING')",id,owner)==0) {
             view(id,owner); // distinguish absent from already terminal
         }
     }
-    List<String> recoverable() { return db.queryForList("SELECT id FROM pf_job WHERE status='QUEUED' OR (status='RUNNING' AND lease_until<NOW(3)) ORDER BY created_at LIMIT 20",String.class); }
+    List<String> recoverable() {
+        return db.queryForList("""
+                SELECT j.id FROM pf_job j
+                WHERE (j.status='QUEUED' AND NOT EXISTS (
+                    SELECT 1 FROM pf_outbox o WHERE o.job_id=j.id
+                    AND (o.dead_lettered_at IS NOT NULL
+                         OR (o.delivered_at IS NULL AND o.next_send_at > NOW(3)))))
+                OR (j.status='RUNNING' AND j.lease_until<NOW(3))
+                ORDER BY j.created_at LIMIT 20
+                """,String.class);
+    }
     void expireTerminated() {
-        db.update("UPDATE pf_job SET status='CANCELLED',lease_until=NULL,updated_at=NOW(3) WHERE status='RUNNING' AND cancel_requested=TRUE AND lease_until<NOW(3)");
-        db.update("UPDATE pf_job SET status='FAILED',failure_code='DEADLINE',lease_until=NULL,updated_at=NOW(3) WHERE status IN ('QUEUED','RUNNING') AND deadline_at<NOW(3)");
+        db.update("UPDATE pf_job SET status='CANCELLED',failure_code='CANCELLED',lease_until=NULL,claim_token=NULL,updated_at=NOW(3) WHERE status='RUNNING' AND cancel_requested=TRUE AND lease_until<NOW(3)");
+        db.update("UPDATE pf_job SET status='FAILED',failure_code='DEADLINE',lease_until=NULL,claim_token=NULL,updated_at=NOW(3) WHERE status IN ('QUEUED','RUNNING') AND deadline_at<NOW(3)");
     }
     void run(String id) {
         var operations=db.queryForList("SELECT operation FROM pf_job WHERE id=?",String.class,id);
@@ -82,6 +124,8 @@ final class JobService {
         if("AGENT".equals(operations.getFirst())) { agents.run(id); return; }
         if("TRANSCRIBE".equals(operations.getFirst())) { transcripts.run(id); return; }
         if("REVIEW".equals(operations.getFirst())) { reviews.run(id); return; }
+        if(PublicVideoNarration.OPERATION.equals(operations.getFirst())) { if(narrations!=null) narrations.run(id); return; }
+        if(VideoQaService.OPERATION.equals(operations.getFirst())) { if(videoQa!=null) videoQa.run(id); return; }
         if(!"PROBE".equals(operations.getFirst())) return;
         JobLease.Claim claim=leases.claim(id);
         if (claim==null) return;

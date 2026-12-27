@@ -1,0 +1,1044 @@
+{
+  "generated_by": "services/agent-runtime/tests/review-diagnostics.test.mjs",
+  "cases": [
+    {
+      "name": "d1-empty-reply",
+      "frame": {
+        "task_id": "task",
+        "run_id": "run",
+        "attempt_id": "attempt",
+        "execution_epoch": 1,
+        "provider": "pf-scripted",
+        "model": "pf-scripted",
+        "response_model": "unrecorded",
+        "usage": {
+          "input": 1200,
+          "output": 0,
+          "total": 1200
+        },
+        "delivery_usable": false,
+        "delivery_reason": "draft_rejected",
+        "finish_reason": "completed",
+        "terminal_error_kind": "none",
+        "execution": {
+          "policy_hash": "hash",
+          "requests_admitted": 2,
+          "requests_denied": 0,
+          "output_bytes": 0,
+          "tool_calls": 1
+        },
+        "draft": {},
+        "validation": {
+          "usable": false,
+          "reason": "invalid_draft_structure",
+          "question_count": 0,
+          "invalid_fields": [],
+          "outline_groups": 3,
+          "evidence_incomplete": false,
+          "parse_form": null,
+          "model_calls": 2,
+          "tool_calls": 1,
+          "parse_error": "empty_reply",
+          "reply_bytes": 0,
+          "missing_top_fields": [
+            "*"
+          ]
+        },
+        "registered_tools": [
+          "read_review_transcript"
+        ],
+        "cleanup": {
+          "tree_stop_confirmed": true,
+          "home_removed": true
+        }
+      }
+    },
+    {
+      "name": "d2-truncated-json",
+      "frame": {
+        "task_id": "task",
+        "run_id": "run",
+        "attempt_id": "attempt",
+        "execution_epoch": 1,
+        "provider": "pf-scripted",
+        "model": "pf-scripted",
+        "response_model": "unrecorded",
+        "delivery_usable": false,
+        "delivery_reason": "draft_rejected",
+        "finish_reason": "max-tokens",
+        "terminal_error_kind": "none",
+        "execution": {
+          "policy_hash": "hash",
+          "requests_admitted": 2,
+          "requests_denied": 0,
+          "output_bytes": 331,
+          "tool_calls": 1
+        },
+        "draft": {},
+        "validation": {
+          "usable": false,
+          "reason": "invalid_draft_structure",
+          "question_count": 0,
+          "invalid_fields": [],
+          "outline_groups": 3,
+          "evidence_incomplete": false,
+          "parse_form": null,
+          "model_calls": 2,
+          "tool_calls": 1,
+          "parse_error": "invalid_json",
+          "reply_bytes": 331,
+          "missing_top_fields": [
+            "*"
+          ]
+        },
+        "registered_tools": [
+          "read_review_transcript"
+        ],
+        "cleanup": {
+          "tree_stop_confirmed": true,
+          "home_removed": true
+        }
+      }
+    },
+    {
+      "name": "d3-prose-not-json",
+      "frame": {
+        "task_id": "task",
+        "run_id": "run",
+        "attempt_id": "attempt",
+        "execution_epoch": 1,
+        "provider": "pf-scripted",
+        "model": "pf-scripted",
+        "response_model": "unrecorded",
+        "delivery_usable": false,
+        "delivery_reason": "draft_rejected",
+        "finish_reason": "completed",
+        "terminal_error_kind": "none",
+        "execution": {
+          "policy_hash": "hash",
+          "requests_admitted": 2,
+          "requests_denied": 0,
+          "output_bytes": 65,
+          "tool_calls": 1
+        },
+        "draft": {},
+        "validation": {
+          "usable": false,
+          "reason": "invalid_draft_structure",
+          "question_count": 0,
+          "invalid_fields": [],
+          "outline_groups": 3,
+          "evidence_incomplete": false,
+          "parse_form": null,
+          "model_calls": 2,
+          "tool_calls": 1,
+          "parse_error": "no_object",
+          "reply_bytes": 65,
+          "missing_top_fields": [
+            "*"
+          ]
+        },
+        "registered_tools": [
+          "read_review_transcript"
+        ],
+        "cleanup": {
+          "tree_stop_confirmed": true,
+          "home_removed": true
+        }
+      }
+    },
+    {
+      "name": "d4-missing-unassigned-refs",
+      "frame": {
+        "task_id": "task",
+        "run_id": "run",
+        "attempt_id": "attempt",
+        "execution_epoch": 1,
+        "provider": "pf-scripted",
+        "model": "pf-scripted",
+        "response_model": "unrecorded",
+        "delivery_usable": false,
+        "delivery_reason": "draft_rejected",
+        "finish_reason": "completed",
+        "terminal_error_kind": "none",
+        "execution": {
+          "policy_hash": "hash",
+          "requests_admitted": 2,
+          "requests_denied": 0,
+          "output_bytes": 2419,
+          "tool_calls": 1
+        },
+        "draft": {
+          "source_id": "practice-source",
+          "source_revision": 1,
+          "outline_revision": 1,
+          "questions": [
+            {
+              "id": "q-1",
+              "question_refs": [
+                {
+                  "segment_id": "seg-q1"
+                }
+              ],
+              "answer_refs": [
+                {
+                  "segment_id": "seg-a1"
+                }
+              ],
+              "covered_points": [],
+              "gaps": [
+                "故障处理细节待核查",
+                "结果证据尚未核对"
+              ],
+              "advice": "核对原话后准备文字稿",
+              "reason": "合成练习",
+              "material_background": [],
+              "revised_answer": "",
+              "practice_card": {
+                "practice_kind": "variant",
+                "not_repeat_of": "seg-q1",
+                "goal": "解释约束失效时的处理",
+                "evidence_gap": "故障处理细节待核查",
+                "next_step": "写下可核实的处理步骤",
+                "to_verify": [
+                  "方案可行性"
+                ],
+                "practice_targets": [
+                  0,
+                  1
+                ],
+                "follow_up": "如果唯一约束暂时不可用，如何防止重复提交？",
+                "follow_up_deeper": "如果唯一约束本身失效，先用哪条证据确认重复写入？",
+                "reference_answer": "先明确失效条件，再说明可验证的处理步骤。"
+              }
+            },
+            {
+              "id": "q-2",
+              "question_refs": [
+                {
+                  "segment_id": "seg-q2"
+                }
+              ],
+              "answer_refs": [
+                {
+                  "segment_id": "seg-a2"
+                }
+              ],
+              "covered_points": [],
+              "gaps": [
+                "诊断证据待核查"
+              ],
+              "advice": "整理排查步骤",
+              "reason": "合成练习",
+              "material_background": [],
+              "revised_answer": "",
+              "practice_card": {
+                "practice_kind": "failure",
+                "not_repeat_of": "seg-q2",
+                "goal": "准备锁竞争排查",
+                "evidence_gap": "诊断证据待核查",
+                "next_step": "写下诊断依据",
+                "to_verify": [],
+                "practice_targets": [
+                  0
+                ],
+                "follow_up": "锁竞争导致延迟时如何定位持有者？",
+                "follow_up_deeper": "如果找不到持有者，先核查哪个等待环节？",
+                "reference_answer": "先收集等待关系，再核查持有者。"
+              }
+            },
+            {
+              "id": "q-3",
+              "question_refs": [
+                {
+                  "segment_id": "seg-q3"
+                }
+              ],
+              "answer_refs": [
+                {
+                  "segment_id": "seg-a1"
+                }
+              ],
+              "covered_points": [],
+              "gaps": [
+                "故障处理细节待核查",
+                "结果证据尚未核对"
+              ],
+              "advice": "核对原话后准备文字稿",
+              "reason": "合成练习",
+              "material_background": [],
+              "revised_answer": "",
+              "practice_card": {
+                "practice_kind": "variant",
+                "not_repeat_of": "seg-q1",
+                "goal": "解释约束失效时的处理",
+                "evidence_gap": "故障处理细节待核查",
+                "next_step": "写下可核实的处理步骤",
+                "to_verify": [
+                  "方案可行性"
+                ],
+                "practice_targets": [
+                  0,
+                  1
+                ],
+                "follow_up": "如果唯一约束暂时不可用，如何防止重复提交？",
+                "follow_up_deeper": "如果唯一约束本身失效，先用哪条证据确认重复写入？",
+                "reference_answer": "先明确失效条件，再说明可验证的处理步骤。"
+              }
+            }
+          ]
+        },
+        "validation": {
+          "usable": false,
+          "reason": "invalid_draft_structure",
+          "question_count": 3,
+          "invalid_fields": [],
+          "outline_groups": 3,
+          "evidence_incomplete": false,
+          "parse_form": "embedded",
+          "model_calls": 2,
+          "tool_calls": 1,
+          "parse_error": null,
+          "reply_bytes": 2419,
+          "missing_top_fields": [
+            "unassigned_refs"
+          ]
+        },
+        "registered_tools": [
+          "read_review_transcript"
+        ],
+        "cleanup": {
+          "tree_stop_confirmed": true,
+          "home_removed": true
+        }
+      }
+    },
+    {
+      "name": "d5-empty-questions",
+      "frame": {
+        "task_id": "task",
+        "run_id": "run",
+        "attempt_id": "attempt",
+        "execution_epoch": 1,
+        "provider": "pf-scripted",
+        "model": "pf-scripted",
+        "response_model": "unrecorded",
+        "delivery_usable": false,
+        "delivery_reason": "draft_rejected",
+        "finish_reason": "completed",
+        "terminal_error_kind": "none",
+        "execution": {
+          "policy_hash": "hash",
+          "requests_admitted": 2,
+          "requests_denied": 0,
+          "output_bytes": 171,
+          "tool_calls": 1
+        },
+        "draft": {
+          "source_id": "practice-source",
+          "source_revision": 1,
+          "outline_revision": 1,
+          "questions": [],
+          "unassigned_refs": []
+        },
+        "validation": {
+          "usable": false,
+          "reason": "EMPTY_QUESTIONS",
+          "question_count": 0,
+          "outline_groups": 3,
+          "evidence_incomplete": false,
+          "parse_form": "embedded",
+          "model_calls": 2,
+          "tool_calls": 1,
+          "parse_error": null,
+          "reply_bytes": 171,
+          "missing_top_fields": []
+        },
+        "registered_tools": [
+          "read_review_transcript"
+        ],
+        "cleanup": {
+          "tree_stop_confirmed": true,
+          "home_removed": true
+        }
+      }
+    },
+    {
+      "name": "d6-question-count-mismatch",
+      "frame": {
+        "task_id": "task",
+        "run_id": "run",
+        "attempt_id": "attempt",
+        "execution_epoch": 1,
+        "provider": "pf-scripted",
+        "model": "pf-scripted",
+        "response_model": "unrecorded",
+        "delivery_usable": false,
+        "delivery_reason": "draft_rejected",
+        "finish_reason": "completed",
+        "terminal_error_kind": "none",
+        "execution": {
+          "policy_hash": "hash",
+          "requests_admitted": 2,
+          "requests_denied": 0,
+          "output_bytes": 1638,
+          "tool_calls": 1
+        },
+        "draft": {
+          "source_id": "practice-source",
+          "source_revision": 1,
+          "outline_revision": 1,
+          "questions": [
+            {
+              "id": "q-1",
+              "question_refs": [
+                {
+                  "segment_id": "seg-q1"
+                }
+              ],
+              "answer_refs": [
+                {
+                  "segment_id": "seg-a1"
+                }
+              ],
+              "covered_points": [],
+              "gaps": [
+                "故障处理细节待核查",
+                "结果证据尚未核对"
+              ],
+              "advice": "核对原话后准备文字稿",
+              "reason": "合成练习",
+              "material_background": [],
+              "revised_answer": "",
+              "practice_card": {
+                "practice_kind": "variant",
+                "not_repeat_of": "seg-q1",
+                "goal": "解释约束失效时的处理",
+                "evidence_gap": "故障处理细节待核查",
+                "next_step": "写下可核实的处理步骤",
+                "to_verify": [
+                  "方案可行性"
+                ],
+                "practice_targets": [
+                  0,
+                  1
+                ],
+                "follow_up": "如果唯一约束暂时不可用，如何防止重复提交？",
+                "follow_up_deeper": "如果唯一约束本身失效，先用哪条证据确认重复写入？",
+                "reference_answer": "先明确失效条件，再说明可验证的处理步骤。"
+              }
+            },
+            {
+              "id": "q-2",
+              "question_refs": [
+                {
+                  "segment_id": "seg-q2"
+                }
+              ],
+              "answer_refs": [
+                {
+                  "segment_id": "seg-a2"
+                }
+              ],
+              "covered_points": [],
+              "gaps": [
+                "诊断证据待核查"
+              ],
+              "advice": "整理排查步骤",
+              "reason": "合成练习",
+              "material_background": [],
+              "revised_answer": "",
+              "practice_card": {
+                "practice_kind": "failure",
+                "not_repeat_of": "seg-q2",
+                "goal": "准备锁竞争排查",
+                "evidence_gap": "诊断证据待核查",
+                "next_step": "写下诊断依据",
+                "to_verify": [],
+                "practice_targets": [
+                  0
+                ],
+                "follow_up": "锁竞争导致延迟时如何定位持有者？",
+                "follow_up_deeper": "如果找不到持有者，先核查哪个等待环节？",
+                "reference_answer": "先收集等待关系，再核查持有者。"
+              }
+            }
+          ],
+          "unassigned_refs": []
+        },
+        "validation": {
+          "usable": false,
+          "reason": "QUESTION_COUNT_MISMATCH",
+          "question_count": 2,
+          "outline_groups": 3,
+          "evidence_incomplete": false,
+          "parse_form": "embedded",
+          "model_calls": 2,
+          "tool_calls": 1,
+          "parse_error": null,
+          "reply_bytes": 1638,
+          "missing_top_fields": []
+        },
+        "registered_tools": [
+          "read_review_transcript"
+        ],
+        "cleanup": {
+          "tree_stop_confirmed": true,
+          "home_removed": true
+        }
+      }
+    },
+    {
+      "name": "d7-material-background",
+      "frame": {
+        "task_id": "task",
+        "run_id": "run",
+        "attempt_id": "attempt",
+        "execution_epoch": 1,
+        "provider": "pf-scripted",
+        "model": "pf-scripted",
+        "response_model": "unrecorded",
+        "delivery_usable": false,
+        "delivery_reason": "draft_rejected",
+        "finish_reason": "completed",
+        "terminal_error_kind": "none",
+        "execution": {
+          "policy_hash": "hash",
+          "requests_admitted": 2,
+          "requests_denied": 0,
+          "output_bytes": 2461,
+          "tool_calls": 1
+        },
+        "draft": {
+          "source_id": "practice-source",
+          "source_revision": 1,
+          "outline_revision": 1,
+          "questions": [
+            {
+              "id": "q-1",
+              "question_refs": [
+                {
+                  "segment_id": "seg-q1"
+                }
+              ],
+              "answer_refs": [
+                {
+                  "segment_id": "seg-a1"
+                }
+              ],
+              "covered_points": [],
+              "gaps": [
+                "故障处理细节待核查",
+                "结果证据尚未核对"
+              ],
+              "advice": "核对原话后准备文字稿",
+              "reason": "合成练习",
+              "material_background": [
+                {
+                  "material_id": "m-1"
+                }
+              ],
+              "revised_answer": "",
+              "practice_card": {
+                "practice_kind": "variant",
+                "not_repeat_of": "seg-q1",
+                "goal": "解释约束失效时的处理",
+                "evidence_gap": "故障处理细节待核查",
+                "next_step": "写下可核实的处理步骤",
+                "to_verify": [
+                  "方案可行性"
+                ],
+                "practice_targets": [
+                  0,
+                  1
+                ],
+                "follow_up": "如果唯一约束暂时不可用，如何防止重复提交？",
+                "follow_up_deeper": "如果唯一约束本身失效，先用哪条证据确认重复写入？",
+                "reference_answer": "先明确失效条件，再说明可验证的处理步骤。"
+              }
+            },
+            {
+              "id": "q-2",
+              "question_refs": [
+                {
+                  "segment_id": "seg-q2"
+                }
+              ],
+              "answer_refs": [
+                {
+                  "segment_id": "seg-a2"
+                }
+              ],
+              "covered_points": [],
+              "gaps": [
+                "诊断证据待核查"
+              ],
+              "advice": "整理排查步骤",
+              "reason": "合成练习",
+              "material_background": [],
+              "revised_answer": "",
+              "practice_card": {
+                "practice_kind": "failure",
+                "not_repeat_of": "seg-q2",
+                "goal": "准备锁竞争排查",
+                "evidence_gap": "诊断证据待核查",
+                "next_step": "写下诊断依据",
+                "to_verify": [],
+                "practice_targets": [
+                  0
+                ],
+                "follow_up": "锁竞争导致延迟时如何定位持有者？",
+                "follow_up_deeper": "如果找不到持有者，先核查哪个等待环节？",
+                "reference_answer": "先收集等待关系，再核查持有者。"
+              }
+            },
+            {
+              "id": "q-3",
+              "question_refs": [
+                {
+                  "segment_id": "seg-q3"
+                }
+              ],
+              "answer_refs": [
+                {
+                  "segment_id": "seg-a1"
+                }
+              ],
+              "covered_points": [],
+              "gaps": [
+                "故障处理细节待核查",
+                "结果证据尚未核对"
+              ],
+              "advice": "核对原话后准备文字稿",
+              "reason": "合成练习",
+              "material_background": [],
+              "revised_answer": "",
+              "practice_card": {
+                "practice_kind": "variant",
+                "not_repeat_of": "seg-q1",
+                "goal": "解释约束失效时的处理",
+                "evidence_gap": "故障处理细节待核查",
+                "next_step": "写下可核实的处理步骤",
+                "to_verify": [
+                  "方案可行性"
+                ],
+                "practice_targets": [
+                  0,
+                  1
+                ],
+                "follow_up": "如果唯一约束暂时不可用，如何防止重复提交？",
+                "follow_up_deeper": "如果唯一约束本身失效，先用哪条证据确认重复写入？",
+                "reference_answer": "先明确失效条件，再说明可验证的处理步骤。"
+              }
+            }
+          ],
+          "unassigned_refs": []
+        },
+        "validation": {
+          "usable": false,
+          "reason": "invalid_draft_structure",
+          "question_count": 3,
+          "invalid_fields": [
+            {
+              "question": 1,
+              "field": "material_background[]",
+              "expected": "material_id/revision/sha256/quote"
+            }
+          ],
+          "outline_groups": 3,
+          "evidence_incomplete": false,
+          "parse_form": "embedded",
+          "model_calls": 2,
+          "tool_calls": 1,
+          "parse_error": null,
+          "reply_bytes": 2461,
+          "missing_top_fields": []
+        },
+        "registered_tools": [
+          "read_review_transcript"
+        ],
+        "cleanup": {
+          "tree_stop_confirmed": true,
+          "home_removed": true
+        }
+      }
+    },
+    {
+      "name": "d8-question-fields",
+      "frame": {
+        "task_id": "task",
+        "run_id": "run",
+        "attempt_id": "attempt",
+        "execution_epoch": 1,
+        "provider": "pf-scripted",
+        "model": "pf-scripted",
+        "response_model": "unrecorded",
+        "delivery_usable": false,
+        "delivery_reason": "draft_rejected",
+        "finish_reason": "completed",
+        "terminal_error_kind": "none",
+        "execution": {
+          "policy_hash": "hash",
+          "requests_admitted": 2,
+          "requests_denied": 0,
+          "output_bytes": 2343,
+          "tool_calls": 1
+        },
+        "draft": {
+          "source_id": "practice-source",
+          "source_revision": 1,
+          "outline_revision": 1,
+          "questions": [
+            {
+              "id": "q-1",
+              "question_refs": [
+                {
+                  "segment_id": "seg-q1"
+                }
+              ],
+              "answer_refs": [
+                {
+                  "segment_id": "seg-a1"
+                }
+              ],
+              "covered_points": [],
+              "gaps": [
+                "故障处理细节待核查",
+                "结果证据尚未核对"
+              ],
+              "advice": "核对原话后准备文字稿",
+              "reason": "合成练习",
+              "material_background": [],
+              "revised_answer": "",
+              "practice_card": {
+                "practice_kind": "variant",
+                "not_repeat_of": "seg-q1",
+                "goal": "解释约束失效时的处理",
+                "evidence_gap": "故障处理细节待核查",
+                "next_step": "写下可核实的处理步骤",
+                "to_verify": [
+                  "方案可行性"
+                ],
+                "practice_targets": [
+                  0,
+                  1
+                ],
+                "follow_up": "如果唯一约束暂时不可用，如何防止重复提交？",
+                "follow_up_deeper": "如果唯一约束本身失效，先用哪条证据确认重复写入？",
+                "reference_answer": "先明确失效条件，再说明可验证的处理步骤。"
+              }
+            },
+            {
+              "id": "q-2",
+              "question_refs": [
+                {
+                  "segment_id": "seg-q2"
+                }
+              ],
+              "answer_refs": [
+                {
+                  "segment_id": "seg-a2"
+                }
+              ],
+              "covered_points": [],
+              "gaps": [
+                "诊断证据待核查"
+              ],
+              "advice": "整理排查步骤",
+              "reason": "合成练习",
+              "material_background": [],
+              "revised_answer": "",
+              "practice_card": {
+                "practice_kind": "failure",
+                "not_repeat_of": "seg-q2",
+                "evidence_gap": "诊断证据待核查",
+                "next_step": "写下诊断依据",
+                "to_verify": [],
+                "practice_targets": [
+                  0
+                ],
+                "follow_up": "锁竞争导致延迟时如何定位持有者？",
+                "follow_up_deeper": "如果找不到持有者，先核查哪个等待环节？",
+                "reference_answer": "先收集等待关系，再核查持有者。"
+              }
+            },
+            {
+              "id": "q-3",
+              "question_refs": [
+                {
+                  "segment_id": "seg-q3"
+                }
+              ],
+              "answer_refs": [
+                {
+                  "segment_id": "seg-a1"
+                }
+              ],
+              "covered_points": [],
+              "advice": "核对原话后准备文字稿",
+              "reason": "合成练习",
+              "material_background": [],
+              "revised_answer": "",
+              "practice_card": {
+                "practice_kind": "variant",
+                "not_repeat_of": "seg-q1",
+                "goal": "解释约束失效时的处理",
+                "evidence_gap": "故障处理细节待核查",
+                "next_step": "写下可核实的处理步骤",
+                "to_verify": [
+                  "方案可行性"
+                ],
+                "practice_targets": [
+                  0,
+                  1
+                ],
+                "follow_up": "如果唯一约束暂时不可用，如何防止重复提交？",
+                "follow_up_deeper": "如果唯一约束本身失效，先用哪条证据确认重复写入？",
+                "reference_answer": "先明确失效条件，再说明可验证的处理步骤。"
+              }
+            }
+          ],
+          "unassigned_refs": []
+        },
+        "validation": {
+          "usable": false,
+          "reason": "invalid_draft_structure",
+          "question_count": 3,
+          "invalid_fields": [
+            {
+              "question": 2,
+              "field": "practice_card",
+              "expected": "complete"
+            },
+            {
+              "question": 3,
+              "field": "gaps",
+              "expected": "array"
+            }
+          ],
+          "outline_groups": 3,
+          "evidence_incomplete": false,
+          "parse_form": "embedded",
+          "model_calls": 2,
+          "tool_calls": 1,
+          "parse_error": null,
+          "reply_bytes": 2343,
+          "missing_top_fields": []
+        },
+        "registered_tools": [
+          "read_review_transcript"
+        ],
+        "cleanup": {
+          "tree_stop_confirmed": true,
+          "home_removed": true
+        }
+      }
+    },
+    {
+      "name": "evidence-not-read",
+      "frame": {
+        "task_id": "task",
+        "run_id": "run",
+        "attempt_id": "attempt",
+        "execution_epoch": 1,
+        "provider": "pf-scripted",
+        "model": "pf-scripted",
+        "response_model": "unrecorded",
+        "delivery_usable": false,
+        "delivery_reason": "execution_audit_missing",
+        "finish_reason": "completed",
+        "terminal_error_kind": "none",
+        "execution": {
+          "policy_hash": "hash",
+          "requests_admitted": 2,
+          "requests_denied": 0,
+          "output_bytes": 2440,
+          "tool_calls": 0
+        },
+        "draft": {
+          "source_id": "practice-source",
+          "source_revision": 1,
+          "outline_revision": 1,
+          "questions": [
+            {
+              "id": "q-1",
+              "question_refs": [
+                {
+                  "segment_id": "seg-q1"
+                }
+              ],
+              "answer_refs": [
+                {
+                  "segment_id": "seg-a1"
+                }
+              ],
+              "covered_points": [],
+              "gaps": [
+                "故障处理细节待核查",
+                "结果证据尚未核对"
+              ],
+              "advice": "核对原话后准备文字稿",
+              "reason": "合成练习",
+              "material_background": [],
+              "revised_answer": "",
+              "practice_card": {
+                "practice_kind": "variant",
+                "not_repeat_of": "seg-q1",
+                "goal": "解释约束失效时的处理",
+                "evidence_gap": "故障处理细节待核查",
+                "next_step": "写下可核实的处理步骤",
+                "to_verify": [
+                  "方案可行性"
+                ],
+                "practice_targets": [
+                  0,
+                  1
+                ],
+                "follow_up": "如果唯一约束暂时不可用，如何防止重复提交？",
+                "follow_up_deeper": "如果唯一约束本身失效，先用哪条证据确认重复写入？",
+                "reference_answer": "先明确失效条件，再说明可验证的处理步骤。"
+              }
+            },
+            {
+              "id": "q-2",
+              "question_refs": [
+                {
+                  "segment_id": "seg-q2"
+                }
+              ],
+              "answer_refs": [
+                {
+                  "segment_id": "seg-a2"
+                }
+              ],
+              "covered_points": [],
+              "gaps": [
+                "诊断证据待核查"
+              ],
+              "advice": "整理排查步骤",
+              "reason": "合成练习",
+              "material_background": [],
+              "revised_answer": "",
+              "practice_card": {
+                "practice_kind": "failure",
+                "not_repeat_of": "seg-q2",
+                "goal": "准备锁竞争排查",
+                "evidence_gap": "诊断证据待核查",
+                "next_step": "写下诊断依据",
+                "to_verify": [],
+                "practice_targets": [
+                  0
+                ],
+                "follow_up": "锁竞争导致延迟时如何定位持有者？",
+                "follow_up_deeper": "如果找不到持有者，先核查哪个等待环节？",
+                "reference_answer": "先收集等待关系，再核查持有者。"
+              }
+            },
+            {
+              "id": "q-3",
+              "question_refs": [
+                {
+                  "segment_id": "seg-q3"
+                }
+              ],
+              "answer_refs": [
+                {
+                  "segment_id": "seg-a1"
+                }
+              ],
+              "covered_points": [],
+              "gaps": [
+                "故障处理细节待核查",
+                "结果证据尚未核对"
+              ],
+              "advice": "核对原话后准备文字稿",
+              "reason": "合成练习",
+              "material_background": [],
+              "revised_answer": "",
+              "practice_card": {
+                "practice_kind": "variant",
+                "not_repeat_of": "seg-q1",
+                "goal": "解释约束失效时的处理",
+                "evidence_gap": "故障处理细节待核查",
+                "next_step": "写下可核实的处理步骤",
+                "to_verify": [
+                  "方案可行性"
+                ],
+                "practice_targets": [
+                  0,
+                  1
+                ],
+                "follow_up": "如果唯一约束暂时不可用，如何防止重复提交？",
+                "follow_up_deeper": "如果唯一约束本身失效，先用哪条证据确认重复写入？",
+                "reference_answer": "先明确失效条件，再说明可验证的处理步骤。"
+              }
+            }
+          ],
+          "unassigned_refs": []
+        },
+        "validation": {
+          "usable": false,
+          "reason": "EVIDENCE_NOT_READ",
+          "parse_form": "embedded",
+          "parse_error": null,
+          "reply_bytes": 2440,
+          "model_calls": 2
+        },
+        "registered_tools": [
+          "read_review_transcript"
+        ],
+        "cleanup": {
+          "tree_stop_confirmed": true,
+          "home_removed": true
+        }
+      }
+    },
+    {
+      "name": "terminal-error",
+      "frame": {
+        "task_id": "task",
+        "run_id": "run",
+        "attempt_id": "attempt",
+        "execution_epoch": 1,
+        "provider": "pf-scripted",
+        "model": "pf-scripted",
+        "response_model": "unrecorded",
+        "delivery_usable": false,
+        "delivery_reason": "execution_failed",
+        "finish_reason": "error",
+        "terminal_error_kind": "provider",
+        "execution": {
+          "policy_hash": "hash",
+          "requests_admitted": 2,
+          "requests_denied": 0,
+          "output_bytes": 0,
+          "tool_calls": 1
+        },
+        "draft": {},
+        "validation": {
+          "usable": false,
+          "reason": "invalid_draft_structure",
+          "question_count": 0,
+          "invalid_fields": [],
+          "outline_groups": 3,
+          "evidence_incomplete": false,
+          "parse_form": null,
+          "model_calls": 2,
+          "tool_calls": 1,
+          "parse_error": "empty_reply",
+          "reply_bytes": 0,
+          "missing_top_fields": [
+            "*"
+          ]
+        },
+        "registered_tools": [
+          "read_review_transcript"
+        ],
+        "cleanup": {
+          "tree_stop_confirmed": true,
+          "home_removed": true
+        }
+      }
+    }
+  ]
+}

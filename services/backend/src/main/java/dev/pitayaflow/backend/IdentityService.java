@@ -1,74 +1,164 @@
 package dev.pitayaflow.backend;
 
-// Adapted from LinkVideo f5451c4, server/service/AuthService.java and config/AuthInterceptor.java (MIT, Copyright 2026 Majst).
-// Session token is opaque, stored by digest in Redis; public registration and plaintext migration are removed.
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.util.Base64;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiPredicate;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 final class IdentityService {
+    static final int MAX_FAILURES = 8;
+    static final int MAX_IP_FAILURES = 30;
+    static final long FAILURE_WINDOW_SECONDS = 600;
+    static final int MAX_PASSWORD_CHARS = 128;
+    static final RedisScript<Long> FAILURE_SCRIPT = new DefaultRedisScript<>(
+            "local n = redis.call('INCR', KEYS[1]) "
+                    + "if n == 1 or redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end "
+                    + "return n", Long.class);
+    private static final Duration SESSION_TTL = Duration.ofHours(24);
+    private static final Duration EPOCH_TTL = Duration.ofHours(25);
     private final JdbcTemplate db;
     private final StringRedisTemplate redis;
     private final String bootstrapToken;
+    private final BiPredicate<String, String> passwords;
+    private final String decoyHash;
     private final SecureRandom random = new SecureRandom();
-    IdentityService(JdbcTemplate db, StringRedisTemplate redis, @Value("${pf.bootstrap-token:}") String bootstrapToken) {
-        this.db = db; this.redis = redis; this.bootstrapToken = bootstrapToken;
+    private final String registrationMode;
+    @Nullable private final TransactionTemplate tx;
+
+    @Autowired
+    IdentityService(JdbcTemplate db, StringRedisTemplate redis, @Value("${pf.bootstrap-token:}") String bootstrapToken,
+            @Value("${pf.auth.registration-mode:OPEN}") String registrationMode, @Nullable TransactionTemplate tx) {
+        this(db, redis, bootstrapToken, PasswordCodec::matches, registrationMode, tx);
     }
-    synchronized void bootstrap(String supplied, String username, String password) {
-        if (bootstrapToken.length() < 32 || supplied == null || !MessageDigest.isEqual(
-                supplied.getBytes(StandardCharsets.UTF_8), bootstrapToken.getBytes(StandardCharsets.UTF_8))) throw ApiError.unauthorized();
-        if (db.queryForObject("SELECT COUNT(*) FROM pf_user", Integer.class) != 0) throw ApiError.conflict("already initialized");
-        create(username, password, "ADMIN");
+    IdentityService(JdbcTemplate db, StringRedisTemplate redis, String bootstrapToken, BiPredicate<String, String> passwords) {
+        this(db, redis, bootstrapToken, passwords, "OPEN", null);
     }
-    void create(String username, String password, String role) {
-        if (username == null || !username.matches("[A-Za-z0-9_]{3,32}") || password == null || password.length() < 12 || password.length() > 128)
-            throw ApiError.bad("invalid username or password");
-        try { db.update("INSERT INTO pf_user(username,password_hash,role) VALUES(?,?,?)", username, PasswordCodec.hash(password), role); }
-        catch (DuplicateKeyException e) { throw ApiError.conflict("username exists"); }
+    IdentityService(JdbcTemplate db, StringRedisTemplate redis, String bootstrapToken, BiPredicate<String, String> passwords, String registrationMode) {
+        this(db, redis, bootstrapToken, passwords, registrationMode, null);
     }
-    Map<String,Object> login(String username, String password) {
-        if (username == null || !username.matches("[A-Za-z0-9_]{3,32}") || password == null) throw ApiError.unauthorized();
-        String failKey = "pf:login-fail:" + username;
-        String fail = redis.opsForValue().get(failKey);
-        if (fail != null && Integer.parseInt(fail) >= 8) throw new ApiError(HttpStatus.TOO_MANY_REQUESTS, "too many attempts");
-        var users = db.queryForList("SELECT id,password_hash,role FROM pf_user WHERE username=?", username);
-        if (users.size() != 1 || !PasswordCodec.matches(password, (String) users.getFirst().get("password_hash"))) {
-            Long count = redis.opsForValue().increment(failKey);
-            if (count != null && count == 1) redis.expire(failKey, 10, TimeUnit.MINUTES);
-            throw ApiError.unauthorized();
+    private IdentityService(JdbcTemplate db, StringRedisTemplate redis, String bootstrapToken, BiPredicate<String, String> passwords,
+            String registrationMode, @Nullable TransactionTemplate tx) {
+        this.db=db; this.redis=redis; this.bootstrapToken=bootstrapToken==null?"":bootstrapToken; this.passwords=passwords;
+        this.registrationMode=normalizeMode(registrationMode); this.tx=tx;
+        byte[] decoy=new byte[24]; random.nextBytes(decoy); this.decoyHash=PasswordCodec.hash(Base64.getEncoder().encodeToString(decoy));
+    }
+    static String normalizeMode(String value) {
+        String normalized=value==null?"":value.trim().toUpperCase(Locale.ROOT);
+        return switch(normalized){case "OPEN","INVITE","ADMIN_ONLY"->normalized;default->"ADMIN_ONLY";};
+    }
+    static String failureKey(String username){return "pf:login-fail:"+username.toLowerCase(Locale.ROOT);}
+    static String failureKey(String clientIp,String username){return "pf:login-fail:ip-user:"+hashIp(clientIp)+":"+username.toLowerCase(Locale.ROOT);}
+    static String ipFailureKey(String clientIp){return "pf:login-fail:ip:"+hashIp(clientIp);}
+    private static String hashIp(String clientIp){
+        try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest((clientIp==null?"local":clientIp).getBytes(StandardCharsets.UTF_8)));}
+        catch(Exception error){throw new IllegalStateException(error);}
+    }
+    synchronized void bootstrap(String supplied,String username,String password){
+        if(bootstrapToken.length()<32||supplied==null||!MessageDigest.isEqual(supplied.getBytes(StandardCharsets.UTF_8),bootstrapToken.getBytes(StandardCharsets.UTF_8)))throw ApiError.unauthorized();
+        if(db.queryForObject("SELECT COUNT(*) FROM pf_user",Integer.class)!=0)throw ApiError.conflict("already initialized"); create(username,password,"ADMIN");
+    }
+    void create(String username,String password,String role){create(username,password,role,null);}
+    private void create(String username,String password,String role,@Nullable String displayName){
+        validateCredentials(username,password);
+        try{db.update("INSERT INTO pf_user(username,password_hash,role,display_name) VALUES(?,?,?,?)",username,PasswordCodec.hash(password),role,displayName);}
+        catch(DuplicateKeyException error){throw ApiError.conflict("username exists");}
+    }
+    Map<String,Object> config(){
+        Integer admins=db.queryForObject("SELECT COUNT(*) FROM pf_user WHERE role='ADMIN'",Integer.class);
+        return Map.of("registration_mode",registrationMode,"invite_required","INVITE".equals(registrationMode),"has_admin",admins!=null&&admins>0);
+    }
+    private record RegisteredUser(long id, @Nullable String displayName) {}
+    Map<String,Object> register(String username,String password,@Nullable String displayName,@Nullable String inviteCode){
+        if("ADMIN_ONLY".equals(registrationMode))throw ApiError.forbidden("REGISTRATION_DISABLED"); validateCredentials(username,password);
+        String digest=inviteCode==null?null:sha256(inviteCode);
+        String clean=cleanDisplayName(displayName);
+        // Compute PBKDF2 hash BEFORE taking the invite-code row lock so CPU hashing never serializes concurrent signups.
+        String passwordHash=PasswordCodec.hash(password);
+        RegisteredUser created=inTransaction(()->{
+            if("INVITE".equals(registrationMode)&&(digest==null||db.update("UPDATE pf_invite_code SET used_count=used_count+1 WHERE code_sha256=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>NOW(3)) AND used_count<max_uses",digest)!=1))throw ApiError.forbidden("INVALID_INVITE_CODE");
+            try{db.update("INSERT INTO pf_user(username,password_hash,role,display_name) VALUES(?,?, 'USER', ?)",username,passwordHash,clean);}
+            catch(DuplicateKeyException error){throw ApiError.conflict("username exists");}
+            long id=db.queryForObject("SELECT id FROM pf_user WHERE username=?",Long.class,username);
+            return new RegisteredUser(id,clean);
+        });
+        return issueSession(created.id(),username,created.displayName(),"USER",1L);
+    }
+    Map<String,Object> login(String username,String password){return login(username,password,"local");}
+    Map<String,Object> login(String username,String password,String clientIp){
+        if(username==null||!username.matches("[A-Za-z0-9_]{3,32}")||password==null||password.length()>MAX_PASSWORD_CHARS)throw ApiError.unauthorized();
+        boolean legacy=clientIp==null||"local".equals(clientIp); String userKey=legacy?failureKey(username):failureKey(clientIp,username); String sourceKey=legacy?null:ipFailureKey(clientIp);
+        if(atLimit(userKey,MAX_FAILURES)||(sourceKey!=null&&atLimit(sourceKey,MAX_IP_FAILURES)))throw new ApiError(HttpStatus.TOO_MANY_REQUESTS,"too many attempts");
+        var users=db.queryForList("SELECT id,password_hash,role,display_name,token_epoch,disabled_at FROM pf_user WHERE username=?",username);
+        String stored=users.size()==1?String.valueOf(users.getFirst().get("password_hash")):decoyHash; boolean matched=passwords.test(password,stored);
+        if(users.size()!=1||!matched){redis.execute(FAILURE_SCRIPT,List.of(userKey),Long.toString(FAILURE_WINDOW_SECONDS));if(sourceKey!=null)redis.execute(FAILURE_SCRIPT,List.of(sourceKey),Long.toString(FAILURE_WINDOW_SECONDS));throw ApiError.unauthorized();}
+        if(users.getFirst().get("disabled_at")!=null)throw ApiError.unauthorized(); redis.delete(userKey); long id=((Number)users.getFirst().get("id")).longValue(); long epoch=number(users.getFirst().get("token_epoch"),1L);
+        String display=users.getFirst().get("display_name")==null?null:String.valueOf(users.getFirst().get("display_name")); return issueSession(id,username,display,String.valueOf(users.getFirst().get("role")),epoch);
+    }
+    Map<String,Object> me(long userId){
+        var rows=db.queryForList("SELECT username,display_name,role FROM pf_user WHERE id=? AND disabled_at IS NULL",userId); if(rows.size()!=1)throw ApiError.unauthorized(); var row=rows.getFirst();
+        Integer published=db.queryForObject("SELECT COUNT(*) FROM pf_public_video WHERE owner_id=? AND status='PUBLISHED'",Integer.class,userId);
+        return Map.of("user_id",userId,"username",row.get("username"),"display_name",row.get("display_name")==null?"":row.get("display_name"),"role",row.get("role"),"has_published_videos",published!=null&&published>0);
+    }
+    void logout(String token){if(token!=null&&!token.isBlank())redis.delete(key(token));}
+    void logoutAll(long userId,String token){
+        db.update("UPDATE pf_user SET token_epoch=token_epoch+1 WHERE id=?",userId); long epoch=db.queryForObject("SELECT token_epoch FROM pf_user WHERE id=?",Long.class,userId);
+        redis.opsForValue().set(epochKey(userId),Long.toString(epoch),EPOCH_TTL.toSeconds(),TimeUnit.SECONDS); logout(token);
+    }
+    long resolve(String authorization){
+        if(authorization==null||!authorization.startsWith("Bearer "))throw ApiError.unauthorized(); String token=authorization.substring(7).trim(); if(token.length()<32||token.length()>200)throw ApiError.unauthorized();
+        String value=redis.opsForValue().get(key(token)); if(value==null)throw ApiError.unauthorized(); String[] parts=value.split(":",2); long userId; long tokenEpoch;
+        try{userId=Long.parseLong(parts[0]);tokenEpoch=parts.length==2?Long.parseLong(parts[1]):1L;}catch(NumberFormatException error){throw ApiError.unauthorized();}
+        String cached=redis.opsForValue().get(epochKey(userId));
+        if("DISABLED".equals(cached))throw ApiError.unauthorized();
+        long current;
+        if(cached!=null){
+            try{current=Long.parseLong(cached);}catch(NumberFormatException bad){throw ApiError.unauthorized();}
+        } else {
+            var rows=db.queryForList("SELECT token_epoch,disabled_at FROM pf_user WHERE id=?",userId);
+            if(rows.size()!=1||rows.getFirst().get("disabled_at")!=null){
+                redis.opsForValue().set(epochKey(userId),"DISABLED",EPOCH_TTL.toSeconds(),TimeUnit.SECONDS);
+                throw ApiError.unauthorized();
+            }
+            current=number(rows.getFirst().get("token_epoch"),1L);
+            redis.opsForValue().set(epochKey(userId),Long.toString(current),EPOCH_TTL.toSeconds(),TimeUnit.SECONDS);
         }
-        redis.delete(failKey);
-        byte[] bytes = new byte[32]; random.nextBytes(bytes);
-        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        long id = ((Number) users.getFirst().get("id")).longValue();
-        redis.opsForValue().set(key(token), Long.toString(id), 24, TimeUnit.HOURS);
-        return Map.of("token", token, "user_id", id, "role", users.getFirst().get("role"));
+        if(tokenEpoch<current)throw ApiError.unauthorized(); return userId;
     }
-    long resolve(String authorization) {
-        if (authorization == null || !authorization.startsWith("Bearer ")) throw ApiError.unauthorized();
-        String token = authorization.substring(7).trim();
-        if (token.length() < 32 || token.length() > 200) throw ApiError.unauthorized();
-        String value = redis.opsForValue().get(key(token));
-        if (value == null) throw ApiError.unauthorized();
-        return Long.parseLong(value);
+    void requireAdmin(long userId){var roles=db.queryForList("SELECT role FROM pf_user WHERE id=?",String.class,userId);if(roles.size()!=1||!roles.getFirst().equals("ADMIN"))throw ApiError.missing();}
+    Map<String,Object> createInvite(long adminId,int maxUses,@Nullable java.time.Instant expiresAt){
+        requireAdmin(adminId);if(maxUses<1||maxUses>10000)throw ApiError.bad("USER_INPUT_INVALID");byte[] bytes=new byte[24];random.nextBytes(bytes);String code=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        db.update("INSERT INTO pf_invite_code(code_sha256,created_by,max_uses,expires_at) VALUES(?,?,?,?)",sha256(code),adminId,maxUses,expiresAt==null?null:java.sql.Timestamp.from(expiresAt));
+        return Map.of("invite_code",code,"max_uses",maxUses,"expires_at",expiresAt==null?"":expiresAt.toString());
     }
-    void requireAdmin(long userId) {
-        var roles = db.queryForList("SELECT role FROM pf_user WHERE id=?", String.class, userId);
-        if (roles.size() != 1 || !roles.getFirst().equals("ADMIN")) throw ApiError.missing();
+    private Map<String,Object> issueSession(long id,String username,@Nullable String displayName,String role,long epoch){
+        byte[] bytes=new byte[32];random.nextBytes(bytes);String token=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);redis.opsForValue().set(key(token),id+":"+epoch,SESSION_TTL.toSeconds(),TimeUnit.SECONDS);redis.opsForValue().set(epochKey(id),Long.toString(epoch),EPOCH_TTL.toSeconds(),TimeUnit.SECONDS);
+        return Map.of("token",token,"user_id",id,"username",username,"display_name",displayName==null?"":displayName,"role",role);
     }
-    private String key(String token) {
-        try { return "pf:session:" + Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256")
-                .digest(token.getBytes(StandardCharsets.UTF_8))); }
-        catch (Exception e) { throw new IllegalStateException(e); }
-    }
+    private boolean atLimit(String key,int limit){String value=redis.opsForValue().get(key);return value!=null&&Integer.parseInt(value)>=limit;}
+    private <T>T inTransaction(java.util.function.Supplier<T> action){return tx==null?action.get():tx.execute(status->action.get());}
+    private static void validateCredentials(String username,String password){if(username==null||!username.matches("[A-Za-z0-9_]{3,32}")||password==null||password.length()<12||password.length()>MAX_PASSWORD_CHARS)throw ApiError.bad("invalid username or password");}
+    private static String cleanDisplayName(String value){if(value==null||value.isBlank())return null;String clean=value.trim();if(clean.length()>64||clean.codePoints().anyMatch(Character::isISOControl))throw ApiError.bad("USER_INPUT_INVALID");return clean;}
+    private static long number(Object value,long fallback){return value instanceof Number n?n.longValue():fallback;}
+    private static String sha256(String value){try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));}catch(Exception error){throw new IllegalStateException(error);}}
+    private static String epochKey(long userId){return "pf:user-epoch:"+userId;}
+    private String key(String token){return "pf:session:"+sha256(token);}
 }

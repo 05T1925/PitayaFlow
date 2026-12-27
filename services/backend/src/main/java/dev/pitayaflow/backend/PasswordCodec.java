@@ -1,6 +1,6 @@
 package dev.pitayaflow.backend;
 
-// Adapted from LinkVideo f5451c4, server/service/AuthService.java (MIT, Copyright 2026 Majst): PBKDF2 only; legacy plain-text fallback removed.
+// PBKDF2-HMAC-SHA256 password hashing only; no legacy plain-text fallback.
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 import java.security.MessageDigest;
