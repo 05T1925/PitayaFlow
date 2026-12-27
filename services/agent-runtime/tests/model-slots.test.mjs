@@ -44,6 +44,8 @@ test('model-slots contract declares all 6 business slots with primary/auxiliary 
     ['timeline-report', 'auxiliary', 'low'],
     ['session-title', 'auxiliary', 'off'],
     ['compaction', 'auxiliary', 'off'],
+    ['course-notes', 'auxiliary', 'off'],
+    ['review-follow-up', 'auxiliary', 'off'],
   ]
 
   for (const [slotId, tier, effort] of expected) {

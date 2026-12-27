@@ -1,24 +1,35 @@
 package dev.pitayaflow.backend.interview;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.pitayaflow.backend.memory.PersonalMemoryService;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.lang.Nullable;
+import org.springframework.stereotype.Service;
 
-/** Deterministic Track B coach fallback. Model adapters can replace the text later. */
+/** Track B follow-up coach with guarded personal-memory background and deterministic fallback. */
 @Service
 public final class ReviewFollowUpCoachService {
     public static final String AI_LABEL = "AI_SUGGESTION";
     public static final String DISCLAIMER = "AI 诊断建议仅供参考，不代表客观事实或录音评分";
+    private static final int MAX_MEMORY_BYTES = 1024;
     @Nullable private final ReviewFollowUpModelGateway model;
+    @Nullable private final PersonalMemoryService personalMemory;
 
-    public ReviewFollowUpCoachService() { this(null); }
+    public ReviewFollowUpCoachService() { this(null, null); }
 
-    @org.springframework.beans.factory.annotation.Autowired
-    public ReviewFollowUpCoachService(@Nullable ReviewFollowUpModelGateway model) { this.model = model; }
+    public ReviewFollowUpCoachService(@Nullable ReviewFollowUpModelGateway model) { this(model, null); }
+
+    @Autowired
+    public ReviewFollowUpCoachService(
+            @Nullable ReviewFollowUpModelGateway model,
+            @Nullable PersonalMemoryService personalMemory) {
+        this.model = model;
+        this.personalMemory = personalMemory;
+    }
 
     public Map<String, Object> coach(JsonNode question, String answer, List<Map<String, Object>> history) {
         return coach(0L, question, answer, history);
@@ -26,19 +37,26 @@ public final class ReviewFollowUpCoachService {
 
     public Map<String, Object> coach(long ownerId, JsonNode question, String answer, List<Map<String, Object>> history) {
         int turn = Math.min(4, history == null ? 0 : history.size()) + 1;
+        List<PersonalMemoryService.RecalledMemory> memories = List.of();
+        if (personalMemory != null && ownerId > 0) {
+            String queryText = (question == null ? "" : question.path("id").asText("")) + " "
+                    + (answer == null ? "" : answer);
+            memories = personalMemory.recallActiveByQuery(ownerId, queryText, MAX_MEMORY_BYTES);
+        }
         if (model != null) {
-            Map<String, Object> generated = model.generate(ownerId, question, answer, history);
+            Map<String, Object> generated = model.generate(ownerId, question, answer, history, memories);
             if (!generated.isEmpty()) {
                 generated = new LinkedHashMap<>(generated);
                 generated.put("ai_label", AI_LABEL);
                 generated.put("disclaimer", DISCLAIMER);
                 generated.put("turn_index", turn);
                 generated.put("answer_length", answer == null ? 0 : answer.length());
+                generated.put("personal_memory_count", memories.size());
                 return generated;
             }
         }
         List<String> gaps = new ArrayList<>();
-        question.path("gaps").forEach(item -> gaps.add(item.asText()));
+        if (question != null) question.path("gaps").forEach(item -> gaps.add(item.asText()));
         String firstGap = gaps.isEmpty() ? "补充一条可核查的结果或取舍依据" : gaps.getFirst();
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("generation_mode", "DETERMINISTIC_COACH");
@@ -49,6 +67,7 @@ public final class ReviewFollowUpCoachService {
         result.put("evidence_warnings", gaps.isEmpty() ? List.of("本轮没有新的录音证据，回答仍需回听核对") : gaps);
         result.put("turn_index", turn);
         result.put("answer_length", answer == null ? 0 : answer.length());
+        result.put("personal_memory_count", memories.size());
         return result;
     }
 }

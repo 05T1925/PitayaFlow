@@ -119,6 +119,30 @@
       "declared_only_fields": ["reasoning_effort", "configured_max_output_tokens", "context_window"],
       "configured_max_output_tokens": 1024,
       "context_window": 32768
+    },
+    "course-notes": {
+      "id": "course-notes",
+      "tier": "auxiliary",
+      "purpose": "课程笔记归纳：按章节生成带时间轴引用的结构化课程笔记",
+      "reasoning_effort": "off",
+      "effective_reasoning_effort": null,
+      "delivery_enforced": true,
+      "enforced_request_fields": ["max_tokens"],
+      "declared_only_fields": ["reasoning_effort", "context_window"],
+      "configured_max_output_tokens": 4096,
+      "context_window": 32768
+    },
+    "review-follow-up": {
+      "id": "review-follow-up",
+      "tier": "auxiliary",
+      "purpose": "面试多轮追问教练：基于轨 B 缺口给出下一轮追问与证据提醒",
+      "reasoning_effort": "off",
+      "effective_reasoning_effort": null,
+      "delivery_enforced": true,
+      "enforced_request_fields": ["max_tokens"],
+      "declared_only_fields": ["reasoning_effort", "context_window"],
+      "configured_max_output_tokens": 700,
+      "context_window": 32768
     }
   }
 }

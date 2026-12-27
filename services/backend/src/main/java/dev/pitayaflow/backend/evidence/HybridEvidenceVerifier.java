@@ -163,17 +163,18 @@ public final class HybridEvidenceVerifier {
         String normalizedMode = mode == null ? "" : mode.trim().toUpperCase(Locale.ROOT);
         if (!"HYBRID".equals(normalizedMode)) return new Result(baseline, "DETERMINISTIC_ONLY", null, 0, 0, Map.of());
         if (!enabled) return fallback(baseline, "HYBRID_DISABLED");
-        if (baseline.supportedCount() == 0) return fallback(baseline, "NO_ELIGIBLE_CLAIMS");
-        if (baseline.supportedCount() > 60) return fallback(baseline, "CLAIM_BATCH_TOO_LARGE");
-
         Map<String, Candidate> candidates = new LinkedHashMap<>();
         for (int i = 0; i < baseline.verdicts().size(); i++) {
             ClaimVerdict verdict = baseline.verdicts().get(i);
-            if (!STATUS_SUPPORTED.equals(verdict.status()) || !BOUNDARY_COMPLETE.equals(verdict.boundary())) continue;
+            boolean eligible = BOUNDARY_COMPLETE.equals(verdict.boundary())
+                    && (STATUS_SUPPORTED.equals(verdict.status()) || "UNGROUNDED_NUMERIC".equals(verdict.reasonCode()));
+            if (!eligible) continue;
             ClaimAssertion claim = claims.get(i);
             Candidate next = new Candidate(i, verdict.claimId(), claim.segmentId().trim(), claim.assertion(), claim.quote());
             if (candidates.put(verdict.claimId(), next) != null) return fallback(baseline, "DUPLICATE_CLAIM_ID");
         }
+        if (candidates.isEmpty()) return fallback(baseline, "NO_ELIGIBLE_CLAIMS");
+        if (candidates.size() > 60) return fallback(baseline, "CLAIM_BATCH_TOO_LARGE");
         Map<String, String> sources = new LinkedHashMap<>();
         var requiredIds = candidates.values().stream().map(Candidate::segmentId).distinct().toList();
         for (SourceSegment segment : segments) {
@@ -249,8 +250,12 @@ public final class HybridEvidenceVerifier {
                     }
                     Decision decision = validate(entry, status, candidate.segmentId(), sources.get(candidate.segmentId()));
                     ClaimVerdict original = verdicts.get(candidate.index());
+                    // L2 may never upgrade an L1 UNGROUNDED_NUMERIC claim to SUPPORTED; it may only keep INSUFFICIENT or downgrade to CONTRADICTED.
+                    if ("UNGROUNDED_NUMERIC".equals(original.reasonCode()) && STATUS_SUPPORTED.equals(decision.status())) {
+                        decision = new Decision(STATUS_INSUFFICIENT, "UNGROUNDED_NUMERIC", decision.rationale());
+                    }
                     rationales.put(candidate.index(), decision.rationale());
-                    if (!STATUS_SUPPORTED.equals(decision.status())) overriddenIndices.add(candidate.index());
+                    if (!original.status().equals(decision.status())) overriddenIndices.add(candidate.index());
                     verdicts.set(candidate.index(), new ClaimVerdict(original.claimId(), decision.status(), decision.reason(),
                             original.boundary(), original.timestampMs(), original.sourceType()));
                     evaluated++;
@@ -426,12 +431,18 @@ public final class HybridEvidenceVerifier {
         return new Decision(status, "MODEL_" + status, rationale);
     }
 
-    private static boolean containsNormalizedQuote(String text, String quote) {
+    static boolean containsNormalizedQuote(String text, String quote) {
         if (text == null || quote == null || quote.isBlank()) return false;
-        if (text.contains(quote)) return true;
-        String normalizedText = text.replaceAll("[\\s\\p{P}\\p{Z}]+", "");
-        String normalizedQuote = quote.replaceAll("[\\s\\p{P}\\p{Z}]+", "");
-        return !normalizedQuote.isEmpty() && normalizedText.contains(normalizedQuote);
+        String normalizedText = text.replaceAll("[\\s\\p{P}\\p{Z}]+", "").toLowerCase(Locale.ROOT);
+        String normalizedQuote = quote.replaceAll("[\\s\\p{P}\\p{Z}]+", "").toLowerCase(Locale.ROOT);
+        if (!meetsMinQuoteLength(normalizedQuote)) return false;
+        return normalizedText.contains(normalizedQuote);
+    }
+
+    private static boolean meetsMinQuoteLength(String normalizedQuote) {
+        int cpCount = normalizedQuote.codePointCount(0, normalizedQuote.length());
+        boolean hasNonAscii = normalizedQuote.chars().anyMatch(ch -> ch > 127);
+        return hasNonAscii ? cpCount >= 2 : cpCount >= 4;
     }
 
     private static Result fallback(VerificationReport baseline, String reason) {

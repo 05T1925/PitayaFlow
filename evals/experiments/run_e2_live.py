@@ -222,7 +222,7 @@ def _bridge_payload(case: dict, mode: str, dsh_source: str, home_path: str) -> d
         "source_revision": int(case.get("source_revision", 1)),
         "source_sha256": "0" * 64,
         "speaker_revision": 1,
-        "rule_version": "question-review-17" if review else "video-qa-1",
+        "rule_version": "question-review-18" if review else "video-qa-1",
         "tool_version": "read-review-transcript-3" if review else "read-video-units-1",
         "deadline_ms": 120000,
         "dsh_source": dsh_source,

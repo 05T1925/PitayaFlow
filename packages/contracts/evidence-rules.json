@@ -99,6 +99,11 @@
       "name": "optimistic_pessimistic",
       "left": ["乐观锁", "optimistic lock"],
       "right": ["悲观锁", "pessimistic lock"]
+    },
+    {
+      "name": "fault_tolerance",
+      "left": ["熔断", "降级", "circuit breaker", "fallback", "degrade"],
+      "right": ["无限重试", "无限同步重试", "unbounded retry", "infinite retry"]
     }
   ]
 }

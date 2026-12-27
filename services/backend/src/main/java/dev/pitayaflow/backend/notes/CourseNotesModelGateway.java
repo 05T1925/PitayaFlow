@@ -9,6 +9,7 @@ import dev.pitayaflow.backend.LogRedactor;
 import dev.pitayaflow.backend.credentials.OutboundUrlGuard;
 import dev.pitayaflow.backend.credentials.OutboundHttpGateway;
 import dev.pitayaflow.backend.credentials.UserCredentialService;
+import dev.pitayaflow.backend.evidence.EvidenceVerificationService;
 import dev.pitayaflow.backend.resilience.DurableCallLedgerService;
 import jakarta.annotation.PreDestroy;
 import java.net.URI;
@@ -21,9 +22,11 @@ import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -45,9 +48,11 @@ public final class CourseNotesModelGateway {
     public static final String REASON_ENDPOINT_BLOCKED = "MODEL_ENDPOINT_BLOCKED";
     public static final String REASON_CROSS_CHAPTER = "MODEL_CROSS_CHAPTER_CITATION";
     public static final String REASON_EMPTY_POINTS = "MODEL_EMPTY_GROUNDED_POINTS";
+    public static final String REASON_EVIDENCE_CONTRADICTED = "MODEL_EVIDENCE_CONTRADICTED";
     private static final String SCOPE = "COURSE_NOTES";
     private static final long BUDGET_UNITS = 1_000_000L;
     private static final long RESERVE_UNITS = 1L;
+    private static final int MAX_CHAPTER_PROMPT_CHARS = 32_000;
     private static final Pattern CONTROL = Pattern.compile("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]");
     private static final Logger log = LoggerFactory.getLogger(CourseNotesModelGateway.class);
     private static final String SYSTEM_PROMPT = "仅根据本章讲解单元归纳课程笔记。\n"
@@ -75,6 +80,8 @@ public final class CourseNotesModelGateway {
     private final long timeoutMs;
     private final HttpClient client;
     private final OutboundHttpGateway outbound;
+    @Nullable
+    private final EvidenceVerificationService evidenceVerifier;
 
     @Autowired
     CourseNotesModelGateway(ObjectMapper mapper, UserCredentialService credentials, OutboundUrlGuard urlGuard,
@@ -84,26 +91,34 @@ public final class CourseNotesModelGateway {
             @Value("$" + "{pf.notes.model.api-key:" + "$" + "{pf.watch.model.api-key:" + "$" + "{pf.agent.model.api-key:}}}") String apiKey,
             @Value("$" + "{pf.notes.model.name:" + "$" + "{pf.watch.model.name:" + "$" + "{pf.agent.model.name:deepseek-flash}}}") String model,
             @Value("$" + "{pf.notes.model.timeout-ms:12000}") long timeoutMs,
-            OutboundHttpGateway outboundGateway) {
-        this(mapper, credentials, urlGuard, ledger, modelModeEnabled, baseUrl, apiKey, model, timeoutMs, null, outboundGateway);
+            OutboundHttpGateway outboundGateway,
+            @Nullable EvidenceVerificationService evidenceVerifier) {
+        this(mapper, credentials, urlGuard, ledger, modelModeEnabled, baseUrl, apiKey, model, timeoutMs, null, outboundGateway, evidenceVerifier);
     }
 
     public CourseNotesModelGateway(ObjectMapper mapper, @Nullable UserCredentialService credentials,
             OutboundUrlGuard urlGuard, boolean modelModeEnabled, String baseUrl, String apiKey,
             String model, long timeoutMs) {
-        this(mapper, credentials, urlGuard, null, modelModeEnabled, baseUrl, apiKey, model, timeoutMs, null, null);
+        this(mapper, credentials, urlGuard, null, modelModeEnabled, baseUrl, apiKey, model, timeoutMs, null, null, null);
     }
 
     public CourseNotesModelGateway(ObjectMapper mapper, @Nullable UserCredentialService credentials,
             OutboundUrlGuard urlGuard, @Nullable DurableCallLedgerService ledger, boolean modelModeEnabled,
             String baseUrl, String apiKey, String model, long timeoutMs, @Nullable HttpClient httpClient) {
-        this(mapper, credentials, urlGuard, ledger, modelModeEnabled, baseUrl, apiKey, model, timeoutMs, httpClient, null);
+        this(mapper, credentials, urlGuard, ledger, modelModeEnabled, baseUrl, apiKey, model, timeoutMs, httpClient, null, null);
+    }
+
+    public CourseNotesModelGateway(ObjectMapper mapper, @Nullable UserCredentialService credentials,
+            OutboundUrlGuard urlGuard, @Nullable DurableCallLedgerService ledger, boolean modelModeEnabled,
+            String baseUrl, String apiKey, String model, long timeoutMs, @Nullable HttpClient httpClient,
+            @Nullable EvidenceVerificationService evidenceVerifier) {
+        this(mapper, credentials, urlGuard, ledger, modelModeEnabled, baseUrl, apiKey, model, timeoutMs, httpClient, null, evidenceVerifier);
     }
 
     private CourseNotesModelGateway(ObjectMapper mapper, @Nullable UserCredentialService credentials,
             OutboundUrlGuard urlGuard, @Nullable DurableCallLedgerService ledger, boolean modelModeEnabled,
             String baseUrl, String apiKey, String model, long timeoutMs, @Nullable HttpClient httpClient,
-            @Nullable OutboundHttpGateway outboundGateway) {
+            @Nullable OutboundHttpGateway outboundGateway, @Nullable EvidenceVerificationService evidenceVerifier) {
         this.mapper = mapper == null ? new ObjectMapper() : mapper;
         this.reader = this.mapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
                 DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
@@ -116,6 +131,7 @@ public final class CourseNotesModelGateway {
         this.client = httpClient != null ? httpClient
                 : outboundGateway == null ? OutboundHttpGateway.newClient(Duration.ofMillis(Math.min(4_000L, this.timeoutMs))) : null;
         this.outbound = outboundGateway != null ? outboundGateway : new OutboundHttpGateway(this.urlGuard, this.client);
+        this.evidenceVerifier = evidenceVerifier;
     }
 
     @PreDestroy
@@ -195,10 +211,13 @@ public final class CourseNotesModelGateway {
         Map<String, ChapterPlanner.NarrationUnit> allowed = new LinkedHashMap<>();
         for (var unit : chapter.units()) allowed.put("u" + unit.segmentId(), unit);
         try {
+            boolean hadParsedKeyPoints = draft.path("key_points").size() > 0;
             List<Map<String, Object>> keyPoints = parseKeyPoints(draft.path("key_points"), allowed);
             List<Map<String, Object>> selfTest = parseSelfTest(draft.path("self_test"), allowed);
             List<Map<String, Object>> mistakes = parseMistakes(draft.path("mistakes"), allowed);
-            if (keyPoints.isEmpty()) return failed(REASON_EMPTY_POINTS);
+            if (keyPoints.isEmpty()) {
+                return failed(hadParsedKeyPoints && evidenceVerifier != null ? REASON_EVIDENCE_CONTRADICTED : REASON_EMPTY_POINTS);
+            }
             Map<String, Object> payload = new LinkedHashMap<>(); payload.put("key_points", keyPoints); payload.put("self_test", selfTest); payload.put("mistakes", mistakes);
             String title = clip(draft.path("title").asText(""), 64); if (title.isBlank()) title = "第 " + chapter.chapterNo() + " 章";
             return new ChapterResult(true, title, payload, null);
@@ -209,7 +228,13 @@ public final class CourseNotesModelGateway {
 
     private List<Map<String, Object>> parseKeyPoints(JsonNode items, Map<String, ChapterPlanner.NarrationUnit> allowed) {
         if (items.size() > 6) throw new InvalidStructure(); List<Map<String, Object>> out = new ArrayList<>();
-        for (JsonNode item : items) { List<ChapterPlanner.NarrationUnit> units = references(item, allowed); if (units.isEmpty()) continue; String text = clip(item.path("text").asText(""), 220); if (text.isBlank()) continue; Map<String, Object> value = new LinkedHashMap<>(); value.put("text", text); value.put("citations", citations(units)); out.add(value); }
+        for (JsonNode item : items) {
+            List<ChapterPlanner.NarrationUnit> units = references(item, allowed);
+            if (units.isEmpty()) continue;
+            String text = clip(item.path("text").asText(""), 220);
+            if (text.isBlank() || contradictsCitedUnit(text, units)) continue;
+            Map<String, Object> value = new LinkedHashMap<>(); value.put("text", text); value.put("citations", citations(units)); out.add(value);
+        }
         return out;
     }
     private List<Map<String, Object>> parseSelfTest(JsonNode items, Map<String, ChapterPlanner.NarrationUnit> allowed) {
@@ -222,9 +247,26 @@ public final class CourseNotesModelGateway {
         for (JsonNode item : items) { List<ChapterPlanner.NarrationUnit> units = references(item, allowed); if (units.isEmpty()) continue; String text = clip(item.path("text").asText(""), 200); if (text.isBlank()) continue; Map<String, Object> value = new LinkedHashMap<>(); value.put("text", text); value.put("citations", citations(units)); out.add(value); }
         return out;
     }
+    private boolean contradictsCitedUnit(String bulletText, List<ChapterPlanner.NarrationUnit> units) {
+        if (evidenceVerifier == null || units.size() != 1) return false;
+        ChapterPlanner.NarrationUnit unit = units.getFirst();
+        String sourceText = unit.text() == null ? "" : unit.text().strip();
+        if (sourceText.isEmpty()) return false;
+        var seg = new EvidenceVerificationService.SourceSegment("u" + unit.segmentId(), "ASR", sourceText, unit.startMs(), unit.endMs());
+        var claim = new EvidenceVerificationService.ClaimAssertion("kp-check", seg.segmentId(), sourceText, bulletText, null);
+        var report = evidenceVerifier.verifyClaims(List.of(seg), List.of(claim));
+        return report.contradictedCount() > 0;
+    }
     private List<ChapterPlanner.NarrationUnit> references(JsonNode item, Map<String, ChapterPlanner.NarrationUnit> allowed) {
-        JsonNode ids = item.path("unit_ids"); if (!ids.isArray()) throw new CitationViolation(); List<ChapterPlanner.NarrationUnit> out = new ArrayList<>();
-        for (JsonNode id : ids) { String value = id.isTextual() ? id.textValue() : ""; ChapterPlanner.NarrationUnit unit = allowed.get(value); if (unit == null) throw new CitationViolation(); out.add(unit); }
+        JsonNode ids = item.path("unit_ids"); if (!ids.isArray()) throw new CitationViolation();
+        List<ChapterPlanner.NarrationUnit> out = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (JsonNode id : ids) {
+            String value = id.isTextual() ? id.textValue() : "";
+            ChapterPlanner.NarrationUnit unit = allowed.get(value);
+            if (unit == null) throw new CitationViolation();
+            if (seen.add(value)) out.add(unit);
+        }
         return out;
     }
     private static List<Map<String, Object>> citations(List<ChapterPlanner.NarrationUnit> units) { return units.stream().map(CourseNotesModelGateway::citation).toList(); }
@@ -244,11 +286,17 @@ public final class CourseNotesModelGateway {
         if (!base.endsWith("/chat/completions")) base += base.endsWith("/v1") ? "/chat/completions" : "/v1/chat/completions";
         return urlGuard.validate(URI.create(base));
     }
-    private String buildPrompt(String videoTitle, ChapterPlanner.PlannedChapter chapter, @Nullable String instruction) throws JsonProcessingException {
+    String buildPrompt(String videoTitle, ChapterPlanner.PlannedChapter chapter, @Nullable String instruction) throws JsonProcessingException {
         StringBuilder out = new StringBuilder();
         out.append("<video_title>").append(escape(videoTitle == null ? "" : clip(videoTitle, 120))).append("</video_title>\n");
         out.append("<chapter_no>").append(chapter.chapterNo()).append("</chapter_no>\n<chapter_units>\n");
-        for (var unit : chapter.units()) out.append(mapper.writeValueAsString(Map.of("unit_id", "u" + unit.segmentId(), "text", unit.text()))).append("\n");
+        int usedChars = 0;
+        for (var unit : chapter.units()) {
+            String line = escape(mapper.writeValueAsString(Map.of("unit_id", "u" + unit.segmentId(), "text", unit.text())));
+            if (usedChars > 0 && usedChars + line.length() > MAX_CHAPTER_PROMPT_CHARS) break;
+            out.append(line).append('\n');
+            usedChars += line.length() + 1;
+        }
         return out.append("</chapter_units>\n<learner_instruction>").append(escape(instruction == null ? "" : instruction.strip())).append("</learner_instruction>").toString();
     }
 

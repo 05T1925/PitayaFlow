@@ -35,19 +35,7 @@ def strip_json_fence(content: str) -> str:
 
 
 def normalized_contains(text: str, quote: str) -> bool:
-    if not text or not quote or not quote.strip():
-        return False
-    if quote in text:
-        return True
-
-    def normalize(value: str) -> str:
-        return "".join(
-            ch for ch in value
-            if not (ch.isspace() or unicodedata.category(ch).startswith("P") or unicodedata.category(ch).startswith("Z"))
-        )
-
-    needle = normalize(quote)
-    return bool(needle) and needle in normalize(text)
+    return evaluate_claims.normalized_contains_quote(text, quote)
 
 
 def eligible_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -57,7 +45,9 @@ def eligible_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
             source_type=row["source_type"], segment_text=row["segment_text"],
             start_ms=int(row["start_ms"]), quote=row["quote"], assertion=row["assertion"],
         )
-        if baseline.status == evaluate_claims.STATUS_SUPPORTED and baseline.boundary == evaluate_claims.BOUNDARY_COMPLETE:
+        if baseline.boundary == evaluate_claims.BOUNDARY_COMPLETE and (
+            baseline.status == evaluate_claims.STATUS_SUPPORTED or baseline.reason_code == "UNGROUNDED_NUMERIC"
+        ):
             result.append(row)
     return result
 
@@ -115,16 +105,30 @@ def call_batch(base_url: str, api_key: str, model: str, batch: list[dict[str, st
     batch_tokens = usage.get("total_tokens")
     by_id = {row["sample_id"]: row for row in batch}
     result: dict[str, dict] = {}
+    duplicated_ids: set[str] = set()
     valid_items: list[tuple[str, dict[str, str], dict]] = []
     for item in payload.get("verdicts", []):
         if not isinstance(item, dict):
             continue
         claim_id = item.get("claim_id")
-        if not isinstance(claim_id, str) or claim_id not in by_id or claim_id in result:
+        if not isinstance(claim_id, str) or claim_id not in by_id:
+            continue
+        if claim_id in result:
+            duplicated_ids.add(claim_id)
             continue
         valid_items.append((claim_id, by_id[claim_id], item))
         result[claim_id] = {}
     for index, (claim_id, row, item) in enumerate(valid_items):
+        if claim_id in duplicated_ids:
+            result[claim_id] = {
+                "verdict": evaluate_claims.STATUS_INSUFFICIENT,
+                "supporting_segment_id": row["sample_id"],
+                "minimal_quote": "",
+                "rationale": "模型重复输出同一 claim_id，按保守策略降级",
+                "latency_ms": per_item_latency,
+                "total_tokens": _allocate_int(batch_tokens, len(valid_items), index),
+            }
+            continue
         quote = item.get("minimal_quote", "")
         verdict = str(item.get("verdict", "")).strip().upper()
         if verdict == evaluate_claims.STATUS_SUPPORTED and not normalized_contains(row["segment_text"], quote):
