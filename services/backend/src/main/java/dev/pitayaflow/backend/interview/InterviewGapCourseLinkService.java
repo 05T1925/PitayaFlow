@@ -61,6 +61,26 @@ public final class InterviewGapCourseLinkService {
         return out;
     }
 
+    /** S14: Read-only gap-to-course matcher reusable by study-plan analytics and companion assistant tools. */
+    public Map<String, Object> findByQuery(@Nullable String rawQuery, int maxResults) {
+        if (db == null || rawQuery == null || rawQuery.isBlank()) {
+            return Map.of("query", rawQuery == null ? "" : rawQuery, "items", List.of());
+        }
+        String bounded = rawQuery.strip();
+        if (bounded.length() > MAX_QUERY_CHARS) {
+            bounded = bounded.substring(0, MAX_QUERY_CHARS);
+        }
+        int limit = Math.clamp(maxResults <= 0 ? DEFAULT_MAX_RESULTS : maxResults, 1, 10);
+        List<String> terms = extractTerms(bounded);
+        List<Map<String, Object>> items = terms.isEmpty() ? List.of() : rankCandidates(terms, limit);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("query", bounded);
+        out.put("query_terms_count", terms.size());
+        out.put("retrieval_mode", "LEXICAL_DETERMINISTIC");
+        out.put("items", items);
+        return out;
+    }
+
     private String queryText(String questionText, List<String> gaps) {
         StringBuilder all = new StringBuilder();
         appendBounded(all, questionText);
@@ -114,6 +134,7 @@ public final class InterviewGapCourseLinkService {
                             + "FROM pf_public_video v JOIN pf_video_segment s ON s.video_id=v.id "
                             + "AND s.source_version=v.source_version "
                             + "WHERE v.status='PUBLISHED' AND s.source_type IN ('NARRATION','VISUAL','OCR','ASR') "
+                            + "AND COALESCE(s.origin, '') <> 'KEYFRAME' "
                             + "ORDER BY v.id,s.start_ms,s.id LIMIT " + MAX_CANDIDATE_SCAN);
         }
         if (rows.isEmpty()) {

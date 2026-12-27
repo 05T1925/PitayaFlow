@@ -144,7 +144,7 @@ final class JobService {
         try {
             long started=System.nanoTime();
             temp=tempFiles.create();
-            objects.copyTo(claim.objectKey(), temp, MediaService.MAX_UPLOAD_BYTES);
+            objects.copyTo(claim.objectKey(), temp, MediaService.MAX_CHUNKED_UPLOAD_BYTES);
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             try (InputStream in = Files.newInputStream(temp)) {
                 byte[] buf = new byte[8192];

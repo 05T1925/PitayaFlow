@@ -23,6 +23,7 @@ final class PublicVideoController {
     record SegmentInput(long sourceVersion,long startMs,long endMs,String sourceType,String text,boolean synthetic) {}
     /** PF-S3-03: clientEventId is required (a UUID chosen by the client per send; a resend repeats it). */
     record DanmuInput(long sourceVersion,long playbackMs,String text,String clientEventId,@Nullable String color,@Nullable String mode) {}
+    record DanmuReportInput(String reason) {}
     record Question(long sourceVersion,String question) {}
     private final PublicVideoService videos;
     private final VideoLearningService learning;
@@ -118,6 +119,19 @@ final class PublicVideoController {
             @RequestParam(defaultValue="0") long afterMs,@RequestParam(defaultValue="0") long afterId,
             @RequestParam(defaultValue=""+VideoLearningService.WINDOW_DEFAULT) int limit){
         return learning.window(id,sourceVersion,afterMs,afterId,limit);
+    }
+    @GetMapping("/{id}/danmu/search") Map<String,Object> danmuSearch(@PathVariable String id,@RequestParam long sourceVersion,
+            @RequestParam String q,@RequestParam(defaultValue="50") int limit){
+        return learning.searchDanmu(id,sourceVersion,q,limit);
+    }
+    @DeleteMapping("/{id}/danmu/{danmuId}") Map<String,Object> deleteDanmu(@PathVariable String id,@PathVariable long danmuId,
+            HttpServletRequest request){
+        return learning.deleteDanmu(id,user(request),danmuId);
+    }
+    @PostMapping("/{id}/danmu/{danmuId}/report") @ResponseStatus(HttpStatus.CREATED)
+    Map<String,Object> reportDanmu(@PathVariable String id,@PathVariable long danmuId,
+            @RequestBody DanmuReportInput input,HttpServletRequest request){
+        return learning.reportDanmu(id,user(request),danmuId,input==null?"":input.reason());
     }
     @PostMapping("/{id}/ask") Map<String,Object> ask(@PathVariable String id,@RequestBody Question input){
         return learning.ask(id,input.sourceVersion(),input.question());

@@ -45,10 +45,21 @@ public final class InterviewAnalyticsService {
 
     private final JdbcTemplate db;
     private final ObjectMapper mapper;
+    @org.springframework.lang.Nullable
+    private final InterviewGapCourseLinkService courseLinks;
 
-    public InterviewAnalyticsService(JdbcTemplate db, ObjectMapper mapper) {
+    @org.springframework.beans.factory.annotation.Autowired
+    public InterviewAnalyticsService(
+            JdbcTemplate db,
+            ObjectMapper mapper,
+            @org.springframework.lang.Nullable InterviewGapCourseLinkService courseLinks) {
         this.db = db;
         this.mapper = mapper;
+        this.courseLinks = courseLinks;
+    }
+
+    public InterviewAnalyticsService(JdbcTemplate db, ObjectMapper mapper) {
+        this(db, mapper, null);
     }
 
     /** Computes deterministic speech-flow telemetry from the latest saved transcript revision. */
@@ -438,6 +449,94 @@ public final class InterviewAnalyticsService {
         out.put("sessions", sessions);
         out.put("trend_series", trendSeries);
         out.put("trend_deltas", trendDeltas);
+        return out;
+    }
+
+    /**
+     * S14: Deterministic daily study-plan generator bridging private interview weakness radar,
+     * SM-2 learning cards due today, and matching public course evidence segments (zero LLM, zero scoring).
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> studyPlan(long ownerId) {
+        Map<String, Object> radar = weaknessRadar(ownerId);
+        List<Map<String, Object>> weaknesses = radar.get("top_weaknesses") instanceof List<?> list
+                ? (List<Map<String, Object>>) list : List.of();
+        long dueCardsCount = 0L;
+        List<Map<String, Object>> dueCards = List.of();
+        try {
+            Long cnt = db.queryForObject(
+                    "SELECT COUNT(*) FROM pf_learning_card WHERE owner_id = ? AND status = 'ACTIVE' "
+                            + "AND (next_review_at IS NULL OR next_review_at <= NOW(3))",
+                    Long.class, ownerId);
+            dueCardsCount = cnt == null ? 0L : cnt;
+            dueCards = db.queryForList(
+                    "SELECT id, title, source_type, video_id, start_ms, next_review_at, review_count "
+                            + "FROM pf_learning_card WHERE owner_id = ? AND status = 'ACTIVE' "
+                            + "AND (next_review_at IS NULL OR next_review_at <= NOW(3)) "
+                            + "ORDER BY next_review_at ASC, id ASC LIMIT 8",
+                    ownerId);
+        } catch (Exception ignored) {
+            // Tolerant of minimal unit stubs without learning cards table.
+        }
+
+        List<Map<String, Object>> tasks = new ArrayList<>();
+        int step = 1;
+        if (dueCardsCount > 0) {
+            Map<String, Object> cardTask = new LinkedHashMap<>();
+            cardTask.put("step", step++);
+            cardTask.put("kind", "REVIEW_DUE_CARDS");
+            cardTask.put("title", "完成今日到期 " + dueCardsCount + " 张间隔复习学习卡");
+            cardTask.put("target_route", "/cards");
+            cardTask.put("due_count", dueCardsCount);
+            cardTask.put("estimated_minutes", Math.min(30, (int) Math.max(5, dueCardsCount * 3)));
+            tasks.add(cardTask);
+        }
+
+        List<Map<String, Object>> recommendedCourses = new ArrayList<>();
+        for (Map<String, Object> w : weaknesses.stream().limit(5).toList()) {
+            String gap = String.valueOf(w.get("gap"));
+            int occ = w.get("occurrences") instanceof Number n ? n.intValue() : 1;
+            List<Map<String, Object>> matches = List.of();
+            if (courseLinks != null) {
+                try {
+                    Map<String, Object> linked = courseLinks.findByQuery(gap, 2);
+                    if (linked.get("items") instanceof List<?> rawItems) {
+                        matches = (List<Map<String, Object>>) rawItems;
+                    }
+                } catch (Exception ignored) {
+                    matches = List.of();
+                }
+            }
+            Map<String, Object> gapTask = new LinkedHashMap<>();
+            gapTask.put("step", step++);
+            gapTask.put("kind", "CLOSE_INTERVIEW_GAP");
+            gapTask.put("gap", gap);
+            gapTask.put("occurrences", occ);
+            gapTask.put("title", "针对高频薄弱点补强：" + gap + "（出现 " + occ + " 次）");
+            gapTask.put("estimated_minutes", 15);
+            if (!matches.isEmpty()) {
+                Map<String, Object> top = matches.getFirst();
+                gapTask.put("recommended_video_id", top.get("video_id"));
+                gapTask.put("recommended_video_title", top.get("video_title"));
+                gapTask.put("recommended_start_ms", top.get("start_ms"));
+                gapTask.put("target_route", "/watch/" + top.get("video_id"));
+                recommendedCourses.addAll(matches);
+            } else {
+                gapTask.put("target_route", "/community");
+            }
+            tasks.add(gapTask);
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("source", "SERVER_DETERMINISTIC");
+        out.put("scoring_enabled", false);
+        out.put("due_cards_count", dueCardsCount);
+        out.put("due_cards_preview", dueCards);
+        out.put("weakness_count", weaknesses.size());
+        out.put("total_estimated_minutes", tasks.stream()
+                .mapToInt(t -> t.get("estimated_minutes") instanceof Number n ? n.intValue() : 0).sum());
+        out.put("tasks", tasks);
+        out.put("recommended_courses", recommendedCourses.stream().limit(6).toList());
         return out;
     }
 

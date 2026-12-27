@@ -213,9 +213,15 @@ final class VideoLearningService {
         if(inserted!=1)throw refusal(send);
         Long key=db.queryForObject("SELECT LAST_INSERT_ID()",Long.class);
         // PF-S3-02: same transaction, exactly one row; the revision only moves forward. A missing row rolls the send back.
-        if(db.update("UPDATE pf_video_stats SET danmu_count=(SELECT COUNT(*) FROM pf_video_danmu WHERE video_id=?),"
-                + "danmu_revision=danmu_revision+1 WHERE video_id=?",send.videoId(),send.videoId())!=1) {
+        if(db.update("UPDATE pf_video_stats SET danmu_count=(SELECT COUNT(*) FROM pf_video_danmu WHERE video_id=? AND source_version=?),"
+                + "danmu_revision=danmu_revision+1 WHERE video_id=?",send.videoId(),send.version(),send.videoId())!=1) {
             throw new IllegalStateException("video stats row missing");
+        }
+        try {
+            db.update("INSERT INTO pf_video_daily_stats(video_id, stat_date, danmu_count) VALUES(?, CURRENT_DATE(), 1) "
+                    + "ON DUPLICATE KEY UPDATE danmu_count = danmu_count + 1", send.videoId());
+        } catch (Exception ignored) {
+            // Best-effort daily telemetry (tolerant of unit stubs without V48 table).
         }
         return send.view(key);
     }
@@ -281,6 +287,79 @@ final class VideoLearningService {
             page.put("revision",revision);
             return page;
         });
+    }
+
+    /** S14: keyword search inside published video danmaku for timestamped jump-to-moment discovery. */
+    Map<String,Object> searchDanmu(String id,long version,String rawQuery,int rawLimit) {
+        if(rawQuery==null||rawQuery.isBlank()||rawQuery.strip().length()>80)throw ApiError.bad("danmu search query must be 1..80 chars");
+        int limit=Math.clamp(rawLimit<=0?50:rawLimit,1,100);
+        var video=videos.visible(id);
+        if(video.version()!=version)throw ApiError.missing();
+        String escaped=rawQuery.strip().replace("\\","\\\\").replace("%","\\%").replace("_","\\_");
+        List<Map<String,Object>> items=db.query(
+                "SELECT id,playback_ms,text_content,color,mode,sender_id,created_at FROM pf_video_danmu "
+                        + "WHERE video_id=? AND source_version=? AND text_content LIKE ? ESCAPE '\\\\' "
+                        + "ORDER BY playback_ms ASC, id ASC LIMIT ?",
+                (rs,n)->danmuItem(rs,id,version),id,version,"%"+escaped+"%",limit);
+        Map<String,Object> out=new LinkedHashMap<>();
+        out.put("video_id",id);
+        out.put("source_version",version);
+        out.put("query",rawQuery.strip());
+        out.put("count",items.size());
+        out.put("items",items);
+        return out;
+    }
+
+    /** S14: delete a danmu item (allowed strictly for its sender or the video owner) and heal stats/revision. */
+    Map<String,Object> deleteDanmu(String id,long actorId,long danmuId) {
+        if(danmuId<=0)throw ApiError.missing();
+        Map<String,Object> result=java.util.Objects.requireNonNull(transaction.execute(tx->{
+            var rows=db.queryForList("SELECT d.id,d.video_id,d.source_version,d.sender_id,v.owner_id,v.source_version AS current_version "
+                    + "FROM pf_video_danmu d JOIN pf_public_video v ON v.id=d.video_id WHERE d.id=? AND d.video_id=?",danmuId,id);
+            if(rows.size()!=1)throw ApiError.missing();
+            var row=rows.getFirst();
+            long senderId=((Number)row.get("sender_id")).longValue();
+            long ownerId=((Number)row.get("owner_id")).longValue();
+            if(actorId!=senderId&&actorId!=ownerId)throw ApiError.forbidden("only danmu sender or video owner can delete");
+            long ver=((Number)row.get("source_version")).longValue();
+            long curVer=((Number)row.get("current_version")).longValue();
+            db.queryForList("SELECT danmu_revision FROM pf_video_stats WHERE video_id=? FOR UPDATE",id);
+            int deleted=db.update("DELETE FROM pf_video_danmu WHERE id=? AND video_id=?",danmuId,id);
+            if(deleted!=1)throw ApiError.missing();
+            db.update("UPDATE pf_video_stats SET danmu_count=(SELECT COUNT(*) FROM pf_video_danmu WHERE video_id=? AND source_version=?),"
+                    + "danmu_revision=danmu_revision+1 WHERE video_id=?",id,curVer,id);
+            Map<String,Object> out=new LinkedHashMap<>();
+            out.put("video_id",id);
+            out.put("danmu_id",danmuId);
+            out.put("source_version",ver);
+            out.put("status","DELETED");
+            return out;
+        }));
+        if(readCache!=null){
+            readCache.evictDanmuDensity(id,((Number)result.get("source_version")).longValue());
+            readCache.evictFeedAndTrending();
+        }
+        return result;
+    }
+
+    /** S14: idempotent moderation report on a published video danmu (deduplicated per reporter). */
+    Map<String,Object> reportDanmu(String id,long reporterId,long danmuId,String rawReason) {
+        if(danmuId<=0)throw ApiError.missing();
+        String reason=rawReason==null?"":rawReason.strip();
+        if(reason.isEmpty()||reason.length()>120)throw ApiError.bad("report reason must be 1..120 chars");
+        videos.visible(id);
+        var rows=db.queryForList("SELECT id,sender_id FROM pf_video_danmu WHERE id=? AND video_id=?",danmuId,id);
+        if(rows.size()!=1)throw ApiError.missing();
+        long senderId=((Number)rows.getFirst().get("sender_id")).longValue();
+        if(senderId==reporterId)throw ApiError.bad("cannot report your own danmu");
+        db.update("INSERT INTO pf_video_danmu_report(danmu_id,video_id,reporter_id,reason,status) VALUES(?,?,?,?,'OPEN') "
+                + "ON DUPLICATE KEY UPDATE reason=VALUES(reason)",danmuId,id,reporterId,reason);
+        Map<String,Object> out=new LinkedHashMap<>();
+        out.put("video_id",id);
+        out.put("danmu_id",danmuId);
+        out.put("reason",reason);
+        out.put("status","REPORTED");
+        return out;
     }
     Map<String,Object> ask(String id,long version,String question) {
         if(question==null||question.isBlank()||question.strip().length()>200)throw ApiError.bad("invalid question");

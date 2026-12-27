@@ -253,6 +253,8 @@ public final class CommunityReadCache {
         try {
             String key = PREFIX + "search_hot:" + java.time.LocalDate.now(java.time.ZoneOffset.UTC);
             redis.opsForZSet().incrementScore(key, trimmed, 1.0);
+            // Bound ZSET cardinality to top 500 entries per day so random queries cannot grow Redis memory unboundedly.
+            redis.opsForZSet().removeRange(key, 0, -501);
             redis.expire(key, Duration.ofDays(3));
         } catch (Exception ex) {
             log.debug("hot_search_record_skipped type={}", ex.getClass().getSimpleName());
@@ -380,5 +382,9 @@ public final class CommunityReadCache {
                 PREFIX + "community_related:" + videoId + ":6",
                 PREFIX + "community_related:" + videoId + ":8");
         evictBatch("community_related", keys);
+    }
+
+    public void evictCreatorOverview(long creatorId) {
+        evictKey("creator_overview", "u:" + creatorId);
     }
 }

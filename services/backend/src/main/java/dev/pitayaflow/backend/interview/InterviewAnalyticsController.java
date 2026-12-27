@@ -29,6 +29,11 @@ public final class InterviewAnalyticsController {
         return analytics.weaknessRadar(requireUser(request));
     }
 
+    @GetMapping("/analytics/study-plan")
+    public Map<String, Object> studyPlan(HttpServletRequest request) {
+        return analytics.studyPlan(requireUser(request));
+    }
+
     private static long requireUser(HttpServletRequest request) {
         Object id = request.getAttribute("pf_user_id");
         if (id instanceof Number num && num.longValue() > 0) {
