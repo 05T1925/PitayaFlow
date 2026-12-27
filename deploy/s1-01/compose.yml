@@ -1,7 +1,46 @@
 name: ${PF_COMPOSE_PROJECT:-pf-s1-01}
+# The default stack runs Java on the host. The optional backend profile needs a local
+# application image and host networking for the broker's advertised loopback address.
+x-backend: &backend
+  profiles: [backend]
+  image: ${PF_BACKEND_IMAGE:-pitayaflow-backend:local}
+  pull_policy: never
+  network_mode: host
+  depends_on:
+    mysql: {condition: service_healthy}
+    redis: {condition: service_started}
+    minio: {condition: service_started}
+    broker: {condition: service_started}
+x-backend-environment: &backend-environment
+  SERVER_ADDRESS: "127.0.0.1"
+  PF_DB_URL: "jdbc:mysql://127.0.0.1:${PF_DB_PORT:-33761}/pitayaflow?useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true"
+  PF_DB_PASSWORD: ${PF_DB_PASSWORD}
+  PF_REDIS_PORT: ${PF_REDIS_PORT:-16381}
+  PF_REDIS_PASSWORD: ${PF_REDIS_PASSWORD}
+  PF_MINIO_ENDPOINT: "http://127.0.0.1:${PF_MINIO_PORT:-19001}"
+  PF_MINIO_ACCESS_KEY: ${PF_MINIO_ACCESS_KEY}
+  PF_MINIO_SECRET_KEY: ${PF_MINIO_SECRET_KEY}
+  PF_MINIO_BUCKET: ${PF_MINIO_BUCKET:-pf-s1-private}
+  PF_MQ_NAMESRV: "127.0.0.1:${PF_MQ_NAMESRV_PORT:-19876}"
+  PF_AGENT_BRIDGE_URL: "http://127.0.0.1:${PF_API_PORT_RUN:-18080}"
+  PF_BYOK_MASTER_KEY: "${PF_BYOK_MASTER_KEY:-}"
+  PF_BYOK_ALLOW_LOOPBACK: "${PF_BYOK_ALLOW_LOOPBACK:-false}"
+  PF_VIDEO_QA_HYBRID_RETRIEVAL_ENABLED: "${PF_VIDEO_QA_HYBRID_RETRIEVAL_ENABLED:-false}"
 services:
+  api:
+    <<: *backend
+    environment:
+      <<: *backend-environment
+      PF_ROLE: api
+      PF_API_PORT: ${PF_API_PORT_RUN:-18080}
+  worker:
+    <<: *backend
+    environment:
+      <<: *backend-environment
+      PF_ROLE: worker
+      PF_API_PORT: ${PF_WORKER_PORT_RUN:-18081}
   mysql:
-    image: ${PF_MYSQL_IMAGE:-mysql:8.0@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b}
+    image: ${PF_MYSQL_IMAGE:-mysql:8.4.13@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902}
     environment:
       MYSQL_ROOT_PASSWORD: ${PF_DB_ROOT_PASSWORD}
       MYSQL_DATABASE: pitayaflow

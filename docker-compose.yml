@@ -1,0 +1,126 @@
+services:
+  mysql:
+    image: mysql:8.4.13@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+    environment:
+      MYSQL_DATABASE: pitayaflow
+      MYSQL_USER: ${PF_DB_USER:-pf_s1}
+      MYSQL_PASSWORD: ${PF_DB_PASSWORD:-pitayaflow-local-db}
+      MYSQL_ROOT_PASSWORD: ${PF_DB_PASSWORD:-pitayaflow-local-db}
+    ports: ["127.0.0.1:${PF_DB_PORT:-33761}:3306"]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    volumes: ["pf-mysql:/var/lib/mysql"]
+
+  redis:
+    image: redis:7.4-alpine@sha256:8da19c7399dca900c6822a1cf30f9d2285585e2c4b457ff4095b0f4500054d3f
+    command: ["sh", "-c", "redis-server --appendonly yes --requirepass \"$$PF_REDIS_PASSWORD\""]
+    environment:
+      PF_REDIS_PASSWORD: ${PF_REDIS_PASSWORD:-pitayaflow-local-redis}
+    ports: ["127.0.0.1:${PF_REDIS_PORT:-16381}:6379"]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$PF_REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    volumes: ["pf-redis:/data"]
+
+  minio-init:
+    image: bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20
+    user: "0:0"
+    entrypoint: ["sh", "-c", "chown -R 1001:1001 /bitnami/minio/data"]
+    volumes: ["pf-minio:/bitnami/minio/data"]
+
+  minio:
+    image: bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20
+    environment:
+      MINIO_ROOT_USER: ${PF_MINIO_ACCESS_KEY:-pitayaflow}
+      MINIO_ROOT_PASSWORD: ${PF_MINIO_SECRET_KEY:-pitayaflow-local-minio}
+    ports:
+      - "127.0.0.1:${PF_MINIO_PORT:-19001}:9000"
+      - "127.0.0.1:${PF_MINIO_CONSOLE_PORT:-19002}:9001"
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    volumes: ["pf-minio:/bitnami/minio/data"]
+
+  api:
+    image: pitayaflow:local
+    build:
+      context: .
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
+        NODE_DIST_BASE: ${NODE_DIST_BASE:-https://nodejs.org/dist}
+        MAVEN_MIRROR_URL: ${MAVEN_MIRROR_URL:-}
+    depends_on:
+      mysql: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      minio: {condition: service_healthy}
+    environment: &backend-env
+      PF_ROLE: api
+      PF_MQ_ENABLED: ${PF_MQ_ENABLED:-false}
+      SPRING_AUTOCONFIGURE_EXCLUDE: ${PF_SPRING_AUTOCONFIGURE_EXCLUDE:-org.apache.rocketmq.spring.autoconfigure.RocketMQAutoConfiguration}
+      PF_DB_URL: jdbc:mysql://mysql:3306/pitayaflow?useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
+      PF_DB_USER: ${PF_DB_USER:-pf_s1}
+      PF_DB_PASSWORD: ${PF_DB_PASSWORD:-pitayaflow-local-db}
+      PF_REDIS_HOST: redis
+      PF_REDIS_PORT: "6379"
+      PF_REDIS_PASSWORD: ${PF_REDIS_PASSWORD:-pitayaflow-local-redis}
+      PF_MINIO_ENDPOINT: http://minio:9000
+      PF_MINIO_ACCESS_KEY: ${PF_MINIO_ACCESS_KEY:-pitayaflow}
+      PF_MINIO_SECRET_KEY: ${PF_MINIO_SECRET_KEY:-pitayaflow-local-minio}
+      PF_MINIO_BUCKET: ${PF_MINIO_BUCKET:-pf-s1-private}
+      PF_MQ_NAMESRV: namesrv:9876
+      PF_AUTH_REGISTRATION_MODE: ${PF_AUTH_REGISTRATION_MODE:-OPEN}
+      PF_BOOTSTRAP_TOKEN: ${PF_BOOTSTRAP_TOKEN:-replace-with-a-local-bootstrap-token-of-32-chars}
+      PF_BYOK_MASTER_KEY: ${PF_BYOK_MASTER_KEY:-}
+    ports: ["127.0.0.1:${PF_HTTP_PORT:-18080}:18080"]
+
+  worker:
+    image: pitayaflow:local
+    depends_on:
+      api: {condition: service_healthy}
+      mysql: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      minio: {condition: service_healthy}
+    environment:
+      <<: *backend-env
+      PF_ROLE: worker
+      PF_AGENT_BRIDGE_URL: http://api:18080
+
+  namesrv:
+    image: apache/rocketmq:5.3.4@sha256:d57ee4ebbd9d7bb6e185775bde41c128e98f185b25bf0b05c77d4e6c010572b8
+    profiles: [mq]
+    command: sh mqnamesrv
+    ports: ["127.0.0.1:${PF_MQ_NAMESRV_PORT:-19876}:9876"]
+
+  broker-init:
+    image: apache/rocketmq:5.3.4@sha256:d57ee4ebbd9d7bb6e185775bde41c128e98f185b25bf0b05c77d4e6c010572b8
+    profiles: [mq]
+    user: "0:0"
+    entrypoint: ["sh", "-c", "chown -R 3000:3000 /home/rocketmq/store"]
+    volumes: ["pf-broker:/home/rocketmq/store"]
+
+  broker:
+    image: apache/rocketmq:5.3.4@sha256:d57ee4ebbd9d7bb6e185775bde41c128e98f185b25bf0b05c77d4e6c010572b8
+    profiles: [mq]
+    depends_on:
+      namesrv: {condition: service_started}
+      broker-init: {condition: service_completed_successfully}
+    command: sh mqbroker -n namesrv:9876 -c /home/rocketmq/broker.conf
+    volumes:
+      - "./deploy/docker/broker.conf:/home/rocketmq/broker.conf:ro"
+      - "pf-broker:/home/rocketmq/store"
+
+volumes:
+  pf-mysql:
+  pf-redis:
+  pf-minio:
+  pf-broker:
