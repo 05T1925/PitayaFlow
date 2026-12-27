@@ -53,9 +53,17 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,prometheus
+  metrics:
+    tags:
+      application: pitayaflow-backend
+      role: ${PF_ROLE:api}
 pf:
   role: ${PF_ROLE:api}
+  community:
+    danmu-redis-pubsub-enabled: ${PF_DANMU_REDIS_PUBSUB_ENABLED:true}
+  upload:
+    max-total-bytes: ${PF_UPLOAD_MAX_TOTAL_BYTES:167772160}
   mq:
     enabled: ${PF_MQ_ENABLED:true}
   auth:

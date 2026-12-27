@@ -38,6 +38,25 @@ public final class ObjectStore {
                     .contentType("application/octet-stream").build());
         }
     }
+    public void putBytes(String key, byte[] payload) throws Exception {
+        ensureBucket();
+        try (InputStream input = new java.io.ByteArrayInputStream(payload)) {
+            minioStream.putObject(PutObjectArgs.builder().bucket(bucket).object(key).stream(input, payload.length, -1)
+                    .contentType("application/octet-stream").build());
+        }
+    }
+    public byte[] getBytes(String key, int maxBytes) throws Exception {
+        try (InputStream input = minioStream.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build())) {
+            byte[] data = input.readNBytes(maxBytes + 1);
+            if (data.length > maxBytes) {
+                throw new IllegalStateException("object exceeds maxBytes");
+            }
+            return data;
+        }
+    }
+    public InputStream openStream(String key) throws Exception {
+        return minioStream.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build());
+    }
     byte[] get(String key) throws Exception {
         try (InputStream input = minio.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build())) {
             byte[] data = input.readNBytes(33 * 1024 * 1024 + 1);

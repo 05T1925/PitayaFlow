@@ -28,6 +28,7 @@ final class IdentityController {
     record Registration(String username, String password, String display_name, String invite_code, String role) {}
     record Invite(int max_uses, String expires_at) {}
     record PasswordChange(String current_password, String new_password) {}
+    record RoleUpdate(String role) {}
     @PostMapping("/bootstrap") @ResponseStatus(HttpStatus.CREATED)
     Map<String,String> bootstrap(@RequestBody Bootstrap b) { identity.bootstrap(b.token(), b.username(), b.password()); return Map.of("status", "created"); }
     @PostMapping("/login") Map<String,Object> login(@RequestBody Credentials c, HttpServletRequest request) {
@@ -63,6 +64,14 @@ final class IdentityController {
     @PostMapping("/admin/users/{userId}/disable")
     Map<String,Object> disableUser(@PathVariable long userId, HttpServletRequest request) {
         return identity.disableUser((long) request.getAttribute("pf_user_id"), userId);
+    }
+    @PostMapping("/admin/users/{userId}/role")
+    Map<String,Object> updateRole(@PathVariable long userId, @RequestBody RoleUpdate input, HttpServletRequest request) {
+        return identity.updateRole((long) request.getAttribute("pf_user_id"), userId, input == null ? "" : input.role());
+    }
+    @GetMapping("/admin/users")
+    Map<String,Object> listUsers(HttpServletRequest request) {
+        return Map.of("items", identity.listUsers((long) request.getAttribute("pf_user_id")));
     }
     @PostMapping("/users") @ResponseStatus(HttpStatus.CREATED)
     Map<String,String> create(@RequestBody Credentials c, HttpServletRequest request) {

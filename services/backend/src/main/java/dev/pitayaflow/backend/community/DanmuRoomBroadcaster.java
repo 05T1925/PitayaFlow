@@ -1,5 +1,7 @@
 package dev.pitayaflow.backend.community;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.pitayaflow.backend.ApiError;
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
@@ -8,6 +10,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -21,6 +24,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.lang.Nullable;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -42,11 +46,13 @@ public final class DanmuRoomBroadcaster {
     public static final int DEFAULT_MAX_ANON_PER_ROOM = 64;
     public static final int DEFAULT_MAX_ANON_PER_IP = 4;
     public static final int DEFAULT_MAX_TOTAL_SUBSCRIBERS = 2048;
+    public static final String REDIS_DANMU_CHANNEL = "pf:danmu:broadcast";
 
     private static final Logger log = LoggerFactory.getLogger(DanmuRoomBroadcaster.class);
     private static final int MAX_VIDEO_ID_LENGTH = 36;
     private static final int MAX_CLIENT_IP_LENGTH = 64;
     private static final long FANOUT_TIMEOUT_MS = 3_000;
+    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
 
     private final int maxSubscribersPerRoom;
     private final int maxTotalSubscribers;
@@ -58,6 +64,11 @@ public final class DanmuRoomBroadcaster {
     private final LongFunction<SseEmitter> emitterFactory;
     @Nullable
     private final ExecutorService fanoutExecutor;
+    @Nullable
+    private final StringRedisTemplate redis;
+    @Nullable
+    private final ObjectMapper mapper;
+    private final String instanceId = UUID.randomUUID().toString();
     private final AtomicInteger totalSubscribers = new AtomicInteger(0);
     private final ConcurrentHashMap<String, Room> rooms = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, AtomicInteger> anonymousByIp = new ConcurrentHashMap<>();
@@ -70,9 +81,12 @@ public final class DanmuRoomBroadcaster {
             @Value("${pf.community.danmu-max-batch-size:50}") int maxBatchSize,
             @Value("${pf.community.danmu-max-pending-per-room:500}") int maxPendingPerRoom,
             @Value("${pf.community.danmu-max-anon-per-room:64}") int maxAnonymousPerRoom,
-            @Value("${pf.community.danmu-max-anon-per-ip:4}") int maxAnonymousPerIp) {
+            @Value("${pf.community.danmu-max-anon-per-ip:4}") int maxAnonymousPerIp,
+            @Nullable StringRedisTemplate redis,
+            @Nullable ObjectMapper mapper) {
         this(maxSubscribersPerRoom, maxTotalSubscribers, emitterTimeoutMs, maxBatchSize, maxPendingPerRoom,
-                maxAnonymousPerRoom, maxAnonymousPerIp, SseEmitter::new, Executors.newVirtualThreadPerTaskExecutor());
+                maxAnonymousPerRoom, maxAnonymousPerIp, SseEmitter::new,
+                Executors.newVirtualThreadPerTaskExecutor(), redis, mapper);
     }
 
     /** Test seam allowing custom caps and deterministic emitter stubs with default anonymous quotas. */
@@ -112,6 +126,23 @@ public final class DanmuRoomBroadcaster {
             int maxAnonymousPerIp,
             LongFunction<SseEmitter> emitterFactory,
             @Nullable ExecutorService fanoutExecutor) {
+        this(maxSubscribersPerRoom, maxTotalSubscribers, emitterTimeoutMs, maxBatchSize, maxPendingPerRoom,
+                maxAnonymousPerRoom, maxAnonymousPerIp, emitterFactory, fanoutExecutor, null, null);
+    }
+
+    /** Full constructor supporting Redis Pub/Sub cross-instance relay. */
+    public DanmuRoomBroadcaster(
+            int maxSubscribersPerRoom,
+            int maxTotalSubscribers,
+            long emitterTimeoutMs,
+            int maxBatchSize,
+            int maxPendingPerRoom,
+            int maxAnonymousPerRoom,
+            int maxAnonymousPerIp,
+            LongFunction<SseEmitter> emitterFactory,
+            @Nullable ExecutorService fanoutExecutor,
+            @Nullable StringRedisTemplate redis,
+            @Nullable ObjectMapper mapper) {
         if (maxSubscribersPerRoom < 1 || maxTotalSubscribers < 1 || maxBatchSize < 1 || maxPendingPerRoom < 1
                 || maxAnonymousPerRoom < 1 || maxAnonymousPerIp < 1) {
             throw new IllegalArgumentException("broadcaster limits must be positive");
@@ -125,6 +156,8 @@ public final class DanmuRoomBroadcaster {
         this.maxAnonymousPerIp = maxAnonymousPerIp;
         this.emitterFactory = emitterFactory == null ? SseEmitter::new : emitterFactory;
         this.fanoutExecutor = fanoutExecutor;
+        this.redis = redis;
+        this.mapper = mapper;
     }
 
     /** Subscribe a viewer to the live danmu room for {@code videoId} (unauthenticated legacy seam). */
@@ -220,13 +253,66 @@ public final class DanmuRoomBroadcaster {
         if (videoId == null || videoId.isBlank() || danmuPayload == null) {
             return false;
         }
-        Room room = rooms.get(videoId.trim());
+        String cleanVideoId = videoId.trim();
+        Map<String, Object> sanitized = sanitizePayload(danmuPayload);
+        boolean localDelivered = publishLocal(cleanVideoId, sanitized);
+        if (redis != null && mapper != null) {
+            try {
+                Map<String, Object> wire = new LinkedHashMap<>();
+                wire.put("origin", instanceId);
+                wire.put("video_id", cleanVideoId);
+                wire.put("payload", sanitized);
+                redis.convertAndSend(REDIS_DANMU_CHANNEL, mapper.writeValueAsString(wire));
+            } catch (Exception ex) {
+                log.debug("danmu_redis_publish_failed video_id={} type={}",
+                        cleanVideoId, ex.getClass().getSimpleName());
+            }
+        }
+        return localDelivered;
+    }
+
+    /** Delivers a relayed Redis Pub/Sub danmu message to local subscribers, skipping self-origin echo. */
+    @SuppressWarnings("unchecked")
+    public boolean onRedisBroadcastMessage(@Nullable String rawJson) {
+        if (rawJson == null || rawJson.isBlank() || mapper == null) {
+            return false;
+        }
+        try {
+            Map<String, Object> envelope = mapper.readValue(rawJson, MAP_TYPE);
+            String origin = envelope.get("origin") == null ? "" : String.valueOf(envelope.get("origin"));
+            if (instanceId.equals(origin)) {
+                return false;
+            }
+            String videoId = envelope.get("video_id") == null ? "" : String.valueOf(envelope.get("video_id")).trim();
+            Object payloadObj = envelope.get("payload");
+            if (videoId.isEmpty() || !(payloadObj instanceof Map<?, ?> rawMap)) {
+                return false;
+            }
+            Map<String, Object> typed = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null) {
+                    typed.put(String.valueOf(entry.getKey()), entry.getValue());
+                }
+            }
+            return publishLocal(videoId, Collections.unmodifiableMap(typed));
+        } catch (Exception ex) {
+            log.debug("danmu_redis_receive_invalid type={}", ex.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    String instanceId() {
+        return instanceId;
+    }
+
+    private boolean publishLocal(String cleanVideoId, Map<String, Object> sanitized) {
+        Room room = rooms.get(cleanVideoId);
         if (room == null || room.subscriberCount.get() <= 0) {
             return false;
         }
-        room.enqueue(sanitizePayload(danmuPayload), maxPendingPerRoom);
+        room.enqueue(sanitized, maxPendingPerRoom);
         if (room.pendingCount.get() >= maxBatchSize) {
-            flushRoom(videoId.trim());
+            flushRoom(cleanVideoId);
         }
         return true;
     }

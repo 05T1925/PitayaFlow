@@ -22,7 +22,7 @@ final class IdentityFilter extends OncePerRequestFilter {
             "/login", "/videos", "/community", "/workbench", "/creator");
     private static final Pattern SPA_DEEP_ROUTE = Pattern.compile("^/(workbench|space|runs)/[^./]+$");
     private static final Pattern PUBLIC_COMMUNITY_GET = Pattern.compile(
-            "^/api/v1/(?:community/(?:channels|feed|users/[^/]+/space|videos/[^/]+/comments|videos/[^/]+/danmu/stream)|videos/[^/]+/cover)$");
+            "^/api/v1/(?:search|community/(?:channels|feed|users/[^/]+/space|videos/[^/]+/comments|videos/[^/]+/danmu/stream)|videos/[^/]+/cover)$");
 
     private final IdentityService identity;
     private final ErrorCodes codes;
@@ -52,6 +52,22 @@ final class IdentityFilter extends OncePerRequestFilter {
                 return;
             }
             chain.doFilter(req, res);
+            return;
+        }
+        if (path.equals("/actuator/prometheus")) {
+            if (isLoopbackAddress(req.getRemoteAddr())) {
+                chain.doFilter(req, res);
+                return;
+            }
+            try {
+                long uid = identity.resolve(req.getHeader("Authorization"));
+                identity.requireAdmin(uid);
+                chain.doFilter(req, res);
+            } catch (ApiError e) {
+                refuse(res, e);
+            } catch (org.springframework.dao.DataAccessException e) {
+                refuse(res, ApiError.serviceUnavailable("SERVICE_UNAVAILABLE"));
+            }
             return;
         }
         if (path.equals("/") || path.equals("/index.html") || path.equals("/media-auth-sw.js") || path.startsWith("/assets/")

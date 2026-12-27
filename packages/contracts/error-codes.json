@@ -190,7 +190,12 @@
     {"code": "NOTES_MODEL_REVISION_FAILED", "status": 503, "message_zh": "课程笔记模型修订失败，原章节已保留，请稍后重试", "legacy_reasons": ["course notes model revision failed"]},
     {"code": "NOTES_REVISION_CONFLICT", "status": 409, "message_zh": "课程笔记章节已被修改，请刷新后重试", "legacy_reasons": ["notes revision conflict"]},
     {"code": "CARD_REVIEW_VERDICT_INVALID", "status": 400, "message_zh": "学习卡复习反馈必须为 AGAIN、GOOD 或 EASY", "legacy_reasons": ["review verdict must be AGAIN, GOOD or EASY"]},
-    {"code": "DRAFT_OUTLINE_EMPTY", "status": 400, "message_zh": "当前转写未能识别出有效题组，请先核对句段角色或手动划分题目边界"}
+    {"code": "DRAFT_OUTLINE_EMPTY", "status": 400, "message_zh": "当前转写未能识别出有效题组，请先核对句段角色或手动划分题目边界"},
+    {"code": "INVALID_ROLE", "status": 400, "message_zh": "目标用户角色不合法，仅支持 ADMIN 或 USER"},
+    {"code": "CANNOT_DEMOTE_SELF", "status": 400, "message_zh": "不能降低当前管理员自身权限"},
+    {"code": "LAST_ADMIN_PROTECTED", "status": 409, "message_zh": "系统至少需要保留一名有效管理员，禁止降级最后一位管理员"},
+    {"code": "COMMENT_RATE_LIMITED", "status": 429, "message_zh": "评论发送过于频繁，请稍后再试"},
+    {"code": "GLOBAL_SEARCH_INVALID", "status": 400, "message_zh": "搜索关键词或检索范围不合法", "legacy_reasons": ["search query is required", "invalid search scope"]}
   ],
   "job": []
 }

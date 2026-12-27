@@ -82,7 +82,59 @@ public final class CommentWatchFastPath {
             String secondaryReason,
             List<String> guardFlags,
             @Nullable String draftReply,
-            boolean skipLlm) {}
+            boolean skipLlm,
+            int priorityScore,
+            String riskReason) {
+        public RouteDecision(
+                String lane,
+                String primaryReason,
+                String secondaryReason,
+                List<String> guardFlags,
+                @Nullable String draftReply,
+                boolean skipLlm) {
+            this(lane, primaryReason, secondaryReason, guardFlags, draftReply, skipLlm,
+                    defaultPriority(lane, primaryReason, secondaryReason),
+                    defaultRisk(lane, primaryReason, secondaryReason));
+        }
+    }
+
+    public static int defaultPriority(String lane, String primaryReason, @Nullable String secondaryReason) {
+        if (LANE_GUARD_BLOCKED.equals(lane)) {
+            return 65;
+        }
+        if ("CORRECTION_FEEDBACK".equals(primaryReason) || "CORRECTION_FEEDBACK".equals(secondaryReason)) {
+            return 95;
+        }
+        if ("NEGATIVE_SENTIMENT".equals(primaryReason) || "NEGATIVE_SENTIMENT".equals(secondaryReason)) {
+            return 88;
+        }
+        if ("AUDIENCE_QUESTION".equals(primaryReason)) {
+            return 80;
+        }
+        if ("CONSTRUCTIVE_CAVEAT".equals(primaryReason)) {
+            return 72;
+        }
+        if (LANE_NEEDS_REPLY.equals(lane)) {
+            return 60;
+        }
+        if (LANE_PRAISE_FAST.equals(lane)) {
+            return 35;
+        }
+        return 15;
+    }
+
+    public static String defaultRisk(String lane, String primaryReason, @Nullable String secondaryReason) {
+        if (LANE_GUARD_BLOCKED.equals(lane)) {
+            return primaryReason == null || primaryReason.isBlank() ? "SECURITY_GUARD_BLOCKED" : primaryReason;
+        }
+        if ("CORRECTION_FEEDBACK".equals(primaryReason) || "CORRECTION_FEEDBACK".equals(secondaryReason)) {
+            return "FACTUAL_CORRECTION_RISK";
+        }
+        if ("NEGATIVE_SENTIMENT".equals(primaryReason) || "NEGATIVE_SENTIMENT".equals(secondaryReason)) {
+            return "EXPERIENCE_COMPLAINT_RISK";
+        }
+        return "NONE";
+    }
 
     private final CommentWatchGuard guard;
 

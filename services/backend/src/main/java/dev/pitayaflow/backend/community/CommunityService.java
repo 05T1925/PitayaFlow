@@ -71,6 +71,7 @@ public final class CommunityService {
     private static final int MAX_QUERY_LENGTH = 100;
     private static final int MAX_COMMENT_LENGTH = 1000;
     private static final int COMMENT_FETCH_LIMIT = 500;
+    private static final int COMMENT_RATE_LIMIT_PER_MIN = 12;
     private static final Pattern CHANNEL_SLUG = Pattern.compile("^[a-z0-9][a-z0-9-]{0,47}$");
     private static final Pattern CONTROL_CHARS = Pattern.compile("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]");
 
@@ -78,20 +79,32 @@ public final class CommunityService {
     private final TransactionTemplate transaction;
     @Nullable
     private final CommentWatchIntake watchIntake;
+    @Nullable
+    private final NotificationService notifications;
 
     @Autowired
     public CommunityService(
             JdbcTemplate db,
             TransactionTemplate transaction,
-            @Nullable CommentWatchIntake watchIntake) {
+            @Nullable CommentWatchIntake watchIntake,
+            @Nullable NotificationService notifications) {
         this.db = db;
         this.transaction = transaction;
         this.watchIntake = watchIntake;
+        this.notifications = notifications;
+    }
+
+    /** Convenience constructor when notifications are not needed. */
+    public CommunityService(
+            JdbcTemplate db,
+            TransactionTemplate transaction,
+            @Nullable CommentWatchIntake watchIntake) {
+        this(db, transaction, watchIntake, null);
     }
 
     /** Convenience test constructor when comment-watch intake is not needed. */
     public CommunityService(JdbcTemplate db, TransactionTemplate transaction) {
-        this(db, transaction, null);
+        this(db, transaction, null, null);
     }
 
     /** List all public learning channels ordered by {@code sort_order}. */
@@ -691,6 +704,13 @@ public final class CommunityService {
         String cleanVideoId = requireId(videoId);
         String body = validateCommentBody(rawBody);
         String parentId = (rawParentId == null || rawParentId.isBlank()) ? null : requireId(rawParentId);
+        long recentComments = countQuery(
+                "SELECT COUNT(*) FROM pf_video_comment WHERE author_id = ? "
+                        + "AND created_at >= DATE_SUB(NOW(3), INTERVAL 60 SECOND)",
+                authorId);
+        if (recentComments >= COMMENT_RATE_LIMIT_PER_MIN) {
+            throw ApiError.tooManyRequests("COMMENT_RATE_LIMITED");
+        }
 
         CommentRecord saved = Objects.requireNonNull(transaction.execute(tx -> {
             List<Map<String, Object>> videos = db.queryForList(
@@ -756,6 +776,29 @@ public final class CommunityService {
                 log.warn("comment_watch_intake_failed video_id={} comment_id={} type={}",
                         saved.videoId(), saved.commentId(), intakeFailure.getClass().getSimpleName());
                 recordWatchIntakeRetry(saved.commentId(), saved.videoId(), intakeFailure);
+            }
+        }
+
+        if (notifications != null) {
+            try {
+                if (saved.replyToUserId() != null && saved.replyToUserId() != saved.authorId()) {
+                    notifications.notifyUser(
+                            saved.replyToUserId(),
+                            "COMMENT_REPLY",
+                            "收到一条新的评论回复",
+                            saved.body(),
+                            "/workbench");
+                } else if (saved.authorId() != saved.videoOwnerId()) {
+                    notifications.notifyUser(
+                            saved.videoOwnerId(),
+                            "VIDEO_COMMENT",
+                            "你的公开课程收到新评论",
+                            saved.body(),
+                            "/creator");
+                }
+            } catch (RuntimeException notifyFailure) {
+                log.debug("community_comment_notify_failed comment_id={} type={}",
+                        saved.commentId(), notifyFailure.getClass().getSimpleName());
             }
         }
 
@@ -878,6 +921,13 @@ public final class CommunityService {
     private Map<String, Object> followView(long followerId, long targetUserId, boolean following) {
         long followerCount = !following && publishedCount(targetUserId) == 0 ? 0L : countQuery(
                 "SELECT COUNT(*) FROM pf_user_follow WHERE followee_id=?", targetUserId);
+        if (following && notifications != null && followerId != targetUserId) {
+            try {
+                notifications.notifyUser(targetUserId, "NEW_FOLLOWER", "你收获了一位新关注者", null, "/space/" + targetUserId);
+            } catch (RuntimeException ignored) {
+                log.debug("community_follow_notify_failed followee={}", targetUserId);
+            }
+        }
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("follower_id", followerId);
         view.put("followee_id", targetUserId);

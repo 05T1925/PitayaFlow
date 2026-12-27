@@ -66,6 +66,8 @@ public final class ChunkUploadService {
     @Nullable
     private final ArtifactCleanupService artifactCleanup;
     private final Path stagingRoot;
+    private final long maxTotalSize;
+    private final boolean remoteChunkStaging;
 
     @Autowired
     public ChunkUploadService(
@@ -75,8 +77,11 @@ public final class ChunkUploadService {
             ObjectStore objectStore,
             MediaService media,
             @Nullable ArtifactCleanupService artifactCleanup,
-            @Value("${pf.upload.staging-dir:}") String stagingDir) {
-        this(db, transaction, mapper, objectStore, media, artifactCleanup, resolveStagingRoot(stagingDir));
+            @Value("${pf.upload.staging-dir:}") String stagingDir,
+            @Value("${pf.upload.max-total-bytes:167772160}") long maxTotalSize,
+            @Value("${pf.upload.remote-staging-enabled:true}") boolean remoteChunkStaging) {
+        this(db, transaction, mapper, objectStore, media, artifactCleanup,
+                resolveStagingRoot(stagingDir), maxTotalSize, remoteChunkStaging);
     }
 
     public ChunkUploadService(
@@ -86,7 +91,7 @@ public final class ChunkUploadService {
             @Nullable ObjectStore objectStore,
             @Nullable MediaService media,
             Path stagingRoot) {
-        this(db, transaction, mapper, objectStore, media, null, stagingRoot);
+        this(db, transaction, mapper, objectStore, media, null, stagingRoot, MAX_TOTAL_SIZE, false);
     }
 
     public ChunkUploadService(
@@ -97,6 +102,19 @@ public final class ChunkUploadService {
             @Nullable MediaService media,
             @Nullable ArtifactCleanupService artifactCleanup,
             Path stagingRoot) {
+        this(db, transaction, mapper, objectStore, media, artifactCleanup, stagingRoot, MAX_TOTAL_SIZE, false);
+    }
+
+    public ChunkUploadService(
+            JdbcTemplate db,
+            TransactionTemplate transaction,
+            ObjectMapper mapper,
+            @Nullable ObjectStore objectStore,
+            @Nullable MediaService media,
+            @Nullable ArtifactCleanupService artifactCleanup,
+            Path stagingRoot,
+            long maxTotalSize,
+            boolean remoteChunkStaging) {
         this.db = db;
         this.transaction = transaction;
         this.mapper = mapper;
@@ -104,6 +122,8 @@ public final class ChunkUploadService {
         this.media = objectStore == null ? null : Objects.requireNonNull(media, "private media validator");
         this.artifactCleanup = artifactCleanup;
         this.stagingRoot = stagingRoot.toAbsolutePath().normalize();
+        this.maxTotalSize = maxTotalSize <= 0 ? MAX_TOTAL_SIZE : maxTotalSize;
+        this.remoteChunkStaging = remoteChunkStaging && objectStore != null;
     }
 
     public ChunkUploadService(
@@ -142,7 +162,7 @@ public final class ChunkUploadService {
         }
         String filename = validateFilename(rawFilename);
         String contentType = validateContentType(rawContentType);
-        if (totalSize <= 0 || totalSize > MAX_TOTAL_SIZE) {
+        if (totalSize <= 0 || totalSize > maxTotalSize) {
             throw ApiError.bad("invalid file size");
         }
         int chunkSize = requestedChunkSize == null ? DEFAULT_CHUNK_SIZE : requestedChunkSize;
@@ -224,8 +244,8 @@ public final class ChunkUploadService {
             // Hold the same session lock as abort/complete until the part is installed.
             // Never replace acknowledged bytes, even on a retry with a stale connection.
             if (received.contains(index)) {
-                Path existing = sessionDirectory(safeId).resolve("chunk-" + index + ".part");
-                if (!chunkSha256.equals(stagedDigest(existing))) {
+                String existingDigest = stagedDigestForPart(safeId, index, expectedSize);
+                if (!chunkSha256.equals(existingDigest)) {
                     throw ApiError.conflict("UPLOAD_DIGEST_MISMATCH");
                 }
                 Map<String, Object> replay = sessionView(locked);
@@ -234,7 +254,7 @@ public final class ChunkUploadService {
                 replay.put("chunk_sha256", chunkSha256);
                 return replay;
             }
-            writeChunkFile(safeId, index, payload);
+            writeChunkPart(safeId, index, payload);
             received.add(index);
             String updatedJson = serializeReceivedChunks(received);
             int updated = db.update(
@@ -412,6 +432,9 @@ public final class ChunkUploadService {
             }
             throw new IllegalStateException("failed to finalize chunk upload", ex);
         } finally {
+            if (remoteChunkStaging) {
+                cleanupRemoteChunkParts(safeId, claim.session().totalChunks());
+            }
             if (objectStore != null) {
                 deleteSessionDirectory(safeId);
             } else if (finalized) {
@@ -424,6 +447,7 @@ public final class ChunkUploadService {
 
     public Map<String, Object> abortSession(long ownerId, String uploadId) {
         String safeId = requireSafeUploadId(uploadId);
+        int totalChunksToClean = 0;
         long nextFence = transaction.execute(txStatus -> {
             SessionRow locked = loadOwnedSession(ownerId, safeId, true);
             if (!"OPEN".equals(locked.status()) && !"ABORTED".equals(locked.status())) {
@@ -438,6 +462,13 @@ public final class ChunkUploadService {
             }
             return locked.fenceToken();
         });
+        if (remoteChunkStaging) {
+            Integer chunks = db.queryForObject(
+                    "SELECT total_chunks FROM pf_upload_session WHERE upload_id=? AND owner_id=?",
+                    Integer.class, safeId, ownerId);
+            totalChunksToClean = chunks == null ? 0 : chunks;
+            cleanupRemoteChunkParts(safeId, totalChunksToClean);
+        }
         deleteSessionDirectory(safeId);
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("upload_id", safeId);
@@ -567,6 +598,52 @@ public final class ChunkUploadService {
         }
     }
 
+    private static String remotePartKey(String uploadId, int index) {
+        return "upload-staging/" + uploadId + "/chunk-" + index + ".part";
+    }
+
+    private String stagedDigestForPart(String uploadId, int index, int expectedSize) {
+        if (remoteChunkStaging) {
+            try {
+                byte[] existing = Objects.requireNonNull(objectStore)
+                        .getBytes(remotePartKey(uploadId, index), Math.max(expectedSize, 1));
+                return sha256Hex(existing);
+            } catch (Exception ex) {
+                Path fallback = sessionDirectory(uploadId).resolve("chunk-" + index + ".part");
+                if (Files.isRegularFile(fallback)) {
+                    return stagedDigest(fallback);
+                }
+                throw new IllegalStateException("failed to verify remote staged chunk", ex);
+            }
+        }
+        return stagedDigest(sessionDirectory(uploadId).resolve("chunk-" + index + ".part"));
+    }
+
+    private void writeChunkPart(String uploadId, int index, byte[] payload) {
+        if (remoteChunkStaging) {
+            try {
+                Objects.requireNonNull(objectStore).putBytes(remotePartKey(uploadId, index), payload);
+                return;
+            } catch (Exception ex) {
+                throw new IllegalStateException("failed to stage upload chunk in object store", ex);
+            }
+        }
+        writeChunkFile(uploadId, index, payload);
+    }
+
+    private void cleanupRemoteChunkParts(String uploadId, int totalChunks) {
+        if (!remoteChunkStaging || totalChunks <= 0) {
+            return;
+        }
+        for (int i = 0; i < totalChunks; i++) {
+            try {
+                Objects.requireNonNull(objectStore).remove(remotePartKey(uploadId, i));
+            } catch (Exception ignored) {
+                // Best-effort cleanup of staging objects.
+            }
+        }
+    }
+
     private void writeChunkFile(String uploadId, int index, byte[] payload) {
         Path sessionDir = resolveSessionDir(uploadId);
         Path tempFile = sessionDir.resolve("chunk-" + index + "." + UUID.randomUUID() + ".tmp");
@@ -583,15 +660,18 @@ public final class ChunkUploadService {
 
     private MergeResult mergeChunkFiles(String uploadId, int totalChunks) {
         Path sessionDir = resolveSessionDir(uploadId);
-        for (int i = 0; i < totalChunks; i++) {
-            Path part = sessionDir.resolve("chunk-" + i + ".part");
-            if (!Files.isRegularFile(part)) {
-                throw ApiError.conflict("staged chunk file missing for index " + i);
+        if (!remoteChunkStaging) {
+            for (int i = 0; i < totalChunks; i++) {
+                Path part = sessionDir.resolve("chunk-" + i + ".part");
+                if (!Files.isRegularFile(part)) {
+                    throw ApiError.conflict("staged chunk file missing for index " + i);
+                }
             }
         }
         Path tempMerged = sessionDir.resolve("merged." + UUID.randomUUID() + ".tmp");
         Path mergedFile = sessionDir.resolve("merged.bin");
         try {
+            Files.createDirectories(sessionDir);
             MessageDigest digest = newSha256();
             // manifest = SHA-256(concat(SHA-256(part_i))) in index order, using binary digests.
             MessageDigest manifest = newSha256();
@@ -599,9 +679,8 @@ public final class ChunkUploadService {
             byte[] buffer = new byte[8192];
             try (OutputStream out = Files.newOutputStream(tempMerged)) {
                 for (int i = 0; i < totalChunks; i++) {
-                    Path part = sessionDir.resolve("chunk-" + i + ".part");
                     MessageDigest chunkDigest = newSha256();
-                    try (InputStream in = Files.newInputStream(part)) {
+                    try (InputStream in = openPartStream(uploadId, sessionDir, i)) {
                         int read;
                         while ((read = in.read(buffer)) != -1) {
                             digest.update(buffer, 0, read);
@@ -616,10 +695,28 @@ public final class ChunkUploadService {
             Files.move(tempMerged, mergedFile, StandardCopyOption.REPLACE_EXISTING);
             return new MergeResult(HexFormat.of().formatHex(digest.digest()),
                     HexFormat.of().formatHex(manifest.digest()), mergedSize, mergedFile);
-        } catch (IOException ex) {
+        } catch (ApiError apiError) {
+            deleteQuietly(tempMerged, uploadId);
+            throw apiError;
+        } catch (Exception ex) {
             deleteQuietly(tempMerged, uploadId);
             throw new IllegalStateException("failed to merge uploaded chunks", ex);
         }
+    }
+
+    private InputStream openPartStream(String uploadId, Path sessionDir, int index) throws Exception {
+        if (remoteChunkStaging) {
+            try {
+                return Objects.requireNonNull(objectStore).openStream(remotePartKey(uploadId, index));
+            } catch (Exception ex) {
+                Path localFallback = sessionDir.resolve("chunk-" + index + ".part");
+                if (Files.isRegularFile(localFallback)) {
+                    return Files.newInputStream(localFallback);
+                }
+                throw ApiError.conflict("staged chunk object missing for index " + index);
+            }
+        }
+        return Files.newInputStream(sessionDir.resolve("chunk-" + index + ".part"));
     }
 
     private void cleanupChunkParts(String uploadId, int totalChunks) {
