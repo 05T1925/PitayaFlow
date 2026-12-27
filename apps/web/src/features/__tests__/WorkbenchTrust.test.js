@@ -21,7 +21,7 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   document.body.innerHTML = '<div id="trust"></div>';
-  window.history.replaceState({}, '', '/library');
+  window.history.replaceState({}, '', '/workbench');
   Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: {
     controller: { postMessage: vi.fn() }, register: async () => ({}), ready: Promise.resolve({}),
     addEventListener: vi.fn(), removeEventListener: vi.fn(),
@@ -44,7 +44,12 @@ test('signed-in demo entry isolates the bearer, private media, task responses an
   await settle();
   expect(document.body.textContent).toContain(media.filename);
   request.mockClear();
+  document.querySelector('.bili-avatar-btn').click();
+  await settle();
   document.querySelector('[data-enter-demo]').click();
+  await settle();
+  const workbenchNav = [...document.querySelectorAll('.topnav .nav-link')].find(el => el.textContent.includes('工作台'));
+  workbenchNav.click();
   await settle();
   expect(document.body.textContent).not.toContain(media.filename);
   document.querySelector('[data-workbench-tab="import"]').click();
@@ -69,7 +74,7 @@ test('deep links to live pages cannot bypass demo isolation with a stored sessio
   vi.stubGlobal('fetch', vi.fn());
   mount(App);
   await settle();
-  expect(document.querySelector('[data-dual-workbench]')).toBeTruthy();
+  expect(document.querySelector('[data-community-hub]')).toBeTruthy();
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -87,7 +92,9 @@ test.each([200, 401])('late media response %d cannot write into the next account
   }));
   mount(App);
   await settle();
-  [...document.querySelectorAll('.topbar-right button')].find(btn => btn.textContent.trim() === '退出').click();
+  document.querySelector('.bili-avatar-btn').click();
+  await settle();
+  [...document.querySelectorAll('.bili-account-menu button')].find(btn => btn.textContent.includes('退出')).click();
   await settle();
   fire(document.querySelector('.auth-form'), 'submit');
   await settle();

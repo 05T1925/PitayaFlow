@@ -1,8 +1,9 @@
 import {inject, ref} from 'vue';
 import {apiJson} from '../shared/apiClient.js';
 import {createWatchHistoryReporter} from '../community/watchHistoryThrottle.js';
+import {canSaveProgress} from '../../lib/playback-keys.js';
 
-export const canSaveProgress = Symbol('signed-in workspace');
+export {canSaveProgress};
 
 export function useCoursePlayback() {
   const authorized = inject(canSaveProgress, () => true);

@@ -27,7 +27,7 @@ import {
   extractTimedCitations,
   formatCourseNoteSummary,
 } from '../lib/study-client.js';
-import { deleteNote, listNotes, normalizePageUrl, pickPrimaryVideoDescriptor, saveNote, NOTES_KEY } from '../lib/video-companion.js';
+import { collectVideosDeep, deleteNote, listNotes, normalizePageUrl, pickPrimaryVideoDescriptor, saveNote, NOTES_KEY } from '../lib/video-companion.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const extRoot = path.resolve(__dirname, '..');
@@ -87,6 +87,18 @@ test('video companion normalizes page URLs and persists timestamp notes without 
   assert.ok(!sidepanelSource.includes("apiRequest('/community/feed')"), 'must not omit /api/v1 prefix');
   assert.ok(!sidepanelSource.includes('innerHTML'), 'sidepanel must not use innerHTML');
   assert.ok(!sidepanelSource.includes("startMs + 'ms'"), 'study citations must format seconds, not raw ms');
+  assert.ok(sidepanelSource.includes('frozenNoteTime'), 'companion save must preserve frozen timestamp to prevent playback drift');
+
+  // Shadow DOM + same-origin iframe deep video discovery
+  const nestedVideo = { tagName: 'VIDEO', currentTime: 42 };
+  const iframeVideo = { tagName: 'VIDEO', currentTime: 88 };
+  const fakeDoc = {
+    querySelectorAll: () => [
+      { tagName: 'DIV', shadowRoot: { querySelectorAll: () => [nestedVideo] } },
+      { tagName: 'IFRAME', contentDocument: { querySelectorAll: () => [iframeVideo] } },
+    ],
+  };
+  assert.deepEqual(collectVideosDeep(fakeDoc), [nestedVideo, iframeVideo]);
 });
 
 test('parseVideoUrl accepts exactly the two approved OCW hosts and strips tracking parameters', () => {

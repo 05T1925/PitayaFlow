@@ -13,7 +13,7 @@ import {readWorkbenchSource} from './workbenchSource.js';
 import {useCoursePlayback} from './useCoursePlayback.js';
 import {isQuestionDanmu, useDanmuStream} from '../community/useDanmuStream.js';
 import {questionStatusLabel} from '../../lib/answer-status.js';
-import {PRACTICE_DRAFTS_KEY} from '../../lib/storage-keys.js';
+import {readPracticeDrafts, writePracticeDrafts} from '../../lib/practice-drafts.js';
 import CourseStudy from './CourseStudy.vue';
 import {DEMO_INTERVIEW_SESSION, DEMO_VIDEOS} from '../demo/demoData.js';
 
@@ -50,16 +50,6 @@ const ROLE_LABELS = {
 const RELEVANCE_LABELS = { ON_TOPIC: '切题', PARTIALLY_OFF_TOPIC: '部分偏题', OFF_TOPIC: '明显答偏', UNCERTAIN: '待确认' };
 const TIER_LABELS = { SOLID: '扎实', NEEDS_DEPTH: '待深入', HIGH_RISK: '高风险', INSUFFICIENT_EVIDENCE: '证据不足' };
 
-function loadStoredDrafts() {
-  try {
-    const raw = sessionStorage.getItem(PRACTICE_DRAFTS_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
 const snapshot = ref({});
 const refreshTick = ref(0);
 const showGaps = ref(false);
@@ -74,17 +64,11 @@ const currentMs = ref(12_000);
 const playing = ref(false);
 const playbackRate = ref(1);
 const openPracticeId = ref(null);
-const practiceDrafts = ref(loadStoredDrafts());
+const practiceDrafts = ref({});
 const demoCoachInput = ref({});
 const demoCoachTurns = ref({});
 const mediaEl = ref(null);
 let tickTimer = null;
-
-watch(practiceDrafts, value => {
-  try {
-    sessionStorage.setItem(PRACTICE_DRAFTS_KEY, JSON.stringify(value));
-  } catch { /* ignore quota errors */ }
-}, { deep: true });
 
 function submitDemoFollowUp(question) {
   const answer = String(demoCoachInput.value[question.id] || '').trim();
@@ -295,6 +279,14 @@ const currentSource = computed(() => {
   const found = SOURCES.value.find(item => item.id === selectedSourceId.value);
   return found || SOURCES.value[0];
 });
+
+const currentDraftScope = computed(() => currentSource.value?.id || 'workbench-default');
+watch(currentDraftScope, scope => {
+  practiceDrafts.value = readPracticeDrafts(scope);
+}, { immediate: true });
+watch(practiceDrafts, value => {
+  writePracticeDrafts(currentDraftScope.value, value);
+}, { deep: true });
 
 const progressPct = computed(() => {
   const duration = Math.max(1, Number(currentSource.value?.duration_ms) || 1);

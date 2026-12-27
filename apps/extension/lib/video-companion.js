@@ -15,10 +15,68 @@ export function pickPrimaryVideoDescriptor(candidates) {
   return visible[0] || candidates[0];
 }
 
+/**
+ * Recursively collects HTML5 <video> elements across the document, open Shadow DOM trees,
+ * and accessible same-origin iframes (cross-origin iframes are safely skipped).
+ */
+export function collectVideosDeep(rootDoc) {
+  const found = [];
+  const visitedRoots = new Set();
+  const queue = [rootDoc];
+  while (queue.length > 0 && visitedRoots.size < 200) {
+    const root = queue.shift();
+    if (!root || visitedRoots.has(root)) continue;
+    visitedRoots.add(root);
+    let nodes = [];
+    try {
+      nodes = Array.from(root.querySelectorAll ? root.querySelectorAll('*') : []);
+    } catch {
+      continue;
+    }
+    for (const el of nodes) {
+      if (el.tagName === 'VIDEO') {
+        found.push(el);
+      }
+      if (el.shadowRoot && !visitedRoots.has(el.shadowRoot)) {
+        queue.push(el.shadowRoot);
+      }
+      if (el.tagName === 'IFRAME') {
+        try {
+          const childDoc = el.contentDocument;
+          if (childDoc && !visitedRoots.has(childDoc)) queue.push(childDoc);
+        } catch {
+          /* cross-origin iframe cannot be inspected without host permissions */
+        }
+      }
+    }
+  }
+  return found;
+}
+
 export async function readVideoContext(tabId) {
   if (!Number.isInteger(tabId)) throw new TypeError('tabId must be an integer');
   const result = await chrome.scripting.executeScript({target: {tabId}, func: () => {
-    const videos = Array.from(document.querySelectorAll('video'));
+    const collect = rootDoc => {
+      const found = [];
+      const visited = new Set();
+      const queue = [rootDoc];
+      while (queue.length > 0 && visited.size < 200) {
+        const root = queue.shift();
+        if (!root || visited.has(root)) continue;
+        visited.add(root);
+        let nodes = [];
+        try { nodes = Array.from(root.querySelectorAll('*')); } catch { continue; }
+        for (const el of nodes) {
+          if (el.tagName === 'VIDEO') found.push(el);
+          if (el.shadowRoot && !visited.has(el.shadowRoot)) queue.push(el.shadowRoot);
+          if (el.tagName === 'IFRAME') {
+            try { if (el.contentDocument && !visited.has(el.contentDocument)) queue.push(el.contentDocument); } catch { /* cross-origin */ }
+          }
+        }
+      }
+      return found;
+    };
+    const videos = collect(document);
     const ranked = videos.map((video, index) => {
       const rect = video.getBoundingClientRect();
       return {
@@ -45,7 +103,27 @@ export async function readVideoContext(tabId) {
 export async function seekVideoInTab(tabId, seconds) {
   if (!Number.isInteger(tabId) || !Number.isFinite(seconds) || seconds < 0) throw new RangeError('invalid video seek');
   const result = await chrome.scripting.executeScript({target: {tabId}, args: [seconds], func: value => {
-    const videos = Array.from(document.querySelectorAll('video'));
+    const collect = rootDoc => {
+      const found = [];
+      const visited = new Set();
+      const queue = [rootDoc];
+      while (queue.length > 0 && visited.size < 200) {
+        const root = queue.shift();
+        if (!root || visited.has(root)) continue;
+        visited.add(root);
+        let nodes = [];
+        try { nodes = Array.from(root.querySelectorAll('*')); } catch { continue; }
+        for (const el of nodes) {
+          if (el.tagName === 'VIDEO') found.push(el);
+          if (el.shadowRoot && !visited.has(el.shadowRoot)) queue.push(el.shadowRoot);
+          if (el.tagName === 'IFRAME') {
+            try { if (el.contentDocument && !visited.has(el.contentDocument)) queue.push(el.contentDocument); } catch { /* cross-origin */ }
+          }
+        }
+      }
+      return found;
+    };
+    const videos = collect(document);
     if (!videos.length) return false;
     const ranked = videos.map(video => {
       const rect = video.getBoundingClientRect();

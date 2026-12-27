@@ -38,6 +38,7 @@ const state = {
   sseJobKey: '',
   courseNotes: null,
   videoContext: null,
+  frozenNoteTime: null,
   companionNotes: [],
 };
 
@@ -732,18 +733,30 @@ async function refreshVideoCompanion() {
   if (state.activeTabId === null) throw new Error('未检测到当前标签页');
   state.videoContext = await readVideoContext(state.activeTabId);
   if (!state.videoContext.hasVideo) throw new Error('当前页面没有 HTML5 video');
+  state.frozenNoteTime = state.videoContext.currentTime;
   state.companionNotes = await listNotes(state.videoContext.url);
   if (els.companionState) els.companionState.textContent = (state.videoContext.title || '当前页面') + ' · ' + formatSeconds(state.videoContext.currentTime);
   renderCompanionNotes();
 }
 
 async function addVideoCompanionNote() {
-  await refreshVideoCompanion();
   const text = els.companionNoteText?.value?.trim();
   if (!text) throw new Error('请先填写学习笔记');
+  // Preserve already-captured draft timestamp to avoid +2s/+3s playback drift on save;
+  // only read live video context if no timestamp was captured yet for this draft.
+  const frozenSeconds = Number.isFinite(state.frozenNoteTime) ? state.frozenNoteTime : null;
+  const priorUrl = state.videoContext?.url || '';
+  if (!priorUrl || frozenSeconds === null) {
+    await refreshVideoCompanion();
+  }
+  const targetUrl = state.videoContext.url;
+  const capturedSeconds = frozenSeconds !== null && priorUrl === targetUrl
+    ? frozenSeconds
+    : state.videoContext.currentTime;
   const boundCourse = els.courseSelect?.value || els.studyVideoId?.value?.trim() || '';
-  const note = await saveNote(state.videoContext.url, state.videoContext.currentTime, text, boundCourse);
+  const note = await saveNote(targetUrl, capturedSeconds, text, boundCourse);
   state.companionNotes = [...state.companionNotes, note];
+  state.frozenNoteTime = null;
   els.companionNoteText.value = '';
   renderCompanionNotes();
 }

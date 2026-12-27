@@ -116,7 +116,7 @@ class IdentityFilterEnvelopeTest {
 
     @Test void spaHistoryRoutesForwardToIndexAndUnknownPathsReturn404() throws Exception {
         var filter=new IdentityFilter(mock(IdentityService.class),CODES,MAPPER);
-        for(String spaPath:List.of("/login","/library","/videos","/community","/workbench","/creator/watch","/traces","/sessions/m-123","/runs/att-9")) {
+        for(String spaPath:List.of("/login","/videos","/community","/workbench","/workbench/m-123","/creator","/space/42","/runs/att-9")) {
             var req=new MockHttpServletRequest("GET",spaPath);
             var res=new MockHttpServletResponse();
             var chain=mock(FilterChain.class);

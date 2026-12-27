@@ -1,87 +1,87 @@
 /* ==========================================================================
    PitayaFlow Chrome MV3 侧边栏样式表
-   与 Web 端 `apps/web/src/ui/tokens.css` 共用 Editorial 暖纸感 / 暗黑工程风双主题变量。
+   与 Web 端 `apps/web/src/ui/tokens.css` 共用现代清爽视频社区 / 夜间影院双主题变量。
    ========================================================================== */
 
 :root {
   color-scheme: light;
-  --font-sans: "Inter", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --font-sans: "PingFang SC", "HarmonyOS Sans SC", "Inter", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 
-  --surface-0: #f5f4ed;
-  --surface-1: #faf9f5;
-  --surface-elevated: #fffefa;
-  --surface-2: #f2f0e6;
-  --surface-3: #eceae1;
-  --surface-inset: #efede3;
+  --surface-0: #f6f7f8;
+  --surface-1: #ffffff;
+  --surface-elevated: #ffffff;
+  --surface-2: #f1f2f3;
+  --surface-3: #e7e9ec;
+  --surface-inset: #f1f2f3;
 
-  --text-strong: #171614;
-  --text-body: #2d2b28;
-  --text-muted: #5e5d59;
-  --text-faint: #848179;
-  --text-on-brand: #fffefa;
+  --text-strong: #18191c;
+  --text-body: #2f3238;
+  --text-muted: #61666d;
+  --text-faint: #9499a0;
+  --text-on-brand: #ffffff;
 
-  --border-1: #e2ded3;
-  --border-strong: #cfc9ba;
+  --border-1: #e3e5e7;
+  --border-strong: #c9ccd0;
 
-  --brand-50: #fdf1f6;
-  --brand-200: #f6c7dc;
-  --brand-500: #e11d74;
-  --brand-600: #be165e;
+  --brand-50: #fff0f4;
+  --brand-200: #ffc2d4;
+  --brand-500: #fb7299;
+  --brand-600: #e85c85;
 
-  --accent-warm: #c96442;
-  --accent-warm-soft: #f9ebe4;
-  --accent-warm-fg: #9c472b;
+  --accent-warm: #00aeec;
+  --accent-warm-soft: #e8f7fd;
+  --accent-warm-fg: #0082b3;
 
-  --telemetry-dot: #3f6a4b;
-  --ok-100: #e7f0e8;
-  --ok-700: #2d4f37;
-  --warn-100: #f7ecd6;
-  --warn-600: #955f11;
-  --danger-100: #fae8e8;
-  --danger-700: #8e2424;
+  --telemetry-dot: #10b981;
+  --ok-100: #e8faf0;
+  --ok-700: #166534;
+  --warn-100: #fff7e6;
+  --warn-600: #b45309;
+  --danger-100: #fff1f0;
+  --danger-700: #b42318;
 
-  --shadow-card: 0 1px 2px rgba(23, 22, 20, .04), 0 3px 10px rgba(23, 22, 20, .05);
-  --ring-brand: rgba(225, 29, 116, .16);
+  --shadow-card: 0 1px 2px rgba(24, 25, 28, .04), 0 2px 8px rgba(24, 25, 28, .04);
+  --ring-brand: rgba(0, 174, 236, .18);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --surface-0: #0d0f12;
-  --surface-1: #15181d;
-  --surface-elevated: #1b1f26;
-  --surface-2: #12151a;
-  --surface-3: #1e222a;
-  --surface-inset: #101216;
+  --surface-0: #0f1115;
+  --surface-1: #17191e;
+  --surface-elevated: #1e2128;
+  --surface-2: #14161b;
+  --surface-3: #242830;
+  --surface-inset: #121419;
 
-  --text-strong: #f2f4f8;
-  --text-body: #d9dde5;
-  --text-muted: #98a0ae;
-  --text-faint: #6f7785;
+  --text-strong: #f4f5f7;
+  --text-body: #dcdfe4;
+  --text-muted: #9ea4ae;
+  --text-faint: #6d737d;
   --text-on-brand: #ffffff;
 
-  --border-1: #2c3037;
-  --border-strong: #3c424d;
+  --border-1: #272b34;
+  --border-strong: #3a404d;
 
-  --brand-50: #2b1120;
-  --brand-200: #5c2142;
-  --brand-500: #f43f8e;
-  --brand-600: #ff6ba9;
+  --brand-50: #2e1620;
+  --brand-200: #632842;
+  --brand-500: #fb7299;
+  --brand-600: #ff8aad;
 
-  --accent-warm: #e68664;
-  --accent-warm-soft: #2c1b15;
-  --accent-warm-fg: #f4a487;
+  --accent-warm: #00aeec;
+  --accent-warm-soft: #122938;
+  --accent-warm-fg: #5cd3ff;
 
-  --telemetry-dot: #c5f946;
-  --ok-100: #152b1d;
-  --ok-700: #bbf7d0;
-  --warn-100: #332610;
-  --warn-600: #fcd34d;
-  --danger-100: #36181c;
-  --danger-700: #ffd0ce;
+  --telemetry-dot: #34d399;
+  --ok-100: #102a1e;
+  --ok-700: #a7f3d0;
+  --warn-100: #2f230e;
+  --warn-600: #fde68a;
+  --danger-100: #35181b;
+  --danger-700: #fecaca;
 
-  --shadow-card: 0 2px 10px rgba(0, 0, 0, .48);
-  --ring-brand: rgba(244, 63, 142, .22);
+  --shadow-card: 0 2px 10px rgba(0, 0, 0, .42);
+  --ring-brand: rgba(0, 174, 236, .24);
 }
 
 * {

@@ -9,14 +9,15 @@ import {createDemoState} from '../demo/demoData.js';
 const props = defineProps({
   token: { type: String, default: '' },
   demoMode: { type: Boolean, default: false },
+  initialQuery: { type: String, default: '' },
 });
 
-const emit = defineEmits(['open-workbench']);
+const emit = defineEmits(['open-workbench', 'open-space']);
 
 const demoState = createDemoState();
 const channels = ref([]);
 const activeChannel = ref('');
-const searchQuery = ref('');
+const searchQuery = ref(props.initialQuery || '');
 const viewMode = ref('grid'); // 'grid' | 'immersive'
 const videos = ref([]);
 const hasMore = ref(false);
@@ -535,6 +536,14 @@ watch(heroCandidates, list => {
   if (heroIndex.value >= list.length) heroIndex.value = 0;
 });
 
+watch(() => props.initialQuery, next => {
+  const clean = String(next || '');
+  if (clean !== searchQuery.value) {
+    searchQuery.value = clean;
+    void loadFeed(false);
+  }
+});
+
 onMounted(async () => {
   window.addEventListener('keydown', onWindowKeydown);
   await Promise.all([loadChannels(), loadFeed(false), loadHistory()]);
@@ -549,22 +558,8 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="pf-community" aria-label="学习社区" data-community-hub>
-    <header class="pf-page-bar">
-      <div>
-        <h1>学习社区</h1>
-        <p class="muted">精选公开课与面试复盘拆解：支持广场网格筛选或沉浸刷课，随时切入双栏精读与证据回听。</p>
-      </div>
-      <form class="pf-community-search" @submit.prevent="loadFeed(false)">
-        <label class="search-field">
-          <Icon name="search" :size="16" />
-          <input v-model="searchQuery" type="search" placeholder="搜索课程或技术关键词" aria-label="搜索社区视频" />
-        </label>
-        <button type="submit" class="btn btn-primary btn-sm">检索</button>
-      </form>
-    </header>
-
-    <!-- 分区频道条 + 网格/沉浸刷课双视图切换器 -->
-    <div class="pf-community-toolbar">
+    <!-- B站式顶部分区栏 + 网格/沉浸视图切换（全站搜索已提升至顶部统一搜索栏） -->
+    <div class="pf-community-toolbar bili-channel-strip">
       <nav class="pf-channel-bar" aria-label="求学求职频道">
         <button
           type="button"
@@ -587,29 +582,38 @@ onBeforeUnmount(() => {
         </button>
       </nav>
 
-      <div class="pf-view-switch" role="tablist" aria-label="课程浏览视图" data-community-view-switch>
-        <button
-          type="button"
-          role="tab"
-          class="pf-view-switch__btn"
-          :class="{ 'is-active': viewMode === 'grid' }"
-          :aria-selected="viewMode === 'grid' ? 'true' : 'false'"
-          data-view-mode="grid"
-          @click="setViewMode('grid')"
-        >
-          <Icon name="grid" :size="14" />网格广场
-        </button>
-        <button
-          type="button"
-          role="tab"
-          class="pf-view-switch__btn"
-          :class="{ 'is-active': viewMode === 'immersive' }"
-          :aria-selected="viewMode === 'immersive' ? 'true' : 'false'"
-          data-view-mode="immersive"
-          @click="setViewMode('immersive')"
-        >
-          <Icon name="film" :size="14" />沉浸刷课
-        </button>
+      <div class="bili-toolbar-right">
+        <form class="pf-community-search bili-inline-search" @submit.prevent="loadFeed(false)">
+          <label class="search-field">
+            <Icon name="search" :size="15" />
+            <input v-model="searchQuery" type="search" placeholder="筛选当前频道视频" aria-label="搜索社区视频" />
+          </label>
+          <button type="submit" class="btn btn-primary btn-sm">检索</button>
+        </form>
+        <div class="pf-view-switch" role="tablist" aria-label="课程浏览视图" data-community-view-switch>
+          <button
+            type="button"
+            role="tab"
+            class="pf-view-switch__btn"
+            :class="{ 'is-active': viewMode === 'grid' }"
+            :aria-selected="viewMode === 'grid' ? 'true' : 'false'"
+            data-view-mode="grid"
+            @click="setViewMode('grid')"
+          >
+            <Icon name="grid" :size="14" />网格广场
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="pf-view-switch__btn"
+            :class="{ 'is-active': viewMode === 'immersive' }"
+            :aria-selected="viewMode === 'immersive' ? 'true' : 'false'"
+            data-view-mode="immersive"
+            @click="setViewMode('immersive')"
+          >
+            <Icon name="film" :size="14" />沉浸刷课
+          </button>
+        </div>
       </div>
     </div>
 
@@ -884,12 +888,15 @@ onBeforeUnmount(() => {
             <div class="pf-comm-card__body">
               <button type="button" class="pf-comm-card__title" @click="openVideo(video)">{{ video.title }}</button>
               <div class="pf-comm-card__author">
-                <span class="pf-author-chip">
-                  <span class="pf-avatar-badge pf-avatar-badge--sm" :class="`is-theme-${coverMetaFor(video).theme}`" aria-hidden="true">
-                    {{ authorMonogram(video) }}
-                  </span>
+                <button
+                  type="button"
+                  class="pf-author-chip bili-author-link"
+                  :title="`查看 ${video.author_name || 'UP主'} 的个人空间`"
+                  @click.stop="emit('open-space', video.owner_id)"
+                >
+                  <span class="bili-up-tag">UP</span>
                   <span class="pf-author-name">{{ video.author_name || `创作者 #${video.owner_id}` }}</span>
-                </span>
+                </button>
                 <button
                   type="button"
                   class="pf-link-btn"

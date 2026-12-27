@@ -18,7 +18,7 @@ import {RUNNING_SAVE_CONFIRM,generateBlockers} from './lib/review-readiness.js';
 import {httpError} from './lib/http-error.js';
 import {notifyUnauthorized} from './lib/apiClient.js';
 import {copyText} from './lib/clipboard.js';
-import {PRACTICE_DRAFTS_KEY} from './lib/storage-keys.js';
+import {readPracticeDrafts,writePracticeDrafts} from './lib/practice-drafts.js';
 // PF-UI-05 F3: `transcriptDirty` is computed by the page that owns the transcript draft.
 const props=defineProps({initialTarget:{type:Object,default:null},token:{type:String,required:true},mediaId:{type:String,required:true},mediaName:{type:String,default:''},transcript:{type:Object,default:null},transcriptDirty:{type:Boolean,default:false}});
 // PF-UI-05: the page asks before a transcript save while a review runs, and names a stale boundary.
@@ -200,7 +200,7 @@ async function load(){if(!props.token||!props.mediaId||!props.transcript)return;
   stopPoll();
   outline.value=nextOutline;reports.value=nextReports;applyOutline();
   materials.value=nextMaterials;selection.value=nextSelection;selectedMaterialIds.value=nextSelection.materials.map(item=>item.material_id);
-  const stored=readPracticeDrafts();
+  const stored=readPracticeDraftsForMedia();
   practiceDraft.value={...Object.fromEntries(nextPractice.map(item=>[item.question_id,item.text])),...stored};
   practiceRevision.value=Object.fromEntries(nextPractice.map(item=>[item.question_id,item.revision]));
   // PF-UI-05 F3: an unselected review that is still running is followed too, so the disabled
@@ -223,8 +223,8 @@ async function load(){if(!props.token||!props.mediaId||!props.transcript)return;
     else resetReport();
   }
 }
-function readPracticeDrafts(){try{return JSON.parse(sessionStorage.getItem(PRACTICE_DRAFTS_KEY)||'{}')[props.mediaId]||{};}catch{return {};}}
-function persistPracticeDrafts(){try{const all=JSON.parse(sessionStorage.getItem(PRACTICE_DRAFTS_KEY)||'{}');all[props.mediaId]=practiceDraft.value;sessionStorage.setItem(PRACTICE_DRAFTS_KEY,JSON.stringify(all));}catch{/* storage is optional */}}
+function readPracticeDraftsForMedia(){return readPracticeDrafts(props.mediaId);}
+function persistPracticeDrafts(){writePracticeDrafts(props.mediaId,practiceDraft.value);}
 async function pasteMaterial(){await run(async()=>{const created=await rootApi('/materials/paste',{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({name:pasteName.value,text:pasteText.value})});
   pasteText.value='';notice.value=created.status==='ERROR'?`提取失败：${created.error}`:'私有材料已导入；请明确选择本场材料。';await load();});}

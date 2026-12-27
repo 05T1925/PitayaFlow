@@ -58,6 +58,7 @@ test('the panel shows totals per speaker and never preselects an interviewer',as
 });
 
 test('应用到草稿 only rewrites the draft; 保存为新修订 sends exactly one PUT with the mapped roles',async()=>{
+  window.history.replaceState({},'','/workbench');
   document.body.innerHTML='<div id="test-app"></div>';app=createApp(App);app.mount('#test-app');await settle();
   document.querySelector('.media-list button').click();await waitFor('[data-speaker-map]');
   await choose(document.querySelector('select[aria-label="speaker-0 的角色"]'),'INTERVIEWER');

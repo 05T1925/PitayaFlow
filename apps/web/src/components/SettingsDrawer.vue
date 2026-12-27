@@ -11,6 +11,7 @@ import Icon from '../Icon.vue';
 import ByokCredentialsPanel from './ByokCredentialsPanel.vue';
 import {THEME_OPTIONS} from '../lib/theme.js';
 import {reset} from '../lib/prefs.js';
+import {apiJson} from '../features/shared/apiClient.js';
 
 const props = defineProps({
   open: {type: Boolean, default: false},
@@ -19,7 +20,7 @@ const props = defineProps({
   token: {type: String, default: ''},
   demoMode: {type: Boolean, default: false},
 });
-const emit = defineEmits(['close', 'update', 'cleared']);
+const emit = defineEmits(['close', 'update', 'cleared', 'logged-out-all']);
 
 const groups = computed(() => {
   const base = [
@@ -28,6 +29,7 @@ const groups = computed(() => {
     {id: 'data', label: '数据与隐私', icon: 'shield'},
   ];
   if (props.token && !props.demoMode) {
+    base.push({id: 'account', label: '账号与安全', icon: 'users'});
     base.push({id: 'credentials', label: '模型凭据', icon: 'sparkle'});
   }
   base.push({id: 'shortcuts', label: '快捷键', icon: 'keyboard'});
@@ -39,6 +41,61 @@ const confirming = ref(false);
 const clearedCount = ref(null);
 const panel = ref(null);
 const closeButton = ref(null);
+const accountInfo = ref(null);
+const currentPassword = ref('');
+const newPassword = ref('');
+const accountBusy = ref(false);
+const accountMessage = ref('');
+const accountError = ref('');
+
+async function loadAccountProfile() {
+  if (!props.token || props.demoMode) return;
+  try {
+    accountInfo.value = await apiJson('/auth/me', { token: props.token });
+  } catch {
+    accountInfo.value = null;
+  }
+}
+
+async function submitPasswordChange() {
+  if (!props.token || accountBusy.value) return;
+  accountError.value = '';
+  accountMessage.value = '';
+  if (!currentPassword.value || newPassword.value.length < 12) {
+    accountError.value = '请输入当前密码，且新密码不少于 12 位。';
+    return;
+  }
+  accountBusy.value = true;
+  try {
+    await apiJson('/auth/password', {
+      token: props.token,
+      method: 'POST',
+      body: { current_password: currentPassword.value, new_password: newPassword.value },
+    });
+    currentPassword.value = '';
+    newPassword.value = '';
+    accountMessage.value = '密码已更新，建议重新确认其他设备的登录状态。';
+  } catch (err) {
+    accountError.value = String(err?.message || err);
+  } finally {
+    accountBusy.value = false;
+  }
+}
+
+async function logoutAllDevices() {
+  if (!props.token || accountBusy.value) return;
+  accountBusy.value = true;
+  accountError.value = '';
+  accountMessage.value = '';
+  try {
+    await apiJson('/auth/logout-all', { token: props.token, method: 'POST' });
+    emit('logged-out-all');
+  } catch (err) {
+    accountError.value = String(err?.message || err);
+  } finally {
+    accountBusy.value = false;
+  }
+}
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
@@ -109,6 +166,9 @@ watch(() => props.open, async open => {
   }
   activeGroup.value = 'appearance';
   clearedCount.value = null;
+  accountError.value = '';
+  accountMessage.value = '';
+  if (props.token && !props.demoMode) void loadAccountProfile();
   await nextTick();
   closeButton.value?.focus();
 }, {immediate: true});
@@ -228,6 +288,26 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onDocumentKeydown)
               </div>
             </div>
             <p v-if="clearedCount !== null" class="settings-status" role="status">已清空 {{ clearedCount }} 项本机数据。</p>
+          </section>
+
+          <section v-else-if="activeGroup === 'account' && token && !demoMode" class="settings-panel" data-account-security-panel>
+            <h3>账号与安全</h3>
+            <p class="settings-hint">查看当前登录身份、修改登录密码或一键吊销所有设备的活动会话。</p>
+            <dl v-if="accountInfo" class="settings-readout">
+              <div><dt>用户名</dt><dd>{{ accountInfo.username }}</dd></div>
+              <div><dt>角色</dt><dd>{{ accountInfo.role || 'USER' }}</dd></div>
+            </dl>
+            <form class="auth-form" @submit.prevent="submitPasswordChange">
+              <label class="field">当前密码<input v-model="currentPassword" type="password" autocomplete="current-password" placeholder="输入当前密码" /></label>
+              <label class="field">新密码（至少 12 位）<input v-model="newPassword" type="password" autocomplete="new-password" placeholder="输入新密码" /></label>
+              <button type="submit" class="btn btn-primary btn-sm" :disabled="accountBusy">更新密码</button>
+            </form>
+            <p v-if="accountError" class="message alert-error" role="alert">{{ accountError }}</p>
+            <p v-if="accountMessage" class="settings-status" role="status">{{ accountMessage }}</p>
+            <div class="settings-confirm">
+              <p>如果怀疑令牌泄露，可立即吊销该账号下全部设备的登录会话。</p>
+              <button type="button" class="settings-danger" :disabled="accountBusy" @click="logoutAllDevices">退出所有设备</button>
+            </div>
           </section>
 
           <ByokCredentialsPanel v-else-if="activeGroup === 'credentials' && token && !demoMode" :token="token" />

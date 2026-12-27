@@ -6,11 +6,6 @@ function manualChunks(id) {
     if (id.includes('/vue/') || id.includes('/@vue/')) return 'vendor-vue';
     return 'vendor';
   }
-  if (id.endsWith('/src/features/demo/demoData.js')) return 'demo-data';
-  if (id.includes('/src/features/trace/') || id.includes('/src/features/assistant/')) return 'feature-trace';
-  if (id.includes('/src/features/watch/')) return 'feature-watch';
-  if (id.includes('/src/features/community/CommunityHub.vue')) return 'feature-community';
-  if (id.includes('/src/features/workbench/')) return 'feature-workbench';
   return undefined;
 }
 
