@@ -179,9 +179,53 @@ public final class CommunityController {
         return body;
     }
 
+    @GetMapping("/me/reactions")
+    public Map<String, Object> myReactions(
+            @RequestParam(defaultValue = "FAVORITE") String kind,
+            @RequestParam(defaultValue = "50") int limit,
+            HttpServletRequest req) {
+        return community.myReactions(requireUser(req), kind, limit);
+    }
+
+    @GetMapping("/videos/{videoId}/related")
+    public Map<String, Object> related(
+            @PathVariable String videoId,
+            @RequestParam(defaultValue = "6") int limit) {
+        return community.relatedVideos(videoId, limit);
+    }
+
     @GetMapping("/videos/{videoId}/comments")
-    public Map<String, Object> comments(@PathVariable String videoId, HttpServletRequest req) {
-        return community.listComments(videoId, optionalUser(req));
+    public Map<String, Object> comments(
+            @PathVariable String videoId,
+            @RequestParam(defaultValue = "latest") String sort,
+            HttpServletRequest req) {
+        return community.listComments(videoId, optionalUser(req), sort);
+    }
+
+    @PostMapping("/comments/{commentId}/like")
+    public Map<String, Object> likeComment(@PathVariable String commentId, HttpServletRequest req) {
+        return community.setCommentLike(requireUser(req), commentId, true);
+    }
+
+    @DeleteMapping("/comments/{commentId}/like")
+    public Map<String, Object> unlikeComment(@PathVariable String commentId, HttpServletRequest req) {
+        return community.setCommentLike(requireUser(req), commentId, false);
+    }
+
+    @PutMapping("/videos/{videoId}/comments/{commentId}/pin")
+    public Map<String, Object> pinComment(
+            @PathVariable String videoId,
+            @PathVariable String commentId,
+            HttpServletRequest req) {
+        return community.pinComment(requireUser(req), videoId, commentId, true);
+    }
+
+    @DeleteMapping("/videos/{videoId}/comments/{commentId}/pin")
+    public Map<String, Object> unpinComment(
+            @PathVariable String videoId,
+            @PathVariable String commentId,
+            HttpServletRequest req) {
+        return community.pinComment(requireUser(req), videoId, commentId, false);
     }
 
     @PostMapping("/videos/{videoId}/comments")

@@ -12,7 +12,7 @@ import java.util.Map;
  * {@code PF_MINIO_SECRET_KEY}, {@code PF_MODEL_API_KEY}, {@code PF_ASR_API_KEY}, etc.) into
  * third-party native binaries parsing untrusted media bytes.
  */
-final class MediaProcessEnv {
+public final class MediaProcessEnv {
     private static final List<String> ALLOWED_KEYS = List.of(
             "PATH", "HOME", "USER", "LOGNAME",
             "LANG", "LC_ALL", "LC_CTYPE",
@@ -23,12 +23,12 @@ final class MediaProcessEnv {
 
     private MediaProcessEnv() {}
 
-    static ProcessBuilder applyMinimal(ProcessBuilder builder) {
+    public static ProcessBuilder applyMinimal(ProcessBuilder builder) {
         applyMinimal(builder, System.getenv());
         return builder;
     }
 
-    static void applyMinimal(ProcessBuilder builder, Map<String, String> parentEnv) {
+    public static void applyMinimal(ProcessBuilder builder, Map<String, String> parentEnv) {
         Map<String, String> env = builder.environment();
         env.clear();
         if (parentEnv == null) return;
@@ -41,7 +41,7 @@ final class MediaProcessEnv {
     }
 
     /** Drain a subprocess pipe asynchronously so full stderr/stdout buffers cannot deadlock waitFor(). */
-    static Thread drainQuietly(InputStream in) {
+    public static Thread drainQuietly(InputStream in) {
         return Thread.ofVirtual().start(() -> {
             try (InputStream stream = in) {
                 byte[] buffer = new byte[4096];
