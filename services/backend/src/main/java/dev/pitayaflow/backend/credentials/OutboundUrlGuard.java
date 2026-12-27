@@ -4,6 +4,7 @@ import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,8 +35,20 @@ public final class OutboundUrlGuard {
         this.resolver = resolver;
     }
 
+    /** Validated normalized destination paired with the exact IP addresses resolved during validation. */
+    public record ResolvedEndpoint(URI uri, String host, int port, List<InetAddress> addresses) {}
+
     /** Returns the checked URI. Never pass the original, unnormalized input to the HTTP client. */
     public URI validate(URI uri) {
+        return validateAndResolve(uri).uri();
+    }
+
+    /**
+     * Validates the destination and returns the exact resolved IP list so outbound transports can
+     * pin the socket connection to a verified address without a second DNS lookup (eliminating
+     * DNS rebinding TOCTOU).
+     */
+    public ResolvedEndpoint validateAndResolve(URI uri) {
         if (uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawQuery() != null
                 || uri.getRawFragment() != null || uri.getPort() == 0 || uri.getPort() > 65535) {
             throw new IllegalArgumentException("invalid credential endpoint");
@@ -47,11 +60,13 @@ public final class OutboundUrlGuard {
         if (host.isEmpty() || host.contains("%") || (!local && isLocalName(host))) {
             throw new IllegalArgumentException("forbidden credential host");
         }
-        if (!"https".equalsIgnoreCase(uri.getScheme()) && !(local && "http".equalsIgnoreCase(uri.getScheme()))) {
+        String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
+        if (!"https".equals(scheme) && !(local && "http".equals(scheme))) {
             throw new IllegalArgumentException("credential endpoint requires https");
         }
+        InetAddress[] addresses;
         try {
-            InetAddress[] addresses = resolver.resolve(host);
+            addresses = resolver.resolve(host);
             if (addresses.length == 0) throw new IllegalArgumentException("unresolved credential host");
             for (InetAddress address : addresses) {
                 if (local ? !isExactLoopback(address) : !isPublic(address)) {
@@ -61,9 +76,11 @@ public final class OutboundUrlGuard {
         } catch (UnknownHostException failure) {
             throw new IllegalArgumentException("unresolved credential host", failure);
         }
+        int effectivePort = uri.getPort() > 0 ? uri.getPort() : ("https".equals(scheme) ? 443 : 80);
         String authority = host.contains(":") ? "[" + host + "]" : host;
         if (uri.getPort() > 0) authority += ":" + uri.getPort();
-        return URI.create(uri.getScheme().toLowerCase(Locale.ROOT) + "://" + authority + uri.getRawPath());
+        URI normalized = URI.create(scheme + "://" + authority + uri.getRawPath());
+        return new ResolvedEndpoint(normalized, host, effectivePort, List.copyOf(Arrays.asList(addresses)));
     }
 
     private static boolean isLocalName(String host) {

@@ -68,13 +68,18 @@ public final class QuotaGuardService {
         String globalKey = "pf:quota:" + safeScope + ":g:" + minuteBucket;
         String ticket = UUID.randomUUID().toString();
         if (redis != null) {
-            Long outcome = redis.execute(
-                    RESERVE_SCRIPT,
-                    List.of(userKey, globalKey),
-                    ticket,
-                    String.valueOf(userPerMinuteLimit),
-                    String.valueOf(globalPerMinuteLimit),
-                    "90");
+            Long outcome;
+            try {
+                outcome = redis.execute(
+                        RESERVE_SCRIPT,
+                        List.of(userKey, globalKey),
+                        ticket,
+                        String.valueOf(userPerMinuteLimit),
+                        String.valueOf(globalPerMinuteLimit),
+                        "90");
+            } catch (org.springframework.dao.DataAccessException error) {
+                throw ApiError.serviceUnavailable("SERVICE_UNAVAILABLE");
+            }
             if (Long.valueOf(-1L).equals(outcome)) {
                 throw ApiError.tooManyRequests("per-user AI rate limit reached");
             }
@@ -102,7 +107,11 @@ public final class QuotaGuardService {
     public void refund(@Nullable Reservation reservation) {
         if (reservation == null) return;
         if (redis != null) {
-            redis.execute(REFUND_SCRIPT, List.of(reservation.userKey(), reservation.globalKey()), reservation.ticket());
+            try {
+                redis.execute(REFUND_SCRIPT, List.of(reservation.userKey(), reservation.globalKey()), reservation.ticket());
+            } catch (org.springframework.dao.DataAccessException ignored) {
+                // Best-effort refund when Redis is transiently unavailable; TTL expires the bucket naturally.
+            }
             return;
         }
         synchronized (localBuckets) {

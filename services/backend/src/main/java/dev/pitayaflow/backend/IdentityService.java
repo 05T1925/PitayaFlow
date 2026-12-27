@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BiPredicate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -27,6 +28,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 final class IdentityService {
     static final int MAX_FAILURES = 8;
     static final int MAX_IP_FAILURES = 30;
+    static final int MAX_REGISTER_ATTEMPTS = 12;
     static final long FAILURE_WINDOW_SECONDS = 600;
     static final int MAX_PASSWORD_CHARS = 128;
     static final RedisScript<Long> FAILURE_SCRIPT = new DefaultRedisScript<>(
@@ -68,6 +70,7 @@ final class IdentityService {
     static String failureKey(String username){return "pf:login-fail:"+username.toLowerCase(Locale.ROOT);}
     static String failureKey(String clientIp,String username){return "pf:login-fail:ip-user:"+hashIp(clientIp)+":"+username.toLowerCase(Locale.ROOT);}
     static String ipFailureKey(String clientIp){return "pf:login-fail:ip:"+hashIp(clientIp);}
+    static String registerIpKey(String clientIp){return "pf:register-ip:"+hashIp(clientIp);}
     private static String hashIp(String clientIp){
         try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest((clientIp==null?"local":clientIp).getBytes(StandardCharsets.UTF_8)));}
         catch(Exception error){throw new IllegalStateException(error);}
@@ -88,8 +91,22 @@ final class IdentityService {
     }
     private record RegisteredUser(long id, @Nullable String displayName) {}
     Map<String,Object> register(String username,String password,@Nullable String displayName,@Nullable String inviteCode){
-        if("ADMIN_ONLY".equals(registrationMode))throw ApiError.forbidden("REGISTRATION_DISABLED"); validateCredentials(username,password);
+        return register(username,password,displayName,inviteCode,"local");
+    }
+    Map<String,Object> register(String username,String password,@Nullable String displayName,@Nullable String inviteCode,String clientIp){
+        if("ADMIN_ONLY".equals(registrationMode))throw ApiError.forbidden("REGISTRATION_DISABLED");
+        boolean trackIp=clientIp!=null&&!"local".equals(clientIp);
+        String regKey=trackIp?registerIpKey(clientIp):null;
+        if(regKey!=null&&atLimit(regKey,MAX_REGISTER_ATTEMPTS))throw new ApiError(HttpStatus.TOO_MANY_REQUESTS,"too many attempts");
+        if(regKey!=null)recordRateAttempt(regKey);
+        validateCredentials(username,password);
         String digest=inviteCode==null?null:sha256(inviteCode);
+        // Pre-validate invite existence BEFORE CPU-heavy PBKDF2 hashing to block unauthenticated CPU DoS and invite brute-force.
+        if("INVITE".equals(registrationMode)){
+            if(digest==null||db.queryForObject("SELECT COUNT(*) FROM pf_invite_code WHERE code_sha256=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>NOW(3)) AND used_count<max_uses",Integer.class,digest)!=1){
+                throw ApiError.forbidden("INVALID_INVITE_CODE");
+            }
+        }
         String clean=cleanDisplayName(displayName);
         // Compute PBKDF2 hash BEFORE taking the invite-code row lock so CPU hashing never serializes concurrent signups.
         String passwordHash=PasswordCodec.hash(password);
@@ -102,6 +119,26 @@ final class IdentityService {
         });
         return issueSession(created.id(),username,created.displayName(),"USER",1L);
     }
+    Map<String,Object> changePassword(long userId,String currentPassword,String newPassword,String currentToken){
+        if(currentPassword==null||currentPassword.length()>MAX_PASSWORD_CHARS||newPassword==null||newPassword.length()<12||newPassword.length()>MAX_PASSWORD_CHARS)throw ApiError.bad("invalid username or password");
+        var rows=db.queryForList("SELECT password_hash,disabled_at FROM pf_user WHERE id=?",userId);
+        if(rows.size()!=1||rows.getFirst().get("disabled_at")!=null)throw ApiError.unauthorized();
+        if(!passwords.test(currentPassword,String.valueOf(rows.getFirst().get("password_hash"))))throw ApiError.unauthorized();
+        String nextHash=PasswordCodec.hash(newPassword);
+        db.update("UPDATE pf_user SET password_hash=?,token_epoch=token_epoch+1 WHERE id=?",nextHash,userId);
+        long epoch=db.queryForObject("SELECT token_epoch FROM pf_user WHERE id=?",Long.class,userId);
+        safeRedisSet(epochKey(userId),Long.toString(epoch),EPOCH_TTL.toSeconds());
+        logout(currentToken);
+        return Map.of("status","password_changed");
+    }
+    Map<String,Object> disableUser(long adminId,long targetUserId){
+        requireAdmin(adminId);
+        if(adminId==targetUserId)throw ApiError.bad("USER_INPUT_INVALID");
+        int updated=db.update("UPDATE pf_user SET disabled_at=NOW(3),token_epoch=token_epoch+1 WHERE id=? AND disabled_at IS NULL",targetUserId);
+        if(updated!=1)throw ApiError.missing();
+        safeRedisSet(epochKey(targetUserId),"DISABLED",EPOCH_TTL.toSeconds());
+        return Map.of("status","disabled","user_id",targetUserId);
+    }
     Map<String,Object> login(String username,String password){return login(username,password,"local");}
     Map<String,Object> login(String username,String password,String clientIp){
         if(username==null||!username.matches("[A-Za-z0-9_]{3,32}")||password==null||password.length()>MAX_PASSWORD_CHARS)throw ApiError.unauthorized();
@@ -109,8 +146,8 @@ final class IdentityService {
         if(atLimit(userKey,MAX_FAILURES)||(sourceKey!=null&&atLimit(sourceKey,MAX_IP_FAILURES)))throw new ApiError(HttpStatus.TOO_MANY_REQUESTS,"too many attempts");
         var users=db.queryForList("SELECT id,password_hash,role,display_name,token_epoch,disabled_at FROM pf_user WHERE username=?",username);
         String stored=users.size()==1?String.valueOf(users.getFirst().get("password_hash")):decoyHash; boolean matched=passwords.test(password,stored);
-        if(users.size()!=1||!matched){redis.execute(FAILURE_SCRIPT,List.of(userKey),Long.toString(FAILURE_WINDOW_SECONDS));if(sourceKey!=null)redis.execute(FAILURE_SCRIPT,List.of(sourceKey),Long.toString(FAILURE_WINDOW_SECONDS));throw ApiError.unauthorized();}
-        if(users.getFirst().get("disabled_at")!=null)throw ApiError.unauthorized(); redis.delete(userKey); long id=((Number)users.getFirst().get("id")).longValue(); long epoch=number(users.getFirst().get("token_epoch"),1L);
+        if(users.size()!=1||!matched){recordRateAttempt(userKey);if(sourceKey!=null)recordRateAttempt(sourceKey);throw ApiError.unauthorized();}
+        if(users.getFirst().get("disabled_at")!=null)throw ApiError.unauthorized(); safeRedisDelete(userKey); long id=((Number)users.getFirst().get("id")).longValue(); long epoch=number(users.getFirst().get("token_epoch"),1L);
         String display=users.getFirst().get("display_name")==null?null:String.valueOf(users.getFirst().get("display_name")); return issueSession(id,username,display,String.valueOf(users.getFirst().get("role")),epoch);
     }
     Map<String,Object> me(long userId){
@@ -118,16 +155,16 @@ final class IdentityService {
         Integer published=db.queryForObject("SELECT COUNT(*) FROM pf_public_video WHERE owner_id=? AND status='PUBLISHED'",Integer.class,userId);
         return Map.of("user_id",userId,"username",row.get("username"),"display_name",row.get("display_name")==null?"":row.get("display_name"),"role",row.get("role"),"has_published_videos",published!=null&&published>0);
     }
-    void logout(String token){if(token!=null&&!token.isBlank())redis.delete(key(token));}
+    void logout(String token){if(token!=null&&!token.isBlank())safeRedisDelete(key(token));}
     void logoutAll(long userId,String token){
         db.update("UPDATE pf_user SET token_epoch=token_epoch+1 WHERE id=?",userId); long epoch=db.queryForObject("SELECT token_epoch FROM pf_user WHERE id=?",Long.class,userId);
-        redis.opsForValue().set(epochKey(userId),Long.toString(epoch),EPOCH_TTL.toSeconds(),TimeUnit.SECONDS); logout(token);
+        safeRedisSet(epochKey(userId),Long.toString(epoch),EPOCH_TTL.toSeconds()); logout(token);
     }
     long resolve(String authorization){
         if(authorization==null||!authorization.startsWith("Bearer "))throw ApiError.unauthorized(); String token=authorization.substring(7).trim(); if(token.length()<32||token.length()>200)throw ApiError.unauthorized();
-        String value=redis.opsForValue().get(key(token)); if(value==null)throw ApiError.unauthorized(); String[] parts=value.split(":",2); long userId; long tokenEpoch;
+        String value=safeRedisGet(key(token)); if(value==null)throw ApiError.unauthorized(); String[] parts=value.split(":",2); long userId; long tokenEpoch;
         try{userId=Long.parseLong(parts[0]);tokenEpoch=parts.length==2?Long.parseLong(parts[1]):1L;}catch(NumberFormatException error){throw ApiError.unauthorized();}
-        String cached=redis.opsForValue().get(epochKey(userId));
+        String cached=safeRedisGet(epochKey(userId));
         if("DISABLED".equals(cached))throw ApiError.unauthorized();
         long current;
         if(cached!=null){
@@ -135,11 +172,11 @@ final class IdentityService {
         } else {
             var rows=db.queryForList("SELECT token_epoch,disabled_at FROM pf_user WHERE id=?",userId);
             if(rows.size()!=1||rows.getFirst().get("disabled_at")!=null){
-                redis.opsForValue().set(epochKey(userId),"DISABLED",EPOCH_TTL.toSeconds(),TimeUnit.SECONDS);
+                safeRedisSet(epochKey(userId),"DISABLED",EPOCH_TTL.toSeconds());
                 throw ApiError.unauthorized();
             }
             current=number(rows.getFirst().get("token_epoch"),1L);
-            redis.opsForValue().set(epochKey(userId),Long.toString(current),EPOCH_TTL.toSeconds(),TimeUnit.SECONDS);
+            safeRedisSet(epochKey(userId),Long.toString(current),EPOCH_TTL.toSeconds());
         }
         if(tokenEpoch<current)throw ApiError.unauthorized(); return userId;
     }
@@ -150,10 +187,26 @@ final class IdentityService {
         return Map.of("invite_code",code,"max_uses",maxUses,"expires_at",expiresAt==null?"":expiresAt.toString());
     }
     private Map<String,Object> issueSession(long id,String username,@Nullable String displayName,String role,long epoch){
-        byte[] bytes=new byte[32];random.nextBytes(bytes);String token=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);redis.opsForValue().set(key(token),id+":"+epoch,SESSION_TTL.toSeconds(),TimeUnit.SECONDS);redis.opsForValue().set(epochKey(id),Long.toString(epoch),EPOCH_TTL.toSeconds(),TimeUnit.SECONDS);
+        byte[] bytes=new byte[32];random.nextBytes(bytes);String token=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);safeRedisSet(key(token),id+":"+epoch,SESSION_TTL.toSeconds());safeRedisSet(epochKey(id),Long.toString(epoch),EPOCH_TTL.toSeconds());
         return Map.of("token",token,"user_id",id,"username",username,"display_name",displayName==null?"":displayName,"role",role);
     }
-    private boolean atLimit(String key,int limit){String value=redis.opsForValue().get(key);return value!=null&&Integer.parseInt(value)>=limit;}
+    private boolean atLimit(String key,int limit){String value=safeRedisGet(key);return value!=null&&Integer.parseInt(value)>=limit;}
+    private void recordRateAttempt(String key){
+        try{redis.execute(FAILURE_SCRIPT,List.of(key),Long.toString(FAILURE_WINDOW_SECONDS));}
+        catch(DataAccessException error){throw ApiError.serviceUnavailable("SERVICE_UNAVAILABLE");}
+    }
+    @Nullable private String safeRedisGet(String key){
+        try{return redis.opsForValue().get(key);}
+        catch(DataAccessException error){throw ApiError.serviceUnavailable("SERVICE_UNAVAILABLE");}
+    }
+    private void safeRedisSet(String key,String val,long ttlSeconds){
+        try{redis.opsForValue().set(key,val,ttlSeconds,TimeUnit.SECONDS);}
+        catch(DataAccessException error){throw ApiError.serviceUnavailable("SERVICE_UNAVAILABLE");}
+    }
+    private void safeRedisDelete(String key){
+        try{redis.delete(key);}
+        catch(DataAccessException error){throw ApiError.serviceUnavailable("SERVICE_UNAVAILABLE");}
+    }
     private <T>T inTransaction(java.util.function.Supplier<T> action){return tx==null?action.get():tx.execute(status->action.get());}
     private static void validateCredentials(String username,String password){if(username==null||!username.matches("[A-Za-z0-9_]{3,32}")||password==null||password.length()<12||password.length()>MAX_PASSWORD_CHARS)throw ApiError.bad("invalid username or password");}
     private static String cleanDisplayName(String value){if(value==null||value.isBlank())return null;String clean=value.trim();if(clean.length()>64||clean.codePoints().anyMatch(Character::isISOControl))throw ApiError.bad("USER_INPUT_INVALID");return clean;}

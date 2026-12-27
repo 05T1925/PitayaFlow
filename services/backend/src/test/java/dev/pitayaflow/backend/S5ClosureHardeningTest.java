@@ -105,7 +105,7 @@ class S5ClosureHardeningTest {
         assertNotNull(objectCondition);
         assertEquals("pf.role", objectCondition.name()[0]);
         assertEquals("worker", objectCondition.havingValue());
-        assertEquals(3, java.util.Arrays.stream(objectWorker.getDeclaredMethods())
+        assertEquals(4, java.util.Arrays.stream(objectWorker.getDeclaredMethods())
                 .filter(method -> method.getAnnotation(Scheduled.class) != null).count());
         String yml = Files.readString(Path.of("src/main/resources/application.yml"), StandardCharsets.UTF_8);
         assertTrue(yml.contains("size: 6"));

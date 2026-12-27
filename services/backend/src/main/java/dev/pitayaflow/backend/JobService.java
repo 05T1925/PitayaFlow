@@ -1,6 +1,7 @@
 package dev.pitayaflow.backend;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -10,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -36,14 +38,18 @@ final class JobService {
     private final PublicVideoNarration narrations;
     /** PF-LV-13: VIDEO_QA jobs (subject_kind PUBLIC_VIDEO, a PUBLISHED video); null only in tests that never run one. */
     private final VideoQaService videoQa;
+    private final boolean mqEnabled;
     JobService(JdbcTemplate db, TransactionTemplate transaction, MediaService media, ObjectStore objects, Probe probe, ObjectMapper mapper, ProbeTempFiles tempFiles, JobLease leases, AgentService agents, TranscriptService transcripts, QuestionReviewService reviews, PolicySnapshots policies) {
-        this(db,transaction,media,objects,probe,mapper,tempFiles,leases,agents,transcripts,reviews,policies,null);
+        this(db,transaction,media,objects,probe,mapper,tempFiles,leases,agents,transcripts,reviews,policies,null,null,false);
     }
     JobService(JdbcTemplate db, TransactionTemplate transaction, MediaService media, ObjectStore objects, Probe probe, ObjectMapper mapper, ProbeTempFiles tempFiles, JobLease leases, AgentService agents, TranscriptService transcripts, QuestionReviewService reviews, PolicySnapshots policies, PublicVideoNarration narrations) {
-        this(db,transaction,media,objects,probe,mapper,tempFiles,leases,agents,transcripts,reviews,policies,narrations,null);
+        this(db,transaction,media,objects,probe,mapper,tempFiles,leases,agents,transcripts,reviews,policies,narrations,null,false);
     }
-    @Autowired JobService(JdbcTemplate db, TransactionTemplate transaction, MediaService media, ObjectStore objects, Probe probe, ObjectMapper mapper, ProbeTempFiles tempFiles, JobLease leases, AgentService agents, TranscriptService transcripts, QuestionReviewService reviews, PolicySnapshots policies, PublicVideoNarration narrations, VideoQaService videoQa) {
-        this.db=db; this.transaction=transaction; this.media=media; this.objects=objects; this.probe=probe; this.mapper=mapper; this.tempFiles=tempFiles; this.leases=leases; this.agents=agents;this.transcripts=transcripts;this.reviews=reviews;this.policies=policies;this.narrations=narrations;this.videoQa=videoQa;
+    JobService(JdbcTemplate db, TransactionTemplate transaction, MediaService media, ObjectStore objects, Probe probe, ObjectMapper mapper, ProbeTempFiles tempFiles, JobLease leases, AgentService agents, TranscriptService transcripts, QuestionReviewService reviews, PolicySnapshots policies, PublicVideoNarration narrations, VideoQaService videoQa) {
+        this(db,transaction,media,objects,probe,mapper,tempFiles,leases,agents,transcripts,reviews,policies,narrations,videoQa,false);
+    }
+    @Autowired JobService(JdbcTemplate db, TransactionTemplate transaction, MediaService media, ObjectStore objects, Probe probe, ObjectMapper mapper, ProbeTempFiles tempFiles, JobLease leases, AgentService agents, TranscriptService transcripts, QuestionReviewService reviews, PolicySnapshots policies, PublicVideoNarration narrations, VideoQaService videoQa, @Value("${pf.mq.enabled:false}") boolean mqEnabled) {
+        this.db=db; this.transaction=transaction; this.media=media; this.objects=objects; this.probe=probe; this.mapper=mapper; this.tempFiles=tempFiles; this.leases=leases; this.agents=agents;this.transcripts=transcripts;this.reviews=reviews;this.policies=policies;this.narrations=narrations;this.videoQa=videoQa;this.mqEnabled=mqEnabled;
     }
     Map<String,Object> accept(long owner, String mediaId, String idem) {
         if (idem == null || !idem.matches("[A-Za-z0-9_-]{8,100}")) throw ApiError.bad("invalid idempotency key");
@@ -99,14 +105,19 @@ final class JobService {
         return out;
     }
     void cancel(String id,long owner) {
-        if (db.update("UPDATE pf_job SET cancel_requested=TRUE,failure_code=CASE WHEN status='QUEUED' THEN 'CANCELLED' ELSE failure_code END,status=CASE WHEN status='QUEUED' THEN 'CANCELLED' ELSE status END,updated_at=NOW(3) WHERE id=? AND owner_id=? AND status IN ('QUEUED','RUNNING')",id,owner)==0) {
+        int updated = db.update("UPDATE pf_job SET cancel_requested=TRUE,failure_code=CASE WHEN status='QUEUED' THEN 'CANCELLED' ELSE failure_code END,status=CASE WHEN status='QUEUED' THEN 'CANCELLED' ELSE status END,updated_at=NOW(3) WHERE id=? AND owner_id=? AND status IN ('QUEUED','RUNNING')",id,owner);
+        if (updated == 0) {
             view(id,owner); // distinguish absent from already terminal
+        } else {
+            db.update("UPDATE pf_outbox SET delivered_at=NOW(3) WHERE job_id=? AND delivered_at IS NULL", id);
         }
     }
     List<String> recoverable() {
+        String mqGrace = mqEnabled ? " AND j.created_at < DATE_SUB(NOW(3), INTERVAL 15 SECOND)" : "";
         return db.queryForList("""
                 SELECT j.id FROM pf_job j
-                WHERE (j.status='QUEUED' AND NOT EXISTS (
+                WHERE (j.status='QUEUED'""" + mqGrace + """
+                 AND NOT EXISTS (
                     SELECT 1 FROM pf_outbox o WHERE o.job_id=j.id
                     AND (o.dead_lettered_at IS NOT NULL
                          OR (o.delivered_at IS NULL AND o.next_send_at > NOW(3)))))
@@ -133,10 +144,14 @@ final class JobService {
         try {
             long started=System.nanoTime();
             temp=tempFiles.create();
-            byte[] bytes=objects.get(claim.objectKey());
-            String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+            objects.copyTo(claim.objectKey(), temp, MediaService.MAX_UPLOAD_BYTES);
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            try (InputStream in = Files.newInputStream(temp)) {
+                byte[] buf = new byte[8192];
+                for (int n; (n = in.read(buf)) != -1; ) digest.update(buf, 0, n);
+            }
+            String hash=HexFormat.of().formatHex(digest.digest());
             if (!hash.equals(claim.contentHash())) throw new IllegalStateException("media hash mismatch");
-            Files.write(temp,bytes);
             Duration remaining=claim.remaining().minusNanos(System.nanoTime()-started);
             Map<String,Object> result=probe.inspect(temp,remaining,()->!leases.renew(claim));
             String json=mapper.writeValueAsString(Map.of("media_version",claim.mediaVersion(),"content_sha256",hash,"probe",result));

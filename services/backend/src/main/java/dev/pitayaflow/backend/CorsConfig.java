@@ -18,22 +18,41 @@ import org.springframework.web.filter.CorsFilter;
  */
 @Configuration
 public class CorsConfig {
-    private static final List<String> DEFAULT_ORIGIN_PATTERNS = List.of(
-            "http://localhost:*",
-            "http://127.0.0.1:*",
-            "chrome-extension://*");
     private static final List<String> ALLOWED_METHODS = List.of("GET", "POST", "PUT", "DELETE", "OPTIONS");
     private static final List<String> ALLOWED_HEADERS = List.of(
-            "Authorization", "Content-Type", "Idempotency-Key", "Last-Event-ID", "Accept");
+            "Authorization", "Content-Type", "Idempotency-Key", "Last-Event-ID", "Accept", "Range");
+    private static final List<String> EXPOSED_HEADERS = List.of(
+            "X-Has-More", "X-Next-Before-Created-At", "X-Next-Before-Id", "Content-Range", "Accept-Ranges");
 
     private final String configuredOrigins;
+    private final String allowedExtensionIds;
 
-    public CorsConfig(@Value("${pf.cors.allowed-origins:}") String configuredOrigins) {
+    @org.springframework.beans.factory.annotation.Autowired
+    public CorsConfig(
+            @Value("${pf.cors.allowed-origins:}") String configuredOrigins,
+            @Value("${pf.cors.allowed-extension-ids:}") String allowedExtensionIds) {
         this.configuredOrigins = configuredOrigins == null ? "" : configuredOrigins;
+        this.allowedExtensionIds = allowedExtensionIds == null ? "" : allowedExtensionIds;
+    }
+
+    public CorsConfig(String configuredOrigins) {
+        this(configuredOrigins, "");
     }
 
     CorsConfiguration buildCorsConfiguration() {
-        List<String> patterns = new ArrayList<>(DEFAULT_ORIGIN_PATTERNS);
+        List<String> patterns = new ArrayList<>();
+        patterns.add("http://localhost:*");
+        patterns.add("http://127.0.0.1:*");
+        if (allowedExtensionIds.isBlank()) {
+            patterns.add("chrome-extension://*");
+        } else {
+            for (String extId : allowedExtensionIds.split(",")) {
+                String trimmed = extId.trim();
+                if (!trimmed.isEmpty() && trimmed.matches("[a-z0-9]{16,64}")) {
+                    patterns.add("chrome-extension://" + trimmed);
+                }
+            }
+        }
         if (!configuredOrigins.isBlank()) {
             for (String entry : configuredOrigins.split(",")) {
                 String trimmed = entry.trim();
@@ -46,6 +65,7 @@ public class CorsConfig {
         config.setAllowedOriginPatterns(patterns);
         config.setAllowedMethods(ALLOWED_METHODS);
         config.setAllowedHeaders(ALLOWED_HEADERS);
+        config.setExposedHeaders(EXPOSED_HEADERS);
         config.setAllowCredentials(false);
         config.setMaxAge(3600L);
         return config;

@@ -46,11 +46,18 @@ final class IdentityFilter extends OncePerRequestFilter {
             return;
         }
         String path = req.getRequestURI();
+        if (path.startsWith("/internal/agent/")) {
+            if (!isLoopbackAddress(req.getRemoteAddr())) {
+                refuse(res, ApiError.forbidden("FORBIDDEN"));
+                return;
+            }
+            chain.doFilter(req, res);
+            return;
+        }
         if (path.equals("/") || path.equals("/index.html") || path.equals("/media-auth-sw.js") || path.startsWith("/assets/")
                 || path.equals("/actuator/health") || path.equals("/api/v1/login") || path.equals("/api/v1/bootstrap")
                 || ("GET".equalsIgnoreCase(req.getMethod()) && path.equals("/api/v1/auth/config"))
-                || ("POST".equalsIgnoreCase(req.getMethod()) && path.equals("/api/v1/auth/register"))
-                || path.startsWith("/internal/agent/")) {
+                || ("POST".equalsIgnoreCase(req.getMethod()) && path.equals("/api/v1/auth/register"))) {
             chain.doFilter(req, res);
             return;
         }
@@ -73,6 +80,8 @@ final class IdentityFilter extends OncePerRequestFilter {
                 chain.doFilter(req, res);
             } catch (ApiError e) {
                 refuse(res, e);
+            } catch (org.springframework.dao.DataAccessException e) {
+                refuse(res, ApiError.serviceUnavailable("SERVICE_UNAVAILABLE"));
             }
             return;
         }
@@ -81,7 +90,15 @@ final class IdentityFilter extends OncePerRequestFilter {
             chain.doFilter(req, res);
         } catch (ApiError e) {
             refuse(res, e);
+        } catch (org.springframework.dao.DataAccessException e) {
+            refuse(res, ApiError.serviceUnavailable("SERVICE_UNAVAILABLE"));
         }
+    }
+
+    static boolean isLoopbackAddress(String remoteAddr) {
+        if (remoteAddr == null || remoteAddr.isBlank()) return false;
+        String clean = remoteAddr.trim();
+        return "127.0.0.1".equals(clean) || "::1".equals(clean) || "0:0:0:0:0:0:0:1".equals(clean);
     }
 
     static boolean isOptionalAuthCommunityRead(String method, String path) {
