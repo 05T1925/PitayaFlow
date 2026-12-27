@@ -1,6 +1,17 @@
 package dev.pitayaflow.backend;
 
 import dev.pitayaflow.backend.resilience.DurableCallLedgerService;
+import jakarta.annotation.PreDestroy;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -9,20 +20,76 @@ import org.springframework.stereotype.Component;
 @Component
 @ConditionalOnProperty(name = "pf.role", havingValue = "worker")
 final class WorkerRecoveryScheduler {
+    private static final Logger log = LoggerFactory.getLogger(WorkerRecoveryScheduler.class);
     private final JobService jobs;
     private final DurableCallLedgerService ledger;
+    private final ExecutorService executor;
+    private final Set<String> inFlight = ConcurrentHashMap.newKeySet();
 
-    WorkerRecoveryScheduler(JobService jobs, DurableCallLedgerService ledger) {
+    @Autowired
+    WorkerRecoveryScheduler(
+            JobService jobs,
+            DurableCallLedgerService ledger,
+            @Value("${pf.worker.recovery-concurrency:4}") int concurrency) {
         this.jobs = jobs;
         this.ledger = ledger;
+        int workers = Math.max(1, Math.min(16, concurrency));
+        AtomicInteger seq = new AtomicInteger(1);
+        this.executor = Executors.newFixedThreadPool(workers, runnable -> {
+            Thread thread = new Thread(runnable, "pf-recovery-" + seq.getAndIncrement());
+            thread.setDaemon(true);
+            return thread;
+        });
+    }
+
+    WorkerRecoveryScheduler(JobService jobs, DurableCallLedgerService ledger) {
+        this(jobs, ledger, 4);
+    }
+
+    /** Dedicated schedule so long-running jobs never starve deadline/cancellation expiration. */
+    @Scheduled(fixedDelay = 2000, initialDelay = 2000)
+    void expireTerminated() {
+        jobs.expireTerminated();
     }
 
     @Scheduled(fixedDelay = 2000, initialDelay = 2000)
     void recover() {
-        jobs.expireTerminated();
-        for (String id : jobs.recoverable()) jobs.run(id);
+        for (String id : jobs.recoverable()) {
+            if (!inFlight.add(id)) {
+                continue;
+            }
+            try {
+                executor.execute(() -> {
+                    try {
+                        jobs.run(id);
+                    } catch (Throwable failure) {
+                        log.warn("worker_recovery_job_failed task_id={} type={}", id, failure.getClass().getSimpleName());
+                    } finally {
+                        inFlight.remove(id);
+                    }
+                });
+            } catch (RuntimeException rejected) {
+                inFlight.remove(id);
+                break;
+            }
+        }
     }
 
     @Scheduled(fixedDelay = 5000, initialDelay = 5000)
-    void reconcileCalls() { ledger.reconcileStalePreparedAndExpiredDispatches(); }
+    void reconcileCalls() {
+        ledger.reconcileStalePreparedAndExpiredDispatches();
+    }
+
+    @PreDestroy
+    void shutdown() {
+        executor.shutdown();
+        try {
+            if (!executor.awaitTermination(15, TimeUnit.SECONDS)) {
+                executor.shutdownNow();
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            executor.shutdownNow();
+        }
+    }
 }

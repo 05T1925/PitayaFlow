@@ -8,8 +8,12 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongFunction;
@@ -37,31 +41,38 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 public final class DanmuRoomBroadcaster {
     public static final int DEFAULT_MAX_ANON_PER_ROOM = 64;
     public static final int DEFAULT_MAX_ANON_PER_IP = 4;
+    public static final int DEFAULT_MAX_TOTAL_SUBSCRIBERS = 2048;
 
     private static final Logger log = LoggerFactory.getLogger(DanmuRoomBroadcaster.class);
     private static final int MAX_VIDEO_ID_LENGTH = 36;
     private static final int MAX_CLIENT_IP_LENGTH = 64;
+    private static final long FANOUT_TIMEOUT_MS = 3_000;
 
     private final int maxSubscribersPerRoom;
+    private final int maxTotalSubscribers;
     private final long emitterTimeoutMs;
     private final int maxBatchSize;
     private final int maxPendingPerRoom;
     private final int maxAnonymousPerRoom;
     private final int maxAnonymousPerIp;
     private final LongFunction<SseEmitter> emitterFactory;
+    @Nullable
+    private final ExecutorService fanoutExecutor;
+    private final AtomicInteger totalSubscribers = new AtomicInteger(0);
     private final ConcurrentHashMap<String, Room> rooms = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, AtomicInteger> anonymousByIp = new ConcurrentHashMap<>();
 
     @Autowired
     public DanmuRoomBroadcaster(
             @Value("${pf.community.danmu-max-subscribers-per-room:256}") int maxSubscribersPerRoom,
+            @Value("${pf.community.danmu-max-total-subscribers:2048}") int maxTotalSubscribers,
             @Value("${pf.community.danmu-emitter-timeout-ms:300000}") long emitterTimeoutMs,
             @Value("${pf.community.danmu-max-batch-size:50}") int maxBatchSize,
             @Value("${pf.community.danmu-max-pending-per-room:500}") int maxPendingPerRoom,
             @Value("${pf.community.danmu-max-anon-per-room:64}") int maxAnonymousPerRoom,
             @Value("${pf.community.danmu-max-anon-per-ip:4}") int maxAnonymousPerIp) {
-        this(maxSubscribersPerRoom, emitterTimeoutMs, maxBatchSize, maxPendingPerRoom,
-                maxAnonymousPerRoom, maxAnonymousPerIp, SseEmitter::new);
+        this(maxSubscribersPerRoom, maxTotalSubscribers, emitterTimeoutMs, maxBatchSize, maxPendingPerRoom,
+                maxAnonymousPerRoom, maxAnonymousPerIp, SseEmitter::new, Executors.newVirtualThreadPerTaskExecutor());
     }
 
     /** Test seam allowing custom caps and deterministic emitter stubs with default anonymous quotas. */
@@ -71,10 +82,10 @@ public final class DanmuRoomBroadcaster {
             int maxBatchSize,
             int maxPendingPerRoom,
             LongFunction<SseEmitter> emitterFactory) {
-        this(maxSubscribersPerRoom, emitterTimeoutMs, maxBatchSize, maxPendingPerRoom,
+        this(maxSubscribersPerRoom, DEFAULT_MAX_TOTAL_SUBSCRIBERS, emitterTimeoutMs, maxBatchSize, maxPendingPerRoom,
                 Math.min(DEFAULT_MAX_ANON_PER_ROOM, Math.max(1, maxSubscribersPerRoom)),
                 DEFAULT_MAX_ANON_PER_IP,
-                emitterFactory);
+                emitterFactory, null);
     }
 
     /** Full test seam allowing explicit anonymous per-room and per-IP caps. */
@@ -86,17 +97,34 @@ public final class DanmuRoomBroadcaster {
             int maxAnonymousPerRoom,
             int maxAnonymousPerIp,
             LongFunction<SseEmitter> emitterFactory) {
-        if (maxSubscribersPerRoom < 1 || maxBatchSize < 1 || maxPendingPerRoom < 1
+        this(maxSubscribersPerRoom, DEFAULT_MAX_TOTAL_SUBSCRIBERS, emitterTimeoutMs, maxBatchSize, maxPendingPerRoom,
+                maxAnonymousPerRoom, maxAnonymousPerIp, emitterFactory, null);
+    }
+
+    /** Test seam allowing an explicit global subscriber cap across all rooms. */
+    public DanmuRoomBroadcaster(
+            int maxSubscribersPerRoom,
+            int maxTotalSubscribers,
+            long emitterTimeoutMs,
+            int maxBatchSize,
+            int maxPendingPerRoom,
+            int maxAnonymousPerRoom,
+            int maxAnonymousPerIp,
+            LongFunction<SseEmitter> emitterFactory,
+            @Nullable ExecutorService fanoutExecutor) {
+        if (maxSubscribersPerRoom < 1 || maxTotalSubscribers < 1 || maxBatchSize < 1 || maxPendingPerRoom < 1
                 || maxAnonymousPerRoom < 1 || maxAnonymousPerIp < 1) {
             throw new IllegalArgumentException("broadcaster limits must be positive");
         }
         this.maxSubscribersPerRoom = maxSubscribersPerRoom;
+        this.maxTotalSubscribers = maxTotalSubscribers;
         this.emitterTimeoutMs = emitterTimeoutMs;
         this.maxBatchSize = maxBatchSize;
         this.maxPendingPerRoom = maxPendingPerRoom;
         this.maxAnonymousPerRoom = Math.min(maxAnonymousPerRoom, maxSubscribersPerRoom);
         this.maxAnonymousPerIp = maxAnonymousPerIp;
         this.emitterFactory = emitterFactory == null ? SseEmitter::new : emitterFactory;
+        this.fanoutExecutor = fanoutExecutor;
     }
 
     /** Subscribe a viewer to the live danmu room for {@code videoId} (unauthenticated legacy seam). */
@@ -112,12 +140,17 @@ public final class DanmuRoomBroadcaster {
         String cleanVideoId = validateVideoId(videoId);
         boolean anonymous = viewerId == null;
         String ipKey = anonymous ? normalizeClientIp(clientIp) : null;
+        if (!tryReserveGlobalSlot()) {
+            throw ApiError.tooManyRequests("danmu global subscriber limit reached");
+        }
         if (anonymous && !tryReserveAnonymousIp(ipKey)) {
+            releaseGlobalSlot();
             throw ApiError.tooManyRequests("anonymous danmu stream limit reached");
         }
         Room room = rooms.computeIfAbsent(cleanVideoId, ignored -> new Room());
         if (anonymous && !room.tryReserveAnonymousSlot(maxAnonymousPerRoom)) {
             releaseAnonymousIp(ipKey);
+            releaseGlobalSlot();
             pruneIfEmpty(cleanVideoId, room);
             throw ApiError.tooManyRequests("anonymous danmu stream limit reached");
         }
@@ -126,6 +159,7 @@ public final class DanmuRoomBroadcaster {
                 room.releaseAnonymousSlot();
                 releaseAnonymousIp(ipKey);
             }
+            releaseGlobalSlot();
             pruneIfEmpty(cleanVideoId, room);
             throw ApiError.tooManyRequests("danmu room subscriber limit reached");
         }
@@ -135,6 +169,7 @@ public final class DanmuRoomBroadcaster {
             emitter = emitterFactory.apply(emitterTimeoutMs);
         } catch (RuntimeException failure) {
             room.subscriberCount.updateAndGet(current -> Math.max(0, current - 1));
+            releaseGlobalSlot();
             if (anonymous) {
                 room.releaseAnonymousSlot();
                 releaseAnonymousIp(ipKey);
@@ -219,14 +254,23 @@ public final class DanmuRoomBroadcaster {
             envelope.put("video_id", cleanVideoId);
             envelope.put("count", batch.size());
             envelope.put("items", batch);
-            for (SseEmitter emitter : room.subscribers.keySet()) {
+            List<SseEmitter> targets = List.copyOf(room.subscribers.keySet());
+            if (fanoutExecutor != null && targets.size() > 1) {
+                List<CompletableFuture<Void>> futures = new ArrayList<>(targets.size());
+                for (SseEmitter emitter : targets) {
+                    futures.add(CompletableFuture.runAsync(() -> sendBatchToEmitter(cleanVideoId, emitter, envelope), fanoutExecutor));
+                }
                 try {
-                    emitter.send(SseEmitter.event().name("danmu_batch").data(envelope));
-                } catch (IOException | IllegalStateException broken) {
-                    unsubscribe(cleanVideoId, emitter);
-                    safeComplete(emitter);
-                    log.debug("danmu_sse_subscriber_pruned video_id={} type={}",
-                            cleanVideoId, broken.getClass().getSimpleName());
+                    CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]))
+                            .get(FANOUT_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                } catch (Exception ignored) {
+                    log.debug("danmu_sse_fanout_timeout video_id={} subscribers={}", cleanVideoId, targets.size());
+                }
+            } else {
+                for (SseEmitter emitter : targets) {
+                    sendBatchToEmitter(cleanVideoId, emitter, envelope);
                 }
             }
             pruneIfEmpty(cleanVideoId, room);
@@ -263,6 +307,37 @@ public final class DanmuRoomBroadcaster {
         return rooms.size();
     }
 
+    public int totalSubscriberCount() {
+        return totalSubscribers.get();
+    }
+
+    private void sendBatchToEmitter(String cleanVideoId, SseEmitter emitter, Map<String, Object> envelope) {
+        try {
+            emitter.send(SseEmitter.event().name("danmu_batch").data(envelope));
+        } catch (IOException | IllegalStateException broken) {
+            unsubscribe(cleanVideoId, emitter);
+            safeComplete(emitter);
+            log.debug("danmu_sse_subscriber_pruned video_id={} type={}",
+                    cleanVideoId, broken.getClass().getSimpleName());
+        }
+    }
+
+    private boolean tryReserveGlobalSlot() {
+        while (true) {
+            int current = totalSubscribers.get();
+            if (current >= maxTotalSubscribers) {
+                return false;
+            }
+            if (totalSubscribers.compareAndSet(current, current + 1)) {
+                return true;
+            }
+        }
+    }
+
+    private void releaseGlobalSlot() {
+        totalSubscribers.updateAndGet(current -> Math.max(0, current - 1));
+    }
+
     @PreDestroy
     public void shutdown() {
         for (Map.Entry<String, Room> entry : rooms.entrySet()) {
@@ -271,6 +346,7 @@ public final class DanmuRoomBroadcaster {
                 Subscription removed = room.subscribers.remove(emitter);
                 if (removed != null) {
                     room.subscriberCount.updateAndGet(current -> Math.max(0, current - 1));
+                    releaseGlobalSlot();
                     if (removed.anonymous()) {
                         room.releaseAnonymousSlot();
                         if (removed.clientIp() != null) {
@@ -285,6 +361,18 @@ public final class DanmuRoomBroadcaster {
         }
         rooms.clear();
         anonymousByIp.clear();
+        totalSubscribers.set(0);
+        if (fanoutExecutor != null) {
+            fanoutExecutor.shutdown();
+            try {
+                if (!fanoutExecutor.awaitTermination(3, TimeUnit.SECONDS)) {
+                    fanoutExecutor.shutdownNow();
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                fanoutExecutor.shutdownNow();
+            }
+        }
     }
 
     private void unsubscribe(String videoId, SseEmitter emitter) {
@@ -295,6 +383,7 @@ public final class DanmuRoomBroadcaster {
         Subscription removed = room.subscribers.remove(emitter);
         if (removed != null) {
             room.subscriberCount.updateAndGet(current -> Math.max(0, current - 1));
+            releaseGlobalSlot();
             if (removed.anonymous()) {
                 room.releaseAnonymousSlot();
                 if (removed.clientIp() != null) {

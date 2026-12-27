@@ -2,10 +2,12 @@ package dev.pitayaflow.backend.community;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
 import dev.pitayaflow.backend.ApiError;
+import dev.pitayaflow.backend.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -44,10 +46,20 @@ public final class CommunityController {
 
     private final CommunityService community;
     private final DanmuRoomBroadcaster broadcaster;
+    private final ClientIpResolver ipResolver;
 
-    public CommunityController(CommunityService community, DanmuRoomBroadcaster broadcaster) {
+    @Autowired
+    public CommunityController(
+            CommunityService community,
+            DanmuRoomBroadcaster broadcaster,
+            ClientIpResolver ipResolver) {
         this.community = community;
         this.broadcaster = broadcaster;
+        this.ipResolver = ipResolver;
+    }
+
+    public CommunityController(CommunityService community, DanmuRoomBroadcaster broadcaster) {
+        this(community, broadcaster, new ClientIpResolver(false, 1));
     }
 
     private static long requireUser(HttpServletRequest req) {
@@ -181,6 +193,6 @@ public final class CommunityController {
     @GetMapping(value = "/videos/{videoId}/danmu/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter danmuStream(@PathVariable String videoId, HttpServletRequest req) {
         community.requirePublishedVideo(videoId);
-        return broadcaster.subscribe(videoId, optionalUser(req), req == null ? null : req.getRemoteAddr());
+        return broadcaster.subscribe(videoId, optionalUser(req), ipResolver.resolve(req));
     }
 }

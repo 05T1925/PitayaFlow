@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.pitayaflow.backend.ApiError;
 import dev.pitayaflow.backend.MediaService;
 import dev.pitayaflow.backend.ObjectStore;
+import dev.pitayaflow.backend.resilience.ArtifactCleanupService;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -61,6 +62,8 @@ public final class ChunkUploadService {
     private final ObjectStore objectStore;
     @Nullable
     private final MediaService media;
+    @Nullable
+    private final ArtifactCleanupService artifactCleanup;
     private final Path stagingRoot;
 
     @Autowired
@@ -70,8 +73,9 @@ public final class ChunkUploadService {
             ObjectMapper mapper,
             ObjectStore objectStore,
             MediaService media,
+            @Nullable ArtifactCleanupService artifactCleanup,
             @Value("${pf.upload.staging-dir:}") String stagingDir) {
-        this(db, transaction, mapper, objectStore, media, resolveStagingRoot(stagingDir));
+        this(db, transaction, mapper, objectStore, media, artifactCleanup, resolveStagingRoot(stagingDir));
     }
 
     public ChunkUploadService(
@@ -81,11 +85,23 @@ public final class ChunkUploadService {
             @Nullable ObjectStore objectStore,
             @Nullable MediaService media,
             Path stagingRoot) {
+        this(db, transaction, mapper, objectStore, media, null, stagingRoot);
+    }
+
+    public ChunkUploadService(
+            JdbcTemplate db,
+            TransactionTemplate transaction,
+            ObjectMapper mapper,
+            @Nullable ObjectStore objectStore,
+            @Nullable MediaService media,
+            @Nullable ArtifactCleanupService artifactCleanup,
+            Path stagingRoot) {
         this.db = db;
         this.transaction = transaction;
         this.mapper = mapper;
         this.objectStore = objectStore;
         this.media = objectStore == null ? null : Objects.requireNonNull(media, "private media validator");
+        this.artifactCleanup = artifactCleanup;
         this.stagingRoot = stagingRoot.toAbsolutePath().normalize();
     }
 
@@ -310,10 +326,15 @@ public final class ChunkUploadService {
 
             String createdMediaId = claim.session().mediaId();
             MediaService.UploadMetadata metadata = null;
+            String artifactWriteId = null;
             if (objectStore != null) {
                 createdMediaId = UUID.randomUUID().toString();
                 String objectKey = "media/" + createdMediaId;
                 metadata = Objects.requireNonNull(media).inspectUpload(merged.mergedFile());
+                if (artifactCleanup != null) {
+                    artifactWriteId = artifactCleanup.registerPendingWrite(
+                            ownerId, "MEDIA", createdMediaId, "OBJECT", objectKey, 600);
+                }
                 objectStore.put(objectKey, merged.mergedFile());
                 uploadedObjectKey = objectKey;
             }
@@ -321,6 +342,7 @@ public final class ChunkUploadService {
             // Phase 3 (short transaction): insert pf_media (when ObjectStore is configured) and mark COMPLETED.
             String finalMediaId = createdMediaId;
             String finalObjectKey = uploadedObjectKey;
+            String finalArtifactWriteId = artifactWriteId;
             MediaService.UploadMetadata inspected = metadata;
             Map<String, Object> result = Objects.requireNonNull(transaction.execute(txStatus -> {
                 if (finalObjectKey != null && finalMediaId != null) {
@@ -340,6 +362,9 @@ public final class ChunkUploadService {
                             merged.sha256(), finalMediaId, safeId, ownerId, claim.mergingFence());
                     if (updated != 1) {
                         throw ApiError.conflict("upload session changed concurrently");
+                    }
+                    if (finalArtifactWriteId != null && artifactCleanup != null) {
+                        artifactCleanup.commitWrite(finalArtifactWriteId);
                     }
                 } else {
                     int updated = db.update(
@@ -418,6 +443,32 @@ public final class ChunkUploadService {
         view.put("status", "ABORTED");
         view.put("fence_token", nextFence);
         return view;
+    }
+
+    /** Reclaims expired OPEN sessions and stale crashed MERGING sessions along with staged temp files. */
+    public int cleanupExpiredSessions() {
+        List<Map<String, Object>> stale = db.queryForList(
+                "SELECT upload_id, status FROM pf_upload_session "
+                        + "WHERE (status='OPEN' AND expires_at < NOW(3)) "
+                        + "OR (status='MERGING' AND updated_at < DATE_SUB(NOW(3), INTERVAL 1 HOUR)) "
+                        + "ORDER BY expires_at ASC LIMIT 100");
+        int cleaned = 0;
+        for (Map<String, Object> row : stale) {
+            String uploadId = String.valueOf(row.get("upload_id"));
+            String oldStatus = String.valueOf(row.get("status"));
+            String nextStatus = "MERGING".equals(oldStatus) ? "FAILED" : "EXPIRED";
+            int updated = db.update(
+                    "UPDATE pf_upload_session SET status=?, fence_token=fence_token+1, updated_at=NOW(3) "
+                            + "WHERE upload_id=? AND status=?",
+                    nextStatus, uploadId, oldStatus);
+            if (updated == 1) {
+                if (SAFE_UPLOAD_ID.matcher(uploadId).matches()) {
+                    deleteSessionDirectory(uploadId);
+                }
+                cleaned++;
+            }
+        }
+        return cleaned;
     }
 
     public Path sessionDirectory(String uploadId) {
