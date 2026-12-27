@@ -663,13 +663,21 @@ final class QuestionReviewService implements ReviewIncrementalReuseService.Plann
             db.update("INSERT INTO pf_review_result(job_id,attempt_id,run_id,epoch,source_id,source_revision,source_sha256,outline_revision,outline_sha256,report_json) VALUES(?,?,?,?,?,?,?,?,?,?)",
                     claim.taskId(),attempt,run,claim.epoch(),input.sourceId(),input.revision(),input.hash(),input.outlineRevision(),input.outlineHash(),json);
             if (dependencies != null) reuse.indexPublishedReport(dependencies, claim.taskId(), report);
-            if(db.update("UPDATE pf_job SET status='SUCCEEDED',result_json=?,claim_token=NULL,lease_until=NULL,updated_at=NOW(3) WHERE id=? AND status='RUNNING' AND claim_token=?",json,claim.taskId(),claim.token())!=1) {
+            if(!fencedPublish(claim, json)) {
                 throw new IllegalStateException("review terminal update failed");
             }
             db.update("UPDATE pf_agent_grant SET state='CLOSED' WHERE attempt_id=?",attempt);return true;
         });
         if(!Boolean.TRUE.equals(saved))throw new IllegalStateException("review publication qualification lost");
         return holder[0];
+    }
+
+    private boolean fencedPublish(JobLease.Claim claim, String json) {
+        return db.update(
+                "UPDATE pf_job SET status='SUCCEEDED',result_json=?,claim_token=NULL,lease_until=NULL,updated_at=NOW(3) "
+                        + "WHERE id=? AND epoch=? AND claim_token=? AND status='RUNNING' "
+                        + "AND cancel_requested=FALSE AND lease_until>NOW(3) AND deadline_at>NOW(3)",
+                json, claim.taskId(), claim.epoch(), claim.token()) == 1;
     }
     /**
      * PF-PROVENANCE-01 A: the gate the old comparison could never close. It is package-private so a

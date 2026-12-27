@@ -1,10 +1,12 @@
 package dev.pitayaflow.backend;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.pitayaflow.backend.resilience.QueueAdmissionService;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.List;
@@ -14,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.slf4j.Logger;
@@ -39,6 +42,9 @@ final class JobService {
     /** PF-LV-13: VIDEO_QA jobs (subject_kind PUBLIC_VIDEO, a PUBLISHED video); null only in tests that never run one. */
     private final VideoQaService videoQa;
     private final boolean mqEnabled;
+    @Autowired(required = false)
+    @Nullable
+    private QueueAdmissionService queueAdmission;
     JobService(JdbcTemplate db, TransactionTemplate transaction, MediaService media, ObjectStore objects, Probe probe, ObjectMapper mapper, ProbeTempFiles tempFiles, JobLease leases, AgentService agents, TranscriptService transcripts, QuestionReviewService reviews, PolicySnapshots policies) {
         this(db,transaction,media,objects,probe,mapper,tempFiles,leases,agents,transcripts,reviews,policies,null,null,false);
     }
@@ -55,6 +61,9 @@ final class JobService {
         if (idem == null || !idem.matches("[A-Za-z0-9_-]{8,100}")) throw ApiError.bad("invalid idempotency key");
         try {
             return transaction.execute(status -> {
+                if (queueAdmission != null) {
+                    queueAdmission.lockLane("PROBE");
+                }
                 // Lock the media row so deletion cannot cross task admission.
                 var rows = db.queryForList("SELECT id,content_version,content_sha256 FROM pf_media WHERE id=? AND owner_id=? AND status='ACTIVE' FOR UPDATE", mediaId, owner);
                 if (rows.isEmpty()) throw ApiError.missing();
@@ -63,7 +72,13 @@ final class JobService {
                 var existing = db.queryForList("SELECT id,request_digest FROM pf_job WHERE owner_id=? AND operation='PROBE' AND media_id=? AND media_version=? AND idempotency_key=?", owner,mediaId,version,idem);
                 if (!existing.isEmpty()) {
                     if (!digest.equals(existing.getFirst().get("request_digest"))) throw ApiError.conflict("idempotency key changed input");
+                    if (queueAdmission != null) {
+                        queueAdmission.admitOrReplay(owner, "PROBE", true, true);
+                    }
                     return view((String)existing.getFirst().get("id"),owner);
+                }
+                if (queueAdmission != null) {
+                    queueAdmission.admitOrReplay(owner, "PROBE", false, true);
                 }
                 String id = UUID.randomUUID().toString();
                 db.update("INSERT INTO pf_job(id,owner_id,media_id,media_version,operation,idempotency_key,request_digest,status,deadline_at) VALUES(?,?,?,?,'PROBE',?,?,'QUEUED',DATE_ADD(NOW(3),INTERVAL 90 SECOND))",
@@ -112,18 +127,38 @@ final class JobService {
             db.update("UPDATE pf_outbox SET delivered_at=NOW(3) WHERE job_id=? AND delivered_at IS NULL", id);
         }
     }
+    record RecoveryCandidate(String id, Instant createdAt) {}
+
     List<String> recoverable() {
+        return recoverableAfter(null, null, 20);
+    }
+
+    List<String> recoverable(int limit) {
+        return recoverableAfter(null, null, limit);
+    }
+
+    List<String> recoverableAfter(Instant afterCreatedAt, String afterId, int limit) {
+        return recoverableCandidatesAfter(afterCreatedAt, afterId, limit).stream().map(RecoveryCandidate::id).toList();
+    }
+
+    List<RecoveryCandidate> recoverableCandidatesAfter(Instant afterCreatedAt, String afterId, int limit) {
         String mqGrace = mqEnabled ? " AND j.created_at < DATE_SUB(NOW(3), INTERVAL 15 SECOND)" : "";
-        return db.queryForList("""
-                SELECT j.id FROM pf_job j
-                WHERE (j.status='QUEUED'""" + mqGrace + """
+        int safeLimit = Math.clamp(limit, 1, 1000);
+        Instant cursor = afterCreatedAt == null ? Instant.EPOCH : afterCreatedAt;
+        String cursorId = afterId == null ? "" : afterId;
+        return db.query("""
+                SELECT j.id,j.created_at FROM pf_job j
+                WHERE (j.created_at, j.id) > (?, ?)
+                  AND ((j.status='QUEUED'""" + mqGrace + """
                  AND NOT EXISTS (
                     SELECT 1 FROM pf_outbox o WHERE o.job_id=j.id
                     AND (o.dead_lettered_at IS NOT NULL
                          OR (o.delivered_at IS NULL AND o.next_send_at > NOW(3)))))
-                OR (j.status='RUNNING' AND j.lease_until<NOW(3))
-                ORDER BY j.created_at LIMIT 20
-                """,String.class);
+                OR (j.status='RUNNING' AND j.lease_until<NOW(3)))
+                ORDER BY j.created_at ASC, j.id ASC LIMIT ?
+                """, (resultSet, rowNum) -> new RecoveryCandidate(
+                        resultSet.getString("id"), resultSet.getTimestamp("created_at").toInstant()),
+                java.sql.Timestamp.from(cursor), cursorId, safeLimit);
     }
     void expireTerminated() {
         db.update("UPDATE pf_job SET status='CANCELLED',failure_code='CANCELLED',lease_until=NULL,claim_token=NULL,updated_at=NOW(3) WHERE status='RUNNING' AND cancel_requested=TRUE AND lease_until<NOW(3)");

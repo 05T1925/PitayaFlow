@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.pitayaflow.backend.credentials.UserCredentialService;
 import dev.pitayaflow.backend.trace.TraceStudioService;
 import dev.pitayaflow.backend.resilience.DurableCallLedgerService;
+import dev.pitayaflow.backend.resilience.QueueAdmissionService;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -55,6 +56,8 @@ final class AgentService {
     @Nullable
     private final UserCredentialService credentials;
     @Nullable private final DurableCallLedgerService ledger;
+    @Autowired(required = false)
+    @Nullable private QueueAdmissionService queueAdmission;
     private record Dispatch(String callId,String attemptId,long fence) {}
 
     @Autowired
@@ -115,6 +118,9 @@ final class AgentService {
     Map<String,Object> accept(long owner,String mediaId,String sourceId,String idem) throws Exception {
         if(idem==null || !idem.matches("[A-Za-z0-9_-]{8,100}")) throw ApiError.bad("invalid idempotency key");
         try {return tx.execute(state->{
+            if (queueAdmission != null) {
+                queueAdmission.lockLane("AGENT");
+            }
             var media=db.queryForList("SELECT id,content_version,content_sha256 FROM pf_media WHERE id=? AND owner_id=? AND status='ACTIVE' FOR UPDATE",mediaId,owner);
             if(media.size()!=1) throw ApiError.missing();
             var source=db.queryForList("SELECT s.current_revision,r.content_sha256,r.speaker_revision FROM pf_synthetic_source s JOIN pf_synthetic_revision r ON r.source_id=s.id AND r.revision=s.current_revision WHERE s.id=? AND s.owner_id=? AND s.media_id=? FOR UPDATE",sourceId,owner,mediaId);
@@ -125,7 +131,13 @@ final class AgentService {
             try{digest=hash(media.getFirst().get("content_sha256")+"|"+version+"|"+sourceId+"|"+revision+"|"+sourceHash+"|"+speaker+"|"+RULE+"|"+TOOL);}catch(Exception e){throw new IllegalStateException(e);}
             var existing=db.queryForList("SELECT id,request_digest FROM pf_job WHERE owner_id=? AND operation='AGENT' AND media_id=? AND media_version=? AND idempotency_key=?",owner,mediaId,version,idem);
             if(!existing.isEmpty()) {if(!digest.equals(existing.getFirst().get("request_digest"))) throw ApiError.conflict("idempotency key changed input");
+                if (queueAdmission != null) {
+                    queueAdmission.admitOrReplay(owner, "AGENT", true, true);
+                }
                 return Map.of("task_id",existing.getFirst().get("id"),"status","existing");}
+            if (queueAdmission != null) {
+                queueAdmission.admitOrReplay(owner, "AGENT", false, true);
+            }
             String id=UUID.randomUUID().toString();
             db.update("INSERT INTO pf_job(id,owner_id,media_id,media_version,operation,idempotency_key,request_digest,status,deadline_at) VALUES(?,?,?,?,'AGENT',?,?,'QUEUED',DATE_ADD(NOW(3),INTERVAL 120 SECOND))",id,owner,mediaId,version,idem,digest);
             policies.record(id);
@@ -471,11 +483,18 @@ final class AgentService {
             }
             db.update("INSERT INTO pf_agent_result(job_id,attempt_id,run_id,epoch,source_id,source_revision,source_sha256,speaker_revision,result_json) VALUES(?,?,?,?,?,?,?,?,?)",
                 claim.taskId(),attempt,run,claim.epoch(),input.sourceId(),input.revision(),input.hash(),input.speakerRevision(),json);
-            int changed=db.update("UPDATE pf_job SET status='SUCCEEDED',result_json=?,claim_token=NULL,lease_until=NULL,updated_at=NOW(3) WHERE id=? AND claim_token=? AND status='RUNNING'",json,claim.taskId(),claim.token());
-            if(changed!=1)throw new IllegalStateException("agent result terminal update failed");
+            if (!fencedPublish(claim, json)) throw new IllegalStateException("agent result terminal update failed");
             db.update("UPDATE pf_agent_grant SET state='CLOSED' WHERE attempt_id=?",attempt);
             return true;
         });
         if(!Boolean.TRUE.equals(saved)) throw new IllegalStateException("agent publication qualification lost");
+    }
+
+    private boolean fencedPublish(JobLease.Claim claim, String json) {
+        return db.update(
+                "UPDATE pf_job SET status='SUCCEEDED',result_json=?,claim_token=NULL,lease_until=NULL,updated_at=NOW(3) "
+                        + "WHERE id=? AND epoch=? AND claim_token=? AND status='RUNNING' "
+                        + "AND cancel_requested=FALSE AND lease_until>NOW(3) AND deadline_at>NOW(3)",
+                json, claim.taskId(), claim.epoch(), claim.token()) == 1;
     }
 }
