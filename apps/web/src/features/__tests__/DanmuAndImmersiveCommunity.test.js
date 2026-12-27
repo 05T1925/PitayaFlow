@@ -66,11 +66,11 @@ describe('Grid + Immersive Feed CommunityHub', () => {
     expect(document.querySelector('[data-community-hero]')).not.toBeNull();
     expect(document.querySelectorAll('[data-channel-slug]')).toHaveLength(6);
 
-    // Hero primary CTA opens workbench with accurate resume_ms (512_000 for demo-video-raft)
+    // Hero primary CTA opens workbench with accurate resume_ms (7_200 for demo-video-raft 16s clip)
     document.querySelector('[data-hero-study-btn]').click();
     expect(opened).toHaveBeenCalledWith(expect.objectContaining({
       video_id: 'demo-video-raft',
-      resume_ms: 512_000,
+      resume_ms: 7_200,
     }));
 
     // Switch to immersive feed view

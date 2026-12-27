@@ -1,7 +1,8 @@
 name: pages
 
-# Publishes the static no-login ?demo=1 interactive workbench preview to GitHub Pages.
-# 100% synthetic demo data — zero backend credentials, zero private media, zero paid calls.
+# Publishes the static no-login ?demo=1 interactive workbench with built-in interaction data
+# and a controlled small open-license audio/video showcase. It contains zero credentials,
+# zero private recordings, and zero paid calls.
 on:
   push:
     branches: [main]
@@ -45,6 +46,18 @@ jobs:
           <body><a href="/PitayaFlow/?demo=1">打开 PitayaFlow 免登录交互工作台</a></body>
           </html>
           HTML
+      - name: Assert demo media bundle limits
+        run: |
+          test -f dist/web/demo-media/ATTRIBUTION.json
+          media_count=$(find dist/web/demo-media -maxdepth 1 -type f ! -name ATTRIBUTION.json | wc -l | tr -d ' ')
+          test "$media_count" -eq 33
+          media_total=0
+          while IFS= read -r media_file; do
+            media_size=$(stat -c%s "$media_file")
+            test "$media_size" -le 1048576
+            media_total=$((media_total + media_size))
+          done < <(find dist/web/demo-media -maxdepth 1 -type f ! -name ATTRIBUTION.json -print)
+          test "$media_total" -le 8388608
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist/web

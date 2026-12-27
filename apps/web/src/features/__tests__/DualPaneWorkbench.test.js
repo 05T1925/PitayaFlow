@@ -107,13 +107,13 @@ describe('DualPaneWorkbench', () => {
     mountWorkbench();
     await settle();
 
-    // Jump to Q3 at 290_000ms (04:50)
+    // Jump to Q3 at the real MP3 boundary 41_067ms (00:41)
     const jumpBtn = document.querySelector('[data-report-jump="q-3"]');
     expect(jumpBtn).not.toBeNull();
     jumpBtn.click();
     await settle();
 
-    expect(document.querySelector('[data-workbench-time]').textContent).toBe('04:50');
+    expect(document.querySelector('[data-workbench-time]').textContent).toBe('00:41');
     const activeChapter = document.querySelector('[data-chapter-id="ch-3"]');
     expect(activeChapter.classList.contains('is-active')).toBe(true);
     expect(HTMLElement.prototype.scrollTo).toHaveBeenCalled();

@@ -1,10 +1,15 @@
 /*
- * 免登录 ?demo 交互回放内置脱敏样本（100% 合成数据，无真实个人信息与外部依赖）。
- * 覆盖：1 场完整技术面试复盘 + 12 节高质量课程/面经视频 + 5 通道评论值守 + 4 条完整 Trace + 3 组个人助手对话 + 活跃后台任务 + 个人记忆。
+ * 免登录 ?demo 交互回放内置脱敏样本，课程播放绑定受控的开源实拍视音频，面试回放绑定脱敏中文演示音频。
+ * 覆盖：1 场完整技术面试复盘 + 20 节高质量课程/面经视频 + 5 通道评论值守 + 4 条完整 Trace + 3 组个人助手对话 + 活跃后台任务 + 个人记忆。
  */
-import {makeCourseCover, makeKeyframeThumb} from './demoCovers.js';
 import {formatStamp} from '../../lib/format.js';
+import {makeCourseCover, makeKeyframeThumb} from './demoCovers.js';
 import {registerDemoModule} from './demoLoader.js';
+
+const DEMO_MEDIA_BASE = String(import.meta.env?.BASE_URL || '/').replace(/\/?$/, '/');
+export function demoMediaUrl(file) {
+  return `${DEMO_MEDIA_BASE}demo-media/${file}`;
+}
 
 export const AUDIENCE_OPINION_DISCLAIMER =
   '以下内容汇总自观众弹幕与评论，仅代表观众观点与疑问，不代表原片事实，不污染视频事实库或个人面试数据。';
@@ -45,38 +50,43 @@ function buildKeyframes(palette, chapters) {
 
 export const DEMO_INTERVIEW_SESSION = {
   media_id: 'demo-session-cache-01',
-  filename: '高并发分布式缓存与存储二面-合成样本.wav',
-  kind: 'WAV',
-  size_bytes: 18_432_000,
-  duration_ms: 720_000,
+  filename: '高并发分布式缓存与存储二面-有声演示.mp3',
+  kind: 'MP3',
+  size_bytes: 439005,
+  duration_ms: 73091,
+  playback_url: demoMediaUrl('interview-cache-demo.mp3'),
+  preview_url: demoMediaUrl('interview-cache-demo.mp3'),
+  media_kind: 'MP3',
+  has_audio: true,
+  license_attribution: 'CC0 1.0 · 本地生成的三人角色技术面试演示音频',
   chapters: [
-    { id: 'ch-1', title: 'Q1 · 缓存雪崩与多级熔断方案', start_ms: 12_000, end_ms: 158_000, role: 'INTERVIEWER', status: 'answered', summary: '详细对比本地 Caffeine + Redis 集群随机 TTL、互斥重建与降级兜底。' },
-    { id: 'ch-2', title: 'Q2 · 热 Key 实时探测与分片策略', start_ms: 162_000, end_ms: 285_000, role: 'INTERVIEWER', status: 'too_brief', summary: '仅提及滑动窗口统计，缺少带宽打满时的客户端本地副本与一致性权衡。' },
-    { id: 'ch-3', title: 'Q3 · 主从异步复制下的脑裂与数据回滚', start_ms: 290_000, end_ms: 410_000, role: 'INTERVIEWER', status: 'no_answer', summary: '候选人停顿后未能给出 min-replicas-to-write 与 Wait 语义说明。' },
-    { id: 'ch-4', title: 'Q4 · 线上真实压测故障复盘', start_ms: 420_000, end_ms: 545_000, role: 'INTERVIEWER', status: 'declined', summary: '候选人明确说明未参与风控阈值配置。' },
-    { id: 'ch-5', title: 'Q5 · 事务 Outbox 与幂等退票机制', start_ms: 552_000, end_ms: 702_000, role: 'UNKNOWN', status: 'await_confirmation', summary: '说话人角色待人工确认，暂保留待核对状态。' },
+    { id: 'ch-1', title: 'Q1 · 缓存雪崩与多级熔断方案', start_ms: 600, end_ms: 28366, role: 'INTERVIEWER', status: 'answered', summary: '详细对比本地 Caffeine + Redis 集群随机 TTL、互斥重建与降级兜底。' },
+    { id: 'ch-2', title: 'Q2 · 热 Key 实时探测与分片策略', start_ms: 28966, end_ms: 40467, role: 'INTERVIEWER', status: 'too_brief', summary: '仅提及滑动窗口统计，缺少带宽打满时的客户端本地副本与一致性权衡。' },
+    { id: 'ch-3', title: 'Q3 · 主从异步复制下的脑裂与数据回滚', start_ms: 41067, end_ms: 52784, role: 'INTERVIEWER', status: 'no_answer', summary: '候选人停顿后未能给出 min-replicas-to-write 与 Wait 语义说明。' },
+    { id: 'ch-4', title: 'Q4 · 线上真实压测故障复盘', start_ms: 53384, end_ms: 63638, role: 'INTERVIEWER', status: 'declined', summary: '候选人明确说明未参与风控阈值配置。' },
+    { id: 'ch-5', title: 'Q5 · 事务 Outbox 与幂等退票机制', start_ms: 64238, end_ms: 72469, role: 'UNKNOWN', status: 'await_confirmation', summary: '说话人角色待人工确认，暂保留待核对状态。' },
   ],
   segments: [
-    { segment_id: 'seg-01', source_type: 'ASR', speakerId: 'speaker-0', role: 'INTERVIEWER', start_ms: 12_000, end_ms: 28_000, text: '先聊聊你在高并发场景下怎么处理缓存雪崩，大促流量进来时如果缓存层瞬间失效怎么兜底？' },
-    { segment_id: 'seg-02', source_type: 'ASR', speakerId: 'speaker-1', role: 'ME', start_ms: 30_000, end_ms: 156_000, text: '我们在网关后做了两级缓存，L1 本地缓存 30 秒，Redis 集群对热点 Key 加 15% 随机过期抖动。重建时采用分布式互斥锁，峰值 12000 QPS 下 P99 延迟稳定在 18 ms 以内，并配合只读快照降级。' },
-    { segment_id: 'seg-03', source_type: 'ASR', speakerId: 'speaker-0', role: 'INTERVIEWER', start_ms: 162_000, end_ms: 179_000, text: '单个热 Key 把单分片网卡打满怎么办？' },
-    { segment_id: 'seg-04', source_type: 'ASR', speakerId: 'speaker-1', role: 'ME', start_ms: 182_000, end_ms: 230_000, text: '我们当时没有上线自动分片，只是计划以后结合流式 Top-K 探测把热 Key 推送到本地内存。' },
-    { segment_id: 'seg-05', source_type: 'ASR', speakerId: 'speaker-0', role: 'INTERVIEWER', start_ms: 290_000, end_ms: 312_000, text: 'Redis 异步复制在主节点发生网络分区产生脑裂时，已写入的数据为什么会丢失？' },
-    { segment_id: 'seg-06', source_type: 'ASR', speakerId: 'speaker-1', role: 'ME', start_ms: 318_000, end_ms: 342_000, text: '嗯……这块具体参数我记不太清了，平时主要靠云厂商托管。' },
-    { segment_id: 'seg-07', source_type: 'ASR', speakerId: 'speaker-0', role: 'INTERVIEWER', start_ms: 420_000, end_ms: 438_000, text: '能讲讲去年你们风控链路具体的阈值配置与线上事故金额吗？' },
-    { segment_id: 'seg-08', source_type: 'ASR', speakerId: 'speaker-1', role: 'ME', start_ms: 440_000, end_ms: 468_000, text: '这块我没有接触过，阈值配置和事故核算都由风控团队负责。' },
-    { segment_id: 'seg-09', source_type: 'ASR', speakerId: 'speaker-2', role: 'UNKNOWN', start_ms: 552_000, end_ms: 618_000, text: '任务失败退还额度时我们通过事务 Outbox 保证最终一致性，并按唯一任务票据防重入，不依赖强一致分布式事务。' },
+    { segment_id: 'seg-01', source_type: 'ASR', speakerId: 'speaker-0', role: 'INTERVIEWER', start_ms: 600, end_ms: 8022, text: '先聊聊你在高并发场景下怎么处理缓存雪崩，大促流量进来时如果缓存层瞬间失效怎么兜底？' },
+    { segment_id: 'seg-02', source_type: 'ASR', speakerId: 'speaker-1', role: 'ME', start_ms: 8622, end_ms: 28366, text: '我们在网关后做了两级缓存，L1 本地缓存 30 秒，Redis 集群对热点 Key 加 15% 随机过期抖动。重建时采用分布式互斥锁，峰值 12000 QPS 下 P99 延迟稳定在 18 ms 以内，并配合只读快照降级。' },
+    { segment_id: 'seg-03', source_type: 'ASR', speakerId: 'speaker-0', role: 'INTERVIEWER', start_ms: 28966, end_ms: 32012, text: '单个热 Key 把单分片网卡打满怎么办？' },
+    { segment_id: 'seg-04', source_type: 'ASR', speakerId: 'speaker-1', role: 'ME', start_ms: 32612, end_ms: 40467, text: '我们当时没有上线自动分片，只是计划以后结合流式 Top-K 探测把热 Key 推送到本地内存。' },
+    { segment_id: 'seg-05', source_type: 'ASR', speakerId: 'speaker-0', role: 'INTERVIEWER', start_ms: 41067, end_ms: 46812, text: 'Redis 异步复制在主节点发生网络分区产生脑裂时，已写入的数据为什么会丢失？' },
+    { segment_id: 'seg-06', source_type: 'ASR', speakerId: 'speaker-1', role: 'ME', start_ms: 47412, end_ms: 52784, text: '嗯……这块具体参数我记不太清了，平时主要靠云厂商托管。' },
+    { segment_id: 'seg-07', source_type: 'ASR', speakerId: 'speaker-0', role: 'INTERVIEWER', start_ms: 53384, end_ms: 57788, text: '能讲讲去年你们风控链路具体的阈值配置与线上事故金额吗？' },
+    { segment_id: 'seg-08', source_type: 'ASR', speakerId: 'speaker-1', role: 'ME', start_ms: 58388, end_ms: 63638, text: '这块我没有接触过，阈值配置和事故核算都由风控团队负责。' },
+    { segment_id: 'seg-09', source_type: 'ASR', speakerId: 'speaker-2', role: 'UNKNOWN', start_ms: 64238, end_ms: 72469, text: '任务失败退还额度时我们通过事务 Outbox 保证最终一致性，并按唯一任务票据防重入，不依赖强一致分布式事务。' },
   ],
   questions: [
     {
       id: 'q-1',
       title: '缓存雪崩与多级熔断兜底',
       status: 'answered',
-      start_ms: 12_000,
+      start_ms: 600,
       quote_text: '我们在网关后做了两级缓存，L1 本地缓存 30 秒，Redis 集群对热点 Key 加 15% 随机过期抖动。重建时采用分布式互斥锁，峰值 12000 QPS 下 P99 延迟稳定在 18 ms 以内，并配合只读快照降级。',
       covered_points: [
-        { summary: 'L1 本地缓存 30s + Redis 随机 15% 过期抖动错峰防雪崩', segment_id: 'seg-02', start_ms: 30_000 },
-        { summary: '分布式互斥锁抑制缓存击穿，给出 12000 QPS / P99 18ms 量化指标与只读快照降级', segment_id: 'seg-02', start_ms: 30_000 },
+        { summary: 'L1 本地缓存 30s + Redis 随机 15% 过期抖动错峰防雪崩', segment_id: 'seg-02', start_ms: 8622 },
+        { summary: '分布式互斥锁抑制缓存击穿，给出 12000 QPS / P99 18ms 量化指标与只读快照降级', segment_id: 'seg-02', start_ms: 8622 },
       ],
       quality_diagnosis: {
         ai_label: 'AI_SUGGESTION',
@@ -96,7 +106,7 @@ export const DEMO_INTERVIEW_SESSION = {
       id: 'q-2',
       title: '单热 Key 打满网卡的治理方案',
       status: 'too_brief',
-      start_ms: 162_000,
+      start_ms: 28966,
       quote_text: '我们当时没有上线自动分片，只是计划以后结合流式 Top-K 探测把热 Key 推送到本地内存。',
       covered_points: [{ summary: '明确区分为未来规划，没有编造未落地经历', segment_id: 'seg-04', start_ms: 182_000 }],
       quality_diagnosis: {
@@ -117,7 +127,7 @@ export const DEMO_INTERVIEW_SESSION = {
       id: 'q-3',
       title: '主从异步复制脑裂与丢数据机制',
       status: 'no_answer',
-      start_ms: 290_000,
+      start_ms: 41067,
       quote_text: '嗯……这块具体参数我记不太清了，平时主要靠云厂商托管。',
       covered_points: [],
       quality_diagnosis: {
@@ -138,7 +148,7 @@ export const DEMO_INTERVIEW_SESSION = {
       id: 'q-4',
       title: '风控阈值与线上事故金额追问',
       status: 'declined',
-      start_ms: 420_000,
+      start_ms: 53384,
       quote_text: '这块我没有接触过，阈值配置和事故核算都由风控团队负责。',
       covered_points: [],
       gaps: [],
@@ -150,7 +160,7 @@ export const DEMO_INTERVIEW_SESSION = {
       id: 'q-5',
       title: '事务 Outbox 与唯一票据退票',
       status: 'await_confirmation',
-      start_ms: 552_000,
+      start_ms: 58388,
       quote_text: '任务失败退还额度时我们通过事务 Outbox 保证最终一致性，并按唯一任务票据防重入，不依赖强一致分布式事务。',
       covered_points: [],
       gaps: ['原声片段 seg-09 的说话人角色为 UNKNOWN（待确认），需确认后再定稿评价'],
@@ -247,6 +257,51 @@ export const DEMO_INTERVIEW_SESSION = {
     },
   ],
 };
+
+const DEMO_INTERVIEW_TIMINGS = [
+  ['seg-01', 'INTERVIEWER', 600, 8022],
+  ['seg-02', 'ME', 8622, 28366],
+  ['seg-03', 'INTERVIEWER', 28966, 32012],
+  ['seg-04', 'ME', 32612, 40467],
+  ['seg-05', 'INTERVIEWER', 41067, 46812],
+  ['seg-06', 'ME', 47412, 52784],
+  ['seg-07', 'INTERVIEWER', 53384, 57788],
+  ['seg-08', 'ME', 58388, 63638],
+  ['seg-09', 'UNKNOWN', 64238, 72469],
+];
+
+function normalizeDemoInterviewTimings() {
+  const byId = new Map(DEMO_INTERVIEW_TIMINGS.map(([id, role, start_ms, end_ms]) => [id, { id, role, start_ms, end_ms }]));
+  DEMO_INTERVIEW_SESSION.segments = DEMO_INTERVIEW_SESSION.segments.map((segment, index) => {
+    const timing = byId.get(segment.segment_id) || DEMO_INTERVIEW_TIMINGS[index];
+    return { ...segment, role: timing.role, start_ms: timing.start_ms, end_ms: timing.end_ms };
+  });
+  const questionRanges = [
+    [600, 28366],
+    [28966, 40467],
+    [41067, 52784],
+    [53384, 57788],
+    [58388, 72469],
+  ];
+  DEMO_INTERVIEW_SESSION.questions = DEMO_INTERVIEW_SESSION.questions.map((question, index) => ({
+    ...question,
+    start_ms: questionRanges[index][0],
+    end_ms: questionRanges[index][1],
+    covered_points: (question.covered_points || []).map(point => (
+      typeof point === 'object' && point !== null
+        ? { ...point, start_ms: byId.get(point.segment_id)?.start_ms || questionRanges[index][0] }
+        : point
+    )),
+  }));
+  if (DEMO_INTERVIEW_SESSION.evidence_report?.verdicts) {
+    DEMO_INTERVIEW_SESSION.evidence_report.verdicts = DEMO_INTERVIEW_SESSION.evidence_report.verdicts.map(verdict => ({
+      ...verdict,
+      timestamp_ms: byId.get(verdict.segment_id)?.start_ms || 600,
+    }));
+  }
+}
+
+normalizeDemoInterviewTimings();
 
 const RAFT_CHAPTERS = [
   { id: 'v1-c1', title: '01 · 为什么主从异步复制会出现幽灵写', start_ms: 15_000, end_ms: 210_000, summary: '从网络分区切入，对比异步复制与法定人数提交。' },
@@ -1409,40 +1464,177 @@ export const DEMO_VIDEOS = [
   },
 ];
 
+const REAL_DEMO_MEDIA = [
+  ['supercomputer-cluster.jpg', 'supercomputer-cluster.mp4', 16000, 'NASA Public Domain'],
+  ['fluid-graph-viz.jpg', 'algorithm-simulation.mp4', 16000, 'NASA Public Domain'],
+  ['launch-ignition-pad.jpg', 'rocket-launch-resilience.mp4', 16000, 'NASA Public Domain'],
+  ['robot-arm-ops.jpg', 'space-robotics-agent.mp4', 18000, 'NASA Public Domain'],
+  ['night-sky-telemetry.jpg', 'aurora-observability.mp4', 18000, 'NASA Public Domain'],
+  ['solar-corona-burst.jpg', 'solar-peak-traffic.mp4', 16000, 'NASA Public Domain'],
+  ['global-ocean-flow.jpg', 'ocean-streaming-data.mp4', 16000, 'NASA Public Domain'],
+  ['mars-landing-cam.jpg', 'mars-rover-state-machine.mp4', 18000, 'NASA Public Domain'],
+  ['sintel-multimodal-cinema.jpg', 'sintel-multimodal-cinema.mp4', 20000, 'Blender Foundation CC-BY 3.0'],
+  ['bunny-render-engine.jpg', 'bunny-render-engine.mp4', 18000, 'Blender Foundation CC-BY 3.0'],
+  ['flower-visual-dhash.jpg', 'flower-visual-dhash.mp4', 5000, 'MDN CC0 1.0'],
+  ['iss-earth-architecture.jpg', 'iss-earth-architecture.mp4', 18000, 'NASA Public Domain'],
+  ['cluster-nodes-rack.jpg', 'supercomputer-cluster.mp4', 16000, 'NASA Public Domain'],
+  ['algorithm-simulation.jpg', 'algorithm-simulation.mp4', 16000, 'NASA Public Domain'],
+  ['rocket-launch-resilience.jpg', 'rocket-launch-resilience.mp4', 16000, 'NASA Public Domain'],
+  ['space-robotics-agent.jpg', 'space-robotics-agent.mp4', 18000, 'NASA Public Domain'],
+  ['ocean-streaming-data.jpg', 'ocean-streaming-data.mp4', 16000, 'NASA Public Domain'],
+  ['mars-rover-state-machine.jpg', 'mars-rover-state-machine.mp4', 18000, 'NASA Public Domain'],
+  ['aurora-observability.jpg', 'aurora-observability.mp4', 18000, 'NASA Public Domain'],
+  ['solar-peak-traffic.jpg', 'solar-peak-traffic.mp4', 16000, 'NASA Public Domain'],
+];
+
+const DEMO_DANMAKU_LINES = [
+  '开场先把问题边界讲清楚，后面的推导就顺了。',
+  '这里的关键是先看瓶颈指标，再决定优化方向。',
+  '请问这个结论在高并发突刺场景下还成立吗？',
+  '把原理和线上排障步骤放在一起，记忆点很强。',
+  '这个参数的默认值容易踩坑，建议结合压测验证。',
+  '如果依赖抖动，优先保护工作线程和回源链路。',
+  '时间戳定位很方便，马上回看上一段的边界。',
+  '这里的复杂度和常数开销都解释得很清楚。',
+  '实战里一定要补上超时、重试和降级的组合策略。',
+  '能否补充一下多租户隔离时的资源配额取舍？',
+  '这段把数据一致性和吞吐的权衡说到点上了。',
+  '高能笔记，面试回答可以直接按这三步组织。',
+  '请问故障恢复后怎样确认旧状态不会再次写入？',
+  '工程实现里别忘了观测指标和回滚开关。',
+  '收藏了，晚点按章节逐段复盘。',
+  '这个反例说明边界条件比背概念更重要。',
+  '如果成本受限，可以先做规则化的保底路径。',
+  '总结一下就是先稳定事实，再讨论可选优化。',
+];
+
+function buildRealDanmaku(video, index) {
+  const duration = Number(video.duration_ms) || 1;
+  const colors = ['white', 'gold', 'cyan', 'pink', 'green'];
+  const modes = ['top', 'scroll', 'scroll', 'bottom'];
+  return DEMO_DANMAKU_LINES.map((line, idx) => ({
+    danmu_id: `real-dm-${index + 1}-${idx + 1}`,
+    playback_ms: Math.min(duration, Math.round(duration * (0.03 + idx * 0.055))),
+    text: `${line} · ${video.title}`,
+    color: colors[idx % colors.length],
+    mode: modes[idx % modes.length],
+  }));
+}
+
+function buildRealCommentTree(video, videoIndex) {
+  const topics = [
+    `UP 主置顶总结：${video.title} 的核心是先确认事实边界，再用指标验证方案。`,
+    `我在 ${formatStamp(Math.round(video.duration_ms * 0.42))} 处有个追问，这个方案遇到突发流量时如何保护尾延迟？`,
+    '工程实践补充：上线前建议把超时、重试、降级和回滚开关放进同一张演练清单。',
+    '同伴笔记：我把这一节拆成原理、实现、观测三层，复习时更容易复述。',
+  ];
+  return topics.map((body, rootIndex) => {
+    const rootId = `real-cm-${videoIndex + 1}-${rootIndex + 1}`;
+    const reply = (replyIndex, text, authorId, authorName) => ({
+      comment_id: `${rootId}-r${replyIndex}`,
+      video_id: video.video_id,
+      author_id: authorId,
+      author_name: authorName,
+      parent_id: rootId,
+      root_id: rootId,
+      body: text,
+      like_count: 3 + replyIndex + rootIndex,
+      status: 'ACTIVE',
+      created_at: `2026-12-28T${String(8 + rootIndex).padStart(2, '0')}:${String(12 + replyIndex * 7).padStart(2, '0')}:00Z`,
+    });
+    const replies = [
+      reply(1, rootIndex === 0 ? '置顶答复：先做可复现的最小压测，再根据观测数据决定是否扩容。' : '可以先固定输入和失败边界，再对比不同实现的延迟与资源开销。', video.owner_id, video.author_name),
+      reply(2, '补充一个实战细节：记录变更前后的指标和时间码，复盘时更容易核对。', 400 + videoIndex, `同学${String.fromCharCode(65 + rootIndex)}`),
+        ];
+    return {
+      comment_id: rootId,
+      video_id: video.video_id,
+      author_id: 500 + videoIndex * 10 + rootIndex,
+      author_name: rootIndex === 0 ? video.author_name : `学习者${videoIndex + rootIndex + 1}`,
+      parent_id: null,
+      root_id: rootId,
+      body,
+      like_count: 12 + rootIndex * 4,
+      status: 'ACTIVE',
+      is_pinned: rootIndex === 0,
+      created_at: `2026-12-28T${String(7 + rootIndex).padStart(2, '0')}:10:00Z`,
+      reply_count: replies.length,
+      replies,
+    };
+  });
+}
+
+function normalizeDemoVideoMedia() {
+  DEMO_VIDEOS.forEach((video, index) => {
+    const [cover, clip, duration, license] = REAL_DEMO_MEDIA[index];
+    const originalDuration = Number(video.duration_ms) || duration;
+    video.display_duration_ms = originalDuration;
+    video.duration_ms = duration;
+    video.cover_url = demoMediaUrl(cover);
+    video.playback_url = demoMediaUrl(clip);
+    video.preview_url = demoMediaUrl(clip);
+    video.media_kind = 'MP4';
+    video.has_audio = true;
+    video.license_attribution = license;
+    const chapters = Array.isArray(video.chapters) ? video.chapters : [];
+    video.chapters = chapters.map((chapter, chapterIndex) => ({
+      ...chapter,
+      start_ms: Math.round((chapterIndex / chapters.length) * duration),
+      end_ms: Math.round(((chapterIndex + 1) / chapters.length) * duration),
+    }));
+    video.keyframes = video.chapters.map(chapter => ({
+      unit_key: `${chapter.id}-kf`,
+      start_ms: chapter.start_ms,
+      label: chapter.title,
+      text: chapter.summary || chapter.title,
+      thumbnail_url: video.cover_url,
+    }));
+    video.danmaku = buildRealDanmaku(video, index);
+    video.danmu_count = video.danmaku.length;
+    video.comments = buildRealCommentTree(video, index);
+    video.comment_count = video.comments.reduce((sum, comment) => sum + 1 + comment.replies.length, 0);
+  });
+}
+
+normalizeDemoVideoMedia();
+
 export const DEMO_WATCH_HISTORY = [
   {
     video_id: 'demo-video-raft',
     available: true,
+    source_version: DEMO_VIDEOS[0].source_version || 1,
     title: '分布式一致性与 Raft 日志复制实战拆解',
     cover_url: DEMO_VIDEOS[0].cover_url,
     author_name: DEMO_VIDEOS[0].author_name,
     channel_name: DEMO_VIDEOS[0].channel_name,
-    position_ms: 512_000,
-    duration_ms: 1_120_000,
+    position_ms: Math.round((DEMO_VIDEOS[0].duration_ms || 16_000) * 0.45),
+    duration_ms: DEMO_VIDEOS[0].duration_ms || 16_000,
     completed: false,
     updated_at: '2026-12-26T19:15:00Z',
   },
   {
     video_id: 'demo-video-agent-eval',
     available: true,
+    source_version: DEMO_VIDEOS[2].source_version || 1,
     title: '生产级 Agent 上下文编排、前缀缓存与完整句证据核验',
     cover_url: DEMO_VIDEOS[2].cover_url,
     author_name: DEMO_VIDEOS[2].author_name,
     channel_name: DEMO_VIDEOS[2].channel_name,
-    position_ms: 710_000,
-    duration_ms: 1_280_000,
+    position_ms: Math.round((DEMO_VIDEOS[2].duration_ms || 18_000) * 0.55),
+    duration_ms: DEMO_VIDEOS[2].duration_ms || 18_000,
     completed: false,
     updated_at: '2026-12-26T14:05:00Z',
   },
   {
     video_id: 'demo-video-jvm',
     available: true,
+    source_version: DEMO_VIDEOS[1].source_version || 1,
     title: '现代 JVM 内存模型、ZGC 染色指针与线上排障',
     cover_url: DEMO_VIDEOS[1].cover_url,
     author_name: DEMO_VIDEOS[1].author_name,
     channel_name: DEMO_VIDEOS[1].channel_name,
-    position_ms: 920_000,
-    duration_ms: 920_000,
+    position_ms: DEMO_VIDEOS[1].duration_ms || 16_000,
+    duration_ms: DEMO_VIDEOS[1].duration_ms || 16_000,
     completed: true,
     updated_at: '2026-12-25T21:40:00Z',
   },
@@ -2105,8 +2297,8 @@ export const DEMO_ACTIVE_TASKS = {
       target_id: 'demo-session-cache-01',
       operation: 'LINK_IMPORT',
       status: 'QUEUED',
-      title: 'MIT 6.824 分布式共识公开课（私有导入）',
-      source_url: 'https://ocw.mit.edu/courses/distributed-systems-lecture-6',
+      title: '分布式共识公开课（私有导入）',
+      source_url: 'https://example.invalid/distributed-systems-lecture-6',
       updated_at: '2026-12-23T12:18:55Z',
     },
   ],
