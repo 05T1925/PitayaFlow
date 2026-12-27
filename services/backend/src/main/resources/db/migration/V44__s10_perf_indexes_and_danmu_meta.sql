@@ -1,5 +1,5 @@
 -- S10-01: High-impact performance indexes eliminating full-table scans & filesorts,
--- plus Bilibili-style danmaku styling metadata (color + display mode).
+-- plus Cinema-style danmaku styling metadata (color + display mode).
 
 -- 1. Eliminate full-table scan on comment rate-limit check (SELECT COUNT(*) WHERE author_id=? AND created_at>=...)
 ALTER TABLE pf_video_comment

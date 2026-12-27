@@ -123,6 +123,69 @@ public final class AttemptTraceService {
                 attemptId, spans.size(), tools, models, errors, total);
     }
 
+    /**
+     * S12-01: persist structural spans directly for interactive non-job runs (such as COMPANION_CHAT)
+     * enforcing the exact same 8-field allow-list (zero prompts, transcripts, or secrets persisted).
+     */
+    public void recordInlineSpans(
+            String attemptId,
+            @Nullable String jobId,
+            long ownerId,
+            String scenario,
+            List<Map<String, Object>> rawSpans) throws Exception {
+        if (attemptId == null || attemptId.isBlank() || ownerId <= 0 || rawSpans == null || rawSpans.isEmpty()) {
+            return;
+        }
+        StringBuilder jsonl = new StringBuilder();
+        Map<String, Object> header = new LinkedHashMap<>();
+        header.put("kind", "meta");
+        header.put("schema", 1);
+        header.put("scenario", scenario == null || scenario.isBlank() ? "AGENT" : scenario.trim());
+        jsonl.append(mapper.writeValueAsString(header)).append('\n');
+
+        int tools = 0;
+        int models = 0;
+        int errors = 0;
+        long total = 0L;
+        int seq = 0;
+        for (Map<String, Object> raw : rawSpans) {
+            if (raw == null) {
+                continue;
+            }
+            seq++;
+            Map<String, Object> clean = new LinkedHashMap<>();
+            for (Map.Entry<String, Object> entry : raw.entrySet()) {
+                if (!SPAN_FIELDS.contains(entry.getKey())) {
+                    throw new IllegalStateException("trace span contains a non-structural field: " + entry.getKey());
+                }
+                if (entry.getValue() != null) {
+                    clean.put(entry.getKey(), entry.getValue());
+                }
+            }
+            clean.putIfAbsent("seq", seq);
+            String type = String.valueOf(clean.getOrDefault("type", "turn"));
+            if ("tool".equals(type)) tools++;
+            if ("model".equals(type)) models++;
+            if ("error".equals(String.valueOf(clean.getOrDefault("status", "ok")))) errors++;
+            long at = clean.get("at_ms") instanceof Number n ? n.longValue() : 0L;
+            long dur = clean.get("duration_ms") instanceof Number n ? n.longValue() : 0L;
+            total = Math.max(total, at + Math.max(0L, dur));
+            jsonl.append(mapper.writeValueAsString(clean)).append('\n');
+        }
+        if (seq == 0) {
+            return;
+        }
+        String key = "trace/" + attemptId.trim() + ".jsonl";
+        store.putBytes(key, jsonl.toString().getBytes(StandardCharsets.UTF_8));
+        db.update(
+                "INSERT INTO pf_attempt_trace(attempt_id,owner_id,job_id,span_count,tool_count,model_count,error_count,total_ms,object_key) "
+                        + "VALUES(?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE span_count=VALUES(span_count),tool_count=VALUES(tool_count),"
+                        + "model_count=VALUES(model_count),error_count=VALUES(error_count),total_ms=VALUES(total_ms),object_key=VALUES(object_key)",
+                attemptId.trim(), ownerId, jobId, seq, tools, models, errors, total, key);
+        log.info("inline_trace_recorded attempt_id={} scenario={} spans={} tools={} models={} total_ms={}",
+                attemptId, scenario, seq, tools, models, total);
+    }
+
     private void syncTraceStudioMetrics(
             String attemptId,
             String jobId,
