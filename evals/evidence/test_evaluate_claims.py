@@ -76,3 +76,14 @@ class ShadowEvaluationTest(unittest.TestCase):
         path = self.predictions.with_suffix(".tsv")
         path.write_text("sample_id\tverdict\tsupporting_segment_id\tminimal_quote\na\tSUPPORTED\ta\t索引\n", encoding="utf-8")
         self.assertEqual(evaluator.load_predictions(path)["a"]["minimal_quote"], "索引")
+
+    def test_semantic_holdout_v2_120_rows_balanced(self):
+        v2 = Path(__file__).with_name("semantic-holdout-v2.tsv")
+        output = io.StringIO()
+        with redirect_stdout(output):
+            rc = evaluator.run_semantic_mode(v2, None, True)
+        self.assertEqual(rc, 0)
+        payload = json.loads(output.getvalue())
+        self.assertEqual(payload["dataset"]["total"], 120)
+        self.assertEqual(payload["dataset"]["groups"], 40)
+        self.assertTrue(payload["dataset"]["balanced_groups"])

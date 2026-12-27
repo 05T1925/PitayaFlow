@@ -760,10 +760,10 @@ def run_semantic_mode(
         by_scenario_pairs[scenario].append(pair)
         by_difficulty_pairs[difficulty].append(pair)
 
-    balanced_groups = len(groups) == 24 and all(labels == set(LABELS) for labels in groups.values())
-    if len(rows) != 72 or not balanced_groups:
+    balanced_groups = len(groups) >= 24 and all(labels == set(LABELS) for labels in groups.values())
+    if len(rows) != len(groups) * len(LABELS) or not balanced_groups:
         print(
-            f"FAIL: semantic holdout must have 24 balanced groups x 3 labels (72 rows), "
+            f"FAIL: semantic holdout must have >=24 balanced groups x 3 labels, "
             f"found rows={len(rows)} groups={len(groups)} balanced={balanced_groups}",
             file=sys.stderr,
         )
@@ -776,7 +776,8 @@ def run_semantic_mode(
             "path": _portable_path(input_path),
             "total": len(rows),
             "groups": len(groups),
-            "balanced_24x3": balanced_groups,
+            "balanced_groups": balanced_groups,
+            "balanced_24x3": len(groups) == 24 and balanced_groups,
             "scenarios": dict(sorted(scenario_counts.items())),
             "label_distribution": {label: label_counts[label] for label in LABELS},
         },

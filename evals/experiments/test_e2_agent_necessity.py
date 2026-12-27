@@ -42,6 +42,26 @@ class E2AgentNecessityTest(unittest.TestCase):
         with self.assertRaises(EvaluationError):
             evaluate({"data_origin": "live_provider", "cases": [case("a", metric(), metric()), case("a", metric(), metric())]})
 
+    def test_mcnemar_exact_test_and_hybrid_route_decision(self):
+        cases = [
+            case("short-1", metric(True, 0, turns=1), metric(False, 1, turns=3)),
+            case("long-1", metric(False, 2, turns=1), metric(True, 0, turns=3)),
+            case("long-2", metric(False, 1, turns=1), metric(True, 0, turns=2)),
+            case("long-3", metric(False, 1, turns=1), metric(True, 0, turns=2)),
+            case("long-4", metric(False, 1, turns=1), metric(True, 0, turns=2)),
+            case("long-5", metric(False, 1, turns=1), metric(True, 0, turns=2)),
+            case("long-6", metric(False, 1, turns=1), metric(True, 0, turns=2)),
+            case("long-7", metric(False, 1, turns=1), metric(True, 0, turns=2)),
+            case("long-8", metric(False, 1, turns=1), metric(True, 0, turns=2)),
+        ]
+        result = evaluate({"data_origin": "live_provider", "cases": cases})
+        self.assertEqual(result["decision"], "HYBRID_ADAPTIVE_ROUTE")
+        mcnemar = result["summary"]["mcnemar_paired_test"]
+        self.assertEqual(mcnemar["direct_only_valid"], 1)
+        self.assertEqual(mcnemar["tool_only_valid"], 8)
+        self.assertTrue(mcnemar["significant_at_0_05"])
+        self.assertLess(mcnemar["p_value"], 0.05)
+
     def test_cli_writes_json(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "input.json"

@@ -8,10 +8,11 @@ import {apiJson} from '../shared/apiClient.js';
 const props = defineProps({
   token: { type: String, default: '' },
   demoMode: { type: Boolean, default: false },
-  routeName: { type: String, default: 'library' },
+  routeName: { type: String, default: 'community' },
   playedMs: { type: Number, default: 0 },
   activeTitle: { type: String, default: '' },
   activeVideoId: { type: String, default: '' },
+  activeMediaId: { type: String, default: '' },
   activeSourceVersion: { type: Number, default: 1 },
 });
 
@@ -33,13 +34,11 @@ const messages = ref([
 ]);
 
 const ROUTE_TITLES = {
-  library: '私有媒体库',
-  videos: '公开视频学习',
-  session: '单场面试复盘',
-  community: '学习社区',
+  videos: '公开课程学习',
+  community: '发现广场',
   workbench: '双栏联动工作台',
-  'creator-watch': '创作者评论值守',
-  traces: 'Trace Studio 诊断台',
+  creator: '创作中心',
+  space: 'UP主空间',
   run: '运行追踪',
 };
 
@@ -49,6 +48,8 @@ const MODE_LABELS = {
   AUDIT: '事实核查',
   CREATOR: '创作者诊断',
   HYBRID: '混合检索',
+  MODEL_SYNTHESIS: '模型综合建议',
+  EVIDENCE_GROUNDED_FALLBACK: '原文证据定位',
 };
 
 const RETRIEVAL_MODE_LABELS = {
@@ -101,6 +102,43 @@ async function sendPrompt(text = promptText.value) {
   sending.value = true;
   try {
     if (!props.demoMode && props.token) {
+      const history = messages.value
+        .filter(m => m.id !== 'welcome' && !m.isError)
+        .slice(-6)
+        .map(m => ({ role: m.role, content: m.text }));
+      try {
+        const res = await apiJson('/companion/chat', {
+          token: props.token,
+          method: 'POST',
+          body: {
+            message: clean,
+            video_id: props.activeVideoId || null,
+            source_version: props.activeVideoId ? Math.max(1, Number(props.activeSourceVersion) || 1) : null,
+            media_id: props.activeMediaId || null,
+            played_ms: Math.max(0, Number(props.playedMs) || 0),
+            history,
+          },
+        });
+        const cites = Array.isArray(res?.citations) ? res.citations : [];
+        const mems = Array.isArray(res?.memories) ? res.memories : [];
+        messages.value.push({
+          id: `a-${Date.now() + 1}`,
+          role: 'assistant',
+          modeLabel: MODE_LABELS[res?.generation_mode] || resolveHybridModeLabel(res),
+          text: String(res?.reply || '已检索当前上下文证据。'),
+          citations: cites.slice(0, 3).map(h => ({
+            id: h.id || h.document_id,
+            stamp: Number.isFinite(h.start_ms) ? formatStamp(h.start_ms) : '',
+            text: h.text,
+          })),
+          memories: mems.slice(0, 2),
+        });
+        return;
+      } catch (companionErr) {
+        // Fallback cleanly to legacy /retrieval/hybrid or /evidence/route for older test stubs.
+        if (companionErr?.status === 401 || companionErr?.status === 403) throw companionErr;
+      }
+
       let hybrid = null;
       let routed = null;
       if (props.activeVideoId) {

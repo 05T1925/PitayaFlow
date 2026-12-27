@@ -43,31 +43,51 @@ def canonical_policy_hash(policy: dict) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-def build_direct_evidence(case: dict) -> dict:
+def build_direct_evidence(case: dict, cursor: int = 0) -> dict:
     mode = str(case.get("mode", "interview-review"))
+    page_size = int(case.get("page_size", 0) or 0)
     if mode == "interview-review":
         segments = case.get("segments", [])
+        if page_size > 0:
+            sliced = segments[cursor:cursor + page_size]
+            next_idx = cursor + len(sliced)
+            truncated = next_idx < len(segments)
+            next_cursor = str(next_idx) if truncated else None
+        else:
+            sliced = segments
+            truncated = False
+            next_cursor = None
         return {
             "source_id": case.get("source_id", "e2-source"),
             "source_revision": int(case.get("source_revision", 1)),
             "outline_revision": int(case.get("outline_revision", 1)),
-            "segments": segments,
+            "segments": sliced,
             "total_segments": len(segments),
-            "returned_segments": len(segments),
-            "next_cursor": None,
-            "truncated": False,
+            "returned_segments": len(sliced),
+            "next_cursor": next_cursor,
+            "truncated": truncated,
             "materials": case.get("materials", []),
             "practice_answers": [],
             "outline": case.get("outline", {"groups": []}),
         }
+    units = case.get("units", [])
+    if page_size > 0:
+        sliced_units = units[cursor:cursor + page_size]
+        next_idx = cursor + len(sliced_units)
+        truncated = next_idx < len(units)
+        next_cursor = str(next_idx) if truncated else None
+    else:
+        sliced_units = units
+        truncated = False
+        next_cursor = None
     return {
         "video_id": case.get("video_id", case["case_id"]),
         "source_version": int(case.get("source_version", 1)),
         "question": case.get("question", ""),
         "history": [],
-        "units": case.get("units", []),
-        "next_cursor": None,
-        "truncated": False,
+        "units": sliced_units,
+        "next_cursor": next_cursor,
+        "truncated": truncated,
     }
 
 
@@ -250,13 +270,30 @@ class _BridgeHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
+        qs = parse_qs(parsed.query)
+        raw_cursor = qs.get("cursor", ["0"])[0]
+        try:
+            cursor = max(0, int(raw_cursor))
+        except ValueError:
+            cursor = 0
         if "/video-qa/" in parsed.path:
-            units = list(self.case.get("units", []))
-            query = parse_qs(parsed.query).get("query", [""])[0].strip().lower()
+            all_units = list(self.case.get("units", []))
+            query = qs.get("query", [""])[0].strip().lower()
+            page_size = int(self.case.get("page_size", 0) or 0)
             if query:
-                matched = [u for u in units if query in str(u.get("text", "")).lower()]
-                if matched:
-                    units = matched
+                matched = [u for u in all_units if query in str(u.get("text", "")).lower()]
+                units = matched if matched else all_units[:page_size or len(all_units)]
+                truncated = False
+                next_cursor = None
+            elif page_size > 0:
+                units = all_units[cursor:cursor + page_size]
+                next_idx = cursor + len(units)
+                truncated = next_idx < len(all_units)
+                next_cursor = str(next_idx) if truncated else None
+            else:
+                units = all_units
+                truncated = False
+                next_cursor = None
             video_id = str(self.case.get("video_id", self.case.get("case_id", "e2-video")))
             source_version = int(self.case.get("source_version", 1))
             self._write({
@@ -282,20 +319,20 @@ class _BridgeHandler(BaseHTTPRequestHandler):
                         },
                     ],
                 },
-                "page": 1,
-                "pages": 1,
+                "page": (cursor // page_size) + 1 if page_size > 0 else 1,
+                "pages": max(1, (len(all_units) + page_size - 1) // page_size) if page_size > 0 else 1,
                 "units": units,
                 "returned_units": len(units),
-                "total_units": len(units),
+                "total_units": len(all_units),
                 "char_budget": 16000,
                 "tool_call_limit": 3,
                 "query_calls_remaining": 2,
-                "next_cursor": None,
-                "truncated": False,
+                "next_cursor": next_cursor,
+                "truncated": truncated,
                 "served_unit_ids": [u.get("unit_id") for u in units],
             })
             return
-        evidence = build_direct_evidence(self.case)
+        evidence = build_direct_evidence(self.case, cursor=cursor)
         evidence["char_budget"] = 200000
         self._write(evidence)
 
@@ -347,16 +384,18 @@ def run_tool_loop(case: dict, dsh_source: str, base_url: str = "", api_key: str 
             frame = json.loads(stdout)
             metrics = frame.get("runtime_metrics") or {}
             usage = frame.get("usage") or {}
-            bridge_ok = bool(frame.get("delivery_usable") and frame.get("validation", {}).get("usable"))
+            # Fair symmetric grading: BOTH Arm A and Arm B are evaluated by the exact same
+            # deterministic validate_draft() validator; record wall_total_ms honestly alongside in-process ms.
             draft_ok, citation_errors = validate_draft(case, frame.get("draft"))
-            valid = bridge_ok and draft_ok
             return {
-                "valid_report": valid,
-                "citation_error_count": citation_errors if not valid else 0,
+                "valid_report": draft_ok,
+                "citation_error_count": citation_errors,
                 "turns": max(1, int(frame.get("execution", {}).get("requests_admitted") or 1)),
                 "ttft_ms": float(metrics.get("ttft_ms", elapsed)),
                 "total_tokens": int(usage.get("total", 0) or 0),
-                "total_ms": float(metrics.get("total_ms", elapsed)),
+                "total_ms": elapsed,
+                "in_process_ms": float(metrics.get("total_ms", elapsed)),
+                "bridge_delivery_usable": bool(frame.get("delivery_usable")),
             }
     finally:
         server.shutdown()

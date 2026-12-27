@@ -251,7 +251,13 @@ const steps = {
     if (boundary.status !== 0) return boundary
     const semantic = run(python, ['-X', 'utf8', 'evals/evidence/evaluate_claims.py', '--mode', 'semantic', '--min-accuracy', '0.86'])
     if (semantic.status !== 0) return semantic
-    for (const directory of ['evals/evidence', 'evals/experiments']) {
+    const semanticV2Path = path.join(root, 'evals', 'evidence', 'semantic-holdout-v2.tsv')
+    if (existsSync(semanticV2Path)) {
+      const semanticV2 = run(python, ['-X', 'utf8', 'evals/evidence/evaluate_claims.py', '--mode', 'semantic', '--input', 'evals/evidence/semantic-holdout-v2.tsv', '--min-accuracy', '0.80'])
+      if (semanticV2.status !== 0) return semanticV2
+    }
+    for (const directory of ['evals/evidence', 'evals/experiments', 'evals/retrieval']) {
+      if (!existsSync(path.join(root, directory))) continue
       const tests = readdirSync(path.join(root, directory)).filter(name => name.startsWith('test_') && name.endsWith('.py'))
       if (!tests.length) return {error: new Error('no test_*.py under ' + directory)}
       const result = run(python, ['-X', 'utf8', '-m', 'unittest', 'discover', '-s', directory, '-p', 'test_*.py'])

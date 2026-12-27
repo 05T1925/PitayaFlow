@@ -18,7 +18,7 @@ from typing import Any
 
 METRICS = ("valid_report", "citation_error_count", "turns", "ttft_ms", "total_tokens", "total_ms")
 ORIGINS = {"synthetic_fixture", "live_provider"}
-DECISIONS = {"KEEP_TOOL_LOOP", "SHRINK_TO_DIRECT_FEED", "INSUFFICIENT_LIVE_DATA"}
+DECISIONS = {"KEEP_TOOL_LOOP", "SHRINK_TO_DIRECT_FEED", "HYBRID_ADAPTIVE_ROUTE", "INSUFFICIENT_LIVE_DATA"}
 
 
 class EvaluationError(ValueError):
@@ -108,13 +108,43 @@ def _group_summary(rows: list[dict[str, Any]], group: str) -> dict[str, Any]:
     }
 
 
+def mcnemar_exact_p(direct_only: int, tool_only: int) -> float:
+    """Two-sided exact binomial McNemar test p-value for paired binary outcomes."""
+    n = direct_only + tool_only
+    if n == 0:
+        return 1.0
+    k = min(direct_only, tool_only)
+    tail = sum(math.comb(n, i) for i in range(k + 1)) / (2 ** n)
+    return min(1.0, round(2.0 * tail, 6))
+
+
+def _mcnemar_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    both_valid = sum(1 for row in rows if row["direct_feed.valid_report"] and row["tool_loop.valid_report"])
+    direct_only = sum(1 for row in rows if row["direct_feed.valid_report"] and not row["tool_loop.valid_report"])
+    tool_only = sum(1 for row in rows if not row["direct_feed.valid_report"] and row["tool_loop.valid_report"])
+    both_invalid = sum(1 for row in rows if not row["direct_feed.valid_report"] and not row["tool_loop.valid_report"])
+    p_value = mcnemar_exact_p(direct_only, tool_only)
+    return {
+        "both_valid": both_valid,
+        "direct_only_valid": direct_only,
+        "tool_only_valid": tool_only,
+        "both_invalid": both_invalid,
+        "discordant_pairs": direct_only + tool_only,
+        "p_value": p_value,
+        "significant_at_0_05": p_value < 0.05,
+    }
+
+
 def decide(summary: dict[str, Any], data_origin: str) -> str:
-    """Apply PF-027's conservative stop rule to a computed summary."""
+    """Apply PF-027/PF-034's conservative paired stop rule to a computed summary."""
     if data_origin != "live_provider":
         return "INSUFFICIENT_LIVE_DATA"
     direct = summary["direct_feed"]
     tool = summary["tool_loop"]
+    mcnemar = summary.get("mcnemar_paired_test") or {}
     if tool["valid_report_rate"] > direct["valid_report_rate"] and tool["citation_error_rate"] <= direct["citation_error_rate"]:
+        if mcnemar.get("direct_only_valid", 0) > 0 and mcnemar.get("tool_only_valid", 0) > 0:
+            return "HYBRID_ADAPTIVE_ROUTE"
         return "KEEP_TOOL_LOOP"
     return "SHRINK_TO_DIRECT_FEED"
 
@@ -136,6 +166,7 @@ def evaluate(payload: Any) -> dict[str, Any]:
     for metric in ("valid_report_rate", "citation_error_rate", "average_turns", "p50_ttft_ms", "p95_ttft_ms", "average_total_tokens", "average_total_ms"):
         deltas[metric] = _round(summary["tool_loop"][metric] - summary["direct_feed"][metric])
     summary["paired_delta_tool_minus_direct"] = deltas
+    summary["mcnemar_paired_test"] = _mcnemar_summary(rows)
     result = {
         "experiment": "E2_AGENT_NECESSITY",
         "data_origin": data_origin,

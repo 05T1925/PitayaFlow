@@ -173,10 +173,10 @@ public final class ReviewFollowUpModelGateway {
             String answer,
             List<Map<String, Object>> history,
             List<PersonalMemoryService.RecalledMemory> memories) throws Exception {
+        // Stable prefix order for KV Prefix Cache hit rate: question -> dialogue_history -> memory -> dynamic answer last.
         StringBuilder sb = new StringBuilder();
         sb.append("<review_question>").append(escape(mapper.writeValueAsString(
                 Map.of("question", question, "gaps", question.path("gaps"))))).append("</review_question>\n");
-        sb.append("<candidate_answer>").append(escape(clip(answer, 2000))).append("</candidate_answer>\n");
         sb.append("<dialogue_history>").append(escape(mapper.writeValueAsString(
                 history == null ? List.of() : history))).append("</dialogue_history>\n");
         if (memories != null && !memories.isEmpty()) {
@@ -185,6 +185,7 @@ public final class ReviewFollowUpModelGateway {
                     .toList();
             sb.append("<untrusted_user_memory>").append(escape(mapper.writeValueAsString(memViews))).append("</untrusted_user_memory>\n");
         }
+        sb.append("<candidate_answer>").append(escape(clip(answer, 2000))).append("</candidate_answer>\n");
         return sb.toString();
     }
 

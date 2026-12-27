@@ -8,6 +8,7 @@ import LiveDanmuStage from './LiveDanmuStage.vue';
 import PracticeDiffPanel from './PracticeDiffPanel.vue';
 import GapCourseLinksPanel from './GapCourseLinksPanel.vue';
 import MaterialExcerptDrawer from './MaterialExcerptDrawer.vue';
+import SpeechFlowRadarPanel from './SpeechFlowRadarPanel.vue';
 import {formatStamp} from '../../lib/format.js';
 import {readWorkbenchSource} from './workbenchSource.js';
 import {useCoursePlayback} from './useCoursePlayback.js';
@@ -774,6 +775,17 @@ onBeforeUnmount(() => {
                 <button type="button" :aria-pressed="showGaps" @click="showGaps = true">待核对 {{ gaps.length }}</button>
               </div>
             </header>
+
+            <!-- 轨 A 确定性表达节奏与跨场薄弱点雷达（零模型消耗） -->
+            <SpeechFlowRadarPanel
+              :media-id="currentSource.id"
+              :token="token"
+              :demo-mode="demoMode"
+              :is-real="currentSource.isReal"
+              :segments="currentSource.segments || []"
+              :questions="questions"
+              @seek="seekTo"
+            />
 
             <!-- 超长材料按题摘录预览（UTF-8 字节预算透明披露） -->
             <MaterialExcerptDrawer
