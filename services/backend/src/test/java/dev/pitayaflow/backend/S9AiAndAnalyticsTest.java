@@ -159,8 +159,9 @@ final class S9AiAndAnalyticsTest {
         assertTrue(resolved.contains("这一段为什么会阻塞"));
 
         JdbcTemplate db = mock(JdbcTemplate.class);
-        when(db.queryForList(contains("SELECT r.segments_json"), eq("m-priv"), eq(5L))).thenReturn(List.of(
-                Map.of("segments_json", "[{\"id\":\"seg-1\",\"startMs\":1000,\"endMs\":5000,\"text\":\"synchronized 会触发虚拟线程 carrier thread pinning\"}]")));
+        when(db.queryForList(contains("JOIN pf_transcript_segment"), eq("m-priv"), eq(5L))).thenReturn(List.of(
+                Map.of("segment_id", "seg-1", "start_ms", 1000L, "end_ms", 5000L,
+                        "text_content", "synchronized 会触发虚拟线程 carrier thread pinning")));
         CompanionAssistantService companion = new CompanionAssistantService(
                 MAPPER, db, null, null, null, null, null, null, "", "", "", 5000);
         Map<String, Object> reply = companion.chat(5L, new CompanionAssistantService.ChatRequest(

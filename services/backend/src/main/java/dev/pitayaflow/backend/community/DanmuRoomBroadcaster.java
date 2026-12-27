@@ -3,6 +3,7 @@ package dev.pitayaflow.backend.community;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.pitayaflow.backend.ApiError;
+import dev.pitayaflow.backend.observability.PitayaMetrics;
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -68,6 +69,8 @@ public final class DanmuRoomBroadcaster {
     private final StringRedisTemplate redis;
     @Nullable
     private final ObjectMapper mapper;
+    @Nullable
+    private final PitayaMetrics metrics;
     private final String instanceId = UUID.randomUUID().toString();
     private final AtomicInteger totalSubscribers = new AtomicInteger(0);
     private final ConcurrentHashMap<String, Room> rooms = new ConcurrentHashMap<>();
@@ -83,10 +86,11 @@ public final class DanmuRoomBroadcaster {
             @Value("${pf.community.danmu-max-anon-per-room:64}") int maxAnonymousPerRoom,
             @Value("${pf.community.danmu-max-anon-per-ip:4}") int maxAnonymousPerIp,
             @Nullable StringRedisTemplate redis,
-            @Nullable ObjectMapper mapper) {
+            @Nullable ObjectMapper mapper,
+            @Nullable PitayaMetrics metrics) {
         this(maxSubscribersPerRoom, maxTotalSubscribers, emitterTimeoutMs, maxBatchSize, maxPendingPerRoom,
                 maxAnonymousPerRoom, maxAnonymousPerIp, SseEmitter::new,
-                Executors.newVirtualThreadPerTaskExecutor(), redis, mapper);
+                Executors.newVirtualThreadPerTaskExecutor(), redis, mapper, metrics);
     }
 
     /** Test seam allowing custom caps and deterministic emitter stubs with default anonymous quotas. */
@@ -143,6 +147,24 @@ public final class DanmuRoomBroadcaster {
             @Nullable ExecutorService fanoutExecutor,
             @Nullable StringRedisTemplate redis,
             @Nullable ObjectMapper mapper) {
+        this(maxSubscribersPerRoom, maxTotalSubscribers, emitterTimeoutMs, maxBatchSize, maxPendingPerRoom,
+                maxAnonymousPerRoom, maxAnonymousPerIp, emitterFactory, fanoutExecutor, redis, mapper, null);
+    }
+
+    /** Full constructor supporting Redis Pub/Sub relay and Micrometer telemetry. */
+    public DanmuRoomBroadcaster(
+            int maxSubscribersPerRoom,
+            int maxTotalSubscribers,
+            long emitterTimeoutMs,
+            int maxBatchSize,
+            int maxPendingPerRoom,
+            int maxAnonymousPerRoom,
+            int maxAnonymousPerIp,
+            LongFunction<SseEmitter> emitterFactory,
+            @Nullable ExecutorService fanoutExecutor,
+            @Nullable StringRedisTemplate redis,
+            @Nullable ObjectMapper mapper,
+            @Nullable PitayaMetrics metrics) {
         if (maxSubscribersPerRoom < 1 || maxTotalSubscribers < 1 || maxBatchSize < 1 || maxPendingPerRoom < 1
                 || maxAnonymousPerRoom < 1 || maxAnonymousPerIp < 1) {
             throw new IllegalArgumentException("broadcaster limits must be positive");
@@ -158,6 +180,7 @@ public final class DanmuRoomBroadcaster {
         this.fanoutExecutor = fanoutExecutor;
         this.redis = redis;
         this.mapper = mapper;
+        this.metrics = metrics;
     }
 
     /** Subscribe a viewer to the live danmu room for {@code videoId} (unauthenticated legacy seam). */
@@ -256,6 +279,7 @@ public final class DanmuRoomBroadcaster {
         String cleanVideoId = videoId.trim();
         Map<String, Object> sanitized = sanitizePayload(danmuPayload);
         boolean localDelivered = publishLocal(cleanVideoId, sanitized);
+        boolean relayed = false;
         if (redis != null && mapper != null) {
             try {
                 Map<String, Object> wire = new LinkedHashMap<>();
@@ -263,10 +287,14 @@ public final class DanmuRoomBroadcaster {
                 wire.put("video_id", cleanVideoId);
                 wire.put("payload", sanitized);
                 redis.convertAndSend(REDIS_DANMU_CHANNEL, mapper.writeValueAsString(wire));
+                relayed = true;
             } catch (Exception ex) {
                 log.debug("danmu_redis_publish_failed video_id={} type={}",
                         cleanVideoId, ex.getClass().getSimpleName());
             }
+        }
+        if (metrics != null) {
+            metrics.recordDanmuPublished(relayed);
         }
         return localDelivered;
     }
@@ -353,36 +381,48 @@ public final class DanmuRoomBroadcaster {
         if (deliveries.isEmpty()) {
             return 0;
         }
-        try {
-            if (fanoutExecutor != null) {
-                List<CompletableFuture<Void>> futures = new ArrayList<>();
-                for (PendingDelivery d : deliveries) {
-                    for (SseEmitter emitter : d.targets()) {
-                        futures.add(CompletableFuture.runAsync(
-                                () -> sendBatchToEmitter(d.videoId(), d.room(), emitter, d.envelope()), fanoutExecutor));
-                    }
+        if (fanoutExecutor != null) {
+            // Isolate per-room flushing flags so a single slow subscriber in Room A never blocks Room B.
+            List<CompletableFuture<Void>> roomFutures = new ArrayList<>(deliveries.size());
+            for (PendingDelivery d : deliveries) {
+                List<CompletableFuture<Void>> emitterFutures = new ArrayList<>(d.targets().size());
+                for (SseEmitter emitter : d.targets()) {
+                    emitterFutures.add(CompletableFuture.runAsync(
+                            () -> sendBatchToEmitter(d.videoId(), d.room(), emitter, d.envelope()), fanoutExecutor));
                 }
-                if (!futures.isEmpty()) {
-                    try {
-                        CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]))
-                                .get(FANOUT_TIMEOUT_MS, TimeUnit.MILLISECONDS);
-                    } catch (InterruptedException interrupted) {
-                        Thread.currentThread().interrupt();
-                    } catch (Exception ignored) {
-                        log.debug("danmu_sse_flush_all_timeout deliveries={}", futures.size());
-                    }
-                }
-            } else {
+                CompletableFuture<Void> roomDone = CompletableFuture.allOf(emitterFutures.toArray(new CompletableFuture[0]))
+                        .orTimeout(FANOUT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                        .exceptionally(ex -> {
+                            log.debug("danmu_sse_room_flush_timeout video_id={} targets={}",
+                                    d.videoId(), d.targets().size());
+                            return null;
+                        })
+                        .whenComplete((ignored, err) -> {
+                            pruneIfEmpty(d.videoId(), d.room());
+                            d.room().flushing.set(false);
+                        });
+                roomFutures.add(roomDone);
+            }
+            try {
+                CompletableFuture.allOf(roomFutures.toArray(new CompletableFuture[0]))
+                        .get(FANOUT_TIMEOUT_MS + 250L, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            } catch (Exception ignored) {
+                log.debug("danmu_sse_flush_all_timeout rooms={}", roomFutures.size());
+            }
+        } else {
+            try {
                 for (PendingDelivery d : deliveries) {
                     for (SseEmitter emitter : d.targets()) {
                         sendBatchToEmitter(d.videoId(), d.room(), emitter, d.envelope());
                     }
                 }
-            }
-        } finally {
-            for (PendingDelivery d : deliveries) {
-                pruneIfEmpty(d.videoId(), d.room());
-                d.room().flushing.set(false);
+            } finally {
+                for (PendingDelivery d : deliveries) {
+                    pruneIfEmpty(d.videoId(), d.room());
+                    d.room().flushing.set(false);
+                }
             }
         }
         return totalFlushed;

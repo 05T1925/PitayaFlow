@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.pitayaflow.backend.ApiError;
 import dev.pitayaflow.backend.MediaService;
 import dev.pitayaflow.backend.ObjectStore;
+import dev.pitayaflow.backend.observability.PitayaMetrics;
 import dev.pitayaflow.backend.resilience.ArtifactCleanupService;
 import java.io.IOException;
 import java.io.InputStream;
@@ -65,6 +66,8 @@ public final class ChunkUploadService {
     private final MediaService media;
     @Nullable
     private final ArtifactCleanupService artifactCleanup;
+    @Nullable
+    private final PitayaMetrics metrics;
     private final Path stagingRoot;
     private final long maxTotalSize;
     private final boolean remoteChunkStaging;
@@ -77,10 +80,11 @@ public final class ChunkUploadService {
             ObjectStore objectStore,
             MediaService media,
             @Nullable ArtifactCleanupService artifactCleanup,
+            @Nullable PitayaMetrics metrics,
             @Value("${pf.upload.staging-dir:}") String stagingDir,
             @Value("${pf.upload.max-total-bytes:167772160}") long maxTotalSize,
             @Value("${pf.upload.remote-staging-enabled:true}") boolean remoteChunkStaging) {
-        this(db, transaction, mapper, objectStore, media, artifactCleanup,
+        this(db, transaction, mapper, objectStore, media, artifactCleanup, metrics,
                 resolveStagingRoot(stagingDir), maxTotalSize, remoteChunkStaging);
     }
 
@@ -91,7 +95,7 @@ public final class ChunkUploadService {
             @Nullable ObjectStore objectStore,
             @Nullable MediaService media,
             Path stagingRoot) {
-        this(db, transaction, mapper, objectStore, media, null, stagingRoot, MAX_TOTAL_SIZE, false);
+        this(db, transaction, mapper, objectStore, media, null, null, stagingRoot, MAX_TOTAL_SIZE, false);
     }
 
     public ChunkUploadService(
@@ -102,7 +106,7 @@ public final class ChunkUploadService {
             @Nullable MediaService media,
             @Nullable ArtifactCleanupService artifactCleanup,
             Path stagingRoot) {
-        this(db, transaction, mapper, objectStore, media, artifactCleanup, stagingRoot, MAX_TOTAL_SIZE, false);
+        this(db, transaction, mapper, objectStore, media, artifactCleanup, null, stagingRoot, MAX_TOTAL_SIZE, false);
     }
 
     public ChunkUploadService(
@@ -115,12 +119,28 @@ public final class ChunkUploadService {
             Path stagingRoot,
             long maxTotalSize,
             boolean remoteChunkStaging) {
+        this(db, transaction, mapper, objectStore, media, artifactCleanup, null,
+                stagingRoot, maxTotalSize, remoteChunkStaging);
+    }
+
+    public ChunkUploadService(
+            JdbcTemplate db,
+            TransactionTemplate transaction,
+            ObjectMapper mapper,
+            @Nullable ObjectStore objectStore,
+            @Nullable MediaService media,
+            @Nullable ArtifactCleanupService artifactCleanup,
+            @Nullable PitayaMetrics metrics,
+            Path stagingRoot,
+            long maxTotalSize,
+            boolean remoteChunkStaging) {
         this.db = db;
         this.transaction = transaction;
         this.mapper = mapper;
         this.objectStore = objectStore;
         this.media = objectStore == null ? null : Objects.requireNonNull(media, "private media validator");
         this.artifactCleanup = artifactCleanup;
+        this.metrics = metrics;
         this.stagingRoot = stagingRoot.toAbsolutePath().normalize();
         this.maxTotalSize = maxTotalSize <= 0 ? MAX_TOTAL_SIZE : maxTotalSize;
         this.remoteChunkStaging = remoteChunkStaging && objectStore != null;
@@ -211,12 +231,18 @@ public final class ChunkUploadService {
         return expectedChunkSize(loadOwnedSession(ownerId, requireSafeUploadId(uploadId), false), index);
     }
 
-    private static int expectedChunkSize(SessionRow session, int index) {
-        if (!"OPEN".equals(session.status())) throw ApiError.conflict("UPLOAD_SESSION_NOT_OPEN");
-        if (index < 0 || index >= session.totalChunks()) throw ApiError.bad("UPLOAD_CHUNK_INVALID");
+    private int expectedChunkSize(SessionRow session, int index) {
+        if (!"OPEN".equals(session.status())) {
+            throw ApiError.conflict("UPLOAD_SESSION_NOT_OPEN");
+        }
+        if (index < 0 || index >= session.totalChunks()) {
+            throw ApiError.bad("UPLOAD_CHUNK_INVALID");
+        }
         requireWritable(session);
         long size = Math.min(session.chunkSize(), session.totalSize() - (long) index * session.chunkSize());
-        if (size < 1 || size > MAX_CHUNK_SIZE) throw ApiError.bad("UPLOAD_CHUNK_INVALID");
+        if (size < 1 || size > MAX_CHUNK_SIZE) {
+            throw ApiError.bad("UPLOAD_CHUNK_INVALID");
+        }
         return (int) size;
     }
 
@@ -233,15 +259,30 @@ public final class ChunkUploadService {
         }
 
         String chunkSha256 = sha256Hex(payload);
+        // When remote MinIO staging is active, preflight-validate and write bytes outside any DB row lock
+        // so object-store network I/O never holds HikariCP FOR UPDATE locks across concurrent chunk uploads.
+        boolean stagedBeforeLock = false;
+        if (remoteChunkStaging) {
+            SessionRow snapshot = loadOwnedSession(ownerId, safeId, false);
+            int preflightSize = expectedChunkSize(snapshot, index);
+            if (payload.length != preflightSize) {
+                throw ApiError.bad("UPLOAD_CHUNK_INVALID");
+            }
+            TreeSet<Integer> preflightReceived = parseReceivedChunks(snapshot.receivedChunksJson());
+            if (!preflightReceived.contains(index)) {
+                writeChunkPart(safeId, index, payload);
+                stagedBeforeLock = true;
+            }
+        }
+        final boolean alreadyStagedRemotely = stagedBeforeLock;
 
-        return transaction.execute(txStatus -> {
+        Map<String, Object> result = transaction.execute(txStatus -> {
             SessionRow locked = loadOwnedSession(ownerId, safeId, true);
             int expectedSize = expectedChunkSize(locked, index);
             if (payload.length != expectedSize) {
                 throw ApiError.bad("UPLOAD_CHUNK_INVALID");
             }
             TreeSet<Integer> received = parseReceivedChunks(locked.receivedChunksJson());
-            // Hold the same session lock as abort/complete until the part is installed.
             // Never replace acknowledged bytes, even on a retry with a stale connection.
             if (received.contains(index)) {
                 String existingDigest = stagedDigestForPart(safeId, index, expectedSize);
@@ -254,7 +295,9 @@ public final class ChunkUploadService {
                 replay.put("chunk_sha256", chunkSha256);
                 return replay;
             }
-            writeChunkPart(safeId, index, payload);
+            if (!alreadyStagedRemotely) {
+                writeChunkPart(safeId, index, payload);
+            }
             received.add(index);
             String updatedJson = serializeReceivedChunks(received);
             int updated = db.update(
@@ -283,6 +326,10 @@ public final class ChunkUploadService {
             view.put("chunk_sha256", chunkSha256);
             return view;
         });
+        if (metrics != null) {
+            metrics.recordUploadChunkBytes(payload.length, remoteChunkStaging);
+        }
+        return result;
     }
 
     public Map<String, Object> completeSession(long ownerId, String uploadId, long expectedFenceToken) {
@@ -351,7 +398,9 @@ public final class ChunkUploadService {
             if (objectStore != null) {
                 createdMediaId = UUID.randomUUID().toString();
                 String objectKey = "media/" + createdMediaId;
-                metadata = Objects.requireNonNull(media).inspectUpload(merged.mergedFile());
+                metadata = this.maxTotalSize <= MediaService.MAX_UPLOAD_BYTES
+                        ? Objects.requireNonNull(media).inspectUpload(merged.mergedFile())
+                        : Objects.requireNonNull(media).inspectUpload(merged.mergedFile(), this.maxTotalSize);
                 if (artifactCleanup != null) {
                     artifactWriteId = artifactCleanup.registerPendingWrite(
                             ownerId, "MEDIA", createdMediaId, "OBJECT", objectKey, 600);
@@ -481,7 +530,7 @@ public final class ChunkUploadService {
     @Scheduled(fixedDelay = 300_000, initialDelay = 120_000)
     public int cleanupExpiredSessions() {
         List<Map<String, Object>> stale = db.queryForList(
-                "SELECT upload_id, status FROM pf_upload_session "
+                "SELECT upload_id, status, total_chunks FROM pf_upload_session "
                         + "WHERE (status='OPEN' AND expires_at < NOW(3)) "
                         + "OR (status='MERGING' AND updated_at < DATE_SUB(NOW(3), INTERVAL 1 HOUR)) "
                         + "ORDER BY expires_at ASC LIMIT 100");
@@ -489,6 +538,7 @@ public final class ChunkUploadService {
         for (Map<String, Object> row : stale) {
             String uploadId = String.valueOf(row.get("upload_id"));
             String oldStatus = String.valueOf(row.get("status"));
+            int totalChunks = row.get("total_chunks") instanceof Number n ? n.intValue() : 0;
             String nextStatus = "MERGING".equals(oldStatus) ? "FAILED" : "EXPIRED";
             int updated = db.update(
                     "UPDATE pf_upload_session SET status=?, fence_token=fence_token+1, updated_at=NOW(3) "
@@ -496,6 +546,9 @@ public final class ChunkUploadService {
                     nextStatus, uploadId, oldStatus);
             if (updated == 1) {
                 if (SAFE_UPLOAD_ID.matcher(uploadId).matches()) {
+                    if (remoteChunkStaging && totalChunks > 0) {
+                        cleanupRemoteChunkParts(uploadId, totalChunks);
+                    }
                     deleteSessionDirectory(uploadId);
                 }
                 cleaned++;
@@ -577,9 +630,13 @@ public final class ChunkUploadService {
                 ((Number) row.get("is_expired")).intValue() == 1);
     }
 
-    private static void requireWritable(SessionRow session) {
-        if (session.expired()) throw ApiError.conflict("UPLOAD_EXPIRED");
-        if (session.totalSize() > MAX_TOTAL_SIZE) throw ApiError.bad("invalid file size");
+    private void requireWritable(SessionRow session) {
+        if (session.expired()) {
+            throw ApiError.conflict("UPLOAD_EXPIRED");
+        }
+        if (session.totalSize() > maxTotalSize) {
+            throw ApiError.bad("invalid file size");
+        }
         if (session.manifestSha256() == null) {
             throw ApiError.conflict("UPLOAD_SESSION_NOT_OPEN");
         }

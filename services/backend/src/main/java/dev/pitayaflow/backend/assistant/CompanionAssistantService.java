@@ -131,9 +131,10 @@ public final class CompanionAssistantService {
         String retrievalMode = "NONE";
 
         if (request.videoId() != null && !request.videoId().isBlank() && retrieval != null) {
-            long version = request.sourceVersion() == null ? 1L : Math.max(1L, request.sourceVersion());
+            String cleanVid = request.videoId().trim();
+            long version = resolvePublishedVideoVersion(cleanVid, request.sourceVersion());
             RetrievalPort.HybridSearchResult hybrid = retrieval.searchHybrid(new RetrievalPort.HybridSearchRequest(
-                    ownerId, request.videoId().trim(), version, effectiveQuery, 4, true, List.of(), MAX_MEMORY_BYTES, null));
+                    ownerId, cleanVid, version, effectiveQuery, 4, true, List.of(), MAX_MEMORY_BYTES, null));
             retrievalMode = hybrid.retrievalMode();
             memories = hybrid.guardedMemories();
             for (RetrievalPort.RankedHit hit : hybrid.videoHits()) {
@@ -205,33 +206,41 @@ public final class CompanionAssistantService {
         return message;
     }
 
+    private long resolvePublishedVideoVersion(String videoId, @Nullable Long requested) {
+        if (requested != null && requested > 0L) {
+            return requested;
+        }
+        if (db == null) {
+            return 1L;
+        }
+        List<Map<String, Object>> rows = db.queryForList(
+                "SELECT source_version FROM pf_public_video WHERE id = ? AND status = 'PUBLISHED'", videoId);
+        if (rows.size() == 1 && rows.getFirst().get("source_version") instanceof Number n) {
+            return Math.max(1L, n.longValue());
+        }
+        return 1L;
+    }
+
     private List<Citation> searchPrivateInterviewSegments(long ownerId, String mediaId, String query, long playedMs) {
         List<Map<String, Object>> rows = db.queryForList(
-                "SELECT r.segments_json FROM pf_media m "
+                "SELECT seg.segment_id, seg.start_ms, seg.end_ms, seg.text_content "
+                        + "FROM pf_media m "
                         + "JOIN pf_transcript_source s ON s.media_id = m.id AND s.media_version = m.content_version "
-                        + "JOIN pf_transcript_revision r ON r.source_id = s.id AND r.revision = s.current_revision "
-                        + "WHERE m.id = ? AND m.owner_id = ? AND m.status = 'ACTIVE'",
+                        + "JOIN pf_transcript_segment seg ON seg.source_id = s.id AND seg.revision = s.current_revision "
+                        + "WHERE m.id = ? AND m.owner_id = ? AND m.status = 'ACTIVE' "
+                        + "ORDER BY seg.start_ms ASC, seg.segment_id ASC LIMIT 1000",
                 mediaId, ownerId);
-        if (rows.size() != 1) {
-            return List.of();
-        }
-        JsonNode segments;
-        try {
-            segments = mapper.readTree(String.valueOf(rows.getFirst().get("segments_json")));
-        } catch (Exception ignored) {
-            return List.of();
-        }
-        if (!segments.isArray()) {
+        if (rows.isEmpty()) {
             return List.of();
         }
         List<String> tokens = tokenize(query);
         record Scored(Citation citation, double score) {}
         List<Scored> scored = new ArrayList<>();
-        for (JsonNode seg : segments) {
-            String id = seg.path("id").asText("seg");
-            long start = seg.has("startMs") ? seg.path("startMs").asLong(0L) : seg.path("start_ms").asLong(0L);
-            long end = seg.has("endMs") ? seg.path("endMs").asLong(start) : seg.path("end_ms").asLong(start);
-            String text = seg.path("text").asText("").trim();
+        for (Map<String, Object> row : rows) {
+            String id = row.get("segment_id") == null ? "seg" : String.valueOf(row.get("segment_id"));
+            long start = row.get("start_ms") instanceof Number n ? n.longValue() : 0L;
+            long end = row.get("end_ms") instanceof Number n ? n.longValue() : start;
+            String text = row.get("text_content") == null ? "" : String.valueOf(row.get("text_content")).trim();
             if (text.isEmpty()) {
                 continue;
             }
@@ -239,13 +248,13 @@ public final class CompanionAssistantService {
             double score = 0.0;
             for (String token : tokens) {
                 if (lower.contains(token)) {
-                    score += 2.0;
+                    score += token.length() >= 3 ? 2.5 : 1.5;
                 }
             }
             if (playedMs > 0 && Math.abs(start - playedMs) <= 30_000L) {
                 score += 1.5;
             }
-            if (score > 0.0 || scored.size() < 3) {
+            if (score > 0.0) {
                 scored.add(new Scored(new Citation(id, start, end, text, "INTERVIEW_TRANSCRIPT"), score));
             }
         }
@@ -431,17 +440,29 @@ public final class CompanionAssistantService {
     }
 
     private static List<String> tokenize(String text) {
-        List<String> out = new ArrayList<>();
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
         String lower = clean(text).toLowerCase(Locale.ROOT);
-        for (String part : lower.split("[\\s,，。！？；：、()（）\\[\\]]+")) {
-            if (part.length() >= 2) {
+        var matcher = Pattern.compile("[a-z0-9_+#.-]{2,32}|[\\p{IsHan}]+").matcher(lower);
+        while (matcher.find() && out.size() < 32) {
+            String part = matcher.group();
+            if (part.codePoints().allMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN)) {
+                if (part.length() <= 2) {
+                    if (part.length() == 2) {
+                        out.add(part);
+                    }
+                } else {
+                    for (int i = 0; i < part.length() - 1 && out.size() < 32; i++) {
+                        out.add(part.substring(i, i + 2));
+                    }
+                }
+            } else {
                 out.add(part);
             }
         }
         if (out.isEmpty() && !lower.isBlank()) {
             out.add(lower);
         }
-        return out;
+        return new ArrayList<>(out);
     }
 
     private static String clean(@Nullable String value) {

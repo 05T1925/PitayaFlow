@@ -1,13 +1,16 @@
 package dev.pitayaflow.backend;
 
+import dev.pitayaflow.backend.observability.PitayaMetrics;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.lang.Nullable;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
@@ -19,11 +22,17 @@ final class PublicVideoController {
     record Version(long sourceVersion) {}
     record SegmentInput(long sourceVersion,long startMs,long endMs,String sourceType,String text,boolean synthetic) {}
     /** PF-S3-03: clientEventId is required (a UUID chosen by the client per send; a resend repeats it). */
-    record DanmuInput(long sourceVersion,long playbackMs,String text,String clientEventId) {}
+    record DanmuInput(long sourceVersion,long playbackMs,String text,String clientEventId,@Nullable String color,@Nullable String mode) {}
     record Question(long sourceVersion,String question) {}
     private final PublicVideoService videos;
     private final VideoLearningService learning;
-    PublicVideoController(PublicVideoService videos,VideoLearningService learning){this.videos=videos;this.learning=learning;}
+    @Nullable
+    private final PitayaMetrics metrics;
+    @Autowired
+    PublicVideoController(PublicVideoService videos,VideoLearningService learning,@Nullable PitayaMetrics metrics){
+        this.videos=videos;this.learning=learning;this.metrics=metrics;
+    }
+    PublicVideoController(PublicVideoService videos,VideoLearningService learning){this(videos,learning,null);}
     private long user(HttpServletRequest request){return (long)request.getAttribute("pf_user_id");}
 
     /**
@@ -81,9 +90,18 @@ final class PublicVideoController {
     @GetMapping("/{id}/author-feedback") Map<String,Object> authorFeedback(@PathVariable String id,@RequestParam long sourceVersion,HttpServletRequest request){
         return learning.authorFeedback(id,user(request),sourceVersion);
     }
+    @GetMapping(value="/{id}/author-feedback/export.html",produces=MediaType.TEXT_HTML_VALUE)
+    ResponseEntity<String> authorFeedbackHtml(@PathVariable String id,@RequestParam long sourceVersion,HttpServletRequest request){
+        String html=learning.authorFeedbackHtml(id,user(request),sourceVersion);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL,"private, no-store")
+                .header(HttpHeaders.CONTENT_DISPOSITION,"attachment; filename=\"feedback-"+id+"-v"+sourceVersion+".html\"")
+                .contentType(new MediaType("text","html",java.nio.charset.StandardCharsets.UTF_8))
+                .body(html);
+    }
     @PostMapping("/{id}/danmu") @ResponseStatus(HttpStatus.CREATED)
     Map<String,Object> danmu(@PathVariable String id,@RequestBody DanmuInput input,HttpServletRequest request){
-        return learning.sendDanmu(id,user(request),input.sourceVersion(),input.playbackMs(),input.text(),input.clientEventId());
+        return learning.sendDanmu(id,user(request),input.sourceVersion(),input.playbackMs(),input.text(),input.clientEventId(),input.color(),input.mode());
     }
     /**
      * Legacy first screen (first 500 rows, no cursor). Deprecated by PF-S3-02 in favour of
@@ -108,9 +126,24 @@ final class PublicVideoController {
      * PF-MEDIA-03: version-bound cover from the private bucket. Same controlled path as play;
      * no public bucket, no signed URL. A stale version (or a withdrawn video) is a plain 404.
      */
-    @GetMapping("/{id}/cover") ResponseEntity<byte[]> cover(@PathVariable String id,@RequestParam long sourceVersion){
-        byte[] bytes=videos.coverBytes(videos.coverKey(id,sourceVersion));
-        return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL,"private, no-store")
+    @GetMapping("/{id}/cover") ResponseEntity<byte[]> cover(
+            @PathVariable String id,
+            @RequestParam long sourceVersion,
+            @RequestHeader(value="If-None-Match",required=false) String ifNoneMatch){
+        String key=videos.coverKey(id,sourceVersion);
+        String etag="\"pf-cover-"+id+"-v"+sourceVersion+"\"";
+        if(ifNoneMatch!=null&&ifNoneMatch.trim().equals(etag)){
+            if(metrics!=null){metrics.recordCoverEtag(true);}
+            return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
+                    .eTag(etag)
+                    .header(HttpHeaders.CACHE_CONTROL,"private, max-age=60, must-revalidate")
+                    .build();
+        }
+        if(metrics!=null){metrics.recordCoverEtag(false);}
+        byte[] bytes=videos.coverBytes(key);
+        return ResponseEntity.ok()
+                .eTag(etag)
+                .header(HttpHeaders.CACHE_CONTROL,"private, max-age=60, must-revalidate")
                 .header(HttpHeaders.CONTENT_DISPOSITION,"inline")
                 .contentType(MediaType.IMAGE_JPEG).contentLength(bytes.length).body(bytes);
     }

@@ -517,7 +517,7 @@ public final class CourseNotesService {
     private List<ChapterPlanner.NarrationUnit> loadNarrationUnits(String videoId, long sourceVersion) {
         return db.query(
                 "SELECT id, start_ms, end_ms, origin, text_content, text_sha256 "
-                        + "FROM pf_video_segment WHERE video_id=? AND source_version=? AND source_type='NARRATION' "
+                        + "FROM pf_video_segment WHERE video_id=? AND source_version=? AND source_type IN ('NARRATION','VISUAL') "
                         + "ORDER BY start_ms ASC, id ASC",
                 (rs, n) -> {
                     String text = rs.getString("text_content") == null ? "" : rs.getString("text_content");

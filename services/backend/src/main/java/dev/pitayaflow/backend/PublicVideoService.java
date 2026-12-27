@@ -1,5 +1,6 @@
 package dev.pitayaflow.backend;
 
+import dev.pitayaflow.backend.community.CommunityReadCache;
 import dev.pitayaflow.backend.resilience.ArtifactCleanupService;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -60,13 +61,19 @@ final class PublicVideoService {
     private final java.util.function.Consumer<String> removeAckObserver;
     @Nullable
     private final ArtifactCleanupService artifactCleanup;
+    @Nullable
+    private final CommunityReadCache readCache;
     private final ScheduledExecutorService heartbeats=Executors.newScheduledThreadPool(1,task->{
         Thread thread=new Thread(task,"pf-public-video-upload-lease");thread.setDaemon(true);return thread;
     });
     @Autowired
     PublicVideoService(JdbcTemplate db,ObjectStore objects,Probe probe,ProbeTempFiles tempFiles,TransactionTemplate transaction,
+                       CoverFrames covers,@Nullable ArtifactCleanupService artifactCleanup,@Nullable CommunityReadCache readCache) {
+        this(db,objects,probe,tempFiles,transaction,key->{},key->{},covers,artifactCleanup,readCache);
+    }
+    PublicVideoService(JdbcTemplate db,ObjectStore objects,Probe probe,ProbeTempFiles tempFiles,TransactionTemplate transaction,
                        CoverFrames covers,@Nullable ArtifactCleanupService artifactCleanup) {
-        this(db,objects,probe,tempFiles,transaction,key->{},key->{},covers,artifactCleanup);
+        this(db,objects,probe,tempFiles,transaction,key->{},key->{},covers,artifactCleanup,null);
     }
     PublicVideoService(JdbcTemplate db,ObjectStore objects,Probe probe,ProbeTempFiles tempFiles,TransactionTemplate transaction,
                        CoverFrames covers) {
@@ -92,9 +99,14 @@ final class PublicVideoService {
     PublicVideoService(JdbcTemplate db,ObjectStore objects,Probe probe,ProbeTempFiles tempFiles,TransactionTemplate transaction,
                        java.util.function.Consumer<String> uploadCommitObserver,java.util.function.Consumer<String> removeAckObserver,
                        CoverFrames covers,@Nullable ArtifactCleanupService artifactCleanup) {
+        this(db,objects,probe,tempFiles,transaction,uploadCommitObserver,removeAckObserver,covers,artifactCleanup,null);
+    }
+    PublicVideoService(JdbcTemplate db,ObjectStore objects,Probe probe,ProbeTempFiles tempFiles,TransactionTemplate transaction,
+                       java.util.function.Consumer<String> uploadCommitObserver,java.util.function.Consumer<String> removeAckObserver,
+                       CoverFrames covers,@Nullable ArtifactCleanupService artifactCleanup,@Nullable CommunityReadCache readCache) {
         this.db=db;this.objects=objects;this.probe=probe;this.tempFiles=tempFiles;this.transaction=transaction;
         this.uploadCommitObserver=uploadCommitObserver;this.removeAckObserver=removeAckObserver;this.covers=covers;
-        this.artifactCleanup=artifactCleanup;
+        this.artifactCleanup=artifactCleanup;this.readCache=readCache;
     }
     private Video row(java.sql.ResultSet rs) throws java.sql.SQLException {
         return new Video(rs.getString("id"),rs.getLong("owner_id"),rs.getString("object_key"),rs.getString("title"),
@@ -231,7 +243,7 @@ final class PublicVideoService {
             var details=probe.inspect(temp,Duration.ofSeconds(12));
             if(!"MP4".equals(details.get("kind")))throw ApiError.bad("MP4 required");
             long duration=Math.round(((Number)details.get("duration_seconds")).doubleValue()*1000);
-            if(duration<1||duration>3_600_000)throw ApiError.bad("invalid video duration");
+            if(duration<1||duration>7_200_000)throw ApiError.bad("invalid video duration");
             String sha=MediaService.sha256File(temp);
             String token=UUID.randomUUID().toString();
             db.update("INSERT INTO pf_object_intent(object_key,state,claim_token,lease_until) VALUES(?,'UPLOADING',?,DATE_ADD(NOW(3),INTERVAL 30 SECOND))",key,token);
@@ -323,6 +335,10 @@ final class PublicVideoService {
         });
         // Best-effort: a failed cover never blocks a successful publication.
         generateCover(id,version);
+        if (readCache != null) {
+            readCache.evictFeedAndTrending();
+            readCache.evictUserSpace(owner);
+        }
     }
     /**
      * Extracts one JPEG frame (10% of duration, fallback first frame) into the private bucket.
@@ -341,7 +357,7 @@ final class PublicVideoService {
             // ffmpeg picks the muxer from the extension; a name-less temp file would fail.
             work=Files.createTempDirectory("pf-cover-");
             target=work.resolve("cover.jpg");
-            objects.copyTo(objectKey,source,33L*1024*1024);
+            objects.copyTo(objectKey,source,MediaService.MAX_CHUNKED_UPLOAD_BYTES);
             long at=Math.max(0,Math.round(duration*0.10));
             boolean rendered=covers.render(source,target,at);
             if(!rendered)rendered=covers.render(source,target,0);
@@ -390,6 +406,11 @@ final class PublicVideoService {
                 }
             }
         });
+        if (readCache != null) {
+            readCache.evictFeedAndTrending();
+            readCache.evictUserSpace(owner);
+            readCache.evictDanmuDensity(id, version);
+        }
     }
     /**
      * PF-LV-13: a withdrawn video takes its question threads, turns and feedback with it, children first,

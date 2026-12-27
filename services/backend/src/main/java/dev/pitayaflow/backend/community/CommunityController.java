@@ -89,11 +89,25 @@ public final class CommunityController {
     public Map<String, Object> feed(
             @RequestParam(required = false) String channel,
             @RequestParam(required = false) String q,
+            @RequestParam(required = false) String sort,
             @RequestParam(required = false) String beforeCreatedAt,
             @RequestParam(required = false) String beforeId,
             @RequestParam(defaultValue = "" + CommunityService.FEED_DEFAULT_LIMIT) int limit,
             HttpServletRequest req) {
-        return community.feed(channel, q, beforeCreatedAt, beforeId, limit, optionalUser(req));
+        return community.feed(channel, q, beforeCreatedAt, beforeId, limit, optionalUser(req), sort);
+    }
+
+    @GetMapping("/trending")
+    public Map<String, Object> trending(
+            @RequestParam(defaultValue = "10") int limit) {
+        return community.trending(limit);
+    }
+
+    @GetMapping("/my-videos")
+    public Map<String, Object> myVideos(
+            @RequestParam(defaultValue = "50") int limit,
+            HttpServletRequest req) {
+        return community.myVideos(requireUser(req), limit);
     }
 
     @PutMapping("/videos/{videoId}/channel")
@@ -194,5 +208,13 @@ public final class CommunityController {
     public SseEmitter danmuStream(@PathVariable String videoId, HttpServletRequest req) {
         community.requirePublishedVideo(videoId);
         return broadcaster.subscribe(videoId, optionalUser(req), ipResolver.resolve(req));
+    }
+
+    @GetMapping("/videos/{videoId}/danmu/density")
+    public Map<String, Object> danmuDensity(
+            @PathVariable String videoId,
+            @RequestParam(required = false) Long sourceVersion,
+            @RequestParam(defaultValue = "60") int buckets) {
+        return community.danmuDensity(videoId, sourceVersion, buckets);
     }
 }

@@ -501,13 +501,15 @@ final class VideoQaService {
         catch(NumberFormatException ignored) {return null;}
     }
 
-    /** NARRATION units of one version in time order, shaped for {@link TranscriptWindow} (id + text). */
+    /** NARRATION units of one version in time order, shaped for {@link TranscriptWindow}. */
     private List<Map<String,Object>> narration(String videoId,long version) {
         return db.query("SELECT id,start_ms,end_ms,source_type,origin,text_content FROM pf_video_segment FORCE INDEX (idx_video_segment_source) "
                 +"WHERE video_id=? AND source_version=? AND source_type='NARRATION' ORDER BY start_ms,id",(rs,n)->{
             Map<String,Object> unit=new LinkedHashMap<>();
             unit.put("id",VideoQaDraft.unitId(rs.getLong("id")));unit.put("start_ms",rs.getLong("start_ms"));unit.put("end_ms",rs.getLong("end_ms"));
-            unit.put("source_type",rs.getString("source_type"));unit.put("origin","ASR".equals(rs.getString("origin"))?"ASR":"SYNTHETIC_SCRIPT");
+            unit.put("source_type",rs.getString("source_type"));
+            String orig = rs.getString("origin");
+            unit.put("origin",("ASR".equals(orig) || "OCR".equals(orig) || "KEYFRAME".equals(orig)) ? orig : "SYNTHETIC_SCRIPT");
             unit.put("text",rs.getString("text_content"));
             return unit;
         },videoId,version);

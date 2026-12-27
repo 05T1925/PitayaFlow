@@ -129,8 +129,10 @@ export function slotIdForMode(mode, scenarioId = null) {
   }
   const cleanMode = nonBlankString(mode) ?? 'synthetic'
   if (Object.hasOwn(DEFAULT_CONTRACT.slots, cleanMode)) return cleanMode
-  if (cleanMode === 'review' || cleanMode.startsWith('review-')) return 'interview-review'
+  if (cleanMode === 'review' || cleanMode.startsWith('review-follow-up')) return cleanMode.startsWith('review-follow-up') ? 'review-follow-up' : 'interview-review'
+  if (cleanMode.startsWith('review-')) return 'interview-review'
   if (cleanMode === 'video-qa' || cleanMode.startsWith('video-qa-')) return 'video-qa'
+  if (cleanMode.startsWith('course-notes')) return 'course-notes'
   if (cleanMode.startsWith('comment-watch')) return 'comment-watch'
   if (cleanMode.startsWith('timeline-report')) return 'timeline-report'
   if (cleanMode.startsWith('session-title')) return 'session-title'

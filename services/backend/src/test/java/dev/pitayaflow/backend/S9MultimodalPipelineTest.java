@@ -121,7 +121,7 @@ final class S9MultimodalPipelineTest {
         assertEquals(1, ocrCalls.get(), "Duplicate frame skipped and frame 0 reused from checkpoint!");
         verify(checkpoints).saveCompleted(eq("job-v1"), eq("VISUAL_OCR"), eq(2), eq(25_000L), eq(60_000L), contains("FULLTEXT ngram"));
         verify(checkpoints).clear("job-v1", "VISUAL_OCR");
-        verify(db, times(2)).update(contains("INSERT INTO pf_video_segment"), any(), any(), any(), any(), any(), any(), any(), any());
+        verify(db, times(1)).batchUpdate(contains("INSERT INTO pf_video_segment"), any(), eq(100), any());
     }
 
     @Test

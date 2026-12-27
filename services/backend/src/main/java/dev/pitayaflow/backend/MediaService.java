@@ -29,6 +29,7 @@ import java.util.function.Function;
 @Service
 public final class MediaService {
     public static final long MAX_UPLOAD_BYTES = 32L * 1024 * 1024;
+    public static final long MAX_CHUNKED_UPLOAD_BYTES = 160L * 1024 * 1024;
     public record UploadMetadata(String kind, long durationMs) {}
     private static final Logger log=LoggerFactory.getLogger(MediaService.class);
     record Media(String id, long ownerId, String objectKey, String filename, String sha256, long size, long version, String kind, String status, Long durationMs) {
@@ -91,8 +92,16 @@ public final class MediaService {
 
     /** Shared admission for form and resumable private uploads. Type and timeline come from the bytes. */
     public UploadMetadata inspectUpload(Path file) throws java.io.IOException, InterruptedException {
+        return inspectUpload(file, MAX_UPLOAD_BYTES);
+    }
+
+    /** Shared admission allowing chunked uploads up to configured {@code maxBytes}. */
+    public UploadMetadata inspectUpload(Path file, long maxBytes) throws java.io.IOException, InterruptedException {
+        long limit = maxBytes <= 0 ? MAX_UPLOAD_BYTES : Math.min(maxBytes, MAX_CHUNKED_UPLOAD_BYTES);
         long bytes = Files.size(file);
-        if (bytes <= 0 || bytes > MAX_UPLOAD_BYTES) throw ApiError.bad("invalid file size");
+        if (bytes <= 0 || bytes > limit) {
+            throw ApiError.bad("invalid file size");
+        }
         Map<String, Object> details = probe.inspect(file, Duration.ofSeconds(12));
         String kind = (String) details.get("kind");
         if (!java.util.Set.of("WAV", "MP4", "MP3", "WEBM", "FLAC", "OGG").contains(kind)) {

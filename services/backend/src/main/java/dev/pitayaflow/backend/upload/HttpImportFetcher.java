@@ -55,7 +55,9 @@ public final class HttpImportFetcher implements ImportFetcher {
         this.mediaService = mediaService;
         this.urlGuard = urlGuard;
         this.outbound = outbound;
-        this.maxBytes = maxBytes <= 0 ? MediaService.MAX_UPLOAD_BYTES : Math.min(maxBytes, MediaService.MAX_UPLOAD_BYTES);
+        this.maxBytes = maxBytes <= 0
+                ? MediaService.MAX_UPLOAD_BYTES
+                : Math.min(maxBytes, MediaService.MAX_CHUNKED_UPLOAD_BYTES);
         this.timeoutMs = Math.clamp(timeoutMs <= 0 ? 30_000L : timeoutMs, 2_000L, 120_000L);
     }
 
@@ -90,16 +92,25 @@ public final class HttpImportFetcher implements ImportFetcher {
             if (total <= 0L) {
                 throw ApiError.bad("invalid file size");
             }
-            MediaService.UploadMetadata meta = mediaService.inspectUpload(tempFile);
+            MediaService.UploadMetadata meta = mediaService.inspectUpload(tempFile, maxBytes);
             String mediaId = UUID.randomUUID().toString();
             String objectKey = "media/" + mediaId;
             String sha256 = HexFormat.of().formatHex(md.digest());
             String filename = resolveFilename(title, uri, meta.kind());
             objectStore.put(objectKey, tempFile);
-            db.update(
-                    "INSERT INTO pf_media(id, owner_id, object_key, filename, content_sha256, size_bytes, kind, status, duration_ms) "
-                            + "VALUES(?,?,?,?,?,?,?,'ACTIVE',?)",
-                    mediaId, ownerId, objectKey, filename, sha256, total, meta.kind(), meta.durationMs());
+            try {
+                db.update(
+                        "INSERT INTO pf_media(id, owner_id, object_key, filename, content_sha256, size_bytes, kind, status, duration_ms) "
+                                + "VALUES(?,?,?,?,?,?,?,'ACTIVE',?)",
+                        mediaId, ownerId, objectKey, filename, sha256, total, meta.kind(), meta.durationMs());
+            } catch (RuntimeException dbFailure) {
+                try {
+                    objectStore.remove(objectKey);
+                } catch (Exception ignored) {
+                    // Best-effort cleanup to prevent orphan objects on DB write failure.
+                }
+                throw dbFailure;
+            }
             return mediaId;
         } finally {
             Files.deleteIfExists(tempFile);

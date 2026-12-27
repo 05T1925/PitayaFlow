@@ -46,10 +46,20 @@ final class MediaController {
         var response=ResponseEntity.status(partial?HttpStatus.PARTIAL_CONTENT:HttpStatus.OK)
                 .header(HttpHeaders.ACCEPT_RANGES,"bytes").header(HttpHeaders.CACHE_CONTROL,"private, no-store")
                 .header(HttpHeaders.CONTENT_DISPOSITION,"inline")
-                .contentType("MP4".equals(media.kind())?MediaType.parseMediaType("video/mp4"):MediaType.parseMediaType("audio/wav"))
+                .contentType(mediaTypeFor(media.kind()))
                 .contentLength(length);
         if(partial)response.header(HttpHeaders.CONTENT_RANGE,"bytes "+start+"-"+end+"/"+size);
         return response.body(body);
+    }
+    private static MediaType mediaTypeFor(String kind) {
+        return switch (kind == null ? "" : kind) {
+            case "MP4" -> MediaType.parseMediaType("video/mp4");
+            case "MP3" -> MediaType.parseMediaType("audio/mpeg");
+            case "WEBM" -> MediaType.parseMediaType("audio/webm");
+            case "FLAC" -> MediaType.parseMediaType("audio/flac");
+            case "OGG" -> MediaType.parseMediaType("audio/ogg");
+            default -> MediaType.parseMediaType("audio/wav");
+        };
     }
     @DeleteMapping("/{id}") @ResponseStatus(HttpStatus.NO_CONTENT)
     void delete(@PathVariable String id, HttpServletRequest req) { service.delete(id,user(req)); }
