@@ -1,0 +1,211 @@
+{
+  "mode": "semantic",
+  "evaluator": "deterministic_rules_offline",
+  "dataset": {
+    "path": "evals/evidence/semantic-holdout.tsv",
+    "total": 72,
+    "groups": 24,
+    "balanced_24x3": true,
+    "scenarios": {
+      "course_learning": 36,
+      "interview_review": 36
+    },
+    "label_distribution": {
+      "SUPPORTED": 24,
+      "CONTRADICTED": 24,
+      "INSUFFICIENT": 24
+    }
+  },
+  "overall": {
+    "total": 72,
+    "correct": 62,
+    "accuracy": 0.8611,
+    "macro_precision": 0.8826,
+    "macro_recall": 0.8611,
+    "macro_f1": 0.8579,
+    "per_label": {
+      "SUPPORTED": {
+        "tp": 24,
+        "fp": 8,
+        "fn": 0,
+        "support": 24,
+        "precision": 0.75,
+        "recall": 1.0,
+        "f1": 0.8571
+      },
+      "CONTRADICTED": {
+        "tp": 22,
+        "fp": 1,
+        "fn": 2,
+        "support": 24,
+        "precision": 0.9565,
+        "recall": 0.9167,
+        "f1": 0.9362
+      },
+      "INSUFFICIENT": {
+        "tp": 16,
+        "fp": 1,
+        "fn": 8,
+        "support": 24,
+        "precision": 0.9412,
+        "recall": 0.6667,
+        "f1": 0.7805
+      }
+    },
+    "confusion_matrix": {
+      "SUPPORTED": {
+        "SUPPORTED": 24,
+        "CONTRADICTED": 0,
+        "INSUFFICIENT": 0
+      },
+      "CONTRADICTED": {
+        "SUPPORTED": 1,
+        "CONTRADICTED": 22,
+        "INSUFFICIENT": 1
+      },
+      "INSUFFICIENT": {
+        "SUPPORTED": 7,
+        "CONTRADICTED": 1,
+        "INSUFFICIENT": 16
+      }
+    }
+  },
+  "by_scenario": {
+    "course_learning": {
+      "total": 36,
+      "correct": 32,
+      "accuracy": 0.8889,
+      "macro_precision": 0.8913,
+      "macro_recall": 0.8889,
+      "macro_f1": 0.886,
+      "per_label": {
+        "SUPPORTED": {
+          "tp": 12,
+          "fp": 2,
+          "fn": 0,
+          "support": 12,
+          "precision": 0.8571,
+          "recall": 1.0,
+          "f1": 0.9231
+        },
+        "CONTRADICTED": {
+          "tp": 11,
+          "fp": 1,
+          "fn": 1,
+          "support": 12,
+          "precision": 0.9167,
+          "recall": 0.9167,
+          "f1": 0.9167
+        },
+        "INSUFFICIENT": {
+          "tp": 9,
+          "fp": 1,
+          "fn": 3,
+          "support": 12,
+          "precision": 0.9,
+          "recall": 0.75,
+          "f1": 0.8182
+        }
+      },
+      "confusion_matrix": {
+        "SUPPORTED": {
+          "SUPPORTED": 12,
+          "CONTRADICTED": 0,
+          "INSUFFICIENT": 0
+        },
+        "CONTRADICTED": {
+          "SUPPORTED": 0,
+          "CONTRADICTED": 11,
+          "INSUFFICIENT": 1
+        },
+        "INSUFFICIENT": {
+          "SUPPORTED": 2,
+          "CONTRADICTED": 1,
+          "INSUFFICIENT": 9
+        }
+      }
+    },
+    "interview_review": {
+      "total": 36,
+      "correct": 30,
+      "accuracy": 0.8333,
+      "macro_precision": 0.8889,
+      "macro_recall": 0.8333,
+      "macro_f1": 0.8311,
+      "per_label": {
+        "SUPPORTED": {
+          "tp": 12,
+          "fp": 6,
+          "fn": 0,
+          "support": 12,
+          "precision": 0.6667,
+          "recall": 1.0,
+          "f1": 0.8
+        },
+        "CONTRADICTED": {
+          "tp": 11,
+          "fp": 0,
+          "fn": 1,
+          "support": 12,
+          "precision": 1.0,
+          "recall": 0.9167,
+          "f1": 0.9565
+        },
+        "INSUFFICIENT": {
+          "tp": 7,
+          "fp": 0,
+          "fn": 5,
+          "support": 12,
+          "precision": 1.0,
+          "recall": 0.5833,
+          "f1": 0.7368
+        }
+      },
+      "confusion_matrix": {
+        "SUPPORTED": {
+          "SUPPORTED": 12,
+          "CONTRADICTED": 0,
+          "INSUFFICIENT": 0
+        },
+        "CONTRADICTED": {
+          "SUPPORTED": 1,
+          "CONTRADICTED": 11,
+          "INSUFFICIENT": 0
+        },
+        "INSUFFICIENT": {
+          "SUPPORTED": 5,
+          "CONTRADICTED": 0,
+          "INSUFFICIENT": 7
+        }
+      }
+    }
+  },
+  "by_difficulty": {
+    "paraphrase": {
+      "total": 24,
+      "correct": 24,
+      "accuracy": 1.0
+    },
+    "rule_catchable": {
+      "total": 19,
+      "correct": 19,
+      "accuracy": 1.0
+    },
+    "semantic_hard": {
+      "total": 29,
+      "correct": 19,
+      "accuracy": 0.6552
+    }
+  },
+  "reason_code_distribution": {
+    "ANTONYM_CONFLICT": 5,
+    "CONDITIONAL_TO_FACT": 1,
+    "FORBIDDEN_SOURCE_TYPE": 2,
+    "NEGATED_BOUNDARY": 2,
+    "NUMERIC_MISMATCH": 5,
+    "PARTIAL_BOUNDARY": 3,
+    "POLARITY_REVERSAL": 8,
+    "UNGROUNDED_NUMERIC": 14,
+    "VERIFIED": 32
+  }
+}
