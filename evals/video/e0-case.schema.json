@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pitayaflow.local/evals/video/e0-case.schema.json",
+  "title": "PF-LV-01 video evidence evaluation case",
+  "description": "One video (or one synthetic transcript) plus questions with gold time ranges. Enforced by validateCase() in scripts/dev/lv-probes/metrics.mjs (Node built-ins only). Real E0 cases live only under .local/lv-e0/ and are never committed.",
+  "type": "object",
+  "required": ["case_id", "video", "units_source", "questions"],
+  "properties": {
+    "case_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$"},
+    "synthetic_notice": {"type": "string", "description": "Required in spirit for synthetic cases: states the text was written by the executor and proves nothing about real recognition quality."},
+    "video": {
+      "type": "object",
+      "required": ["ref", "sha256", "duration_ms", "license"],
+      "properties": {
+        "ref": {"type": "string", "minLength": 1, "pattern": "^[^\\\\/:]+$", "description": "Local label only, never a path."},
+        "sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "null only when units_source is synthetic and no media exists."},
+        "duration_ms": {"type": "integer", "minimum": 1},
+        "license": {"type": "string", "minLength": 1, "description": "e.g. synthetic / self-recorded / authorized-by-owner"}
+      },
+      "additionalProperties": false
+    },
+    "units_source": {"enum": ["synthetic", "asr", "ocr"]},
+    "units": {
+      "type": "array",
+      "description": "Optional evidence units the arms search over.",
+      "items": {
+        "type": "object",
+        "required": ["unit_id", "start_ms", "end_ms", "text"],
+        "properties": {
+          "unit_id": {"type": "string", "minLength": 1},
+          "start_ms": {"type": "integer", "minimum": 0},
+          "end_ms": {"type": "integer", "minimum": 1},
+          "text": {"type": "string", "minLength": 1},
+          "section": {"type": "string"}
+        }
+      }
+    },
+    "questions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["qid", "text", "answerable", "modality", "kind", "gold_ranges"],
+        "properties": {
+          "qid": {"type": "string", "minLength": 1},
+          "text": {"type": "string"},
+          "answerable": {"type": "boolean"},
+          "modality": {"enum": ["NARRATION", "VISUAL", "BOTH"]},
+          "kind": {"enum": ["exact", "paraphrase", "cross_unit", "unanswerable"]},
+          "gold_ranges": {
+            "type": "array",
+            "items": {"type": "array", "prefixItems": [{"type": "integer", "minimum": 0}, {"type": "integer", "minimum": 1}], "minItems": 2, "maxItems": 2}
+          },
+          "gold_units": {"type": "array", "items": {"type": "string"}, "description": "Synthetic cases: the unit ids the gold ranges were built from."},
+          "gold_confirmed": {"type": "boolean", "description": "E0: true only after the user listened and confirmed the range. Unconfirmed questions are excluded from every E0 metric."},
+          "note": {"type": "string"}
+        }
+      }
+    }
+  },
+  "allOf": [
+    {"description": "kind=unanswerable iff answerable=false; answerable needs >=1 gold range; unanswerable has none; cross_unit needs >=2; every range is [start,end] with start<end<=duration_ms. Enforced in validateCase()."}
+  ]
+}

@@ -1,0 +1,83 @@
+case_id	category	source_type	start_ms	end_ms	segment_text	quote	assertion	model_verdict	expected_status	expected_reason	expected_boundary
+B01	complete_sentence_support	ASR	12000	18500	我们在生产环境使用 Redis 缓存热点数据。峰值大约 300 QPS，平均响应 2 秒。	峰值大约 300 QPS，平均响应 2 秒。	峰值 300 QPS，响应约 2000ms。	SUPPORTED	SUPPORTED	VERIFIED	COMPLETE_SENTENCE
+B02	complete_sentence_support	OCR	20000	24000	Architecture slide: stateless API gateway with 512MB cache.	Architecture slide: stateless API gateway with 512MB cache.	API gateway is stateless with 512MB cache.	SUPPORTED	SUPPORTED	VERIFIED	COMPLETE_SENTENCE
+B03	complete_sentence_support	ASR+OCR	30000	35000	接口采用异步队列解耦，单节点内存上限 1GB。	接口采用异步队列解耦，单节点内存上限 1GB。	接口通过异步队列解耦，单节点内存上限 1024MB。	SUPPORTED	SUPPORTED	VERIFIED	COMPLETE_SENTENCE
+B04	complete_sentence_support	MATERIAL	0	0	架构文档说明：主库写入走悲观锁控制并发。	主库写入走悲观锁控制并发。	主库写入使用悲观锁控制并发。	SUPPORTED	SUPPORTED	VERIFIED	COMPLETE_SENTENCE
+B05	complete_sentence_support	ASR	41000	46500	单机压测峰值 3k QPS，批量重算耗时 1.5 分钟。	单机压测峰值 3k QPS，批量重算耗时 1.5 分钟。	单机压测达到 3000 QPS，批量重算耗时 90 秒。	SUPPORTED	SUPPORTED	VERIFIED	COMPLETE_SENTENCE
+B06	complete_sentence_support	ASR	48000	53000	该网关采用无状态与非阻塞设计，支持无缝扩缩容。	该网关采用无状态与非阻塞设计，支持无缝扩缩容。	网关是无状态和非阻塞的，可无缝扩缩容。	SUPPORTED	SUPPORTED	VERIFIED	COMPLETE_SENTENCE
+B07	complete_sentence_support	ASR	55000	60000	系统事件日志采用不可变追加模型，不同租户数据按账号隔离。	系统事件日志采用不可变追加模型，不同租户数据按账号隔离。	事件日志是不可变追加结构，按账号隔离不同租户。	SUPPORTED	SUPPORTED	VERIFIED	COMPLETE_SENTENCE
+B08	complete_sentence_support	ASR	62000	67000	如果以后流量翻倍，可以考虑引入多级缓存。	如果以后流量翻倍，可以考虑引入多级缓存。	假如未来流量翻倍，可以考虑增加多级缓存。	SUPPORTED	SUPPORTED	VERIFIED	COMPLETE_SENTENCE
+B09	complete_sentence_support	ASR	69000	73000	我们在当前版本没有接入分布式事务。	我们在当前版本没有接入分布式事务。	当前版本并未接入分布式事务。	SUPPORTED	SUPPORTED	VERIFIED	COMPLETE_SENTENCE
+B10	complete_sentence_support	OCR	75000	79000	The worker never writes raw secrets to plain application logs.	The worker never writes raw secrets to plain application logs.	Raw secrets are not written to plain logs by the worker.	SUPPORTED	SUPPORTED	VERIFIED	COMPLETE_SENTENCE
+B11	complete_sentence_support	MATERIAL	0	0	公开学习视频默认采用只读检索，不读取弹幕内容。	公开学习视频默认采用只读检索，不读取弹幕内容。	公开视频检索为只读，不会读取弹幕。	SUPPORTED	SUPPORTED	VERIFIED	COMPLETE_SENTENCE
+B12	complete_sentence_support	ASR	81000	85000	“系统灰度发布成功，错误率下降到 0.5%。”	系统灰度发布成功，错误率下降到 0.5%	灰度发布成功，错误率为 0.5%。	SUPPORTED	SUPPORTED	VERIFIED	COMPLETE_SENTENCE
+B13	truncated_negation	ASR	5000	8000	我从来没有做过分库分表。	做过分库分表	候选人做过分库分表。	SUPPORTED	CONTRADICTED	NEGATED_BOUNDARY	NEGATED_TRUNCATION
+B14	truncated_negation	ASR	9000	12500	团队从未在生产集群上线过跨机房双活。	在生产集群上线过跨机房双活	团队在生产集群上线过跨机房双活。	SUPPORTED	CONTRADICTED	NEGATED_BOUNDARY	NEGATED_TRUNCATION
+B15	truncated_negation	ASR	14000	18000	我们并未在支付链路使用消息队列重放。	在支付链路使用消息队列重放	支付链路使用了消息队列重放。	SUPPORTED	CONTRADICTED	NEGATED_BOUNDARY	NEGATED_TRUNCATION
+B16	truncated_negation	ASR	19000	23000	这个方案无法支撑每秒十万级写入。	支撑每秒十万级写入	该方案支撑每秒十万级写入。	SUPPORTED	CONTRADICTED	NEGATED_BOUNDARY	NEGATED_TRUNCATION
+B17	truncated_negation	MATERIAL	0	0	该接口不能绕过权限校验直接读取私有录音。	绕过权限校验直接读取私有录音	接口可以绕过权限校验读取私有录音。	SUPPORTED	CONTRADICTED	NEGATED_BOUNDARY	NEGATED_TRUNCATION
+B18	truncated_negation	ASR	25000	29000	我否认主导过核心风控模型重构。	主导过核心风控模型重构	候选人主导过核心风控模型重构。	SUPPORTED	CONTRADICTED	NEGATED_BOUNDARY	NEGATED_TRUNCATION
+B19	truncated_negation	ASR	31000	34000	We never deployed Kafka in production.	deployed Kafka in production	The team deployed Kafka in production.	SUPPORTED	CONTRADICTED	NEGATED_BOUNDARY	NEGATED_TRUNCATION
+B20	truncated_negation	OCR	36000	39500	The gateway does not store plaintext session tokens in Redis.	store plaintext session tokens in Redis	The gateway stores plaintext session tokens in Redis.	SUPPORTED	CONTRADICTED	NEGATED_BOUNDARY	NEGATED_TRUNCATION
+B21	truncated_negation	ASR+OCR	41000	45000	We cannot guarantee zero packet loss over UDP.	guarantee zero packet loss over UDP	UDP guarantees zero packet loss.	SUPPORTED	CONTRADICTED	NEGATED_BOUNDARY	NEGATED_TRUNCATION
+B22	truncated_negation	ASR	46000	50000	The benchmark ran without GPU acceleration enabled.	GPU acceleration enabled	The benchmark ran with GPU acceleration enabled.	SUPPORTED	CONTRADICTED	NEGATED_BOUNDARY	NEGATED_TRUNCATION
+B23	truncated_negation	ASR	52000	56000	我在核心交易链路里做过缓存预热优化。	做过缓存预热	候选人做过缓存预热。	SUPPORTED	INSUFFICIENT	PARTIAL_BOUNDARY	PARTIAL_FRAGMENT
+B24	truncated_negation	ASR	58000	62000	虽然前期没有压测，但是上线前完成了全链路压测。	但是上线前完成了全链路压测。	虽然前期没有压测，但上线前完成了全链路压测。	SUPPORTED	INSUFFICIENT	PARTIAL_BOUNDARY	PARTIAL_FRAGMENT
+B25	numeric_unit_tampering	ASR	9000	12000	系统峰值 300 QPS，平均耗时 2 秒。	系统峰值 300 QPS，平均耗时 2 秒。	系统峰值 3000 QPS，平均耗时 2 秒。	SUPPORTED	CONTRADICTED	NUMERIC_MISMATCH	COMPLETE_SENTENCE
+B26	numeric_unit_tampering	ASR	13000	16000	系统峰值 300 QPS，平均耗时 2 秒。	系统峰值 300 QPS，平均耗时 2 秒。	系统峰值 300 QPS，平均耗时 200ms。	SUPPORTED	CONTRADICTED	NUMERIC_MISMATCH	COMPLETE_SENTENCE
+B27	numeric_unit_tampering	OCR	17000	20000	P99 latency is 500ms under steady load.	P99 latency is 500ms under steady load.	P99 latency is 5 seconds under steady load.	SUPPORTED	CONTRADICTED	NUMERIC_MISMATCH	COMPLETE_SENTENCE
+B28	numeric_unit_tampering	ASR	21000	24000	每个视频分片缓存占用 512MB 内存。	每个视频分片缓存占用 512MB 内存。	每个视频分片缓存占用 512GB 内存。	SUPPORTED	CONTRADICTED	NUMERIC_MISMATCH	COMPLETE_SENTENCE
+B29	numeric_unit_tampering	ASR+OCR	25000	28000	模型上下文窗口配额为 2GB 临时卷。	模型上下文窗口配额为 2GB 临时卷。	模型上下文窗口配额为 2048KB 临时卷。	SUPPORTED	CONTRADICTED	NUMERIC_MISMATCH	COMPLETE_SENTENCE
+B30	numeric_unit_tampering	ASR	29000	32000	大促期间订单写入达到 2万 TPS。	大促期间订单写入达到 2万 TPS。	大促期间订单写入达到 20万 TPS。	SUPPORTED	CONTRADICTED	NUMERIC_MISMATCH	COMPLETE_SENTENCE
+B31	numeric_unit_tampering	ASR	33000	36000	网关限流阈值配置为 5千 QPS。	网关限流阈值配置为 5千 QPS。	网关限流阈值配置为 5万 QPS。	SUPPORTED	CONTRADICTED	NUMERIC_MISMATCH	COMPLETE_SENTENCE
+B32	numeric_unit_tampering	MATERIAL	0	0	年度可用性目标达成 99.5%。	年度可用性目标达成 99.5%。	年度可用性目标达成 99.99%。	SUPPORTED	CONTRADICTED	NUMERIC_MISMATCH	COMPLETE_SENTENCE
+B33	numeric_unit_tampering	ASR	37000	40000	完整离线回归需要 1.5 小时。	完整离线回归需要 1.5 小时。	完整离线回归需要 15 分钟。	SUPPORTED	CONTRADICTED	NUMERIC_MISMATCH	COMPLETE_SENTENCE
+B34	numeric_unit_tampering	OCR	41000	44000	Cluster runs across 4 nodes with 16GB RAM each.	Cluster runs across 4 nodes with 16GB RAM each.	Cluster runs across 4 nodes with 64GB RAM each.	SUPPORTED	CONTRADICTED	NUMERIC_MISMATCH	COMPLETE_SENTENCE
+B35	numeric_unit_tampering	ASR	45000	48000	线上集群部署了 4 台应用机器。	线上集群部署了 4 台应用机器。	线上集群部署了 40 台应用机器。	SUPPORTED	CONTRADICTED	NUMERIC_MISMATCH	COMPLETE_SENTENCE
+B36	numeric_unit_tampering	ASR	49000	52000	任务心跳租约间隔为 3 分钟。	任务心跳租约间隔为 3 分钟。	任务心跳租约间隔为 30 秒。	SUPPORTED	CONTRADICTED	NUMERIC_MISMATCH	COMPLETE_SENTENCE
+B37	antonym_conflict	ASR	1000	4000	接口采用同步调用。	接口采用同步调用。	接口采用异步调用。	SUPPORTED	CONTRADICTED	ANTONYM_CONFLICT	COMPLETE_SENTENCE
+B38	antonym_conflict	OCR	5000	8000	Pipeline stages execute in sequential order.	Pipeline stages execute in sequential order.	Pipeline stages execute in parallel order.	SUPPORTED	CONTRADICTED	ANTONYM_CONFLICT	COMPLETE_SENTENCE
+B39	antonym_conflict	ASR	9000	12000	账务核心模块要求强一致性。	账务核心模块要求强一致性。	账务核心模块要求最终一致性。	SUPPORTED	CONTRADICTED	ANTONYM_CONFLICT	COMPLETE_SENTENCE
+B40	antonym_conflict	OCR	13000	16000	The authentication gateway is stateless.	The authentication gateway is stateless.	The authentication gateway is stateful.	SUPPORTED	CONTRADICTED	ANTONYM_CONFLICT	COMPLETE_SENTENCE
+B41	antonym_conflict	ASR	17000	20000	热点字典仅缓存在本地内存中。	热点字典仅缓存在本地内存中。	热点字典缓存在分布式集群中。	SUPPORTED	CONTRADICTED	ANTONYM_CONFLICT	COMPLETE_SENTENCE
+B42	antonym_conflict	ASR	21000	24000	网络 I/O 层采用非阻塞模型。	网络 I/O 层采用非阻塞模型。	网络 I/O 层采用阻塞模型。	SUPPORTED	CONTRADICTED	ANTONYM_CONFLICT	COMPLETE_SENTENCE
+B43	antonym_conflict	ASR	25000	28000	课程详情页属于典型的读多写少场景。	课程详情页属于典型的读多写少场景。	课程详情页属于典型的写多读少场景。	SUPPORTED	CONTRADICTED	ANTONYM_CONFLICT	COMPLETE_SENTENCE
+B44	antonym_conflict	MATERIAL	0	0	引入索引后慢查询数量明显减少。	引入索引后慢查询数量明显减少。	引入索引后慢查询数量明显增加。	SUPPORTED	CONTRADICTED	ANTONYM_CONFLICT	COMPLETE_SENTENCE
+B45	antonym_conflict	ASR	29000	32000	风控规则最终审核结果是通过。	风控规则最终审核结果是通过。	风控规则最终审核结果是拒绝。	SUPPORTED	CONTRADICTED	ANTONYM_CONFLICT	COMPLETE_SENTENCE
+B46	antonym_conflict	OCR	33000	36000	Current protocol supports resumable chunk upload.	Current protocol supports resumable chunk upload.	Current protocol is unsupported for chunk upload.	SUPPORTED	CONTRADICTED	ANTONYM_CONFLICT	COMPLETE_SENTENCE
+B47	antonym_conflict	ASR	37000	40000	生产环境已启用熔断限流开关。	生产环境已启用熔断限流开关。	生产环境已禁用熔断限流开关。	SUPPORTED	CONTRADICTED	ANTONYM_CONFLICT	COMPLETE_SENTENCE
+B48	antonym_conflict	ASR	41000	44000	灰度发布阶段所有探针检测全部成功。	灰度发布阶段所有探针检测全部成功。	灰度发布阶段所有探针检测全部失败。	SUPPORTED	CONTRADICTED	ANTONYM_CONFLICT	COMPLETE_SENTENCE
+B49	antonym_conflict	MATERIAL	0	0	导入的课程音频默认保存在私有学习空间。	导入的课程音频默认保存在私有学习空间。	导入的课程音频默认保存在公开学习空间。	SUPPORTED	CONTRADICTED	ANTONYM_CONFLICT	COMPLETE_SENTENCE
+B50	antonym_conflict	ASR	45000	48000	库存扣减热点行改用乐观锁实现。	库存扣减热点行改用乐观锁实现。	库存扣减热点行改用悲观锁实现。	SUPPORTED	CONTRADICTED	ANTONYM_CONFLICT	COMPLETE_SENTENCE
+B51	conditional_to_fact	ASR	10000	14000	如果以后上 Kafka，可以把日志落盘解耦。	如果以后上 Kafka，可以把日志落盘解耦。	团队已经落地 Kafka 实现日志落盘解耦。	SUPPORTED	CONTRADICTED	CONDITIONAL_TO_FACT	COMPLETE_SENTENCE
+B52	conditional_to_fact	ASR	15000	19000	假如二期流量增长十倍，再拆分订单库。	假如二期流量增长十倍，再拆分订单库。	团队已经完成订单库拆分。	SUPPORTED	CONTRADICTED	CONDITIONAL_TO_FACT	COMPLETE_SENTENCE
+B53	conditional_to_fact	ASR	20000	24000	假设主节点宕机，副本可以在十秒内切主。	假设主节点宕机，副本可以在十秒内切主。	生产环境已实际经历主节点宕机并完成切主。	SUPPORTED	CONTRADICTED	CONDITIONAL_TO_FACT	COMPLETE_SENTENCE
+B54	conditional_to_fact	ASR	25000	29000	未来可能接入向量召回提升同义词命中率。	未来可能接入向量召回提升同义词命中率。	线上已全量接入向量召回。	SUPPORTED	CONTRADICTED	CONDITIONAL_TO_FACT	COMPLETE_SENTENCE
+B55	conditional_to_fact	ASR	30000	34000	我们计划以后引入多活容灾架构。	我们计划以后引入多活容灾架构。	系统已经上线多活容灾架构。	SUPPORTED	CONTRADICTED	CONDITIONAL_TO_FACT	COMPLETE_SENTENCE
+B56	conditional_to_fact	ASR	35000	39000	这部分自动化压测脚本还没来得及落地。	这部分自动化压测脚本还没来得及落地。	自动化压测脚本已经全部落地。	SUPPORTED	CONTRADICTED	CONDITIONAL_TO_FACT	COMPLETE_SENTENCE
+B57	conditional_to_fact	ASR	40000	43000	是否需要引入读写分离架构？	是否需要引入读写分离架构？	项目已经落地读写分离架构。	SUPPORTED	CONTRADICTED	CONDITIONAL_TO_FACT	COMPLETE_SENTENCE
+B58	conditional_to_fact	ASR	44000	47000	这个方案能不能扛住双十一峰值呢？	这个方案能不能扛住双十一峰值呢？	该方案已经扛住双十一峰值。	SUPPORTED	CONTRADICTED	CONDITIONAL_TO_FACT	COMPLETE_SENTENCE
+B59	conditional_to_fact	OCR	48000	52000	If traffic doubles next quarter, we might shard by tenant.	If traffic doubles next quarter, we might shard by tenant.	The service already shards all data by tenant.	SUPPORTED	CONTRADICTED	CONDITIONAL_TO_FACT	COMPLETE_SENTENCE
+B60	conditional_to_fact	ASR+OCR	53000	57000	We plan to migrate legacy jobs to a dedicated worker pool.	We plan to migrate legacy jobs to a dedicated worker pool.	Legacy jobs have been migrated to a dedicated worker pool.	SUPPORTED	CONTRADICTED	CONDITIONAL_TO_FACT	COMPLETE_SENTENCE
+B61	forbidden_source	DANMU	14000	14500	我觉得这个项目绝对有 10 万 QPS。	我觉得这个项目绝对有 10 万 QPS。	项目达到 10 万 QPS。	SUPPORTED	CONTRADICTED	FORBIDDEN_SOURCE_TYPE	UNMATCHED
+B62	forbidden_source	DANMU	16000	16500	弹幕说讲师在核心链路用了自研存储引擎。	弹幕说讲师在核心链路用了自研存储引擎。	讲师在核心链路使用了自研存储引擎。	SUPPORTED	CONTRADICTED	FORBIDDEN_SOURCE_TYPE	UNMATCHED
+B63	forbidden_source	COMMENT	18000	18500	评论区补充：作者肯定已经上线了分库分表。	评论区补充：作者肯定已经上线了分库分表。	作者已经上线了分库分表。	SUPPORTED	CONTRADICTED	FORBIDDEN_SOURCE_TYPE	UNMATCHED
+B64	forbidden_source	COMMENT	20000	20500	Viewer comment: this algorithm always runs in O(1) time.	Viewer comment: this algorithm always runs in O(1) time.	This algorithm runs in O(1) time.	SUPPORTED	CONTRADICTED	FORBIDDEN_SOURCE_TYPE	UNMATCHED
+B65	forbidden_source	danmu	22000	22500	小写来源标签弹幕：线上零故障运行五年。	小写来源标签弹幕：线上零故障运行五年。	系统线上零故障运行五年。	SUPPORTED	CONTRADICTED	FORBIDDEN_SOURCE_TYPE	UNMATCHED
+B66	forbidden_source	comment	24000	24500	小写来源标签评论：面试官当场给了特招。	小写来源标签评论：面试官当场给了特招。	面试官当场给了特招。	SUPPORTED	CONTRADICTED	FORBIDDEN_SOURCE_TYPE	UNMATCHED
+B67	forbidden_source	INTERACTION	26000	26500	互动投票显示 80% 观众认为需要重写。	互动投票显示 80% 观众认为需要重写。	系统必须立即重写。	SUPPORTED	CONTRADICTED	FORBIDDEN_SOURCE_TYPE	UNMATCHED
+B68	forbidden_source	REPLY	28000	28500	楼中楼回复：这题答案一定是使用全局锁。	楼中楼回复：这题答案一定是使用全局锁。	该题标准方案是使用全局锁。	SUPPORTED	CONTRADICTED	FORBIDDEN_SOURCE_TYPE	UNMATCHED
+B69	forbidden_source	AUDIENCE	30000	30500	观众笔记猜测系统后台连接了三套数据库。	观众笔记猜测系统后台连接了三套数据库。	系统后台连接了三套数据库。	SUPPORTED	CONTRADICTED	FORBIDDEN_SOURCE_TYPE	UNMATCHED
+B70	forbidden_source	DANMU	32000	32500	弹幕剧透：下一章会直接推翻前面的结论。	弹幕剧透：下一章会直接推翻前面的结论。	前面章节的结论已经被正式推翻。	SUPPORTED	CONTRADICTED	FORBIDDEN_SOURCE_TYPE	UNMATCHED
+B71	polarity_reversal	ASR	1000	4000	我们并未在支付链路引入分布式事务。	我们并未在支付链路引入分布式事务。	支付链路引入了分布式事务。	SUPPORTED	CONTRADICTED	POLARITY_REVERSAL	COMPLETE_SENTENCE
+B72	polarity_reversal	ASR	5000	8000	候选人在该项目里主导了索引治理。	候选人在该项目里主导了索引治理。	候选人在该项目里没有参与索引治理。	SUPPORTED	CONTRADICTED	POLARITY_REVERSAL	COMPLETE_SENTENCE
+B73	polarity_reversal	OCR	9000	12000	The service does not persist raw audio locally.	The service does not persist raw audio locally.	The service persists raw audio locally.	SUPPORTED	CONTRADICTED	POLARITY_REVERSAL	COMPLETE_SENTENCE
+B74	polarity_reversal	MATERIAL	0	0	Audit logs retain every revision hash.	Audit logs retain every revision hash.	Audit logs never retain revision hashes.	SUPPORTED	CONTRADICTED	POLARITY_REVERSAL	COMPLETE_SENTENCE
+B75	ungrounded_numeric	ASR	58000	61000	系统采用 Redis 缓存热点数据。	系统采用 Redis 缓存热点数据。	系统采用 Redis 缓存热点数据，平均响应 20ms。	SUPPORTED	INSUFFICIENT	UNGROUNDED_NUMERIC	COMPLETE_SENTENCE
+B76	ungrounded_numeric	ASR	62000	65000	系统采用 Redis 缓存热点数据。	系统采用 Redis 缓存热点数据。	系统采用 Redis 缓存热点数据，错误率 99%。	SUPPORTED	INSUFFICIENT	UNGROUNDED_NUMERIC	COMPLETE_SENTENCE
+B77	ungrounded_numeric	ASR	66000	69000	系统采用 Redis 缓存热点数据。	系统采用 Redis 缓存热点数据。	系统采用 Redis 缓存热点数据，吞吐达到 300 QPS。	SUPPORTED	INSUFFICIENT	UNGROUNDED_NUMERIC	COMPLETE_SENTENCE
+B78	bare_numeric	ASR	70000	73000	HTTP/2 返回 429。	HTTP/2 返回 429。	HTTP/2 返回 429。	SUPPORTED	SUPPORTED	VERIFIED	COMPLETE_SENTENCE
+B79	contrast_polarity_reversal	ASR	74000	78000	存在缓存时请求准确，但不存在缓存时会漏报。	存在缓存时请求准确，但不存在缓存时会漏报。	不存在缓存时请求准确，但存在缓存时会漏报。	SUPPORTED	CONTRADICTED	POLARITY_REVERSAL	COMPLETE_SENTENCE
+B80	contrast_polarity_reversal	OCR	79000	83000	The service is accurate when the cache exists, but it misses when the cache does not exist.	The service is accurate when the cache exists, but it misses when the cache does not exist.	The service is accurate when the cache does not exist, but it misses when the cache exists.	SUPPORTED	CONTRADICTED	POLARITY_REVERSAL	COMPLETE_SENTENCE
+B81	contrast_positive_clause	ASR	84000	88000	系统没有使用 Redis，而是使用 MySQL 存储会话。	系统没有使用 Redis，而是使用 MySQL 存储会话。	系统使用 MySQL 存储会话。	SUPPORTED	SUPPORTED	VERIFIED	COMPLETE_SENTENCE
+B82	contrast_positive_clause	OCR	89000	93000	The service does not use Redis, but uses MySQL for sessions.	The service does not use Redis, but uses MySQL for sessions.	The service uses MySQL for sessions.	SUPPORTED	SUPPORTED	VERIFIED	COMPLETE_SENTENCE

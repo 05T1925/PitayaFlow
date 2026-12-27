@@ -1,0 +1,24 @@
+{
+  "scope": {"runId": "run-7f3a-1", "ownerId": "owner-a", "videoIds": ["vid-1", "vid-2"]},
+  "items": [
+    {"id": "ev-1", "runId": "run-7f3a-1", "ownerId": "owner-a", "marker": "VERIFIED",
+      "data": {"videoId": "vid-1", "date": "2026-11-08", "metric": "bullet_count", "value": 128, "complete": true, "timezone": "Asia/Shanghai"}},
+    {"id": "ev-2", "runId": "run-7f3a-1", "ownerId": "owner-a", "marker": "VERIFIED",
+      "data": {"videoId": "vid-2", "date": "2026-11-07", "metric": "bullet_count", "value": 64, "complete": true, "timezone": "Asia/Shanghai"}}
+  ],
+  "cases": [
+    {"name": "render-verified-counts", "op": "valid", "expect": "ok"},
+    {"name": "synthetic-demo-is-marked", "op": "append", "expect": "ok", "item": {"id": "ev-3", "runId": "run-7f3a-1", "ownerId": "owner-a", "marker": "SYNTHETIC",
+      "data": {"videoId": "vid-1", "date": "2026-11-09", "metric": "bullet_count", "value": 8, "complete": true, "timezone": "Asia/Shanghai", "demo": true}}},
+    {"name": "reject-incomplete-evidence", "op": "patch", "index": 0, "patch": {"data": {"complete": false}}, "expect": "invalid", "reasonIncludes": "incomplete_evidence"},
+    {"name": "reject-out-of-scope-owner", "op": "patch", "index": 0, "patch": {"ownerId": "owner-b"}, "expect": "invalid", "reasonIncludes": "out_of_scope"},
+    {"name": "reject-non-whitelisted-metric", "op": "patch", "index": 0, "patch": {"data": {"metric": "view_count"}}, "expect": "invalid", "reasonIncludes": "metric_not_whitelisted"},
+    {"name": "reject-raw-tool-json", "op": "patch", "index": 0, "patch": {"raw": {"segment": "raw"}}, "expect": "invalid", "reasonIncludes": "raw_tool_json_forbidden"},
+    {"name": "reject-unverified-number", "op": "patch", "index": 0, "patch": {"marker": "UNVERIFIED"}, "expect": "invalid", "reasonIncludes": "unverified_value_forbidden"},
+    {"name": "reject-missing-marker", "op": "patch", "index": 0, "patch": {"marker": "TRUST_ME"}, "expect": "invalid", "reasonIncludes": "marker_required"},
+    {"name": "reject-demo-without-synthetic-marker", "op": "patch", "index": 0, "patch": {"data": {"demo": true}}, "expect": "invalid", "reasonIncludes": "synthetic_marker_required"},
+    {"name": "reject-negative-value", "op": "patch", "index": 0, "patch": {"data": {"value": -1}}, "expect": "invalid", "reasonIncludes": "value_not_verified_integer"},
+    {"name": "reject-timezone-mismatch", "op": "patch", "index": 0, "patch": {"data": {"timezone": "UTC"}}, "expect": "invalid", "reasonIncludes": "timezone_mismatch"},
+    {"name": "reject-empty-evidence-set", "op": "empty", "expect": "invalid", "reasonIncludes": "no_usable_evidence"}
+  ]
+}
