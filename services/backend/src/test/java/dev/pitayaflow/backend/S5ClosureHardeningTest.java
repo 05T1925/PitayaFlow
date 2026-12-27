@@ -809,7 +809,10 @@ class S5ClosureHardeningTest {
         assertEquals("interview-review", captor.getValue().modelSlot());
         assertEquals("high", captor.getValue().reasoningEffort());
         assertNull(captor.getValue().fittedOutputCap());
-        assertFalse(captor.getValue().capReduced());
+        assertNull(captor.getValue().capReduced());
+        assertNull(captor.getValue().inputTokens());
+        assertNull(captor.getValue().outputTokens());
+        assertNull(captor.getValue().prefixHitRatio());
     }
 
     private static String sha256(String text) throws Exception {

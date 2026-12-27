@@ -70,8 +70,8 @@ class ExportSectionsTest {
     @Test void realExportNoteDoesNotJudgeQualityAndMatchesTheRealVueNote() throws Exception {
         JsonNode report=publishedBy("review",new QuestionReviewService.Observed("pf-scripted","pf-scripted",4));
         String text=QuestionReviewService.exportBody("media","task",report,false,null);
-        String note="状态仅描述录音中的作答情况，不评价答案质量。缺口与准备建议供回听核对和文字准备，不证明答案正确性。"
-                + "本报告不检测答偏、逻辑漏洞和事实错误。";
+        String note="轨 A 作答状态仅描述录音中的事实作答情况，由服务端按转写与题界确定性派生；"
+                + "轨 B 的 AI 质量诊断、追问教练与准备建议均标为 AI_SUGGESTION，供回听核对与练习参考，不代表客观事实或评分。";
         assertTrue(text.contains("状态说明："+note),text);
         String vue=java.nio.file.Files.readString(java.nio.file.Path.of("../../apps/web/src/ReviewPanel.vue"));
         assertTrue(vue.contains(note),"Vue and real Java export must carry the same note");
@@ -104,8 +104,8 @@ class ExportSectionsTest {
         assertFalse(text.contains("null"),"export leaks null");
         assertFalse(text.contains("undefined"),"export leaks undefined");
         assertFalse(text.contains("NaN"),"export leaks NaN");
-        String note="状态仅描述录音中的作答情况，不评价答案质量。缺口与准备建议供回听核对和文字准备，不证明答案正确性。"
-                + "本报告不检测答偏、逻辑漏洞和事实错误。";
+        String note="轨 A 作答状态仅描述录音中的事实作答情况，由服务端按转写与题界确定性派生；"
+                + "轨 B 的 AI 质量诊断、追问教练与准备建议均标为 AI_SUGGESTION，供回听核对与练习参考，不代表客观事实或评分。";
         assertTrue(text.contains("状态说明："+note),text);
         assertFalse(text.contains("是否答到点上请看"),text);
         assertFalse(text.contains("是否答到点上，看每题"),text);

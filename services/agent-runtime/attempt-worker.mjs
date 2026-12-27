@@ -90,7 +90,7 @@ const allowedEnv = ['PATH', 'Path', 'SYSTEMROOT', 'SystemRoot', 'WINDIR', 'TEMP'
   'PF_PROMPT_CAPTURE_FILE']
 allowedEnv.push('PF_BRIDGE_URL','PF_BRIDGE_TOKEN','PF_BRIDGE_ATTEMPT','PF_BRIDGE_CASE_ID')
 allowedEnv.push('PF_ATTEMPT_MODE')
-allowedEnv.push('PF_EXECUTION_POLICY', 'PF_REQUEST_AUDIT_FILE', 'PF_REQUEST_DEADLINE_AT')
+allowedEnv.push('PF_EXECUTION_POLICY', 'PF_REQUEST_AUDIT_FILE', 'PF_REQUEST_DEADLINE_AT', 'PF_TOOL_CIRCUIT_THRESHOLD', 'DSH_CONTEXT_WINDOW')
 // PF-HARNESS-01 B: the provider key reaches the DSH child only in live mode, never via RunSpec.
 // PF-DETERMINISM-01 A: the sampling pin travels with the same gate, so a scripted demo can never
 // inherit a value that only the live bundle understands.

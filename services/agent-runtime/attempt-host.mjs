@@ -268,6 +268,12 @@ export class AttemptHost {
       // PF-HARNESS-01 B / PF-LV-12S: only a live mode may inherit the provider credential.
       ...(this.modeInfo.live && process.env.PF_MODEL_API_KEY
         ? { PF_MODEL_API_KEY: process.env.PF_MODEL_API_KEY } : {}),
+      ...(this.modeInfo.live && process.env.PF_MODEL_TEMPERATURE
+        ? { PF_MODEL_TEMPERATURE: process.env.PF_MODEL_TEMPERATURE } : {}),
+      ...(process.env.PF_TOOL_CIRCUIT_THRESHOLD
+        ? { PF_TOOL_CIRCUIT_THRESHOLD: process.env.PF_TOOL_CIRCUIT_THRESHOLD } : {}),
+      ...(process.env.DSH_CONTEXT_WINDOW
+        ? { DSH_CONTEXT_WINDOW: process.env.DSH_CONTEXT_WINDOW } : {}),
       PF_OWNER_ID: this.spec.ownerId, PF_SCENARIO: this.spec.scenario ?? 'success',
       ...(this.spec.bridge ? { PF_BRIDGE_URL: this.spec.bridge.url, PF_BRIDGE_TOKEN: this.spec.bridge.token,
         PF_BRIDGE_ATTEMPT: this.spec.bridge.attemptId, PF_BRIDGE_CASE_ID: this.spec.caseId } : {}),

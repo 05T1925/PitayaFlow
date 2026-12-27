@@ -64,6 +64,7 @@ class RunE2LiveTest(unittest.TestCase):
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
         cls.cases = json.loads((Path(__file__).with_name("e2-cases.json")).read_text(encoding="utf-8"))["cases"]
+        cls.by_id = {c["case_id"]: c for c in cls.cases}
 
     @classmethod
     def tearDownClass(cls):
@@ -71,9 +72,10 @@ class RunE2LiveTest(unittest.TestCase):
         cls.thread.join()
 
     def test_direct_feed_grades_real_draft_deterministically_for_both_modes(self):
+        self.assertEqual(len(self.cases), 12)
         MockLlmHandler.reply_mode = "valid"
-        review_case = self.cases[0]
-        qa_case = self.cases[3]
+        review_case = self.by_id["interview-short"]
+        qa_case = self.by_id["video-answerable"]
         url = f"http://127.0.0.1:{self.server.server_port}"
 
         review = run_e2_live.run_direct_feed(url, "fixture", "model", review_case)
@@ -86,7 +88,7 @@ class RunE2LiveTest(unittest.TestCase):
         self.assertEqual(qa["citation_error_count"], 0)
 
         MockLlmHandler.reply_mode = "no_evidence"
-        unanswerable_case = self.cases[5]
+        unanswerable_case = self.by_id["video-unanswerable"]
         no_ev = run_e2_live.run_direct_feed(url, "fixture", "model", unanswerable_case)
         self.assertTrue(no_ev["valid_report"])
         self.assertEqual(no_ev["citation_error_count"], 0)
@@ -100,7 +102,7 @@ class RunE2LiveTest(unittest.TestCase):
         self.assertGreaterEqual(bad_qa["citation_error_count"], 1)
 
     def test_bridge_handler_serves_structured_case_and_requires_dsh_source(self):
-        handler = type("ReviewHandler", (run_e2_live._BridgeHandler,), {"case": self.cases[0]})
+        handler = type("ReviewHandler", (run_e2_live._BridgeHandler,), {"case": self.by_id["interview-short"]})
         bridge = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         t = threading.Thread(target=bridge.serve_forever, daemon=True)
         t.start()
@@ -115,7 +117,7 @@ class RunE2LiveTest(unittest.TestCase):
             t.join(timeout=2)
             bridge.server_close()
 
-        qa_handler = type("QaHandler", (run_e2_live._BridgeHandler,), {"case": self.cases[3]})
+        qa_handler = type("QaHandler", (run_e2_live._BridgeHandler,), {"case": self.by_id["video-answerable"]})
         qa_bridge = ThreadingHTTPServer(("127.0.0.1", 0), qa_handler)
         qt = threading.Thread(target=qa_bridge.serve_forever, daemon=True)
         qt.start()
@@ -125,15 +127,16 @@ class RunE2LiveTest(unittest.TestCase):
             self.assertEqual(qa_data["context_envelope"]["schemaVersion"], "1.0")
             self.assertEqual(qa_data["context_envelope"]["phase"], "LOOP")
             self.assertEqual(qa_data["tool_call_limit"], 3)
-            slots = [p["slot"] for p in qa_data["context_envelope"]["parts"]]
-            self.assertIn("system_prompt", slots)
-            self.assertIn("current_context", slots)
+            parts = {p["slot"]: p for p in qa_data["context_envelope"]["parts"]}
+            self.assertIn("system_prompt", parts)
+            self.assertIn("current_context", parts)
+            self.assertEqual(parts["reference_context"]["payload"]["hits"], ["u1", "u2"])
         finally:
             qa_bridge.shutdown()
             qt.join(timeout=2)
             qa_bridge.server_close()
 
-        spec = run_e2_live._bridge_payload(self.cases[0], "review-live", "/tmp/dsh", "/tmp/home")
+        spec = run_e2_live._bridge_payload(self.by_id["interview-short"], "review-live", "/tmp/dsh", "/tmp/home")
         self.assertEqual(spec["dsh_source"], "/tmp/dsh")
         self.assertEqual(spec["home_path"], "/tmp/home")
         self.assertEqual(len(spec["policy_hash"]), 64)

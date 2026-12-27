@@ -1316,9 +1316,9 @@ final class QuestionReviewService implements ReviewIncrementalReuseService.Plann
         return assembleExport(sections);
     }
 
-    /** PF-STATUS-01 D: a status never means the answer was good; the exported file says so too. */
-    private static final String STATUS_NOTE="状态说明：状态仅描述录音中的作答情况，不评价答案质量。"
-            + "缺口与准备建议供回听核对和文字准备，不证明答案正确性。本报告不检测答偏、逻辑漏洞和事实错误。";
+    /** PF-STATUS-01 D / PF-031: Track A status describes recording facts only; Track B AI suggestions are labeled AI_SUGGESTION. */
+    private static final String STATUS_NOTE="状态说明：轨 A 作答状态仅描述录音中的事实作答情况，由服务端按转写与题界确定性派生；"
+            + "轨 B 的 AI 质量诊断、追问教练与准备建议均标为 AI_SUGGESTION，供回听核对与练习参考，不代表客观事实或评分。";
 
     /**
      * PF-JOURNEY-01 B2: join the sections in the declared order, or refuse.

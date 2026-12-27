@@ -122,15 +122,16 @@ export function createAttemptRuntimeSession(options) {
         capReduced = outputCap < Math.max(...observedCaps)
       }
     }
+    const unreported = status === USAGE_STATUS.UNREPORTED
     return Object.freeze({
       model_slot: slot.slot_id,
       slot_tier: slot.tier,
       reasoning_effort: reasoningEffort,
       ttft_ms: ttftMs,
       total_ms: totalMs,
-      input_tokens: inputTokens,
-      output_tokens: outputTokens,
-      cached_tokens: cachedTokens,
+      input_tokens: unreported ? null : inputTokens,
+      output_tokens: unreported ? null : outputTokens,
+      cached_tokens: unreported ? null : cachedTokens,
       prefix_hit_ratio: hitRatio,
       usage_status: status,
       fitted_output_cap: outputCap,

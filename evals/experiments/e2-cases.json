@@ -66,6 +66,68 @@
       "materials": []
     },
     {
+      "case_id": "interview-multi-question-deep-dive",
+      "mode": "interview-review",
+      "source_id": "e2-src-multipage",
+      "source_revision": 1,
+      "outline_revision": 1,
+      "segments": [
+        {"id": "d1", "start_ms": 0, "end_ms": 5000, "text": "先聊聊你在数据库慢查询治理里的定位流程。", "speaker_id": "spk_0", "role": "INTERVIEWER"},
+        {"id": "d2", "start_ms": 5500, "end_ms": 20000, "text": "我们通过慢日志聚类定位到订单分页用了深分页 OFFSET，改造成游标分页加联合覆盖索引后，P99 从 1.8 秒降到 45 毫秒。", "speaker_id": "spk_1", "role": "ME"},
+        {"id": "d3", "start_ms": 21000, "end_ms": 26000, "text": "如果遇到热点商户数据倾斜，联合索引会不会失效？", "speaker_id": "spk_0", "role": "INTERVIEWER"},
+        {"id": "d4", "start_ms": 26500, "end_ms": 38000, "text": "会触发回表放大，我们在写入侧按月分表并在查询侧限制单次时间窗口不超过 30 天。", "speaker_id": "spk_1", "role": "ME"},
+        {"id": "d5", "start_ms": 39000, "end_ms": 43000, "text": "你们分表之后的跨月聚合报表怎么做？", "speaker_id": "spk_0", "role": "INTERVIEWER"},
+        {"id": "d6", "start_ms": 43500, "end_ms": 52000, "text": "离线同步到只读汇总表，实时接口不支持跨月大范围扫表。", "speaker_id": "spk_1", "role": "ME"},
+        {"id": "d7", "start_ms": 53000, "end_ms": 57000, "text": "同步延迟怎么监控和兜底？", "speaker_id": "spk_0", "role": "INTERVIEWER"},
+        {"id": "d8", "start_ms": 57500, "end_ms": 62000, "text": "嗯，这块当时是数仓同学负责的，我这边没有直接配过告警阈值。", "speaker_id": "spk_1", "role": "ME"}
+      ],
+      "outline": {
+        "groups": [
+          {"id": "q1", "question_ids": ["d1"], "answer_ids": ["d2"]},
+          {"id": "q2", "parent_id": "q1", "question_ids": ["d3"], "answer_ids": ["d4"]},
+          {"id": "q3", "parent_id": "q2", "question_ids": ["d5"], "answer_ids": ["d6"]},
+          {"id": "q4", "parent_id": "q3", "question_ids": ["d7"], "answer_ids": ["d8"]}
+        ]
+      },
+      "materials": []
+    },
+    {
+      "case_id": "interview-bilingual-code-switch",
+      "mode": "interview-review",
+      "source_id": "e2-src-bilingual",
+      "source_revision": 1,
+      "outline_revision": 1,
+      "segments": [
+        {"id": "b1", "start_ms": 0, "end_ms": 4500, "text": "在 Java 21 下你们为什么选 Virtual Thread 而不是继续扩 ForkJoinPool？", "speaker_id": "spk_0", "role": "INTERVIEWER"},
+        {"id": "b2", "start_ms": 5000, "end_ms": 18000, "text": "因为主要瓶颈是 HTTP 和 JDBC 的 blocking I/O，Virtual Thread 能避免 OS thread 耗尽；但要注意 synchronized block 会触发 carrier thread pinning，需要改用 ReentrantLock。", "speaker_id": "spk_1", "role": "ME"}
+      ],
+      "outline": {
+        "groups": [
+          {"id": "q1", "question_ids": ["b1"], "answer_ids": ["b2"]}
+        ]
+      },
+      "materials": []
+    },
+    {
+      "case_id": "interview-declined-and-no-answer",
+      "mode": "interview-review",
+      "source_id": "e2-src-declined",
+      "source_revision": 1,
+      "outline_revision": 1,
+      "segments": [
+        {"id": "n1", "start_ms": 0, "end_ms": 4000, "text": "你在生产里用过 eBPF 做内核级网络观测吗？", "speaker_id": "spk_0", "role": "INTERVIEWER"},
+        {"id": "n2", "start_ms": 4500, "end_ms": 9000, "text": "没有，这块我在实际项目里没接触过，平时主要用 Prometheus 和 OpenTelemetry。", "speaker_id": "spk_1", "role": "ME"},
+        {"id": "n3", "start_ms": 10000, "end_ms": 14000, "text": "最后一个问题，讲讲 Raft 的日志压缩快照怎么避免阻塞主流程？", "speaker_id": "spk_0", "role": "INTERVIEWER"}
+      ],
+      "outline": {
+        "groups": [
+          {"id": "q1", "question_ids": ["n1"], "answer_ids": ["n2"]},
+          {"id": "q2", "question_ids": ["n3"], "answer_ids": []}
+        ]
+      },
+      "materials": []
+    },
+    {
       "case_id": "video-answerable",
       "mode": "video-qa",
       "video_id": "e2-vid-1",
@@ -98,6 +160,42 @@
       "expected_unanswerable": true,
       "units": [
         {"unit_id": "u20", "source_type": "ASR", "start_ms": 15000, "end_ms": 22000, "text": "TCP 慢启动阶段每经过一个往返时延，拥塞窗口大致按指数规律增长。"}
+      ]
+    },
+    {
+      "case_id": "video-multi-hop-synthesis",
+      "mode": "video-qa",
+      "video_id": "e2-vid-4",
+      "source_version": 1,
+      "question": "Outbox 表和轮询调度器分别是怎么配合解决双写不一致的？",
+      "expected_unanswerable": false,
+      "units": [
+        {"unit_id": "u30", "source_type": "ASR", "start_ms": 8000, "end_ms": 18000, "text": "业务表更新和 Outbox 事件插入放在同一个本地数据库事务中原子提交，彻底避免先写库再发消息丢事件。"},
+        {"unit_id": "u31", "source_type": "ASR", "start_ms": 25000, "end_ms": 34000, "text": "后台投递线程按状态轮询待发送 Outbox 记录并推送到消息队列，成功后标记 DELIVERED。"},
+        {"unit_id": "u32", "source_type": "ASR", "start_ms": 40000, "end_ms": 49000, "text": "若投递后回调超时导致重复发送，下游依靠消费幂等表过滤重复事件。"}
+      ]
+    },
+    {
+      "case_id": "video-ocr-and-asr-grounding",
+      "mode": "video-qa",
+      "video_id": "e2-vid-5",
+      "source_version": 1,
+      "question": "演示的压测结果里 P99 延迟和并发连接数分别是多少？",
+      "expected_unanswerable": false,
+      "units": [
+        {"unit_id": "u40", "source_type": "ASR", "start_ms": 30000, "end_ms": 39000, "text": "大家看屏幕右侧的火焰图和延迟分布，我们在单机容器环境下跑了一轮读多写少基准测试。"},
+        {"unit_id": "u41", "source_type": "OCR", "start_ms": 35000, "end_ms": 42000, "text": "Benchmark Summary: 30 VUs | HTTP reqs: 12000 | P95: 38ms | P99: 62ms | Error rate: 0.00%"}
+      ]
+    },
+    {
+      "case_id": "video-negation-unanswerable-trap",
+      "mode": "video-qa",
+      "video_id": "e2-vid-6",
+      "source_version": 1,
+      "question": "这门课里讲解的 Redis 集群主从切换为什么能保证强一致零丢数据？",
+      "expected_unanswerable": true,
+      "units": [
+        {"unit_id": "u50", "source_type": "ASR", "start_ms": 12000, "end_ms": 24000, "text": "注意 Redis 主从复制默认是异步的，主节点宕机发生故障切换时可能会丢失尚未同步到从节点的写入，因此不能当作强一致零丢数据的金融账本使用。"}
       ]
     }
   ]
