@@ -753,6 +753,51 @@ async function onDeleteComment(commentId) {
   }
 }
 
+async function onEditComment({commentId, body}) {
+  if (!selectedVideo.value || !commentId || !String(body || '').trim()) return;
+  if (props.demoMode) {
+    const updatedAt = new Date().toISOString();
+    for (const node of comments.value) {
+      if (node.comment_id === commentId) { node.body = body; node.edited_at = updatedAt; }
+      for (const reply of node.replies || []) {
+        if (reply.comment_id === commentId) { reply.body = body; reply.edited_at = updatedAt; }
+      }
+    }
+    const demo = await loadDemoState();
+    const demoVideo = demo.videos.find(v => v.video_id === selectedVideo.value.video_id);
+    if (demoVideo) demoVideo.comments = comments.value;
+    return;
+  }
+  if (!props.token) {
+    requireSignedIn('请先登录工作区后再编辑评论。');
+    return;
+  }
+  try {
+    await apiJson(`/community/comments/${encodeURIComponent(commentId)}`, {
+      token: props.token, method: 'PATCH', body: {body: String(body).trim()},
+    });
+    await openVideo(selectedVideo.value, commentSort.value);
+  } catch (err) {
+    errorText.value = String(err?.message || err);
+  }
+}
+
+function onCommentSeek(ms) {
+  if (!selectedVideo.value) return;
+  const target = Math.max(0, Math.round(Number(ms) || 0));
+  if (typeof window !== 'undefined') {
+    try {
+      const url = new URL(window.location.href);
+      if (target > 0) url.searchParams.set('t', String(Math.floor(target / 1000)));
+      else url.searchParams.delete('t');
+      window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+    } catch {
+      // Ignore history failures in embedded preview frames.
+    }
+  }
+  openWorkbench({...selectedVideo.value, resume_ms: target, start_ms: target});
+}
+
 function selectChannel(slug) {
   feedScope.value = 'all';
   emit('feed-scope-change', 'all');
@@ -1363,11 +1408,10 @@ onBeforeUnmount(() => {
             <p class="pf-immersive-subtitle">{{ coverMetaFor(immersiveVideo).headline }} · {{ formatCount(immersiveVideo.play_count || 0) }} 播放 · {{ formatCount(immersiveVideo.danmu_count || 0) }} 弹幕</p>
             <ul v-if="immersiveVideo.chapters?.length" class="pf-immersive-chapters">
               <li v-for="ch in immersiveVideo.chapters" :key="ch.id">
-                <code class="pf-tabular">{{ formatStamp(ch.start_ms || 0) }}</code>
-                <div>
-                  <strong>{{ ch.title }}</strong>
-                  <p>{{ ch.summary }}</p>
-                </div>
+                <button type="button" class="pf-immersive-chapter-jump" @click="openWorkbench({...immersiveVideo, resume_ms: ch.start_ms || 0, start_ms: ch.start_ms || 0})">
+                  <code class="pf-tabular">{{ formatStamp(ch.start_ms || 0) }}</code>
+                  <div><strong>{{ ch.title }}</strong><p>{{ ch.summary }}</p></div>
+                </button>
               </li>
             </ul>
             <div class="pf-immersive-foot">
@@ -1425,11 +1469,14 @@ onBeforeUnmount(() => {
           :busy="commentBusy"
           :can-post="Boolean(token || demoMode)"
           :video-owner-id="selectedVideo.owner_id"
+          :max-ms="selectedVideo.duration_ms || undefined"
           :sort="commentSort"
           @submit="onPostComment"
+          @edit="onEditComment"
           @delete="onDeleteComment"
           @sort-change="onCommentSortChange"
           @toggle-like="onToggleCommentLike"
+          @seek="onCommentSeek"
           @auth-required="requireSignedIn"
         />
       </section>

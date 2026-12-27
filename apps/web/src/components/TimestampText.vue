@@ -3,7 +3,7 @@ import {computed} from 'vue';
 import {parseTimestamps} from '../lib/linkTimestamps.js';
 
 /**
- * TimestampText — renders plain text with [mm:ss] / [h:mm:ss] as seek buttons.
+ * TimestampText — renders bracketed or standalone mm:ss / h:mm:ss labels as seek buttons.
  * Emits `seek` with milliseconds; invalid or out-of-range labels stay plain text.
  */
 const props = defineProps({

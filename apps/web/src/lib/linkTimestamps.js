@@ -1,9 +1,10 @@
 /**
  * PF-MEDIA-03: plain-text timestamp → seekable segment.
  *
- * Strict timestamp parser contract:
- * only `[mm:ss]` and `[h:mm:ss]` inside square brackets are recognised; minutes and seconds
- * must be < 60 and the total must be a safe integer, so `[99:99]` or `[1:99:00]` stay text.
+ * Timestamp parser contract:
+ * bracketed `[mm:ss]` / `[h:mm:ss]` and standalone natural `mm:ss` / `h:mm:ss` labels are
+ * recognised. Minutes and seconds must be < 60 and the total must be a safe integer, so
+ * malformed values stay text. Alphanumeric, path, query and version boundaries stay plain text.
  *
  * The parser is deliberately DOM-free; `linkifyElement` is the optional DOM adapter and
  * skips code/pre/link/image nodes so quoted code or links are never rewritten.
@@ -11,8 +12,8 @@
 
 // Two regexes on purpose: the scanner keeps `lastIndex` while iterating, so the label
 // parser must not share it (resetting a shared global regex restarts the scan forever).
-const TIMESTAMP_SCAN = /\[(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\]/g;
-const TIMESTAMP_LABEL = /^\[(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\]$/;
+const TIMESTAMP_SCAN = /\[(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\]|(?<![\p{L}\p{N}_./?=&])(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?![\p{L}\p{N}_./?=&])/gu;
+const TIMESTAMP_LABEL = /^(?:\[(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\]|(?:(\d{1,2}):)?(\d{1,2}):(\d{2}))$/u;
 export const MAX_TIMESTAMP_MS = 24 * 60 * 60 * 1000;
 const SKIP_TAGS = new Set(['CODE', 'PRE', 'A', 'IMG', 'SCRIPT', 'STYLE', 'BUTTON', 'TEXTAREA']);
 
@@ -35,7 +36,7 @@ export function parseTimestampLabel(label) {
   const text = String(label ?? '');
   const match = TIMESTAMP_LABEL.exec(text);
   if (!match) return null;
-  const startMs = toStartMs(match[1], match[2], match[3]);
+  const startMs = toStartMs(match[1] ?? match[4], match[2] ?? match[5], match[3] ?? match[6]);
   return startMs === null ? null : {startMs, label: text};
 }
 
@@ -58,7 +59,12 @@ export function parseTimestamps(text, options = {}) {
   for (let match = TIMESTAMP_SCAN.exec(source); match; match = TIMESTAMP_SCAN.exec(source)) {
     pushText(source.slice(index, match.index));
     index = match.index + match[0].length;
-    const startMs = toStartMs(match[1], match[2], match[3]);
+    const bracketed = match[0].startsWith('[');
+    const startMs = toStartMs(
+      bracketed ? match[1] : match[4],
+      bracketed ? match[2] : match[5],
+      bracketed ? match[3] : match[6],
+    );
     if (startMs !== null && startMs <= maxMs) parts.push({type: 'timestamp', text: match[0], startMs});
     else pushText(match[0]);
   }
@@ -84,7 +90,7 @@ export function linkifyElement(root, onSeek, options = {}) {
   const walker = doc.createTreeWalker(root, 4 /* NodeFilter.SHOW_TEXT */);
   const targets = [];
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (!node.nodeValue || !node.nodeValue.includes('[')) continue;
+    if (!node.nodeValue) continue;
     if (skipped(node.parentElement)) continue;
     if (parseTimestamps(node.nodeValue, options).every(part => part.type === 'text')) continue;
     targets.push(node);

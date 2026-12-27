@@ -7,6 +7,7 @@ import {apiJson} from '../shared/apiClient.js';
 const props = defineProps({
   token: { type: String, default: '' },
   demoMode: { type: Boolean, default: false },
+  videoId: { type: String, default: '' },
   segments: { type: Array, default: () => [] },
   initialReport: { type: Object, default: null },
 });
@@ -110,6 +111,13 @@ const routeExplicitMode = ref('');
 const routeResult = ref(null);
 const routeBusy = ref(false);
 const routeError = ref('');
+const insightView = ref('verify');
+const insightMode = ref('GENERAL');
+const insightReport = ref(null);
+const insightBusy = ref(false);
+const insightError = ref('');
+const quizOpen = ref({});
+const insightCopyNotice = ref('');
 
 watch(() => props.initialReport, next => {
   report.value = clonePlain(next);
@@ -300,6 +308,74 @@ function localRouteFallback(prompt, mode) {
   };
 }
 
+function localModeReport(mode) {
+  const source = props.segments.slice(0, 6);
+  const base = source.map((segment, index) => ({
+    id: segment.segment_id || 'claim-' + (index + 1),
+    title: '时间点 ' + formatStamp(segment.start_ms || 0) + ' 的核心内容',
+    text: segment.text || '暂无原文',
+    timestamp_ms: Number(segment.start_ms) || 0,
+  }));
+  if (mode === 'STUDY') {
+    return { mode, title: '学习路径报告', summary: '把原文拆成可回听、可自测的学习单元。', sections: base.map((item, index) => ({ ...item, question: '你能用自己的话解释第 ' + (index + 1) + ' 个要点吗？', answer: item.text })) };
+  }
+  if (mode === 'AUDIT') {
+    return { mode, title: '事实核查报告', summary: '逐条列出需要回到原文核对的事实与边界。', conflicts: verdicts.value.filter(isConflictReason).map(item => ({ ...item, timestamp_ms: item.timestamp_ms })) };
+  }
+  if (mode === 'CREATOR') {
+    return { mode, title: '创作者诊断报告', summary: '根据讲解结构整理可供创作者复用的高能表达。', highlights: base.slice(0, 3).map(item => ({ ...item, hook: item.title + '：' + item.text.slice(0, 36), title_option: '把' + item.title + '讲清楚' })) };
+  }
+  return { mode: 'GENERAL', title: '通用概览报告', summary: '按时间顺序概览本次音画内容和可操作的回看入口。', sections: base };
+}
+
+async function loadModeReport(mode = insightMode.value) {
+  insightMode.value = mode;
+  insightBusy.value = true;
+  insightError.value = '';
+  try {
+    if (props.demoMode || !props.token || !props.videoId) {
+      insightReport.value = localModeReport(mode);
+      return;
+    }
+    insightReport.value = await apiJson('/videos/' + encodeURIComponent(props.videoId) + '/mode-reports', {
+      token: props.token,
+      method: 'POST',
+      body: { mode, segments: props.segments.map(segment => ({ segment_id: segment.segment_id, text: segment.text, start_ms: segment.start_ms, end_ms: segment.end_ms })) },
+    });
+  } catch (error) {
+    insightError.value = String(error?.message || error);
+    insightReport.value = localModeReport(mode);
+  } finally {
+    insightBusy.value = false;
+  }
+}
+
+function toggleQuiz(id) {
+  quizOpen.value = { ...quizOpen.value, [id]: !quizOpen.value[id] };
+}
+
+async function copyInsightMarkdown() {
+  const reportData = insightReport.value || {};
+  const lines = ['# ' + (reportData.title || MODE_META[insightMode.value].label), '', reportData.summary || ''];
+  for (const item of reportData.highlights || reportData.sections || reportData.conflicts || []) {
+    const title = item.hook || item.title || item.assertion || '待核对条目';
+    const detail = item.title_option || item.text || item.reason_code || '';
+    lines.push('- ' + title + (detail ? '：' + detail : ''));
+    if (Number.isFinite(Number(item.timestamp_ms))) lines.push('  - 时间码：' + formatStamp(item.timestamp_ms));
+  }
+  try {
+    await navigator.clipboard?.writeText?.(lines.join('\n'));
+    insightCopyNotice.value = '已复制 Markdown';
+    setTimeout(() => { insightCopyNotice.value = ''; }, 1600);
+  } catch {
+    insightCopyNotice.value = '复制失败，请手动选择文本';
+  }
+}
+
+watch(() => [props.videoId, props.demoMode, props.token], () => {
+  if (insightView.value === 'report') void loadModeReport(insightMode.value);
+}, { immediate: true });
+
 async function runRoute() {
   routeError.value = '';
   routeBusy.value = true;
@@ -326,6 +402,51 @@ async function runRoute() {
 
 <template>
   <section class="pf-evidence" aria-label="完整句证据核验面板" data-evidence-panel>
+    <div class="pf-view-switch pf-inline-actions" role="tablist" aria-label="证据工作视图" data-evidence-subtabs>
+      <button type="button" class="pf-view-switch__btn" :class="{ 'is-active': insightView === 'report' }" :aria-selected="insightView === 'report'" role="tab" @click="insightView = 'report'; loadModeReport(insightMode)">四模式洞察报告</button>
+      <button type="button" class="pf-view-switch__btn" :class="{ 'is-active': insightView === 'verify' }" :aria-selected="insightView === 'verify'" role="tab" @click="insightView = 'verify'">逐条论断核验</button>
+    </div>
+    <section v-if="insightView === 'report'" class="pf-subcard pf-mode-report" data-mode-report>
+      <header class="pf-subcard__head">
+        <div><h3>{{ insightReport?.title || '四模式洞察报告' }}</h3><p class="muted">{{ insightReport?.summary || '选择一个模式，按音画证据生成结构化建议。' }}</p></div>
+        <div class="pf-inline-actions"><span class="pf-badge pf-badge--warn">AI 建议，仅供复核</span><button v-if="insightMode === 'CREATOR'" type="button" class="btn btn-ghost btn-sm" @click="copyInsightMarkdown">{{ insightCopyNotice || '复制 Markdown' }}</button></div>
+      </header>
+      <div class="pf-view-switch pf-inline-actions" role="group" aria-label="洞察报告模式">
+        <button v-for="mode in ['GENERAL', 'STUDY', 'AUDIT', 'CREATOR']" :key="mode" type="button" class="pf-view-switch__btn" :class="{ 'is-active': insightMode === mode }" @click="loadModeReport(mode)">{{ MODE_META[mode].label }}</button>
+      </div>
+      <p v-if="insightBusy" class="muted" role="status">正在生成 {{ MODE_META[insightMode].label }}…</p>
+      <p v-if="insightError" class="muted">服务端报告不可用，已安全退化为本地确定性结构。</p>
+      <div v-if="insightMode === 'STUDY'" class="pf-mode-report__list">
+        <article v-for="item in insightReport?.sections || []" :key="item.id" class="pf-mode-report__card">
+          <button type="button" class="pf-link-btn" @click="toggleQuiz(item.id)"><strong>{{ item.question }}</strong><span>{{ quizOpen[item.id] ? '收起答案' : '展开自测答案' }}</span></button>
+          <p v-if="quizOpen[item.id]" class="muted">参考答案：{{ item.answer }}</p>
+          <button type="button" class="pf-time-pill pf-tabular" @click="emit('seek', item.timestamp_ms)">{{ formatStamp(item.timestamp_ms) }}</button>
+        </article>
+      </div>
+      <div v-else-if="insightMode === 'AUDIT'" class="pf-mode-report__list">
+        <article v-for="item in insightReport?.conflicts || []" :key="item.claim_id || item.id" class="pf-mode-report__card">
+          <strong>{{ item.assertion || item.title || '待核对论断' }}</strong><p class="muted">{{ REASON_LABELS[item.reason_code] || item.reason_code || '需要回听原文核对' }}</p>
+          <button type="button" class="pf-time-pill pf-tabular" @click="emit('seek', item.timestamp_ms)">{{ formatStamp(item.timestamp_ms || 0) }}</button>
+        </article>
+        <p v-if="!(insightReport?.conflicts || []).length" class="muted">当前没有本地识别到冲突论断。</p>
+      </div>
+      <div v-else-if="insightMode === 'CREATOR'" class="pf-mode-report__list">
+        <article v-for="item in insightReport?.highlights || []" :key="item.id" class="pf-mode-report__card">
+          <strong>{{ item.hook }}</strong><p class="muted">备选标题：{{ item.title_option }}</p><button type="button" class="pf-time-pill pf-tabular" @click="emit('seek', item.timestamp_ms)">{{ formatStamp(item.timestamp_ms || 0) }}</button>
+        </article>
+      </div>
+      <div v-else class="pf-mode-report__list">
+        <article v-for="item in insightReport?.sections || []" :key="item.id" class="pf-mode-report__card"><strong>{{ item.title }}</strong><p>{{ item.text }}</p><button type="button" class="pf-time-pill pf-tabular" @click="emit('seek', item.timestamp_ms)">{{ formatStamp(item.timestamp_ms) }}</button></article>
+      </div>
+    </section>
+    <div v-if="insightView === 'report' && report" class="pf-gauge-grid" data-mode-report-metrics>
+      <article v-for="item in metrics" :key="item.key" class="pf-gauge-card" :data-metric="item.key">
+        <div class="pf-gauge-card__head"><span class="pf-gauge-card__label">{{ item.label }}</span><small class="pf-gauge-card__hint">{{ item.hint }}</small></div>
+        <strong class="pf-gauge-card__val pf-tabular">{{ pct(item.value) }}</strong>
+        <div class="pf-bar-track" aria-hidden="true"><span class="pf-bar-fill" :style="{ width: pct(item.value) }"></span></div>
+      </article>
+    </div>
+    <div v-else>
     <p class="muted pf-evidence-notice">{{ demoMode ? '示例数据与本地模拟，仅供体验。' : '选择讲解或录音片段，检查手填引用与主张。' }}规则能提示断句、数字和否定冲突，无法证明语义正确。请回听确认。</p>
     <div v-if="report" class="pf-gauge-grid">
       <article v-for="item in metrics" :key="item.key" class="pf-gauge-card" :data-metric="item.key">
@@ -488,5 +609,6 @@ async function runRoute() {
         <p class="muted">指标字段映射：引用命中率（<code>citationMatchRate</code>）、论断绑定率（<code>claimBindingRate</code>）、证据支持率（<code>claimEvidenceSupportRate</code>）。</p>
       </div>
     </details>
+    </div>
   </section>
 </template>
