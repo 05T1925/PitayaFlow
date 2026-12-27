@@ -2,6 +2,8 @@
 import {computed, onMounted, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
 import ContextDonut from './ContextDonut.vue';
+import LatencyDonut from './LatencyDonut.vue';
+import TraceDagGraph from './TraceDagGraph.vue';
 import {formatDateTime, formatStamp} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
 
@@ -11,11 +13,14 @@ const props = defineProps({
   initialAttemptId: { type: String, default: '' },
 });
 
+const emit = defineEmits(['open-assistant']);
+
 const SCENARIO_LABELS = {
   INTERVIEW_REVIEW: '面试复盘',
   EVIDENCE_AUDIT: '证据核验',
   VIDEO_QA: '视频问答',
   COMMENT_WATCH: '评论值守',
+  COMPANION_CHAT: '个人助手',
   TIMELINE_REPORT: '反馈汇总',
   REVIEW: '面试复盘',
   NARRATION: '视频精讲',
@@ -38,6 +43,7 @@ const MODEL_SLOT_LABELS = {
   'interview-review': '主模型 · 深度推理',
   'video-qa': '主模型 · 证据问答',
   'comment-watch': '辅助模型 · 轻量低延迟',
+  'companion-chat': '辅助模型 · 个人助手',
   'timeline-report': '辅助模型 · 反馈汇总',
   'session-title': '辅助模型 · 标题摘要',
   compaction: '辅助模型 · 摘要压缩',
@@ -59,12 +65,17 @@ async function loadDemoTraces() {
   demoPromise ||= import('../demo/demoData.js').then(mod => mod.createDemoState().traces);
   return demoPromise;
 }
+
 const runs = ref([]);
 const selectedAttemptId = ref('');
 const detail = ref(null);
 const health = ref(null);
 const selectedNodeId = ref('');
-const viewMode = ref('tree'); // 'tree' | 'timeline'
+const viewMode = ref('tree'); // 'tree' (执行图+节点树) | 'timeline' (时间轴)
+const graphSubMode = ref('dag'); // 'dag' | 'raw'
+const traceLookupInput = ref('');
+const importFileRef = ref(null);
+const importedNotice = ref('');
 const loadingList = ref(false);
 const loadingHealth = ref(false);
 const loadingDetail = ref(false);
@@ -76,9 +87,13 @@ const nodes = computed(() => {
   return Array.isArray(detail.value?.timeline) ? detail.value.timeline : [];
 });
 
+const dagEdges = computed(() =>
+  Array.isArray(detail.value?.dag?.edges) ? detail.value.dag.edges : [],
+);
+
 const edgesByTo = computed(() => {
   const map = new Map();
-  for (const edge of detail.value?.dag?.edges || []) {
+  for (const edge of dagEdges.value) {
     map.set(edge.to, edge.relation);
   }
   return map;
@@ -110,7 +125,7 @@ const runtimeSlotMeta = computed(() => {
   return {
     slot,
     slotLabel: slot ? (MODEL_SLOT_LABELS[slot] || slot) : null,
-    isAuxiliary: slot ? ['comment-watch', 'timeline-report', 'session-title', 'compaction', 'course-notes', 'review-follow-up', 'auxiliary'].includes(slot) : false,
+    isAuxiliary: slot ? ['comment-watch', 'companion-chat', 'timeline-report', 'session-title', 'compaction', 'course-notes', 'review-follow-up', 'auxiliary'].includes(slot) : false,
     effort,
     effortLabel: effort ? (REASONING_EFFORT_LABELS[String(effort).toLowerCase()] || effort) : null,
     cap,
@@ -121,11 +136,35 @@ const runtimeSlotMeta = computed(() => {
 const latencySplit = computed(() => {
   const lat = detail.value?.latency || {};
   const total = Math.max(0, Number(lat.total_ms) || 0);
-  const ttft = Number.isFinite(lat.ttft_ms) ? Math.max(0, lat.ttft_ms) : 0;
-  const gen = Number.isFinite(lat.generation_ms) ? Math.max(0, lat.generation_ms) : Math.max(0, total - ttft);
-  const ttftPct = total ? Math.min(100, Math.round((ttft / total) * 100)) : 0;
+  const hasTtft = lat.ttft_ms !== null && lat.ttft_ms !== undefined && Number.isFinite(Number(lat.ttft_ms)) && Number(lat.ttft_ms) <= total;
+  const ttft = hasTtft ? Math.max(0, Number(lat.ttft_ms)) : 0;
+  const gen = lat.generation_ms !== null && lat.generation_ms !== undefined && Number.isFinite(Number(lat.generation_ms))
+    ? Math.max(0, Number(lat.generation_ms))
+    : Math.max(0, total - ttft);
+  const ttftPct = total && hasTtft ? Math.min(100, Math.round((ttft / total) * 100)) : 0;
   const genPct = Math.max(0, 100 - ttftPct);
-  return { ttft, gen, total, ttftPct, genPct, hasTtft: Number.isFinite(lat.ttft_ms) && ttft <= total };
+  const decodeTps = Number.isFinite(lat.decode_tokens_per_sec) ? lat.decode_tokens_per_sec : null;
+  return { ttft, gen, total, ttftPct, genPct, hasTtft, decodeTps };
+});
+
+const tokenBar = computed(() => {
+  const t = detail.value?.tokens || {};
+  const input = Math.max(0, Number(t.input_tokens) || 0);
+  const output = Math.max(0, Number(t.output_tokens) || 0);
+  const cached = Math.min(input, Math.max(0, Number(t.cached_tokens) || 0));
+  const uncached = Math.max(0, input - cached);
+  const total = Math.max(0, Number(t.total_tokens) || (input + output));
+  const denom = Math.max(1, total);
+  return {
+    input,
+    output,
+    cached,
+    uncached,
+    total,
+    cachedPct: Number(((cached / denom) * 100).toFixed(1)),
+    uncachedPct: Number(((uncached / denom) * 100).toFixed(1)),
+    outputPct: Number(((output / denom) * 100).toFixed(1)),
+  };
 });
 
 const timelineTotalMs = computed(() => {
@@ -137,6 +176,19 @@ const timelineTotalMs = computed(() => {
   }
   return Math.max(1, maxEnd);
 });
+
+const timelineRuler = computed(() => {
+  const total = timelineTotalMs.value;
+  return {
+    start: '0 ms',
+    mid: `${Math.round(total / 2)} ms`,
+    end: `${Math.round(total)} ms`,
+  };
+});
+
+const callLedgerRows = computed(() =>
+  Array.isArray(detail.value?.call_ledger) ? detail.value.call_ledger : [],
+);
 
 function formatCacheHit(tokens) {
   const ratio = tokens?.prefix_hit_ratio;
@@ -154,25 +206,20 @@ const stageRows = computed(() => {
 function healthCount(group, key) {
   return Number(health.value?.call_ledger?.[group]?.[key] || 0);
 }
-
 function healthValue(key) {
   return Number(health.value?.outbox?.[key] || 0);
 }
-
 function healthBudgetTotal(key) {
   return (health.value?.budgets || []).reduce((total, row) => total + Number(row?.[key] || 0), 0);
 }
-
 function stageBarWidth(stage) {
   if (stage.duration === null) return '0%';
   const total = Math.max(1, Number(detail.value?.latency?.total_ms) || stage.duration);
-  return String(Math.max(4, Math.min(100, stage.duration / total * 100))) + '%';
+  return `${Math.max(4, Math.min(100, (stage.duration / total) * 100))}%`;
 }
-
 function formatSlot(slot) {
   return MODEL_SLOT_LABELS[slot] || slot || '';
 }
-
 function timelineBarStyle(node) {
   const total = timelineTotalMs.value;
   const left = Math.min(96, Math.max(0, ((Number(node.at_ms) || 0) / total) * 100));
@@ -203,15 +250,22 @@ async function loadRuns() {
 
 async function selectRun(attemptId) {
   selectedAttemptId.value = attemptId;
+  importedNotice.value = '';
   loadingDetail.value = true;
   errorText.value = '';
   try {
     if (props.demoMode) {
       const demoTraces = await loadDemoTraces();
-      const found = demoTraces.find(item => item.attempt_id === attemptId);
+      const found = demoTraces.find(item => item.attempt_id === attemptId)
+        || runs.value.find(item => item.attempt_id === attemptId);
       detail.value = found?.detail || null;
     } else {
-      detail.value = await apiJson(`/traces/${encodeURIComponent(attemptId)}`, { token: props.token });
+      const localImported = runs.value.find(item => item.attempt_id === attemptId && item._imported);
+      if (localImported) {
+        detail.value = localImported.detail;
+      } else {
+        detail.value = await apiJson(`/traces/${encodeURIComponent(attemptId)}`, { token: props.token });
+      }
     }
     selectedNodeId.value = nodes.value[0]?.node_id || '';
   } catch (err) {
@@ -219,6 +273,108 @@ async function selectRun(attemptId) {
   } finally {
     loadingDetail.value = false;
   }
+}
+
+async function lookupTraceById() {
+  const id = String(traceLookupInput.value || '').trim();
+  if (!id) return;
+  await selectRun(id);
+}
+
+function triggerImportFile() {
+  importFileRef.value?.click();
+}
+
+async function onImportTraceFile(event) {
+  const file = event.target?.files?.[0];
+  if (!file) return;
+  errorText.value = '';
+  try {
+    const raw = await file.text();
+    let parsedDetail = null;
+    if (raw.trim().startsWith('{')) {
+      const lines = raw.trim().split(/\r?\n/).filter(Boolean);
+      if (lines.length > 1) {
+        // JSONL trace file
+        const objs = lines.map(l => JSON.parse(l));
+        const meta = objs.find(o => o.kind === 'meta') || {};
+        const spanObjs = objs.filter(o => o.kind !== 'meta').map((s, idx) => ({
+          node_id: `span-${s.seq || idx + 1}`,
+          parent_id: idx > 0 ? `span-${objs[idx]?.seq || idx}` : null,
+          seq: s.seq || idx + 1,
+          type: s.type || 'turn',
+          name: s.name || s.type || 'span',
+          at_ms: Number(s.at_ms) || 0,
+          duration_ms: Number(s.duration_ms) || 0,
+          status: s.status || 'ok',
+          error_code: s.error_code || null,
+          bytes: s.bytes ?? null,
+        }));
+        const totalMs = spanObjs.reduce((m, s) => Math.max(m, s.at_ms + s.duration_ms), 0);
+        parsedDetail = {
+          attempt_id: meta.attempt_id || `imported-${Date.now()}`,
+          scenario: meta.scenario || 'IMPORTED_JSONL',
+          status: spanObjs.some(s => s.status === 'error') ? 'FAILED' : 'SUCCEEDED',
+          spans_available: true,
+          created_at: new Date().toISOString(),
+          latency: { ttft_ms: null, generation_ms: null, total_ms: totalMs },
+          tokens: { usage_status: 'UNREPORTED' },
+          context_breakdown: { total_context_tokens: 0, segments: [] },
+          stage_breakdown: {},
+          dag: {
+            span_count: spanObjs.length,
+            model_count: spanObjs.filter(s => s.type === 'model').length,
+            tool_count: spanObjs.filter(s => s.type === 'tool').length,
+            error_count: spanObjs.filter(s => s.status === 'error').length,
+            nodes: spanObjs,
+            edges: spanObjs.slice(1).map((n, i) => ({
+              from: spanObjs[i].node_id,
+              to: n.node_id,
+              relation: n.type === 'tool' ? 'TOOL_DISPATCH' : 'SEQUENCE',
+            })),
+          },
+          timeline: spanObjs,
+          call_ledger: [],
+        };
+      } else {
+        const obj = JSON.parse(raw);
+        parsedDetail = obj.detail || obj;
+      }
+    }
+    if (!parsedDetail || !parsedDetail.attempt_id) {
+      throw new Error('不支持的日志格式：请导入 PitayaFlow Trace JSON 或脱敏 JSONL 文件');
+    }
+    const syntheticRun = {
+      attempt_id: parsedDetail.attempt_id,
+      scenario: parsedDetail.scenario || 'IMPORTED',
+      status: parsedDetail.status || 'SUCCEEDED',
+      total_ms: parsedDetail.latency?.total_ms || 0,
+      ttft_ms: parsedDetail.latency?.ttft_ms ?? null,
+      model_slot: parsedDetail.model_slot || null,
+      detail: parsedDetail,
+      _imported: true,
+    };
+    runs.value = [syntheticRun, ...runs.value.filter(r => r.attempt_id !== syntheticRun.attempt_id)];
+    selectedAttemptId.value = syntheticRun.attempt_id;
+    detail.value = parsedDetail;
+    selectedNodeId.value = nodes.value[0]?.node_id || '';
+    importedNotice.value = `已离线载入日志 ${file.name}（零后端写入）`;
+  } catch (err) {
+    errorText.value = String(err?.message || err);
+  } finally {
+    if (event.target) event.target.value = '';
+  }
+}
+
+function exportTraceJson() {
+  if (!detail.value) return;
+  const blob = new Blob([JSON.stringify(detail.value, null, 2)], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `pitayaflow-trace-${detail.value.attempt_id || 'run'}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 async function loadHealth() {
@@ -258,18 +414,42 @@ onMounted(() => {
 
 <template>
   <section class="pf-trace-studio" aria-label="Trace Studio 可视化诊断台" data-trace-studio>
-    <header class="pf-page-bar">
-      <div>
-        <h1>Trace Studio 可视化诊断台</h1>
-        <p class="muted">查看任务的模型配置、运行耗时、用量和工具调用记录。</p>
-      </div>
-      <div class="pf-inline-actions">
-        <button type="button" class="btn btn-ghost btn-sm" :disabled="loadingList || loadingHealth" @click="refreshAll">
+    <!-- 顶栏诊断工具条：运行切换 + 日志导入/导出 + Trace ID 定位 + 总指标摘要 -->
+    <header class="pf-page-bar pf-trace-topbar">
+      <div class="pf-trace-topbar__left">
+        <h1><Icon name="activity" :size="18" />Trace Studio 运行追踪</h1>
+        <button type="button" class="btn btn-ghost btn-sm" :disabled="loadingList || loadingHealth" data-trace-refresh @click="refreshAll">
           <Icon name="refresh" :size="14" />刷新运行列表
+        </button>
+        <form class="pf-trace-lookup" @submit.prevent="lookupTraceById">
+          <input
+            v-model="traceLookupInput"
+            type="search"
+            placeholder="输入 Trace / Attempt ID…"
+            aria-label="按 Trace ID 定位"
+            data-trace-lookup-input
+          />
+          <button type="submit" class="btn btn-ghost btn-sm" aria-label="定位运行">→</button>
+        </form>
+        <input ref="importFileRef" type="file" accept=".json,.jsonl,application/json" hidden @change="onImportTraceFile" />
+        <button type="button" class="btn btn-ghost btn-sm" data-trace-import-btn @click="triggerImportFile">
+          <Icon name="upload" :size="14" />导入日志
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" :disabled="!detail" data-trace-export-btn @click="exportTraceJson">
+          <Icon name="download" :size="14" />导出 JSON
+        </button>
+      </div>
+      <div class="pf-inline-actions pf-trace-topbar__summary pf-tabular">
+        <span v-if="detail" class="pf-trace-kpi"><Icon name="clock" :size="13" />{{ (latencySplit.total / 1000).toFixed(2) }} s</span>
+        <span v-if="hasUsage" class="pf-trace-kpi"><Icon name="cpu" :size="13" />{{ tokenBar.total.toLocaleString() }} Token</span>
+        <span v-if="detail" class="pf-trace-kpi">模型 {{ detail.dag?.model_count ?? 0 }} · 工具 {{ detail.dag?.tool_count ?? 0 }}</span>
+        <button type="button" class="btn btn-ghost btn-sm" @click="emit('open-assistant')">
+          返回助手 ↗
         </button>
       </div>
     </header>
 
+    <p v-if="importedNotice" class="message" role="status">{{ importedNotice }}</p>
     <p v-if="errorText" class="message alert-error" role="alert"><Icon name="alert" /><span>{{ errorText }}</span></p>
 
     <section class="pf-trace-health" aria-label="账本与投递健康摘要" data-trace-health>
@@ -321,11 +501,11 @@ onMounted(() => {
         </ul>
       </aside>
 
-      <!-- 中间：执行节点树 / 时间线 -->
+      <!-- 中间：交互式 DAG 执行图 + 同步时间线瀑布 + 六阶段瀑布 + 调用账本 -->
       <section class="panel panel-compact pf-trace-canvas" aria-label="执行图谱与时间线">
         <div class="panel-head">
           <div>
-            <h3>执行节点图谱</h3>
+            <h3>执行图谱与时间线</h3>
             <p v-if="detail" class="muted pf-tabular">
               {{ detail.attempt_id }} · {{ detail.dag?.span_count ?? nodes.length }} 步 ·
               模型 {{ detail.dag?.model_count ?? 0 }} 次 · 工具 {{ detail.dag?.tool_count ?? 0 }} 次 ·
@@ -337,12 +517,23 @@ onMounted(() => {
               type="button"
               role="tab"
               class="pf-chip-btn"
-              :class="{ 'is-active': viewMode === 'tree' }"
-              :aria-selected="viewMode === 'tree' ? 'true' : 'false'"
+              :class="{ 'is-active': viewMode === 'tree' && graphSubMode === 'dag' }"
+              :aria-selected="viewMode === 'tree' && graphSubMode === 'dag' ? 'true' : 'false'"
               data-trace-view="tree"
-              @click="viewMode = 'tree'"
+              @click="viewMode = 'tree'; graphSubMode = 'dag'"
             >
-              执行树
+              执行图
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="pf-chip-btn"
+              :class="{ 'is-active': viewMode === 'tree' && graphSubMode === 'raw' }"
+              :aria-selected="viewMode === 'tree' && graphSubMode === 'raw' ? 'true' : 'false'"
+              data-trace-subview="raw"
+              @click="viewMode = 'tree'; graphSubMode = 'raw'"
+            >
+              原始节点
             </button>
             <button
               type="button"
@@ -382,20 +573,23 @@ onMounted(() => {
         <p v-if="loadingDetail" class="muted">正在载入运行诊断…</p>
         <p v-else-if="!nodes.length" class="muted">该运行暂未记录结构化 Span。</p>
 
-        <section v-if="detail" class="pf-stage-breakdown" aria-label="六阶段耗时瀑布图" data-stage-breakdown>
-          <div class="pf-subcard__head"><h4>六阶段耗时瀑布图</h4><span class="pf-badge pf-badge--neutral">未记录保持诚实</span></div>
-          <div v-for="stage in stageRows" :key="stage.name" class="pf-stage-row">
-            <span class="pf-stage-row__name">{{ stage.name }}</span>
-            <span class="pf-stage-row__track"><span v-if="stage.duration !== null" class="pf-stage-row__bar" :style="{width: stageBarWidth(stage)}"></span></span>
-            <span class="pf-stage-row__duration pf-tabular">{{ stage.duration === null ? '未记录' : stage.duration + ' ms' }}</span>
-          </div>
-        </section>
+        <!-- 交互式 SVG DAG 执行图 -->
+        <TraceDagGraph
+          v-if="!loadingDetail && nodes.length && viewMode === 'tree' && graphSubMode === 'dag'"
+          :nodes="nodes"
+          :edges="dagEdges"
+          :selected-node-id="selectedNode?.node_id || ''"
+          :scenario-label="SCENARIO_LABELS[detail?.scenario] || detail?.scenario || '本次运行'"
+          :total-ms="latencySplit.total"
+          @select="selectedNodeId = $event"
+        />
 
-        <ul v-if="!loadingDetail && nodes.length && viewMode === 'tree'" class="pf-dag-tree" data-trace-tree>
+        <!-- 原始缩进树节点列表 -->
+        <ul v-if="!loadingDetail && nodes.length && viewMode === 'tree'" class="pf-dag-tree" :class="{ 'is-compact-below-dag': graphSubMode === 'dag' }" data-trace-tree>
           <li
             v-for="node in treeNodes"
             :key="node.node_id"
-            :style="{ paddingLeft: `${node.depth * 20}px` }"
+            :style="{ paddingLeft: `${node.depth * 18}px` }"
           >
             <button
               type="button"
@@ -417,59 +611,110 @@ onMounted(() => {
           </li>
         </ul>
 
-        <div v-else-if="!loadingDetail && nodes.length && viewMode === 'timeline'" class="pf-gantt-list" data-trace-timeline>
-          <button
-            v-for="node in nodes"
-            :key="node.node_id"
-            type="button"
-            class="pf-gantt-row"
-            :class="{ 'is-selected': selectedNode?.node_id === node.node_id, 'is-error': node.status === 'error' }"
-            :data-trace-node="node.node_id"
-            @click="selectedNodeId = node.node_id"
-          >
-            <span class="pf-gantt-label">{{ node.name }}</span>
-            <span class="pf-gantt-track">
-              <span
-                class="pf-gantt-bar"
-                :class="`is-${node.status === 'error' ? 'error' : node.type}`"
-                :style="timelineBarStyle(node)"
-              ></span>
-            </span>
-            <span class="pf-gantt-dur pf-tabular">{{ node.duration_ms ?? 0 }}ms</span>
-          </button>
+        <!-- 同步甘特执行时间线（带 0ms / mid / total 标尺） -->
+        <div v-if="!loadingDetail && nodes.length && viewMode === 'timeline'" class="pf-gantt-wrap" data-trace-timeline>
+          <div class="pf-gantt-ruler pf-tabular">
+            <span>执行时间线</span>
+            <div class="pf-gantt-ruler__ticks">
+              <span>{{ timelineRuler.start }}</span>
+              <span>{{ timelineRuler.mid }}</span>
+              <span>{{ timelineRuler.end }}</span>
+            </div>
+            <span>耗时</span>
+          </div>
+          <div class="pf-gantt-list">
+            <button
+              v-for="node in nodes"
+              :key="node.node_id"
+              type="button"
+              class="pf-gantt-row"
+              :class="{ 'is-selected': selectedNode?.node_id === node.node_id, 'is-error': node.status === 'error' }"
+              :data-trace-node="node.node_id"
+              @click="selectedNodeId = node.node_id"
+            >
+              <span class="pf-gantt-label" :title="node.name">{{ node.name }}</span>
+              <span class="pf-gantt-track">
+                <span
+                  class="pf-gantt-bar"
+                  :class="`is-${node.status === 'error' ? 'error' : node.type}`"
+                  :style="timelineBarStyle(node)"
+                ></span>
+              </span>
+              <span class="pf-gantt-dur pf-tabular">{{ node.duration_ms ?? 0 }}ms</span>
+            </button>
+          </div>
         </div>
+
+        <section v-if="detail" class="pf-stage-breakdown" aria-label="六阶段耗时瀑布图" data-stage-breakdown>
+          <div class="pf-subcard__head"><h4>六阶段耗时瀑布图</h4><span class="pf-badge pf-badge--neutral">未记录保持诚实</span></div>
+          <div v-for="stage in stageRows" :key="stage.name" class="pf-stage-row">
+            <span class="pf-stage-row__name">{{ stage.name }}</span>
+            <span class="pf-stage-row__track"><span v-if="stage.duration !== null" class="pf-stage-row__bar" :style="{width: stageBarWidth(stage)}"></span></span>
+            <span class="pf-stage-row__duration pf-tabular">{{ stage.duration === null ? '未记录' : stage.duration + ' ms' }}</span>
+          </div>
+        </section>
+
+        <section v-if="callLedgerRows.length" class="pf-call-ledger" aria-label="持久调用账本明细" data-trace-call-ledger>
+          <div class="pf-subcard__head"><h4>持久调用账本（Call Ledger）</h4><span class="pf-badge pf-badge--ok">{{ callLedgerRows.length }} 条</span></div>
+          <table class="pf-ledger-table pf-tabular">
+            <thead><tr><th>Call ID</th><th>状态</th><th>上报</th><th>预留/结算</th><th>In / Out</th></tr></thead>
+            <tbody>
+              <tr v-for="c in callLedgerRows" :key="c.call_id">
+                <td><code>{{ String(c.call_id || '').slice(0, 8) }}</code></td>
+                <td>{{ c.state }}</td>
+                <td>{{ c.usage_status }}</td>
+                <td>{{ c.reserved_units }} / {{ c.settled_units }}</td>
+                <td>{{ c.input_tokens ?? '—' }} / {{ c.output_tokens ?? '—' }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
       </section>
 
-      <!-- 右侧：延迟拆分 + 上下文甜甜圈 + Token 账本 + 8 字段脱敏 Span 检视 -->
+      <!-- 右侧：双 SVG 甜甜圈（上下文构成 + 响应耗时）+ Token 堆叠条 + 模型/Span 检视 -->
       <aside class="pf-trace-inspector" aria-label="诊断详情检视">
-        <article v-if="detail" class="panel panel-compact">
-          <h4>首个模型 Token 与后续耗时</h4>
-          <p class="muted">从运行开始计时，首个 Token 包括推理和工具调用。</p>
-          <div v-if="latencySplit.hasTtft" class="pf-ttft-bar" data-ttft-split>
-            <span class="pf-ttft-bar__ttft" :style="{ width: `${latencySplit.ttftPct}%` }" :title="`TTFT ${latencySplit.ttft}ms`"></span>
-            <span class="pf-ttft-bar__gen" :style="{ width: `${latencySplit.genPct}%` }" :title="`Generation ${latencySplit.gen}ms`"></span>
-          </div>
-          <div class="pf-ttft-meta pf-tabular">
-            <span v-if="latencySplit.hasTtft">TTFT <strong>{{ latencySplit.ttft }} ms</strong>（{{ latencySplit.ttftPct }}%）</span>
-            <span v-else>TTFT 未上报</span>
-            <span v-if="latencySplit.hasTtft">后续耗时 <strong>{{ latencySplit.gen }} ms</strong>（{{ latencySplit.genPct }}%）</span>
-            <span>总耗时：<strong>{{ latencySplit.total }} ms</strong></span>
-          </div>
-        </article>
+        <div v-if="detail" class="pf-dual-donuts">
+          <article class="panel panel-compact">
+            <h4>上下文构成</h4>
+            <ContextDonut
+              :total-tokens="detail.context_breakdown?.total_context_tokens || 0"
+              :total-bytes="detail.context_breakdown?.estimated_total_bytes || 0"
+              :segments="detail.context_breakdown?.segments || []"
+            />
+          </article>
 
-        <article v-if="detail" class="panel panel-compact">
-          <h4>上下文构成估算</h4>
-          <p class="muted">根据可见内容的字节数估算，仅供比较。计费用量见下方上报记录。</p>
-          <ContextDonut
-            :total-tokens="detail.context_breakdown?.total_context_tokens || 0"
-            :segments="detail.context_breakdown?.segments || []"
-          />
-        </article>
+          <article class="panel panel-compact">
+            <h4>响应耗时</h4>
+            <LatencyDonut
+              :total-ms="latencySplit.total"
+              :ttft-ms="latencySplit.hasTtft ? latencySplit.ttft : null"
+              :generation-ms="latencySplit.hasTtft ? latencySplit.gen : null"
+              :decode-tps="latencySplit.decodeTps"
+            />
+            <div v-if="latencySplit.hasTtft" class="pf-ttft-bar" data-ttft-split>
+              <span class="pf-ttft-bar__ttft" :style="{ width: `${latencySplit.ttftPct}%` }" :title="`TTFT ${latencySplit.ttft}ms`"></span>
+              <span class="pf-ttft-bar__gen" :style="{ width: `${latencySplit.genPct}%` }" :title="`Generation ${latencySplit.gen}ms`"></span>
+            </div>
+          </article>
+        </div>
 
         <article v-if="detail" class="panel panel-compact">
           <div class="pf-subcard__head">
-            <h4>Token 账本与前缀缓存命中率</h4>
+            <h4>Token 分布与前缀缓存命中率</h4>
             <span class="pf-badge pf-badge--neutral">{{ USAGE_LABELS[detail.tokens?.usage_status] || detail.tokens?.usage_status || '未上报' }}</span>
+          </div>
+          <div v-if="hasUsage" class="pf-token-stack" data-token-stack>
+            <div class="pf-token-stack__total pf-tabular"><strong>{{ tokenBar.total.toLocaleString() }}</strong> <span>Tokens</span></div>
+            <div class="pf-token-stack__bar" aria-hidden="true">
+              <span class="is-cached" :style="{ width: `${tokenBar.cachedPct}%` }" :title="`缓存命中 ${tokenBar.cached}`"></span>
+              <span class="is-uncached" :style="{ width: `${tokenBar.uncachedPct}%` }" :title="`未命中输入 ${tokenBar.uncached}`"></span>
+              <span class="is-output" :style="{ width: `${tokenBar.outputPct}%` }" :title="`输出 ${tokenBar.output}`"></span>
+            </div>
+            <div class="pf-token-stack__legend pf-tabular">
+              <span>● 缓存命中 {{ tokenBar.cached }}</span>
+              <span>● 输入未命中 {{ tokenBar.uncached }}</span>
+              <span>● 输出 {{ tokenBar.output }}</span>
+            </div>
           </div>
           <dl v-if="hasUsage" class="pf-token-ledger pf-tabular">
             <div><dt>输入 Tokens</dt><dd>{{ detail.tokens?.input_tokens ?? 0 }}</dd></div>
@@ -502,6 +747,7 @@ onMounted(() => {
             <div><dt>at_ms</dt><dd>{{ formatStamp(selectedNode.at_ms || 0, { millis: true }) }}</dd></div>
             <div><dt>duration_ms</dt><dd>{{ selectedNode.duration_ms ?? '—' }} ms</dd></div>
             <div><dt>status</dt><dd>{{ selectedNode.status }}<template v-if="selectedNode.error_code"> ({{ selectedNode.error_code }})</template></dd></div>
+            <div v-if="selectedNode.bytes !== null && selectedNode.bytes !== undefined"><dt>bytes</dt><dd>{{ selectedNode.bytes }} B</dd></div>
           </dl>
           <p class="muted pf-span-privacy">
             仅保留结构计数与耗时元数据（{{ detail?.created_at ? formatDateTime(detail.created_at) : '—' }}）；提示词、逐字稿与工具入参均未记录。
