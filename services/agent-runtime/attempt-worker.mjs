@@ -15,9 +15,13 @@ import { draftProfile, modeInfo, protocolBound } from '../../packages/contracts/
 import { createAttemptRuntimeSession } from './runtime-metrics.mjs'
 import { createPrefixTracker } from './context-policy.mjs'
 import { PAGE_TOO_LARGE, requireDeliverableEvidence } from '../../packages/dsh-tools/evidence-page.mjs'
+import { FAILURE_CLASSES } from './tool-circuit.mjs'
 
 // PF-HARNESS-02 D: Node measures from its own time origin, so these marks are process-relative.
 const bootMarks = { node_ms: performance.now(), sdk_import_ms: 0, plugin_setup_ms: 0, run_prep_ms: 0 }
+let eventSeq = 0
+const batchId = process.env.PF_BATCH_ID ?? process.env.PF_BRIDGE_BATCH ?? null
+const attemptId = process.env.PF_TRACE_ATTEMPT ?? process.env.PF_BRIDGE_ATTEMPT ?? null
 
 const PINNED_DSH_SHA = 'ce7073d51254c26cd63b22a60835b8f948deb447'
 function resolveGitHeadWithoutCli(repoRoot) {
@@ -113,6 +117,19 @@ const harness = new DeepSeekHarness({ profile: 'sdk-minimal',
   provider, model, initializeTimeoutMs: 30000, requestTimeoutMs: 30000,
   shutdownTimeoutMs: 500, disposeEofGraceMs: 1000, disposeGraceMs: 1000 })
 const send = value => { if (process.connected) process.send(value) }
+function failureClassFor(error) {
+  const explicit = error && typeof error === 'object' && typeof error.failure_class === 'string'
+    ? error.failure_class : ''
+  if (Object.values(FAILURE_CLASSES).includes(explicit)) return explicit
+  const code = error && typeof error === 'object' && typeof error.code === 'string' ? error.code.toUpperCase() : ''
+  if (code === 'CANCELLED' || code === 'ABORT_ERR' || code === 'CLIENT_CANCELLED') return FAILURE_CLASSES.CANCELLED
+  if (code.includes('POLICY') || code.includes('SCOPE_DENIED') || code.includes('FORBIDDEN') || code.includes('UNAUTHORIZED')) return FAILURE_CLASSES.POLICY_DENIAL
+  if (code.includes('PARAM') || code.includes('SCHEMA') || code.includes('VALIDATION') || code.includes('MISSING_PARAMETER') || code.includes('INVALID_ARGUMENT') || code.includes('TYPE_ERROR') || code.includes('PAYLOAD_INVALID')) return FAILURE_CLASSES.PARAM_CORRECTION
+  return FAILURE_CLASSES.EXECUTION_FAILURE
+}
+function classifiedError(error) {
+  return { ...describeError(error), failure_class: failureClassFor(error), batch_id: batchId, attempt_id: attemptId, event_seq: ++eventSeq }
+}
 const roundMarks = () => ({ node_ms: Math.round(bootMarks.node_ms), sdk_import_ms: Math.round(bootMarks.sdk_import_ms),
   plugin_setup_ms: Math.round(bootMarks.plugin_setup_ms), run_prep_ms: Math.round(bootMarks.run_prep_ms),
   sum_ms: Math.round(bootMarks.node_ms + bootMarks.sdk_import_ms + bootMarks.plugin_setup_ms + bootMarks.run_prep_ms) })
@@ -174,7 +191,7 @@ process.on('message', async message => {
       }
       send({ type: 'started', boot_marks: roundMarks() })
     }
-    catch (error) { send({ type: 'start_error', error: describeError(error) }) }
+    catch (error) { send({ type: 'start_error', error: classifiedError(error) }) }
   }
   if (command.type === 'run') {
     try {
@@ -276,7 +293,7 @@ process.on('message', async message => {
       // PF-DETERMINISM-01 A: a provider that refuses the sampling field must fail loudly. Retrying
       // into the provider default is the exact failure mode this batch exists to remove.
       if (error && typeof error === 'object' && isSamplingRejection(error)) error.code = 'SAMPLING_UNSUPPORTED'
-      send({ type: 'run_error', error: describeError(error) })
+      send({ type: 'run_error', error: classifiedError(error) })
     }
   }
   if (command.type === 'close') {
@@ -284,6 +301,6 @@ process.on('message', async message => {
       if (process.env.PF_INJECT_CLOSE_FAILURE === '1') throw new Error('synthetic close refusal')
       await harness.close(); send({ type: 'closed' })
     }
-    catch (error) { send({ type: 'close_error', error: describeError(error) }) }
+    catch (error) { send({ type: 'close_error', error: classifiedError(error) }) }
   }
 })

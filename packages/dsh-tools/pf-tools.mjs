@@ -42,12 +42,20 @@ const ownerId = process.env.PF_OWNER_ID ?? 'synthetic-owner-a'
 const maxToolCalls = Number(process.env.PF_MAX_TOOL_CALLS ?? 8)
 const circuitThreshold = Math.max(1, Number(process.env.PF_TOOL_CIRCUIT_THRESHOLD ?? 3) || 3)
 let circuitSnapshot = null
-try {
-  circuitSnapshot = process.env.PF_TOOL_CIRCUIT_SNAPSHOT
-    ? JSON.parse(process.env.PF_TOOL_CIRCUIT_SNAPSHOT)
-    : null
-} catch {
-  circuitSnapshot = null
+const rawCircuitSnapshot = process.env.PF_TOOL_CIRCUIT_SNAPSHOT
+if (rawCircuitSnapshot !== undefined && rawCircuitSnapshot !== '') {
+  try {
+    circuitSnapshot = JSON.parse(rawCircuitSnapshot)
+  } catch {
+    throw Object.assign(new Error('TOOL_CIRCUIT_SNAPSHOT_INVALID: invalid JSON'), {
+      code: 'TOOL_CIRCUIT_SNAPSHOT_INVALID',
+    })
+  }
+  if (!isValidCircuitSnapshot(circuitSnapshot)) {
+    throw Object.assign(new Error('TOOL_CIRCUIT_SNAPSHOT_INVALID: invalid structure'), {
+      code: 'TOOL_CIRCUIT_SNAPSHOT_INVALID',
+    })
+  }
 }
 let toolCalls = 0
 // Review pages are declared by the server, so the exact quota is only known after page one.
@@ -61,7 +69,7 @@ export function apply(ctx) {
   // declared constant alone would self-certify a tool list the model never sees.
   const toolCircuit = createToolCircuit({
     maxConsecutiveFailures: circuitThreshold,
-    initialFailures: circuitSnapshot,
+    initialFailures: normalizeCircuitSnapshot(circuitSnapshot),
   })
   let toolCircuitTrips = 0
   const delivery = { evidence_too_large: false }
@@ -170,6 +178,39 @@ export function apply(ctx) {
   // The plugin error is isolated by the runtime, so the host re-checks this audit before the first
   // model step; the throw keeps the failure visible in logs and in the adapter's tool-list check.
   if (!registrationOk) throw new Error(`TOOL_REGISTRATION_MISMATCH declared=${declared.join(',')} visible=${visible.join(',')}`)
+}
+
+function isValidCircuitSnapshot(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  const aggregate = Number.isInteger(value.max_consecutive_failures) && value.max_consecutive_failures > 0 &&
+    value.failures !== null && typeof value.failures === 'object' && !Array.isArray(value.failures) &&
+    Object.entries(value.failures).every(([name, count]) => typeof name === 'string' && name.trim() !== '' && Number.isInteger(count) && count >= 0)
+  const singleTool = typeof value.tool_name === 'string' && value.tool_name.trim() !== '' &&
+    Number.isInteger(value.consecutive_failures) && value.consecutive_failures >= 0 &&
+    Number.isInteger(value.circuit_threshold) && value.circuit_threshold > 0 &&
+    Number.isSafeInteger(value.event_seq) && value.event_seq >= 0 &&
+    typeof value.failure_class === 'string' && value.failure_class.trim() !== '' &&
+    Number.isSafeInteger(value.param_correction_count) && value.param_correction_count >= 0
+  if (!aggregate && !singleTool) return false
+  if (aggregate && value.tripped_tools !== undefined && (!Array.isArray(value.tripped_tools) || value.tripped_tools.some(name => typeof name !== 'string' || name.trim() === ''))) return false
+  if (value.event_seq !== undefined && (!Number.isSafeInteger(value.event_seq) || value.event_seq < 0)) return false
+  if (value.batch_id !== undefined && value.batch_id !== null && (typeof value.batch_id !== 'string' && typeof value.batch_id !== 'number')) return false
+  if (value.attempt_id !== undefined && value.attempt_id !== null && typeof value.attempt_id !== 'string') return false
+  if (value.failure_class !== undefined && value.failure_class !== null && typeof value.failure_class !== 'string') return false
+  if (value.param_correction_count !== undefined && (!Number.isSafeInteger(value.param_correction_count) || value.param_correction_count < 0)) return false
+  return true
+}
+
+function normalizeCircuitSnapshot(value) {
+  if (value === null || value.failures !== undefined) return value
+  return {
+    tool_name: value.tool_name,
+    failures: { [value.tool_name]: value.consecutive_failures },
+    event_seq: value.event_seq,
+    batch_id: value.batch_id,
+    attempt_id: value.attempt_id,
+    param_correction_count: value.param_correction_count,
+  }
 }
 
 /** PF-HARNESS-02 E: clamp(pages + 2, 4, 12) from the first page's own totals. */
