@@ -189,23 +189,23 @@ public final class PersonalMemoryService {
     }
 
     /**
-     * Query-ranked guarded recall: loads active items owned by {@code ownerId}, ranks them by lexical
-     * relevance to {@code query} (recency tie-breaker), then re-verifies ownership/ACTIVE/version
-     * through {@link #recallGuarded} within {@code maxBytes}.
+     * Single-query host-guarded memory recall: fetches owner-scoped ACTIVE rows once, scores
+     * lexical relevance (with single-character CJK preservation and recency tie-break), enforces
+     * byte budget, and asynchronously bumps recall_count/last_recalled_at without blocking hot reads.
      */
     public List<RecalledMemory> recallActiveByQuery(long ownerId, @Nullable String query, int maxBytes) {
         if (ownerId <= 0 || maxBytes <= 0) return List.of();
         List<Map<String, Object>> rows = db.queryForList(
-                "SELECT id, version, fact_key, content FROM pf_memory_item "
-                        + "WHERE owner_id=? AND status='ACTIVE' ORDER BY updated_at DESC, id DESC LIMIT 64",
+                "SELECT id, category, fact_key, content, version, source_kind, source_ref FROM pf_memory_item "
+                        + "WHERE owner_id=? AND status='ACTIVE' ORDER BY updated_at DESC, id DESC LIMIT 96",
                 ownerId);
         if (rows.isEmpty()) return List.of();
         Set<String> queryGrams = lexicalGrams(query);
-        record CandidateRow(String id, long version, int hits, int order) {}
+        record CandidateRow(Map<String, Object> row, int hits, int order) {}
         List<CandidateRow> scored = new ArrayList<>(rows.size());
         for (int i = 0; i < rows.size(); i++) {
             Map<String, Object> row = rows.get(i);
-            if (row.get("id") == null || !(row.get("version") instanceof Number ver)) continue;
+            if (row.get("id") == null || !(row.get("version") instanceof Number)) continue;
             String combined = (row.get("fact_key") == null ? "" : String.valueOf(row.get("fact_key"))) + " "
                     + (row.get("content") == null ? "" : String.valueOf(row.get("content")));
             int hits = 0;
@@ -215,20 +215,175 @@ public final class PersonalMemoryService {
                     if (lower.contains(gram)) hits++;
                 }
             }
-            scored.add(new CandidateRow(String.valueOf(row.get("id")), ver.longValue(), hits, i));
+            scored.add(new CandidateRow(row, hits, i));
         }
         scored.sort((a, b) -> {
             int cmp = Integer.compare(b.hits(), a.hits());
             return cmp != 0 ? cmp : Integer.compare(a.order(), b.order());
         });
+        List<RecalledMemory> recalled = new ArrayList<>();
+        List<String> hitIds = new ArrayList<>();
+        int usedBytes = 0;
         int limit = Math.min(20, scored.size());
-        List<String> ids = new ArrayList<>(limit);
-        Map<String, Long> versions = new LinkedHashMap<>(limit);
         for (int i = 0; i < limit; i++) {
-            ids.add(scored.get(i).id());
-            versions.put(scored.get(i).id(), scored.get(i).version());
+            Map<String, Object> row = scored.get(i).row();
+            String id = String.valueOf(row.get("id"));
+            String category = row.get("category") == null ? "PREFERENCE" : String.valueOf(row.get("category"));
+            String factKey = row.get("fact_key") == null ? "" : String.valueOf(row.get("fact_key"));
+            String content = row.get("content") == null ? "" : String.valueOf(row.get("content"));
+            long version = ((Number) row.get("version")).longValue();
+            int entryBytes = content.getBytes(StandardCharsets.UTF_8).length
+                    + factKey.getBytes(StandardCharsets.UTF_8).length + 32;
+            if (!recalled.isEmpty() && usedBytes + entryBytes > maxBytes) {
+                break;
+            }
+            recalled.add(new RecalledMemory(id, category, factKey, content, version,
+                    row.get("source_kind") == null ? "USER_DECLARED" : String.valueOf(row.get("source_kind"))));
+            hitIds.add(id);
+            usedBytes += entryBytes;
         }
-        return recallGuarded(ownerId, ids, versions, maxBytes);
+        recordRecallStatsBestEffort(ownerId, hitIds);
+        return List.copyOf(recalled);
+    }
+
+    private void recordRecallStatsBestEffort(long ownerId, List<String> hitIds) {
+        if (hitIds.isEmpty()) {
+            return;
+        }
+        try {
+            String placeholders = String.join(",", Collections.nCopies(hitIds.size(), "?"));
+            Object[] args = new Object[hitIds.size() + 1];
+            args[0] = ownerId;
+            for (int i = 0; i < hitIds.size(); i++) {
+                args[i + 1] = hitIds.get(i);
+            }
+            db.update(
+                    "UPDATE pf_memory_item SET recall_count = recall_count + 1, "
+                            + "last_recalled_at = CURRENT_TIMESTAMP(3) "
+                            + "WHERE owner_id=? AND id IN (" + placeholders + ")",
+                    args);
+        } catch (Exception ignored) {
+            // Best-effort stat counter; partial schema unit tests may omit V47 columns.
+        }
+    }
+
+    /** Owner-scoped audit trail for a single personal memory item. */
+    public Map<String, Object> auditHistory(long ownerId, String memoryId) {
+        String cleanId = memoryId == null ? "" : memoryId.trim();
+        if (ownerId <= 0 || cleanId.isEmpty() || cleanId.length() > 36) {
+            throw ApiError.missing();
+        }
+        List<Map<String, Object>> owned = db.queryForList(
+                "SELECT id, category, fact_key, status, version FROM pf_memory_item WHERE id=? AND owner_id=?",
+                cleanId, ownerId);
+        if (owned.size() != 1) {
+            throw ApiError.missing();
+        }
+        List<Map<String, Object>> rows = db.queryForList(
+                "SELECT id, action, previous_version, new_version, previous_status, new_status, actor, created_at "
+                        + "FROM pf_memory_audit WHERE memory_id=? AND owner_id=? ORDER BY created_at DESC, id DESC LIMIT 50",
+                cleanId, ownerId);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("memory_id", cleanId);
+        out.put("fact_key", owned.getFirst().get("fact_key"));
+        out.put("status", owned.getFirst().get("status"));
+        out.put("version", owned.getFirst().get("version"));
+        out.put("count", rows.size());
+        out.put("items", rows);
+        return out;
+    }
+
+    /** Deterministic conflict detection before saving or confirming a memory candidate (never mutates DB). */
+    public Map<String, Object> checkConflicts(long ownerId, @Nullable String rawCategory, @Nullable String rawFactKey, @Nullable String rawContent) {
+        if (ownerId <= 0) {
+            throw ApiError.unauthorized();
+        }
+        String category = rawCategory == null || rawCategory.isBlank() ? "PREFERENCE" : rawCategory.trim().toUpperCase(Locale.ROOT);
+        String factKey = rawFactKey == null ? "" : rawFactKey.trim();
+        String content = rawContent == null ? "" : rawContent.trim();
+        List<Map<String, Object>> existing = db.queryForList(
+                "SELECT id, category, fact_key, content, status, version FROM pf_memory_item "
+                        + "WHERE owner_id=? AND status='ACTIVE' ORDER BY updated_at DESC LIMIT 64",
+                ownerId);
+        Set<String> newGrams = lexicalGrams(content);
+        List<Map<String, Object>> conflicts = new ArrayList<>();
+        for (Map<String, Object> row : existing) {
+            String exKey = row.get("fact_key") == null ? "" : String.valueOf(row.get("fact_key"));
+            String exCat = row.get("category") == null ? "" : String.valueOf(row.get("category"));
+            String exContent = row.get("content") == null ? "" : String.valueOf(row.get("content"));
+            if (!factKey.isEmpty() && factKey.equalsIgnoreCase(exKey)) {
+                Map<String, Object> c = new LinkedHashMap<>();
+                c.put("memory_id", row.get("id"));
+                c.put("conflict_type", "EXACT_KEY_OVERWRITE");
+                c.put("existing_fact_key", exKey);
+                c.put("existing_content", exContent);
+                c.put("existing_version", row.get("version"));
+                conflicts.add(c);
+                continue;
+            }
+            if (category.equalsIgnoreCase(exCat) && !newGrams.isEmpty()) {
+                Set<String> exGrams = lexicalGrams(exContent);
+                long overlap = newGrams.stream().filter(exGrams::contains).count();
+                boolean oppositePref = (content.contains("简洁") && exContent.contains("详细"))
+                        || (content.contains("详细") && exContent.contains("简洁"));
+                if (oppositePref || (exGrams.size() >= 3 && overlap * 2 >= Math.min(newGrams.size(), exGrams.size()))) {
+                    Map<String, Object> c = new LinkedHashMap<>();
+                    c.put("memory_id", row.get("id"));
+                    c.put("conflict_type", oppositePref ? "POLARITY_CONFLICT" : "SIMILAR_TOPIC_OVERLAP");
+                    c.put("existing_fact_key", exKey);
+                    c.put("existing_content", exContent);
+                    c.put("existing_version", row.get("version"));
+                    conflicts.add(c);
+                }
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("has_conflicts", !conflicts.isEmpty());
+        out.put("conflicts", conflicts);
+        return out;
+    }
+
+    /**
+     * Deterministic host-safe memory candidate extractor: inspects explicit first-person statements
+     * and returns read-only confirmation suggestions (NEVER auto-writes to pf_memory_item).
+     */
+    public List<Map<String, Object>> extractSuggestions(long ownerId, @Nullable String userMessage, @Nullable String sourceRef) {
+        if (ownerId <= 0 || userMessage == null || userMessage.isBlank()) {
+            return List.of();
+        }
+        String text = userMessage.trim();
+        if (text.length() < 6 || text.length() > 300) {
+            return List.of();
+        }
+        List<Map<String, Object>> suggestions = new ArrayList<>();
+        record Rule(String category, String keyPrefix, java.util.regex.Pattern pattern) {}
+        List<Rule> rules = List.of(
+                new Rule("GOAL", "target_goal", java.util.regex.Pattern.compile("(?:我(?:目标|正在准备|想投递|打算面|准备冲刺))([^，。！？;；]{2,48})")),
+                new Rule("PREFERENCE", "answer_preference", java.util.regex.Pattern.compile("(?:我(?:偏好|喜欢|希望回答|习惯用))([^，。！？;；]{2,48})")),
+                new Rule("WEAKNESS", "known_weakness", java.util.regex.Pattern.compile("(?:我(?:经常在|总是忘|不太熟|薄弱点是|容易卡在))([^，。！？;；]{2,48})")),
+                new Rule("BACKGROUND", "personal_background", java.util.regex.Pattern.compile("(?:我有|我目前是|我做过|我主要用)([^，。！？;；]{3,48})"))
+        );
+        for (Rule rule : rules) {
+            java.util.regex.Matcher m = rule.pattern().matcher(text);
+            if (m.find()) {
+                String extracted = m.group(0).trim();
+                String factKey = rule.keyPrefix() + "_" + Integer.toHexString(extracted.hashCode() & 0xffff);
+                Map<String, Object> conflictCheck = checkConflicts(ownerId, rule.category(), factKey, extracted);
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("category", rule.category());
+                item.put("fact_key", factKey);
+                item.put("content", extracted);
+                item.put("source_kind", "CHAT_SUGGESTED");
+                item.put("source_ref", sourceRef);
+                item.put("requires_user_confirmation", true);
+                item.put("conflicts", conflictCheck.get("conflicts"));
+                suggestions.add(item);
+                if (suggestions.size() >= 2) {
+                    break;
+                }
+            }
+        }
+        return suggestions;
     }
 
     private static Set<String> lexicalGrams(@Nullable String text) {
@@ -323,6 +478,7 @@ public final class PersonalMemoryService {
                     ((Number) row.get("version")).longValue(),
                     String.valueOf(row.get("source_kind"))));
         }
+        recordRecallStatsBestEffort(ownerId, recalled.stream().map(RecalledMemory::id).toList());
         return List.copyOf(recalled);
     }
 

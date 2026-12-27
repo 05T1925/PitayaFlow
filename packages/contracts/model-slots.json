@@ -143,6 +143,18 @@
       "declared_only_fields": ["reasoning_effort", "context_window"],
       "configured_max_output_tokens": 700,
       "context_window": 32768
+    },
+    "companion-chat": {
+      "id": "companion-chat",
+      "tier": "auxiliary",
+      "purpose": "多会话个人学习与复盘助手：多阶段路由、受控检索与证据接地流式问答",
+      "reasoning_effort": "off",
+      "effective_reasoning_effort": null,
+      "delivery_enforced": true,
+      "enforced_request_fields": ["max_tokens"],
+      "declared_only_fields": ["reasoning_effort", "context_window"],
+      "configured_max_output_tokens": 512,
+      "context_window": 32768
     }
   }
 }
