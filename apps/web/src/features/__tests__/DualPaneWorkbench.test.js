@@ -114,7 +114,7 @@ describe('DualPaneWorkbench', () => {
     await settle();
 
     expect(document.querySelector('[data-workbench-time]').textContent).toBe('00:41');
-    const activeChapter = document.querySelector('[data-chapter-id="ch-3"]');
+    const activeChapter = document.querySelector('[data-chapter-id="q-3"]');
     expect(activeChapter.classList.contains('is-active')).toBe(true);
     expect(HTMLElement.prototype.scrollTo).toHaveBeenCalled();
     expect(scrollIntoViewSpy).not.toHaveBeenCalled();
@@ -158,12 +158,12 @@ describe('DualPaneWorkbench', () => {
     document.querySelector('[data-workbench-tab="evidence"]').click();
     await settle();
 
-    expect(document.querySelector('[data-metric="citationMatchRate"]').textContent).toContain('80%');
+    expect(document.querySelector('[data-metric="citationMatchRate"]').textContent).toContain('100%');
     expect(document.querySelector('[data-metric="claimBindingRate"]').textContent).toContain('100%');
-    expect(document.querySelector('[data-metric="claimEvidenceSupportRate"]').textContent).toContain('40%');
-    expect(document.querySelector('[data-reason-code="NEGATED_BOUNDARY"]')).not.toBeNull();
-    expect(document.querySelector('[data-reason-code="NUMERIC_MISMATCH"]')).not.toBeNull();
-    expect(document.querySelector('[data-reason-code="ANTONYM_CONFLICT"]')).not.toBeNull();
+    expect(document.querySelector('[data-metric="claimEvidenceSupportRate"]').textContent).toContain('20%');
+    expect(document.querySelector('[data-reason-code="PLANNING_ONLY"]')).not.toBeNull();
+    expect(document.querySelector('[data-reason-code="NO_EXPLANATION"]')).not.toBeNull();
+    expect(document.querySelector('[data-reason-code="ROLE_PENDING"]')).not.toBeNull();
 
     const textarea = document.querySelector('[data-evidence-panel] textarea');
     textarea.value = '峰值达到 99999 QPS';

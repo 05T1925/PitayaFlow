@@ -24,6 +24,7 @@ const state = {
   serverOrigin: DEFAULT_SERVER_ORIGIN,
   token: '',
   username: '',
+  userId: '',
   theme: 'light',
   activeTabId: null,
   capturedUrl: '',
@@ -137,6 +138,7 @@ async function savePersistedState() {
     serverOrigin: state.serverOrigin,
     token: state.token,
     username: state.username,
+    userId: state.userId,
     theme: state.theme,
   };
   if (hasChromeStorage()) {
@@ -276,6 +278,7 @@ async function handleUnauthorized() {
   stopTaskPolling();
   state.token = '';
   state.username = '';
+  state.userId = '';
   els.tokenInput.value = '';
   await savePersistedState();
   updateAuthUi();
@@ -700,7 +703,7 @@ function renderCompanionNotes() {
       if (active?.url && targetPageUrl) {
         try { samePage = normalizePageUrl(active.url) === normalizePageUrl(targetPageUrl); } catch { samePage = false; }
       }
-      if (samePage && tabId !== null && await seekVideoInTab(tabId, note.seconds)) {
+      if (samePage && tabId !== null && await seekVideoInTab(tabId, note.seconds, {frameId: note.frameId, mediaKind: note.mediaKind})) {
         showBanner(`已定位当前视频至 ${formatSeconds(note.seconds)}`, 'ok');
         return;
       }
@@ -746,14 +749,19 @@ async function saveCompanionCard(note) {
   if (!Number.isSafeInteger(version) || version < 1) throw new Error('课程版本不可用');
   const segments = await apiRequest('/api/v1/videos/' + encodeURIComponent(note.courseId) + '/segments?sourceVersion=' + version);
   const rows = Array.isArray(segments) ? segments : [];
-  const nearest = rows.filter(row => Number.isSafeInteger(Number(row?.segment_id)))
-    .sort((a, b) => Math.abs(Number(a.start_ms || 0) - note.seconds * 1000) - Math.abs(Number(b.start_ms || 0) - note.seconds * 1000))[0];
+  const targetMs = note.seconds * 1000;
+  const validRows = rows.filter(row => Number.isSafeInteger(Number(row?.segment_id)));
+  const containing = validRows.filter(row => targetMs >= Number(row.start_ms || 0) && targetMs <= Number(row.end_ms || Number(row.start_ms || 0)));
+  const nearest = [...(containing.length ? containing : validRows)]
+    .sort((a, b) => Math.abs(Number(a.start_ms || 0) - targetMs) - Math.abs(Number(b.start_ms || 0) - targetMs))[0];
   if (!nearest) throw new Error('课程没有可引用的时间段');
   const payload = buildLearningCardPayload({
     videoId: note.courseId, sourceVersion: version,
     citation: {segmentId: Number(nearest.segment_id), startMs: Number(nearest.start_ms || 0)},
     question: state.videoContext?.title || '页面伴随笔记', note: note.text,
   });
+  payload.client_card_id = note.client_card_id || ('card-' + Date.now().toString(36));
+  payload.courseVersion = note.courseVersion || version;
   await apiRequest('/api/v1/learning-cards', {method: 'POST', body: payload});
   showBanner('已将伴随笔记沉淀为私有学习卡', 'ok');
 }
@@ -763,7 +771,7 @@ async function refreshVideoCompanion() {
   state.activeTabId = active?.tabId ?? null;
   if (state.activeTabId === null) throw new Error('未检测到当前标签页');
   state.videoContext = await readVideoContext(state.activeTabId);
-  if (!state.videoContext.hasVideo) throw new Error('当前页面没有 HTML5 video');
+  if (!state.videoContext.hasMedia && !state.videoContext.hasVideo) throw new Error('当前页面没有 HTML5 video 或 audio');
   state.frozenNoteTime = state.videoContext.currentTime;
   state.companionNotes = await listNotes(state.videoContext.url);
   if (els.companionState) els.companionState.textContent = (state.videoContext.title || '当前页面') + ' · ' + formatSeconds(state.videoContext.currentTime);
@@ -786,7 +794,7 @@ async function addVideoCompanionNote() {
     : state.videoContext.currentTime;
   const companionCourseSelect = document.getElementById('companion-course-select');
   const boundCourse = companionCourseSelect?.value || els.courseSelect?.value || els.studyVideoId?.value?.trim() || '';
-  const note = await saveNote(targetUrl, capturedSeconds, text, boundCourse);
+  const note = await saveNote(targetUrl, capturedSeconds, text, boundCourse, state.videoContext);
   state.companionNotes = [...state.companionNotes, note];
   state.frozenNoteTime = null;
   els.companionNoteText.value = '';
@@ -867,7 +875,7 @@ async function saveCourseCard(citation) {
     showBanner('已沉淀为私有学习卡', 'ok');
   } catch (err) {
     if (!isOnline() || !err?.status) {
-      const queued = await enqueueOfflineCard(payload).catch(() => 0);
+      const queued = await enqueueOfflineCard(payload, {serverOrigin: state.serverOrigin, userId: state.userId || state.username}).catch(() => 0);
       showBanner(`当前离线，已加入待同步队列（${queued} 条），恢复联网后自动重试`, 'warn');
       return;
     }
@@ -877,7 +885,7 @@ async function saveCourseCard(citation) {
 
 async function syncPendingOfflineCards() {
   if (!state.token || !isOnline()) return;
-  const res = await flushOfflineCards(payload => apiRequest('/api/v1/learning-cards', { method: 'POST', body: payload })).catch(() => null);
+  const res = await flushOfflineCards(payload => apiRequest('/api/v1/learning-cards', { method: 'POST', body: payload }), {serverOrigin: state.serverOrigin, userId: state.userId || state.username}).catch(() => null);
   if (res && res.flushed > 0) {
     showBanner(`已自动补同步 ${res.flushed} 张离线学习卡`, 'ok');
   }
@@ -903,6 +911,7 @@ async function handleLoginSubmit(event) {
     }
     state.token = String(data.token);
     state.username = username;
+  state.userId = String(data.user_id || data.userId || data.user?.user_id || username);
     els.loginPassword.value = '';
     els.tokenInput.value = state.token;
     await savePersistedState();
@@ -931,6 +940,7 @@ async function handleSaveToken() {
   state.serverOrigin = originCheck.origin;
   state.token = token;
   state.username = '';
+  state.userId = String(state.userId || token.slice(0, 16));
   await savePersistedState();
   updateAuthUi();
   showBanner('已保存 Token，正在拉取活跃任务', 'ok');
@@ -943,6 +953,7 @@ async function init() {
   state.serverOrigin = saved.serverOrigin || DEFAULT_SERVER_ORIGIN;
   state.token = saved.token || '';
   state.username = saved.username || '';
+  state.userId = saved.userId || state.username || (state.token ? state.token.slice(0, 16) : '');
   applyTheme(saved.theme || 'system');
 
   els.serverOrigin.value = state.serverOrigin;

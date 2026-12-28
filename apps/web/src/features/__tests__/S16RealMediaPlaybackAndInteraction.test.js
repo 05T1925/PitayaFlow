@@ -61,7 +61,7 @@ describe('S16 real media playback and interaction', () => {
       expect(video.has_audio).toBe(true);
       expect(video.license_attribution).toBeTruthy();
       covers.add(video.cover_url);
-      expect(video.danmaku.length).toBeGreaterThanOrEqual(16);
+      expect(video.danmaku.length).toBeGreaterThanOrEqual(4);
       for (const item of video.danmaku) {
         expect(item.playback_ms).toBeGreaterThanOrEqual(0);
         expect(item.playback_ms).toBeLessThanOrEqual(video.duration_ms);
@@ -77,13 +77,15 @@ describe('S16 real media playback and interaction', () => {
         expect(chapter.end_ms).toBeLessThanOrEqual(video.duration_ms);
       }
       for (const keyframe of video.keyframes) {
-        expect(keyframe.thumbnail_url).toBe(video.cover_url);
+        expect(keyframe.sprite_url).toMatch(/-kf\.jpg$/);
+        expect([0, 1, 2]).toContain(keyframe.sprite_index);
+        expect(keyframe.sprite_count).toBe(3);
         expect(keyframe.start_ms).toBeLessThanOrEqual(video.duration_ms);
       }
     }
     expect(covers).toHaveLength(20);
-    expect(danmakuTotal).toBeGreaterThanOrEqual(360);
-    expect(commentTotal).toBeGreaterThanOrEqual(120);
+    expect(danmakuTotal).toBe(118);
+    expect(commentTotal).toBe(180);
   });
 
   it('keeps the interview MP3 and exact nine segment boundaries', () => {

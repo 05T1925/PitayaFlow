@@ -4,8 +4,11 @@ import TraceStudioView from '../trace/TraceStudioView.vue';
 import CompanionAssistant from '../assistant/CompanionAssistant.vue';
 import CommunityHub from '../community/CommunityHub.vue';
 import {createWatchHistoryReporter} from '../community/watchHistoryThrottle.js';
+import {DEMO_VIDEOS} from '../demo/demoData.js';
 
 let app;
+const demoPrimaryVideo = DEMO_VIDEOS[0];
+const demoSystemVideo = DEMO_VIDEOS.find(video => video.channel_slug === 'system-design');
 
 function jsonResponse(body, status = 200) {
   return {
@@ -503,8 +506,8 @@ describe('CommunityHub', () => {
 
     expect(document.querySelectorAll('[data-community-video]')).toHaveLength(16);
     // Card comment count matches actual comment tree total (2 top-level + 1 reply = 3)
-    expect(document.querySelector('[data-card-comment-count="demo-video-raft"]').textContent).toContain('3');
-    expect(document.querySelector('[data-comment-total]').textContent).toBe('3');
+    expect(document.querySelector(`[data-card-comment-count="${demoPrimaryVideo.video_id}"]`).textContent).toContain(String(demoPrimaryVideo.comment_count));
+    expect(document.querySelector('[data-comment-total]').textContent).toBe(String(demoPrimaryVideo.comment_count));
 
     // Filter to system-design channel (4 demo courses in S13)
     document.querySelector('[data-channel-slug="system-design"]').click();
@@ -512,7 +515,7 @@ describe('CommunityHub', () => {
     expect(document.querySelectorAll('[data-community-video]')).toHaveLength(4);
 
     // Toggle LIKE reaction
-    const likeBtn = document.querySelector('[data-like-btn="demo-video-raft"]');
+    const likeBtn = document.querySelector(`[data-like-btn="${demoSystemVideo.video_id}"]`);
     const beforeText = likeBtn.textContent;
     likeBtn.click();
     await settle();
@@ -526,8 +529,8 @@ describe('CommunityHub', () => {
     document.querySelector('[data-comment-submit]').click();
     await settle();
     expect(document.querySelector('[data-comment-thread]').textContent).toContain('Pre-Vote 阶段不递增 term');
-    expect(document.querySelector('[data-comment-total]').textContent).toBe('4');
-    expect(document.querySelector('[data-card-comment-count="demo-video-raft"]').textContent).toContain('4');
+    expect(document.querySelector('[data-comment-total]').textContent).toBe(String(demoSystemVideo.comment_count + 1));
+    expect(document.querySelector(`[data-card-comment-count="${demoSystemVideo.video_id}"]`).textContent).toContain(String(demoSystemVideo.comment_count + 1));
   });
 
   test('renders viewer_liked/favorited/following persistence and can_delete buttons on both top-level comments and nested replies', async () => {
@@ -618,8 +621,8 @@ describe('CommunityHub', () => {
     await settle();
 
     expect(document.querySelectorAll('[data-community-video]')).toHaveLength(16);
-    document.querySelector('[data-like-btn="demo-video-raft"]').click();
-    document.querySelector('[data-fav-btn="demo-video-raft"]').click();
+    document.querySelector(`[data-like-btn="${demoPrimaryVideo.video_id}"]`).click();
+    document.querySelector(`[data-fav-btn="${demoPrimaryVideo.video_id}"]`).click();
     document.querySelector('[data-follow-btn]').click();
     await settle();
 

@@ -17,6 +17,7 @@
     "web:build": "vite build --config apps/web/vite.config.js",
     "web:test": "vitest run --config apps/web/vite.config.js",
     "test:trace": "node --test services/agent-runtime/tests/trace.test.mjs",
+    "test:contracts": "node --test packages/contracts/scenario.test.mjs packages/contracts/video-qa.test.mjs",
     "test:extension": "node --test apps/extension/tests/extension.test.mjs",
     "test:runtime": "node --test services/agent-runtime/tests/trace.test.mjs services/agent-runtime/tests/draft-parse.test.mjs services/agent-runtime/tests/review-diagnostics.test.mjs services/agent-runtime/tests/sampling.test.mjs services/agent-runtime/tests/delivery.test.mjs services/agent-runtime/tests/observations.test.mjs services/agent-runtime/tests/runtime-controls.test.mjs services/agent-runtime/tests/model-slots.test.mjs services/agent-runtime/tests/attempt-host-stop.test.mjs services/agent-runtime/tests/s7-runtime-hardening.test.mjs services/agent-runtime/tests/s8-runtime-metrics.test.mjs services/agent-runtime/tests/s15-prefix-circuit.test.mjs services/agent-runtime/s17-batch-not-executed.test.mjs packages/dsh-tools/scripted-review-draft.test.mjs packages/dsh-tools/pf-task.test.mjs packages/contracts/scenario.test.mjs packages/contracts/video-qa.test.mjs services/agent-runtime/tests/scenario-runtime.test.mjs apps/extension/tests/extension.test.mjs",
     "verify:quick": "node scripts/verify.mjs --quick",

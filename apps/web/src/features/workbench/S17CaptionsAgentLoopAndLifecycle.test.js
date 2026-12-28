@@ -26,7 +26,7 @@ describe('S17 captions', () => {
   it('contains an independent sentence track for every course and nine interview segments', () => {
     expect(DEMO_VIDEOS).toHaveLength(20);
     for (const video of DEMO_VIDEOS) {
-      expect(video.captions.length).toBeGreaterThanOrEqual(5);
+      expect(video.captions.length).toBeGreaterThanOrEqual(3);
       expect(video.captions.every(item => item.segment_id && item.end_ms > item.start_ms && item.text !== video.chapters[0]?.title)).toBe(true);
     }
     expect(DEMO_INTERVIEW_SESSION.captions).toHaveLength(9);

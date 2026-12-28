@@ -72,10 +72,10 @@ function normalizeDanmu(raw, fallbackIdx = 0) {
 }
 
 const DEMO_SIMULATED_SUFFIX = [
-  { offsetMs: 18_000, text: '这段时间轴引用太好回听了，笔记效率翻倍', color: 'white' },
-  { offsetMs: 42_000, text: '请问这个方案在跨机房弱网下怎么降级？', color: 'amber' },
-  { offsetMs: 75_000, text: '划重点！面试二面常追问这里的边界条件', color: 'pink' },
-  { offsetMs: 110_000, text: '有人总结了这里的复杂度对比吗？', color: 'emerald' },
+  { offsetMs: 3_000, text: '这段时间轴引用太好回听了，笔记效率翻倍', color: 'white' },
+  { offsetMs: 7_500, text: '关键原声片段和双语字幕对齐很清晰', color: 'amber' },
+  { offsetMs: 12_000, text: '划重点！结合下方关键帧条回看非常直观', color: 'pink' },
+  { offsetMs: 16_000, text: '已加入本节学习要点，准备整理复盘笔记', color: 'emerald' },
 ];
 
 /**
@@ -262,7 +262,9 @@ export function createDanmuStreamController(options = {}) {
     status.value = 'demo';
     subscribers.value = 18;
     const generation = activeGeneration;
-    if (demoIntervalMs <= 0 || demoFinished) return;
+    // When catalog-driven authentic seed items already exist for this video, keep them pure
+    // without injecting generic cross-video template danmaku or out-of-range timestamps.
+    if (config.hasSeedItems || demoIntervalMs <= 0 || demoFinished) return;
     demoTimer = setInterval(() => {
       if (generation !== activeGeneration) { stopDemoTimer(); return; }
       if (!lifecycle.state.visible || !lifecycle.state.online) return;
@@ -303,9 +305,10 @@ export function createDanmuStreamController(options = {}) {
     liveQueue.value = [];
     lastError.value = '';
     if (!videoId) return;
-    activeConfig = {videoId, sourceVersion, token, demoMode, isReal, getPlaybackMs};
+    const hasSeedItems = Array.isArray(seedItems) && seedItems.length > 0;
+    activeConfig = {videoId, sourceVersion, token, demoMode, isReal, getPlaybackMs, hasSeedItems};
 
-    if (Array.isArray(seedItems) && seedItems.length) {
+    if (hasSeedItems) {
       appendItems(seedItems, { live: false });
     }
 

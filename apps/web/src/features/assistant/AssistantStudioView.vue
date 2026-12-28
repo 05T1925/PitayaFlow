@@ -43,6 +43,7 @@ const slashActiveIndex = ref(0);
 const renameInputRef = ref(null);
 const composerInputRef = ref(null);
 let activeStreamController = null;
+let sessionRequestSeq = 0;
 let assistantThreadsPromise = null;
 
 function toDemoSessionRows(threads) {
@@ -50,6 +51,7 @@ function toDemoSessionRows(threads) {
     session_id: t.session_id,
     title: t.title,
     video_id: t.video_id || null,
+    media_id: t.media_id || null,
     message_count: (t.messages || []).length,
     last_attempt_id: t.last_attempt_id || null,
     updated_at: t.updated_at || new Date().toISOString(),
@@ -290,7 +292,23 @@ function markdownBlocks(text) {
 
 function openInlineTimestamp(token) {
   if (token?.kind !== 'time' || !Number.isFinite(token.ms)) return;
+  if (boundMediaId.value) {
+    emit('open-video', {mediaId: boundMediaId.value, startMs: token.ms});
+    return;
+  }
   emit('open-video', {videoId: boundVideoId.value, startMs: token.ms});
+}
+
+function toolStatusClass(status) {
+  return 'pf-tool-pill--' + String(status || 'ok').toLowerCase();
+}
+
+function toolStatusIcon(status) {
+  const value = String(status || 'ok').toLowerCase();
+  if (value === 'blocked') return 'lock';
+  if (value === 'error') return 'alert';
+  if (value === 'not_executed') return 'minus';
+  return 'check';
 }
 
 function toggleToolsFor(msgId) {
@@ -318,11 +336,13 @@ async function loadVideoChoices() {
 }
 
 async function initSessions() {
+  const initSeq = sessionRequestSeq;
   loadingSessions.value = true;
   errorText.value = '';
   try {
     if (props.demoMode || !props.token) {
       const pack = await loadDemoPack(base => {
+        if (sessionRequestSeq !== initSeq) return;
         if (!sessions.value.length) {
           sessions.value = toDemoSessionRows(base.assistantThreads);
           if (sessions.value.length && !activeSessionId.value) {
@@ -334,13 +354,14 @@ async function initSessions() {
           boundVideoId.value = availableVideos.value[0].video_id;
         }
       });
+      if (sessionRequestSeq !== initSeq) return;
       availableVideos.value = pack.videos || [];
       if (!boundVideoId.value && availableVideos.value.length) {
         boundVideoId.value = availableVideos.value[0].video_id;
       }
       const preset = pack.assistantThreads || [];
       sessions.value = toDemoSessionRows(preset);
-      if (sessions.value.length && !activeSessionId.value) {
+      if (sessionRequestSeq === initSeq && sessions.value.length && !activeSessionId.value) {
         await selectSession(sessions.value[0].session_id, {closeMemoryPanel: false});
       }
       return;
@@ -361,22 +382,28 @@ async function initSessions() {
 }
 
 async function selectSession(sid, {closeMemoryPanel = true} = {}) {
+  const requestSeq = ++sessionRequestSeq;
   abortActiveStream();
   mobileRailOpen.value = false;
   if (closeMemoryPanel) showMemoryPanel.value = false;
   confirmDeleteId.value = '';
   renamingSessionId.value = '';
   activeSessionId.value = sid;
+  boundVideoId.value = '';
+  boundMediaId.value = '';
   errorText.value = '';
   if (props.demoMode || !props.token) {
     const found = sessions.value.find(s => s.session_id === sid);
+    if (requestSeq !== sessionRequestSeq) return;
     messages.value = found ? [...(found._messages || [])] : [];
     if (found?.video_id) boundVideoId.value = found.video_id;
+    if (found?.media_id) boundMediaId.value = found.media_id;
     scrollToBottom();
     return;
   }
   try {
-    const res = await apiJson(`/companion/sessions/${encodeURIComponent(sid)}`, { token: props.token });
+    const res = await apiJson('/companion/sessions/' + encodeURIComponent(sid), { token: props.token });
+    if (requestSeq !== sessionRequestSeq) return;
     messages.value = Array.isArray(res?.messages) ? res.messages : [];
     if (res?.video_id) boundVideoId.value = res.video_id;
     if (res?.media_id) boundMediaId.value = res.media_id;
@@ -387,12 +414,15 @@ async function selectSession(sid, {closeMemoryPanel = true} = {}) {
 }
 
 function startNewSession() {
+  ++sessionRequestSeq;
   abortActiveStream();
   mobileRailOpen.value = false;
   showMemoryPanel.value = false;
   confirmDeleteId.value = '';
   renamingSessionId.value = '';
   activeSessionId.value = '';
+  boundVideoId.value = '';
+  boundMediaId.value = '';
   messages.value = [];
   errorText.value = '';
 }
@@ -894,7 +924,9 @@ onBeforeUnmount(() => { abortActiveStream(); });
                 <button
                   type="button"
                   class="pf-cite-jump"
-                  @click="emit('open-video', { videoId: c.video_id || boundVideoId, startMs: c.start_ms || 0 })"
+                  @click="emit('open-video', c.media_id
+                    ? { mediaId: c.media_id, startMs: c.start_ms || 0 }
+                    : { videoId: c.video_id || boundVideoId, startMs: c.start_ms || 0 })"
                 >
                   <span class="pf-badge pf-badge--accent pf-tabular">{{ formatStamp(c.start_ms || 0) }}</span>
                   <span>「{{ c.text }}」</span>
@@ -946,8 +978,8 @@ onBeforeUnmount(() => { abortActiveStream(); });
               >
                 ⚙ 工具调用 ({{ msg.tool_calls.length }}) {{ expandedTools.has(msg.id) ? '▴' : '▾' }}
               </button>
-              <span v-for="(tc, idx) in (msg.tool_calls || [])" :key="idx" class="pf-tool-pill pf-tabular">
-                ✓ {{ tc.name }} ({{ tc.duration_ms }}ms)
+              <span v-for="(tc, idx) in (msg.tool_calls || [])" :key="idx" class="pf-tool-pill pf-tabular" :class="toolStatusClass(tc.status)" :data-tool-status="tc.status || 'ok'">
+                <Icon :name="toolStatusIcon(tc.status)" :size="12" /> {{ tc.name }} ({{ tc.duration_ms }}ms)
               </span>
               <button
                 v-if="msg.attempt_id"

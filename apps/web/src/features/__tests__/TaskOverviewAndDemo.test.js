@@ -15,6 +15,8 @@ import {createThemeController} from '../../lib/theme.js';
 import {listenStorageSync, PREF_KEY, SCHEMA_VERSION, subscribe as subscribePrefs} from '../../lib/prefs.js';
 import {CHUNK_SESSION_KEY, URL_IMPORTS_SESSION_KEY} from '../workbench/UploadAndImportPanel.vue';
 import {WATCH_UNDO_STORAGE_KEY} from '../watch/useCommentWatch.js';
+import {DEMO_VIDEOS} from '../demo/demoData.js';
+const demoHeroTarget = [...DEMO_VIDEOS].sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at))[2];
 
 let app;
 
@@ -220,17 +222,17 @@ describe('No-login ?demo=1 interactive replay in App.vue', () => {
     app = createApp(App);
     app.mount('#demo-app');
     await vi.waitFor(() => {
-      expect(document.querySelector('[data-hero-pick="demo-video-agent-eval"]')).not.toBeNull();
+      expect(document.querySelector(`[data-hero-pick="${demoHeroTarget.video_id}"]`)).not.toBeNull();
     });
 
     // Select the 3rd demo video (AI 工程) in hero carousel and click "立即精读"
-    document.querySelector('[data-hero-pick="demo-video-agent-eval"]').click();
+    document.querySelector(`[data-hero-pick="${demoHeroTarget.video_id}"]`).click();
     await settle();
 
     document.querySelector('[data-hero-study-btn]').click();
     await vi.waitFor(() => expect(document.querySelector('[data-dual-workbench]')).not.toBeNull());
     expect(document.querySelector('[data-workbench-source-title]').textContent)
-      .toContain('生产级 Agent 上下文编排');
+      .toContain(demoHeroTarget.title);
   });
 });
 

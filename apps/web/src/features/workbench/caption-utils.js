@@ -14,7 +14,10 @@ export function normalizeCaption(caption) {
     start_ms: startMs,
     end_ms: endMs,
     text,
-    source_type: caption.source_type === 'MANUAL_NARRATION' ? 'MANUAL_NARRATION' : 'ASR',
+    original_text: String(caption.original_text ?? caption.originalText ?? '').trim(),
+    source_type: String(caption.source_type || 'ASR'),
+    origin: String(caption.origin || 'UNKNOWN'),
+    time_precision: String(caption.time_precision || caption.timePrecision || 'UNKNOWN'),
   };
 }
 
@@ -54,6 +57,49 @@ export function formatCaptionTimestamp(ms) {
   const seconds = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
   const minutes = Math.floor(seconds / 60);
   return `${String(minutes).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+function formatWebVttTime(ms) {
+  const value = Math.max(0, Math.round(Number(ms) || 0));
+  const hours = Math.floor(value / 3600000);
+  const minutes = Math.floor((value % 3600000) / 60000);
+  const seconds = Math.floor((value % 60000) / 1000);
+  const millis = value % 1000;
+  return String(hours).padStart(2, '0') + ':' + String(minutes).padStart(2, '0') + ':' + String(seconds).padStart(2, '0') + '.' + String(millis).padStart(3, '0');
+}
+
+export function formatWebVtt(captions) {
+  const rows = sortCaptions(captions);
+  const body = rows.map((caption, index) => {
+    const bilingual = [caption.text, caption.original_text].filter(Boolean).join('\n');
+    return String(index + 1) + '\n' + formatWebVttTime(caption.start_ms) + ' --> ' + formatWebVttTime(caption.end_ms) + '\n' + bilingual;
+  });
+  return 'WEBVTT\n\n' + body.join('\n\n') + (body.length ? '\n' : '');
+}
+
+export function formatCaptionMarkdown(captions, title = '字幕引用笔记') {
+  const rows = sortCaptions(captions);
+  const lines = ['# ' + String(title || '字幕引用笔记').trim(), ''];
+  for (const caption of rows) {
+    lines.push('- **' + formatCaptionTimestamp(caption.start_ms) + '** ' + caption.text);
+    if (caption.original_text) lines.push('  - ' + caption.original_text);
+    lines.push('  - 来源：' + caption.source_type + ' · ' + caption.origin + ' · ' + caption.time_precision);
+  }
+  return lines.join('\n') + (rows.length ? '\n' : '');
+}
+
+export function buildTimestampShareUrl(baseUrl, {videoId = '', mediaId = '', startMs = 0} = {}) {
+  const raw = String(baseUrl || '');
+  const isRelative = raw.startsWith('/') && !raw.startsWith('//');
+  const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'http://localhost';
+  const url = new URL(raw || '/', origin);
+  if (videoId) url.pathname = '/watch/' + encodeURIComponent(videoId);
+  else if (mediaId) url.pathname = '/workbench/' + encodeURIComponent(mediaId);
+  const targetMs = Math.max(0, Math.round(Number(startMs) || 0));
+  if (targetMs > 0) url.searchParams.set('t', String(Math.floor(targetMs / 1000)));
+  else url.searchParams.delete('t');
+  if (isRelative) return url.pathname + url.search + url.hash;
+  return url.toString();
 }
 
 export function createCaptionReference({videoId = '', mediaId = '', sourceVersion = 1, caption} = {}) {

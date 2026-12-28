@@ -85,14 +85,14 @@ async function loadSpace() {
       const {DEMO_SERIES, getSharedDemoState} = await loadDemoModule();
       const demo = getSharedDemoState();
       const targetId = Number(props.userId);
-      const matched = demo.videos.filter(v => Number(v.owner_id) === targetId);
-      const rawList = matched.length ? matched : demo.videos.slice(0, 3);
+      const matched = demo.videos.filter(v => Number(v.author_id ?? v.owner_id) === targetId);
+      const rawList = matched;
       const author = rawList[0]?.author_name || `创作者 #${props.userId}`;
       const list = rawList.map(v => ({ ...v, author_name: author }));
       space.value = {
         user_id: Number.isFinite(targetId) ? targetId : 1,
         username: author,
-        bio: rawList[0]?.author_bio || '技术课程与面试实战分享，专注系统架构与可追溯证据复盘。',
+        bio: rawList[0]?.author_bio || (matched.length ? '技术课程与面试实战分享，专注系统架构与可追溯证据复盘。' : '该创作者暂无公开作品。'),
         public_video_count: list.length,
         follower_count: rawList[0]?.follower_count || (1280 + list.length * 42),
         following_count: 36,
@@ -102,7 +102,7 @@ async function loadSpace() {
       };
       bioDraft.value = space.value.bio || '';
       creatorSeries.value = DEMO_SERIES
-        .filter(s => s.owner_id === targetId || (!matched.length && s.owner_id === 201))
+        .filter(s => s.owner_id === targetId)
         .map(s => ({
           ...s,
           video_count: s.video_ids.length,

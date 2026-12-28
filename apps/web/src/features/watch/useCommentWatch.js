@@ -492,9 +492,7 @@ export function useCommentWatch({ getToken, isDemo }) {
     errorText.value = '';
     try {
       if (isDemo() && !getToken()) {
-        const refreshed = target.video_id === 'demo-video-jvm'
-          ? '感谢追问！4 核 8G 容器启用分代 ZGC 时，建议配合 -XX:ConcGCThreads=1 与 JFR 观测 CPU Throttling，内存留足 25% 裕量可把毛刺控制在亚毫秒级。'
-          : '感谢提问！当 Leader 失去多数派心跳时，ReadIndex 心跳确认会在选举超时后失败并返回可重试错误，客户端随后重定向到新 Leader 重新读。';
+        const refreshed = '感谢提问！可以回到对应时间码核对原声，并补充方案的边界条件、观测指标和可重试路径。';
         target.draft_reply = refreshed;
         target.draft_source = 'MODEL_GENERATED';
         target.model_slot = 'comment-watch-draft';

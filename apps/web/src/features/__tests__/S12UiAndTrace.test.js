@@ -130,7 +130,7 @@ describe('S12 Cinema UI synthesis, visual Trace DAG & dedicated Assistant worksp
     // Switch to companion trace run and verify intent node renders
     root.querySelector('[data-trace-run="demo-trace-companion-03"]').click();
     await settle();
-    expect(root.querySelector('[data-trace-dag-graph]').textContent).toContain('意图路由');
+    expect(root.querySelector('[data-trace-dag-graph]').textContent).toContain('evidence_compose');
   });
 
   it('supports AssistantStudioView multi-session switching, danmu query, follow-up reuse and trace deep-link', async () => {
@@ -156,6 +156,7 @@ describe('S12 Cinema UI synthesis, visual Trace DAG & dedicated Assistant worksp
     // Start new session & submit danmu query
     root.querySelector('[data-new-session]').click();
     await settle();
+    await vi.waitFor(() => expect(root.querySelector('[data-assistant-welcome]')).not.toBeNull());
     expect(root.querySelector('[data-assistant-welcome]')).not.toBeNull();
 
     root.querySelector('[data-starter-chip="0"]').click();

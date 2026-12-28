@@ -1,155 +1,472 @@
 {
-  "schema": "pitayaflow.demo-media-attribution.v1",
-  "note": "Curated open-license (NASA Public Domain, CC0 1.0, CC-BY 3.0) real video & audio showcase assets transcoded for low-bandwidth web playback.",
+  "schema": "pitayaflow.demo-media-attribution.v2",
+  "note": "Curated open-license (FOSDEM 2025 CC-BY 2.0, NASA Public Domain, Blender Foundation CC-BY 3.0) authentic audio-video paired showcase assets transcoded for low-bandwidth web playback; zero dubbed mismatch.",
   "assets": [
     {
-      "file": "supercomputer-cluster.mp4",
-      "cover": "supercomputer-cluster.jpg",
-      "title": "NASA Modular Supercomputing Facility",
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/ARC-20190821-AAV3214-ModularSupercomputer-BRollResource-NASAWeb",
-      "duration_ms": 16000,
-      "size_bytes": 657975,
-      "audio": "Chinese course voiceover (AAC 64kbps)",
-      "sha256": "758060987898d2df4c765d0e97a1168ede1b044d49c4923c5866b2a2dadbb2c6",
-      "cover_sha256": "9a46fb605793ef8e56be1317f9082f85b4148c3b0a7161436e80dd3fc79c3ceb"
+      "video_id": "demo-video-zgc-onramp",
+      "file": "fosdem-zgc-onramp.mp4",
+      "cover": "fosdem-zgc-onramp.jpg",
+      "keyframe_sprite": "fosdem-zgc-onramp-kf.jpg",
+      "title": "ZGC: Paving the GC On-Ramp",
+      "speaker": "Stefan Johansson",
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2118/fosdem-2025-6497-zgc-paving-the-gc-on-ramp.mp4",
+      "vtt_url": "https://video.fosdem.org/2025/ua2118/fosdem-2025-6497-zgc-paving-the-gc-on-ramp.vtt",
+      "clip_window_s": [
+        498.0,
+        521.0
+      ],
+      "duration_ms": 23000,
+      "size_bytes": 296638,
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 0,
+      "sha256": "ff2b03f33bb951b217cc58b9e9b59016ddbfa7b012205798767ac82b26e49761",
+      "cover_sha256": "f11297395a1c6deb5efe26d117e1f4c6f43a03a1e4795e532f7dec31187a71cf",
+      "keyframe_sprite_sha256": "0fc9ba19a457ef009ff5f65c45a57aa3caef1293481637612423f97dc14d9aa4"
     },
     {
-      "file": "algorithm-simulation.mp4",
-      "cover": "algorithm-simulation.jpg",
-      "title": "NASA Launch Abort Supercomputer Visualization",
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/ARC-20211118-AAV3384-SC21-LaunchAbortVisualization-NASAWeb-1080p24",
-      "duration_ms": 16000,
-      "size_bytes": 675896,
-      "audio": "Chinese course voiceover (AAC 64kbps)",
-      "sha256": "7b8ebf7fbaec9388699e636e1f9d8cfb7047d8216e17363d30533386dc7f97f5",
-      "cover_sha256": "eaab0dd0ee9b806636d87766da6c4ca0d116c3e11e13738047f83564e263732d"
+      "video_id": "demo-video-mysql84-booking",
+      "file": "fosdem-mysql84-booking.mp4",
+      "cover": "fosdem-mysql84-booking.jpg",
+      "keyframe_sprite": "fosdem-mysql84-booking-kf.jpg",
+      "title": "Upgrading to MySQL 8.4 at Booking.com",
+      "speaker": "Simon Mudd",
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/h1301/fosdem-2025-4711-upgrading-to-mysql-8-4-at-booking-com.mp4",
+      "vtt_url": "https://video.fosdem.org/2025/h1301/fosdem-2025-4711-upgrading-to-mysql-8-4-at-booking-com.vtt",
+      "clip_window_s": [
+        375.76,
+        397.76
+      ],
+      "duration_ms": 22000,
+      "size_bytes": 282290,
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 42,
+      "sha256": "49ea9ecf9a4608c71aa85ecd1dc36f6eadcc976322477dcbb7dde90358c89dbb",
+      "cover_sha256": "90b0dd84ac562bb9b28f6d1bcc6eeb8aefe1abc1ef7bd15fc9dcf9eef7e2baf8",
+      "keyframe_sprite_sha256": "604e9eaa3d572fe71ade497ba56fed4d8f893cfe99d49f98d8acc5f306ade7b6"
     },
     {
-      "file": "rocket-launch-resilience.mp4",
-      "cover": "rocket-launch-resilience.jpg",
-      "title": "NASA Rocket Lab PREFIRE-1 Launch",
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/KSC-20240525-MH-RKL01-0001-Rocket_Lab_PREFIRE_1_Launch_1080p-M6988",
-      "duration_ms": 16000,
-      "size_bytes": 528023,
-      "audio": "Original source audio normalized (AAC 64kbps)",
-      "sha256": "01e476a4dfa3fbcb550216bdbb5c8e9273a513ce6d488c66df42e23447b303bc",
-      "cover_sha256": "4071e302eee1805f8f9342969ddb28e6e0a78740ff9095555e209db322516166"
+      "video_id": "demo-video-postgres-20y",
+      "file": "fosdem-postgres-20y.mp4",
+      "cover": "fosdem-postgres-20y.jpg",
+      "keyframe_sprite": "fosdem-postgres-20y-kf.jpg",
+      "title": "PostgreSQL Performance - 20 years of improvements",
+      "speaker": "Tomas Vondra",
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-4615-postgresql-performance-20-years-of-improvements.mp4",
+      "vtt_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-4615-postgresql-performance-20-years-of-improvements.vtt",
+      "clip_window_s": [
+        780.0,
+        804.0
+      ],
+      "duration_ms": 24000,
+      "size_bytes": 303243,
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 42,
+      "sha256": "b879e53e2fc81845ab9130fae638dad6d3d53f36787d1283c68cb50598943234",
+      "cover_sha256": "3bd9b1c8e0b7c112c04f172292bfb4a8805de5334c2ded823839bded541baf6a",
+      "keyframe_sprite_sha256": "fca617440a094469668122cfcc1c4a92d5bb4f3a64e460eefeaf20ed312731ff"
     },
     {
-      "file": "space-robotics-agent.mp4",
-      "cover": "space-robotics-agent.jpg",
-      "title": "NASA Expert: Do Robots Help Humans in Space",
+      "video_id": "demo-video-go-swiss-maps",
+      "file": "fosdem-go-swiss-maps.mp4",
+      "cover": "fosdem-go-swiss-maps.jpg",
+      "keyframe_sprite": "fosdem-go-swiss-maps-kf.jpg",
+      "title": "Swiss Maps in Go",
+      "speaker": "Bryan Boreham",
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ud2120/fosdem-2025-6049-swiss-maps-in-go.mp4",
+      "vtt_url": "https://video.fosdem.org/2025/ud2120/fosdem-2025-6049-swiss-maps-in-go.vtt",
+      "clip_window_s": [
+        224.44,
+        246.84
+      ],
+      "duration_ms": 22417,
+      "size_bytes": 294040,
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 17,
+      "sha256": "9aaa7f4e20f9fb8bdc5097f182dab32165c741b6ef705b2da35079f82378fc0a",
+      "cover_sha256": "d6ee4c02a71074c1a2d8cb93b2cc47741c0c89aa84227209122441f02361fd41",
+      "keyframe_sprite_sha256": "a7ccc0727b987f4edfc9a12c6a91945356670899bf33456ad94121e75ae1e228"
+    },
+    {
+      "video_id": "demo-video-ydb-distributed",
+      "file": "fosdem-ydb-distributed.mp4",
+      "cover": "fosdem-ydb-distributed.jpg",
+      "keyframe_sprite": "fosdem-ydb-distributed-kf.jpg",
+      "title": "Designing YDB: Distributed Cloud-Native DBMS",
+      "speaker": "Evgenii Ivanov",
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2114/fosdem-2025-5374-designing-ydb-constructing-a-distributed-cloud-native-dbms-for-oltp-and-olap-from-the-ground-up.mp4",
+      "vtt_url": "https://video.fosdem.org/2025/ua2114/fosdem-2025-5374-designing-ydb-constructing-a-distributed-cloud-native-dbms-for-oltp-and-olap-from-the-ground-up.vtt",
+      "clip_window_s": [
+        386.0,
+        409.0
+      ],
+      "duration_ms": 23000,
+      "size_bytes": 284908,
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 0,
+      "sha256": "d5bcc694f455a3a2d71ebeae28adc5e453b99fdf1fb427c7812b8a3984196386",
+      "cover_sha256": "40bb5f2fb148f1a25d4f546eb91ad6f9cff4b8af33d202fab46dde6d1e751a60",
+      "keyframe_sprite_sha256": "50a7a1e227562ec94793d2303c29cdad0edea30082cb9565a2573ef8d092304b"
+    },
+    {
+      "video_id": "demo-video-yugabyte-pg",
+      "file": "fosdem-yugabyte-pg.mp4",
+      "cover": "fosdem-yugabyte-pg.jpg",
+      "keyframe_sprite": "fosdem-yugabyte-pg-kf.jpg",
+      "title": "Reusing PostgreSQL in Distributed SQL (YugabyteDB)",
+      "speaker": "Franck Pachot",
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2114/fosdem-2025-5036-reusing-postgresql-codebase-in-a-distributed-sql-architecture-yugabytedb-.mp4",
+      "vtt_url": "https://video.fosdem.org/2025/ua2114/fosdem-2025-5036-reusing-postgresql-codebase-in-a-distributed-sql-architecture-yugabytedb-.vtt",
+      "clip_window_s": [
+        387.16,
+        410.16
+      ],
+      "duration_ms": 23000,
+      "size_bytes": 276850,
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 0,
+      "sha256": "02a1a9ddffaa1fa2c98375e8b9121293e6367dd82d3c3ae8887fd93b8077969c",
+      "cover_sha256": "e3d7960ea78dc26ae582078fc5930a7d592cd5a25d3f9c450c8f559180d80187",
+      "keyframe_sprite_sha256": "0d3c26fbc8e866f391e3e5c2898f7e3c4743e78a267412b405e64b8f500112e4"
+    },
+    {
+      "video_id": "demo-video-vitess-k8s",
+      "file": "fosdem-vitess-k8s.mp4",
+      "cover": "fosdem-vitess-k8s.jpg",
+      "keyframe_sprite": "fosdem-vitess-k8s-kf.jpg",
+      "title": "Migrating Massive MySQL to Vitess Kubernetes Clusters",
+      "speaker": "Matthias Crauwels & Rohit Nayak",
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2114/fosdem-2025-4759-migrating-massive-aurora-and-mysql-databases-to-vitess-kubernetes-clusters-with-near-zero-downtime.mp4",
+      "vtt_url": "https://video.fosdem.org/2025/ua2114/fosdem-2025-4759-migrating-massive-aurora-and-mysql-databases-to-vitess-kubernetes-clusters-with-near-zero-downtime.vtt",
+      "clip_window_s": [
+        318.8,
+        342.32
+      ],
+      "duration_ms": 23520,
+      "size_bytes": 315974,
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 20,
+      "sha256": "b0f234b973e3752a5d031647d918b215ddc9ca56dc4c92eb3cb1bb59f8f65994",
+      "cover_sha256": "c0d4a9f6d77bd8d6049bc9c9668736c71b2dc3dc8e1935024b2abde94d07b757",
+      "keyframe_sprite_sha256": "bc3949e741feea73c73575be345bfb399cae94295cb703704a1731ba0283b2ce"
+    },
+    {
+      "video_id": "demo-video-spegel-p2p",
+      "file": "fosdem-spegel-p2p.mp4",
+      "cover": "fosdem-spegel-p2p.jpg",
+      "keyframe_sprite": "fosdem-spegel-p2p-kf.jpg",
+      "title": "P2P Image Sharing in Kubernetes with Spegel",
+      "speaker": "Philip Laine",
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ud2218a/fosdem-2025-4934-cache-me-if-you-can-p2p-image-sharing-in-kubernetes-with-spegel.mp4",
+      "vtt_url": "https://video.fosdem.org/2025/ud2218a/fosdem-2025-4934-cache-me-if-you-can-p2p-image-sharing-in-kubernetes-with-spegel.vtt",
+      "clip_window_s": [
+        240.0,
+        264.0
+      ],
+      "duration_ms": 24000,
+      "size_bytes": 304421,
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 0,
+      "sha256": "afdb8091fef90d23c184403d7e07c96327de376654f0beee123d01d74e2bc5fd",
+      "cover_sha256": "65c5c55ea03382cf626ed2a39f68c08df48f75fa030fcb8258d1594e6293654e",
+      "keyframe_sprite_sha256": "27e93d83ad42bd4e2e99b59e562c27e966f602c21fbc6db343f5c704a6c47e9c"
+    },
+    {
+      "video_id": "demo-video-firefox-llm-review",
+      "file": "fosdem-firefox-llm-review.mp4",
+      "cover": "fosdem-firefox-llm-review.jpg",
+      "keyframe_sprite": "fosdem-firefox-llm-review-kf.jpg",
+      "title": "Using LLMs to Support Firefox Developers with Code Review",
+      "speaker": "Marco Castelluccio",
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-6422-using-llms-to-support-firefox-developers-with-code-review.mp4",
+      "vtt_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-6422-using-llms-to-support-firefox-developers-with-code-review.vtt",
+      "clip_window_s": [
+        291.2,
+        314.32
+      ],
+      "duration_ms": 23125,
+      "size_bytes": 273755,
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 5,
+      "sha256": "dc018b6b667df966dfee872ba0511d785474f8734a977ab52aa6913f5ecbf43c",
+      "cover_sha256": "4741966fecb5cd466690417b17e8cd09835a9d13a9aa4ee66aa17e4818553c31",
+      "keyframe_sprite_sha256": "bcbcdcaf098600c5fe85bc6179f8539b74391ed693a64cb0b7c413705536c248"
+    },
+    {
+      "video_id": "demo-video-mysql-vector-ai",
+      "file": "fosdem-mysql-vector-ai.mp4",
+      "cover": "fosdem-mysql-vector-ai.jpg",
+      "keyframe_sprite": "fosdem-mysql-vector-ai-kf.jpg",
+      "title": "MySQL Vector and AI",
+      "speaker": "Mattias Jonsson",
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/h1301/fosdem-2025-6100-mysql-vector-and-ai.mp4",
+      "vtt_url": "https://video.fosdem.org/2025/h1301/fosdem-2025-6100-mysql-vector-and-ai.vtt",
+      "clip_window_s": [
+        795.0,
+        818.0
+      ],
+      "duration_ms": 23000,
+      "size_bytes": 287349,
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 0,
+      "sha256": "1b229cd7295cdd712731d7521ca11cb39423634542e2993e533f183cefdaddeb",
+      "cover_sha256": "21dc435151f4eb97b97d9ab4310cd17be80f3a88fecb0a8955be49822d89d1ce",
+      "keyframe_sprite_sha256": "3ee244ced589c820ea64e2b10b777e1d2c8f7b64f841ba4db3fb30427760d6a2"
+    },
+    {
+      "video_id": "demo-video-local-ai-stack",
+      "file": "fosdem-local-ai-stack.mp4",
+      "cover": "fosdem-local-ai-stack.jpg",
+      "keyframe_sprite": "fosdem-local-ai-stack-kf.jpg",
+      "title": "Building Local AI with a Full-Stack Approach",
+      "speaker": "FOSDEM Speaker",
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-5059-building-local-ai-with-a-full-stack-approach.mp4",
+      "vtt_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-5059-building-local-ai-with-a-full-stack-approach.vtt",
+      "clip_window_s": [
+        870.0,
+        894.0
+      ],
+      "duration_ms": 24000,
+      "size_bytes": 320582,
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 0,
+      "sha256": "d07912b9e453bcabac6a6cfdb95b847ed4f92a992782f49c766f4cec88f8e495",
+      "cover_sha256": "9b408382ae8a4eb76f6e893f390aec3ea56e6e53fa4e7d61b597e516b5ac8162",
+      "keyframe_sprite_sha256": "9aa54e869d8b14d0a00d3ed533a2aefebf1f2214f823203630639b2ce1061d6e"
+    },
+    {
+      "video_id": "demo-video-databases-ai",
+      "file": "fosdem-databases-ai.mp4",
+      "cover": "fosdem-databases-ai.jpg",
+      "keyframe_sprite": "fosdem-databases-ai-kf.jpg",
+      "title": "Databases in the AI Trenches",
+      "speaker": "FOSDEM Speaker",
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-4748-databases-in-the-ai-trenches.mp4",
+      "vtt_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-4748-databases-in-the-ai-trenches.vtt",
+      "clip_window_s": [
+        218.0,
+        241.0
+      ],
+      "duration_ms": 23000,
+      "size_bytes": 280773,
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 0,
+      "sha256": "abc6c303daf228315a9e7ae33f45b7d2013e025313b7dd70fee9a2a2086b8d16",
+      "cover_sha256": "7ac1d5524d6a13383264d96b9362f5fe0ad2d3b7a933c5df775b8a07be5bb8ad",
+      "keyframe_sprite_sha256": "3bebeec79b026df9307791002d04c4142547a9813e6aeb8ab9d3b3edc10c980d"
+    },
+    {
+      "video_id": "demo-video-browsers-load-web",
+      "file": "fosdem-browsers-load-web.mp4",
+      "cover": "fosdem-browsers-load-web.jpg",
+      "keyframe_sprite": "fosdem-browsers-load-web-kf.jpg",
+      "title": "How Browsers REALLY Load Web Pages",
+      "speaker": "Robin Marx",
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-4852-how-browsers-really-load-web-pages.mp4",
+      "vtt_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-4852-how-browsers-really-load-web-pages.vtt",
+      "clip_window_s": [
+        531.56,
+        555.92
+      ],
+      "duration_ms": 24375,
+      "size_bytes": 351555,
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 15,
+      "sha256": "03e2fb3af5f651fbc7f9969e40d92f268a4d18f9352e8c576db0c86e9bb10ebf",
+      "cover_sha256": "7dcdc0252fcf3eaa83db85a6ac3ad4ddb34077e98b2f83034ae8ead5ee15a2aa",
+      "keyframe_sprite_sha256": "be68b0f18c485991eaf86fff1a1e7c04d5f507b67c351d04847b09da6eef7d70"
+    },
+    {
+      "video_id": "demo-video-loaf-api",
+      "file": "fosdem-loaf-api.mp4",
+      "cover": "fosdem-loaf-api.jpg",
+      "keyframe_sprite": "fosdem-loaf-api-kf.jpg",
+      "title": "Making Sense of the Long Animation Frames (LoAF) API",
+      "speaker": "Andy Davies",
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-6376-making-sense-of-the-long-animation-frames-loaf-api.mp4",
+      "vtt_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-6376-making-sense-of-the-long-animation-frames-loaf-api.vtt",
+      "clip_window_s": [
+        431.88,
+        455.96
+      ],
+      "duration_ms": 24083,
+      "size_bytes": 325850,
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 38,
+      "sha256": "c2e2b81d6cd1577bbad8a0b3978257939ace736254d340dc1dcc07ad9d3aa4e0",
+      "cover_sha256": "c7bfc47894dc7221e8ecd5320f11914374f19debc8f09c2003392a7191a38f4e",
+      "keyframe_sprite_sha256": "59b7ac0e6bfa58fa60549a41e37e4427c376a18cc87c59d650d10647c041b80c"
+    },
+    {
+      "video_id": "demo-video-chromium-speed",
+      "file": "fosdem-chromium-speed.mp4",
+      "cover": "fosdem-chromium-speed.jpg",
+      "keyframe_sprite": "fosdem-chromium-speed-kf.jpg",
+      "title": "Chromium on Android: Doubling Speedometer & LoadLine",
+      "speaker": "Eric Seckler & Gurj Bahia",
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-5253-chromium-on-android-how-we-doubled-speedometer-developed-the-loadline-benchmark.mp4",
+      "vtt_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-5253-chromium-on-android-how-we-doubled-speedometer-developed-the-loadline-benchmark.vtt",
+      "clip_window_s": [
+        353.48,
+        376.4
+      ],
+      "duration_ms": 22958,
+      "size_bytes": 300972,
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 3,
+      "sha256": "95a60830c41eaf2983735be05984210ef4d52fac27b89c1f7150758eec264fc8",
+      "cover_sha256": "922cd180b23c9fe5226fa2ba7de9df03ecd6833d793033b509edb0b6eb29b91d",
+      "keyframe_sprite_sha256": "a515275e59cb58ea8faffd193d1769d5c8fa52c55f5abb2ef7f1cd6b4d9e8cd3"
+    },
+    {
+      "video_id": "demo-video-bpftrace-linux",
+      "file": "fosdem-bpftrace-linux.mp4",
+      "cover": "fosdem-bpftrace-linux.jpg",
+      "keyframe_sprite": "fosdem-bpftrace-linux-kf.jpg",
+      "title": "bpftrace: A Path to the Ultimate Linux Tracing Tool",
+      "speaker": "Viktor Malik",
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/k4201/fosdem-2025-4967-bpftrace-a-path-to-the-ultimate-linux-tracing-tool.mp4",
+      "vtt_url": "https://video.fosdem.org/2025/k4201/fosdem-2025-4967-bpftrace-a-path-to-the-ultimate-linux-tracing-tool.vtt",
+      "clip_window_s": [
+        248.32,
+        272.08
+      ],
+      "duration_ms": 23760,
+      "size_bytes": 429561,
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 10,
+      "sha256": "4652cc228704afaa37a34f0c58cbaa47dcaa576e80cfba06acfd28390b45ce45",
+      "cover_sha256": "6f2a8329176267f8da6aecc1bd24eb2c15c6002547615896ab7a0b014bf8a282",
+      "keyframe_sprite_sha256": "f653aa87a65c52cb62b4b9d2f74037af28c84c23b6b7402ca284a8bb8f600aee"
+    },
+    {
+      "video_id": "demo-video-mp4-muxer",
+      "file": "fosdem-mp4-muxer.mp4",
+      "cover": "fosdem-mp4-muxer.jpg",
+      "keyframe_sprite": "fosdem-mp4-muxer-kf.jpg",
+      "title": "Writing an MP4 Muxer for Fun and Profit",
+      "speaker": "Dennis Sädtler",
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/k3401/fosdem-2025-6795-writing-an-mp4-muxer-for-fun-and-profit.mp4",
+      "vtt_url": "https://video.fosdem.org/2025/k3401/fosdem-2025-6795-writing-an-mp4-muxer-for-fun-and-profit.vtt",
+      "clip_window_s": [
+        585.0,
+        609.0
+      ],
+      "duration_ms": 24000,
+      "size_bytes": 329341,
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 0,
+      "sha256": "c9b74bb893d96a56a1442f0e1b7bc8b6ccc64aec12fc80d60d9a503230cd70ee",
+      "cover_sha256": "b126c71a83db3cb4307584263f6f44d4c619b520e9d3450a3bb47e498d02344c",
+      "keyframe_sprite_sha256": "20025cc197f5e2d2903bd861f1a17934bc548cc9c7438472d9fc66e5af5fc9b1"
+    },
+    {
+      "video_id": "demo-video-memory-allocator",
+      "file": "fosdem-memory-allocator.mp4",
+      "cover": "fosdem-memory-allocator.jpg",
+      "keyframe_sprite": "fosdem-memory-allocator-kf.jpg",
+      "title": "A Memory Allocator with 0.006% Fixed Overhead from Scratch",
+      "speaker": "Nils Goroll",
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-4479-a-memory-allocator-with-only-0-006-fixed-overhead-written-from-scratch.mp4",
+      "vtt_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-4479-a-memory-allocator-with-only-0-006-fixed-overhead-written-from-scratch.vtt",
+      "clip_window_s": [
+        543.04,
+        565.04
+      ],
+      "duration_ms": 22000,
+      "size_bytes": 316504,
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 0,
+      "sha256": "0e3d8d3edd816520e05c515cab5d9d9a226c2b3678e8d6b52665e5f6cd597d14",
+      "cover_sha256": "0ab6d8509d902037632e6863b2f9740b95fe464dfe49ceda2bb5589227d51766",
+      "keyframe_sprite_sha256": "fb4d4017a09a152d9d25e48de95fe602cab658849cd6018a4d06de282e8e65ab"
+    },
+    {
+      "video_id": "demo-video-nasa-robotics",
+      "file": "nasa-space-robotics.mp4",
+      "cover": "nasa-space-robotics.jpg",
+      "keyframe_sprite": "nasa-space-robotics-kf.jpg",
+      "title": "NASA Expert: Do Robots Help Humans in Space?",
+      "speaker": "NASA Science Expert",
       "license": "Public Domain (NASA)",
       "source_url": "https://images.nasa.gov/details/Do%20Robots%20Help%20Humans%20in%20Space_%20-%20Horizontal%20Video",
+      "vtt_url": null,
+      "clip_window_s": [
+        0.0,
+        18.0
+      ],
       "duration_ms": 18000,
       "size_bytes": 680847,
-      "audio": "Original source audio normalized (AAC 64kbps)",
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 0,
       "sha256": "40bd629d1aeb6d31ec08bb89f034a85558b5fdeb4c06eee063cb6f15166f8e1c",
-      "cover_sha256": "7b85e08f6e1915a20006bbf63dcd4e24fe4a914ab24c90f1916e31d370464dc9"
+      "cover_sha256": "047c9c136657533d7d819650c370406823ef946a4e01dd7531ba46bd92ce8409",
+      "keyframe_sprite_sha256": "7b484285a5ad24eeeeed99244554934dcf09852ea2e8035fff896047d79910aa"
     },
     {
-      "file": "aurora-observability.mp4",
-      "cover": "aurora-observability.jpg",
-      "title": "NASA GSFC The Aurora Named STEVE",
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/GSFC_20180314_Aurora_m12865_Steve",
-      "duration_ms": 18000,
-      "size_bytes": 457691,
-      "audio": "Original source audio normalized (AAC 64kbps)",
-      "sha256": "ac45b8a1437c6f87b37d66ca20547209a5685ad056ade6368bb2920cf9e369f3",
-      "cover_sha256": "36f0ff0355d27dcc26cfdb2ed898ec14f45d6ef4533d31a8fb5e0bc012c662a3"
-    },
-    {
-      "file": "solar-peak-traffic.mp4",
-      "cover": "solar-peak-traffic.jpg",
-      "title": "NASA SDO 4K Solar Flare Capture",
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/GSFC_20160426_SDO_m12224_SolarFlare_4K",
-      "duration_ms": 16000,
-      "size_bytes": 394484,
-      "audio": "Original source audio normalized (AAC 64kbps)",
-      "sha256": "63007a462c85378e8cc07b0bff0dcfef36388b52177acd687606eae0c3722ca2",
-      "cover_sha256": "bbf63582528c18ed2af3bf6c68c11f694805156a559ac0bc5524a0a47179028a"
-    },
-    {
-      "file": "ocean-streaming-data.mp4",
-      "cover": "ocean-streaming-data.jpg",
-      "title": "NASA Tracking Ocean Heat With Magnetic Fields",
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/GSFC_20161212_Ocean_m12456_Heat",
-      "duration_ms": 16000,
-      "size_bytes": 675551,
-      "audio": "Original source audio normalized (AAC 64kbps)",
-      "sha256": "b244d1e4aeb03c460af5551f5677d28deb8aef3d235322de2c1f2c8feb854b83",
-      "cover_sha256": "2b8d2a8a886b6fc5c1c6d2f4c2b3e280a2d91e52278bf8e8ab2c222412fb28b2"
-    },
-    {
-      "file": "mars-rover-state-machine.mp4",
-      "cover": "mars-rover-state-machine.jpg",
-      "title": "NASA Rocket Lab PREFIRE-1 Telemetry & Ascent Stage (Segment B)",
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/KSC-20240525-MH-RKL01-0001-Rocket_Lab_PREFIRE_1_Launch_1080p-M6988",
-      "duration_ms": 18000,
-      "size_bytes": 518877,
-      "audio": "Chinese course voiceover (AAC 64kbps)",
-      "sha256": "d1cba41745202a8e05a05df01eb343b11f83b0c4fb5117bcb877bd64c8779468",
-      "cover_sha256": "3a77674ca10262583d9512cc8d926232040f383cdde64569a8901f13e632750c"
-    },
-    {
-      "file": "sintel-multimodal-cinema.mp4",
-      "cover": "sintel-multimodal-cinema.jpg",
-      "title": "Sintel Open Movie Trailer (Blender Foundation)",
+      "video_id": "demo-video-blender-sintel",
+      "file": "blender-sintel-cg.mp4",
+      "cover": "blender-sintel-cg.jpg",
+      "keyframe_sprite": "blender-sintel-cg-kf.jpg",
+      "title": "Sintel Open Movie Trailer — 3D Rendering & Cinematography",
+      "speaker": "Blender Foundation",
       "license": "CC-BY 3.0 (Blender Foundation / W3C)",
       "source_url": "https://media.w3.org/2010/05/sintel/trailer.mp4",
+      "vtt_url": null,
+      "clip_window_s": [
+        0.0,
+        20.0
+      ],
       "duration_ms": 20000,
       "size_bytes": 736677,
-      "audio": "Original source audio normalized (AAC 64kbps)",
+      "audio_source": "ORIGINAL_SOUNDTRACK",
+      "has_audio": true,
+      "av_duration_diff_ms": 0,
       "sha256": "5b4762ac1b0bcfb53cdfb5ae274c31e26350b1bc8998b64954898c844f08c98b",
-      "cover_sha256": "1bffa97e7341f55b7c3076665a05caa1b8b1a3b2d4776aaa80dab1c5590b6f80"
-    },
-    {
-      "file": "bunny-render-engine.mp4",
-      "cover": "bunny-render-engine.jpg",
-      "title": "Big Buck Bunny Trailer (Blender Foundation)",
-      "license": "CC-BY 3.0 (Blender Foundation / W3C)",
-      "source_url": "https://media.w3.org/2010/05/bunny/trailer.mp4",
-      "duration_ms": 18000,
-      "size_bytes": 624479,
-      "audio": "Original source audio normalized (AAC 64kbps)",
-      "sha256": "15d2a71a9cba73da46d348728e747ef5b4298ea03d82a484ac1bebc0a1029ada",
-      "cover_sha256": "c0c777772ba3eb090bff3addc747fa979e128f2d0d178bde3998ccecd6313c32"
-    },
-    {
-      "file": "flower-visual-dhash.mp4",
-      "cover": "flower-visual-dhash.jpg",
-      "title": "MDN CC0 Blooming Flower Macro",
-      "license": "CC0 1.0 (MDN Web Docs)",
-      "source_url": "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
-      "duration_ms": 5000,
-      "size_bytes": 177580,
-      "audio": "Chinese course voiceover (AAC 64kbps)",
-      "sha256": "9866e1e354f9b88cc1d44debcb40f9bfafda48f6d6dbca1a8fb7fe81945fc41b",
-      "cover_sha256": "917f64350cac314696cdd3e6922bd7537221e0612a85ae4719f3114a2a1ad0c0"
-    },
-    {
-      "file": "iss-earth-architecture.mp4",
-      "cover": "iss-earth-architecture.jpg",
-      "title": "Earth Views from the International Space Station",
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/Earth%20Views%20from%20the%20International%20Space%20Station",
-      "duration_ms": 18000,
-      "size_bytes": 602254,
-      "audio": "Original source audio normalized (AAC 64kbps)",
-      "sha256": "b1a697cd812bc3f0f894a92c14d49aa75d0d44499539f11af7f9a0e77f5644d1",
-      "cover_sha256": "3fb901b106258b4c4295b7b62259eac943745bdeba49e10baad3f633fbcdcc67"
+      "cover_sha256": "432202d5b1f4fec1bd8d5aff99c686e2474175bb17403bc0e68ec46e56999cc2",
+      "keyframe_sprite_sha256": "6d81212076d6d00e111e9aefb35ec3be036a00ad11bda1f4874982bf9041bd61"
     }
   ],
   "interview_audio": {
     "file": "interview-cache-demo.mp3",
     "license": "CC0-1.0 (Synthetic multi-speaker demo narration generated locally; zero personal recording)",
+    "audio_source": "SYNTHETIC_DEMO_DIALOGUE",
     "duration_ms": 73091,
     "size_bytes": 439005,
     "timings": [
@@ -212,244 +529,493 @@
     "source_url": "https://github.com/05T1925/PitayaFlow"
   },
   "files": {
-    "algorithm-simulation.jpg": {
-      "sha256": "eaab0dd0ee9b806636d87766da6c4ca0d116c3e11e13738047f83564e263732d",
-      "size_bytes": 27930,
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/ARC-20211118-AAV3384-SC21-LaunchAbortVisualization-NASAWeb-1080p24",
-      "kind": "cover"
-    },
-    "algorithm-simulation.mp4": {
-      "sha256": "7b8ebf7fbaec9388699e636e1f9d8cfb7047d8216e17363d30533386dc7f97f5",
-      "size_bytes": 675896,
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/ARC-20211118-AAV3384-SC21-LaunchAbortVisualization-NASAWeb-1080p24",
-      "kind": "video"
-    },
-    "aurora-observability.jpg": {
-      "sha256": "36f0ff0355d27dcc26cfdb2ed898ec14f45d6ef4533d31a8fb5e0bc012c662a3",
-      "size_bytes": 22950,
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/GSFC_20180314_Aurora_m12865_Steve",
-      "kind": "cover"
-    },
-    "aurora-observability.mp4": {
-      "sha256": "ac45b8a1437c6f87b37d66ca20547209a5685ad056ade6368bb2920cf9e369f3",
-      "size_bytes": 457691,
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/GSFC_20180314_Aurora_m12865_Steve",
-      "kind": "video"
-    },
-    "bunny-render-engine.jpg": {
-      "sha256": "c0c777772ba3eb090bff3addc747fa979e128f2d0d178bde3998ccecd6313c32",
-      "size_bytes": 26868,
+    "blender-sintel-cg-kf.jpg": {
+      "sha256": "6d81212076d6d00e111e9aefb35ec3be036a00ad11bda1f4874982bf9041bd61",
+      "size_bytes": 6759,
       "license": "CC-BY 3.0 (Blender Foundation / W3C)",
-      "source_url": "https://media.w3.org/2010/05/bunny/trailer.mp4",
-      "kind": "cover"
+      "source_url": "https://media.w3.org/2010/05/sintel/trailer.mp4",
+      "kind": "keyframe_sprite"
     },
-    "bunny-render-engine.mp4": {
-      "sha256": "15d2a71a9cba73da46d348728e747ef5b4298ea03d82a484ac1bebc0a1029ada",
-      "size_bytes": 624479,
+    "blender-sintel-cg.jpg": {
+      "sha256": "432202d5b1f4fec1bd8d5aff99c686e2474175bb17403bc0e68ec46e56999cc2",
+      "size_bytes": 9962,
       "license": "CC-BY 3.0 (Blender Foundation / W3C)",
-      "source_url": "https://media.w3.org/2010/05/bunny/trailer.mp4",
-      "kind": "video"
-    },
-    "cluster-nodes-rack.jpg": {
-      "sha256": "c8b730140d2f9073439b24cb45832899cbbd19843c7cefae48d39c135482ace9",
-      "size_bytes": 16924,
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/ARC-20190821-AAV3214-ModularSupercomputer-BRollResource-NASAWeb",
-      "kind": "cover",
-      "note": "Alternate frame from NASA Modular Supercomputing Facility"
-    },
-    "flower-visual-dhash.jpg": {
-      "sha256": "917f64350cac314696cdd3e6922bd7537221e0612a85ae4719f3114a2a1ad0c0",
-      "size_bytes": 19204,
-      "license": "CC0 1.0 (MDN Web Docs)",
-      "source_url": "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
+      "source_url": "https://media.w3.org/2010/05/sintel/trailer.mp4",
       "kind": "cover"
     },
-    "flower-visual-dhash.mp4": {
-      "sha256": "9866e1e354f9b88cc1d44debcb40f9bfafda48f6d6dbca1a8fb7fe81945fc41b",
-      "size_bytes": 177580,
-      "license": "CC0 1.0 (MDN Web Docs)",
-      "source_url": "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
-      "kind": "video"
+    "blender-sintel-cg.mp4": {
+      "sha256": "5b4762ac1b0bcfb53cdfb5ae274c31e26350b1bc8998b64954898c844f08c98b",
+      "size_bytes": 736677,
+      "license": "CC-BY 3.0 (Blender Foundation / W3C)",
+      "source_url": "https://media.w3.org/2010/05/sintel/trailer.mp4",
+      "kind": "video",
+      "audio_source": "ORIGINAL_SOUNDTRACK",
+      "has_audio": true,
+      "av_duration_diff_ms": 0
     },
-    "fluid-graph-viz.jpg": {
-      "sha256": "60dbdfd9a66062ee3915f7a756b9c796430af0acbe54c92ae30168a7337f90a1",
-      "size_bytes": 27872,
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/ARC-20211118-AAV3384-SC21-LaunchAbortVisualization-NASAWeb-1080p24",
-      "kind": "cover",
-      "note": "Alternate frame from NASA Launch Abort Visualization"
+    "fosdem-bpftrace-linux-kf.jpg": {
+      "sha256": "f653aa87a65c52cb62b4b9d2f74037af28c84c23b6b7402ca284a8bb8f600aee",
+      "size_bytes": 17860,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/k4201/fosdem-2025-4967-bpftrace-a-path-to-the-ultimate-linux-tracing-tool.mp4",
+      "kind": "keyframe_sprite"
     },
-    "global-ocean-flow.jpg": {
-      "sha256": "91352afa4a09d6bee268608aeee18d33b6417aa9003f0cba803a9fc448df14fa",
-      "size_bytes": 34181,
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/GSFC_20161212_Ocean_m12456_Heat",
-      "kind": "cover",
-      "note": "Alternate frame from NASA Ocean Heat Magnetic Fields"
+    "fosdem-bpftrace-linux.jpg": {
+      "sha256": "6f2a8329176267f8da6aecc1bd24eb2c15c6002547615896ab7a0b014bf8a282",
+      "size_bytes": 18346,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/k4201/fosdem-2025-4967-bpftrace-a-path-to-the-ultimate-linux-tracing-tool.mp4",
+      "kind": "cover"
+    },
+    "fosdem-bpftrace-linux.mp4": {
+      "sha256": "4652cc228704afaa37a34f0c58cbaa47dcaa576e80cfba06acfd28390b45ce45",
+      "size_bytes": 429561,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/k4201/fosdem-2025-4967-bpftrace-a-path-to-the-ultimate-linux-tracing-tool.mp4",
+      "kind": "video",
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 10
+    },
+    "fosdem-browsers-load-web-kf.jpg": {
+      "sha256": "be68b0f18c485991eaf86fff1a1e7c04d5f507b67c351d04847b09da6eef7d70",
+      "size_bytes": 34847,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-4852-how-browsers-really-load-web-pages.mp4",
+      "kind": "keyframe_sprite"
+    },
+    "fosdem-browsers-load-web.jpg": {
+      "sha256": "7dcdc0252fcf3eaa83db85a6ac3ad4ddb34077e98b2f83034ae8ead5ee15a2aa",
+      "size_bytes": 40141,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-4852-how-browsers-really-load-web-pages.mp4",
+      "kind": "cover"
+    },
+    "fosdem-browsers-load-web.mp4": {
+      "sha256": "03e2fb3af5f651fbc7f9969e40d92f268a4d18f9352e8c576db0c86e9bb10ebf",
+      "size_bytes": 351555,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-4852-how-browsers-really-load-web-pages.mp4",
+      "kind": "video",
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 15
+    },
+    "fosdem-chromium-speed-kf.jpg": {
+      "sha256": "a515275e59cb58ea8faffd193d1769d5c8fa52c55f5abb2ef7f1cd6b4d9e8cd3",
+      "size_bytes": 30615,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-5253-chromium-on-android-how-we-doubled-speedometer-developed-the-loadline-benchmark.mp4",
+      "kind": "keyframe_sprite"
+    },
+    "fosdem-chromium-speed.jpg": {
+      "sha256": "922cd180b23c9fe5226fa2ba7de9df03ecd6833d793033b509edb0b6eb29b91d",
+      "size_bytes": 33637,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-5253-chromium-on-android-how-we-doubled-speedometer-developed-the-loadline-benchmark.mp4",
+      "kind": "cover"
+    },
+    "fosdem-chromium-speed.mp4": {
+      "sha256": "95a60830c41eaf2983735be05984210ef4d52fac27b89c1f7150758eec264fc8",
+      "size_bytes": 300972,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-5253-chromium-on-android-how-we-doubled-speedometer-developed-the-loadline-benchmark.mp4",
+      "kind": "video",
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 3
+    },
+    "fosdem-databases-ai-kf.jpg": {
+      "sha256": "3bebeec79b026df9307791002d04c4142547a9813e6aeb8ab9d3b3edc10c980d",
+      "size_bytes": 20653,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-4748-databases-in-the-ai-trenches.mp4",
+      "kind": "keyframe_sprite"
+    },
+    "fosdem-databases-ai.jpg": {
+      "sha256": "7ac1d5524d6a13383264d96b9362f5fe0ad2d3b7a933c5df775b8a07be5bb8ad",
+      "size_bytes": 23288,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-4748-databases-in-the-ai-trenches.mp4",
+      "kind": "cover"
+    },
+    "fosdem-databases-ai.mp4": {
+      "sha256": "abc6c303daf228315a9e7ae33f45b7d2013e025313b7dd70fee9a2a2086b8d16",
+      "size_bytes": 280773,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-4748-databases-in-the-ai-trenches.mp4",
+      "kind": "video",
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 0
+    },
+    "fosdem-firefox-llm-review-kf.jpg": {
+      "sha256": "bcbcdcaf098600c5fe85bc6179f8539b74391ed693a64cb0b7c413705536c248",
+      "size_bytes": 23728,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-6422-using-llms-to-support-firefox-developers-with-code-review.mp4",
+      "kind": "keyframe_sprite"
+    },
+    "fosdem-firefox-llm-review.jpg": {
+      "sha256": "4741966fecb5cd466690417b17e8cd09835a9d13a9aa4ee66aa17e4818553c31",
+      "size_bytes": 23385,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-6422-using-llms-to-support-firefox-developers-with-code-review.mp4",
+      "kind": "cover"
+    },
+    "fosdem-firefox-llm-review.mp4": {
+      "sha256": "dc018b6b667df966dfee872ba0511d785474f8734a977ab52aa6913f5ecbf43c",
+      "size_bytes": 273755,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-6422-using-llms-to-support-firefox-developers-with-code-review.mp4",
+      "kind": "video",
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 5
+    },
+    "fosdem-go-swiss-maps-kf.jpg": {
+      "sha256": "a7ccc0727b987f4edfc9a12c6a91945356670899bf33456ad94121e75ae1e228",
+      "size_bytes": 20645,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ud2120/fosdem-2025-6049-swiss-maps-in-go.mp4",
+      "kind": "keyframe_sprite"
+    },
+    "fosdem-go-swiss-maps.jpg": {
+      "sha256": "d6ee4c02a71074c1a2d8cb93b2cc47741c0c89aa84227209122441f02361fd41",
+      "size_bytes": 23182,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ud2120/fosdem-2025-6049-swiss-maps-in-go.mp4",
+      "kind": "cover"
+    },
+    "fosdem-go-swiss-maps.mp4": {
+      "sha256": "9aaa7f4e20f9fb8bdc5097f182dab32165c741b6ef705b2da35079f82378fc0a",
+      "size_bytes": 294040,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ud2120/fosdem-2025-6049-swiss-maps-in-go.mp4",
+      "kind": "video",
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 17
+    },
+    "fosdem-loaf-api-kf.jpg": {
+      "sha256": "59b7ac0e6bfa58fa60549a41e37e4427c376a18cc87c59d650d10647c041b80c",
+      "size_bytes": 37677,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-6376-making-sense-of-the-long-animation-frames-loaf-api.mp4",
+      "kind": "keyframe_sprite"
+    },
+    "fosdem-loaf-api.jpg": {
+      "sha256": "c7bfc47894dc7221e8ecd5320f11914374f19debc8f09c2003392a7191a38f4e",
+      "size_bytes": 39918,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-6376-making-sense-of-the-long-animation-frames-loaf-api.mp4",
+      "kind": "cover"
+    },
+    "fosdem-loaf-api.mp4": {
+      "sha256": "c2e2b81d6cd1577bbad8a0b3978257939ace736254d340dc1dcc07ad9d3aa4e0",
+      "size_bytes": 325850,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-6376-making-sense-of-the-long-animation-frames-loaf-api.mp4",
+      "kind": "video",
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 38
+    },
+    "fosdem-local-ai-stack-kf.jpg": {
+      "sha256": "9aa54e869d8b14d0a00d3ed533a2aefebf1f2214f823203630639b2ce1061d6e",
+      "size_bytes": 30456,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-5059-building-local-ai-with-a-full-stack-approach.mp4",
+      "kind": "keyframe_sprite"
+    },
+    "fosdem-local-ai-stack.jpg": {
+      "sha256": "9b408382ae8a4eb76f6e893f390aec3ea56e6e53fa4e7d61b597e516b5ac8162",
+      "size_bytes": 32510,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-5059-building-local-ai-with-a-full-stack-approach.mp4",
+      "kind": "cover"
+    },
+    "fosdem-local-ai-stack.mp4": {
+      "sha256": "d07912b9e453bcabac6a6cfdb95b847ed4f92a992782f49c766f4cec88f8e495",
+      "size_bytes": 320582,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-5059-building-local-ai-with-a-full-stack-approach.mp4",
+      "kind": "video",
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 0
+    },
+    "fosdem-memory-allocator-kf.jpg": {
+      "sha256": "fb4d4017a09a152d9d25e48de95fe602cab658849cd6018a4d06de282e8e65ab",
+      "size_bytes": 15553,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-4479-a-memory-allocator-with-only-0-006-fixed-overhead-written-from-scratch.mp4",
+      "kind": "keyframe_sprite"
+    },
+    "fosdem-memory-allocator.jpg": {
+      "sha256": "0ab6d8509d902037632e6863b2f9740b95fe464dfe49ceda2bb5589227d51766",
+      "size_bytes": 18105,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-4479-a-memory-allocator-with-only-0-006-fixed-overhead-written-from-scratch.mp4",
+      "kind": "cover"
+    },
+    "fosdem-memory-allocator.mp4": {
+      "sha256": "0e3d8d3edd816520e05c515cab5d9d9a226c2b3678e8d6b52665e5f6cd597d14",
+      "size_bytes": 316504,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-4479-a-memory-allocator-with-only-0-006-fixed-overhead-written-from-scratch.mp4",
+      "kind": "video",
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 0
+    },
+    "fosdem-mp4-muxer-kf.jpg": {
+      "sha256": "20025cc197f5e2d2903bd861f1a17934bc548cc9c7438472d9fc66e5af5fc9b1",
+      "size_bytes": 24716,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/k3401/fosdem-2025-6795-writing-an-mp4-muxer-for-fun-and-profit.mp4",
+      "kind": "keyframe_sprite"
+    },
+    "fosdem-mp4-muxer.jpg": {
+      "sha256": "b126c71a83db3cb4307584263f6f44d4c619b520e9d3450a3bb47e498d02344c",
+      "size_bytes": 28043,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/k3401/fosdem-2025-6795-writing-an-mp4-muxer-for-fun-and-profit.mp4",
+      "kind": "cover"
+    },
+    "fosdem-mp4-muxer.mp4": {
+      "sha256": "c9b74bb893d96a56a1442f0e1b7bc8b6ccc64aec12fc80d60d9a503230cd70ee",
+      "size_bytes": 329341,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/k3401/fosdem-2025-6795-writing-an-mp4-muxer-for-fun-and-profit.mp4",
+      "kind": "video",
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 0
+    },
+    "fosdem-mysql-vector-ai-kf.jpg": {
+      "sha256": "3ee244ced589c820ea64e2b10b777e1d2c8f7b64f841ba4db3fb30427760d6a2",
+      "size_bytes": 24025,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/h1301/fosdem-2025-6100-mysql-vector-and-ai.mp4",
+      "kind": "keyframe_sprite"
+    },
+    "fosdem-mysql-vector-ai.jpg": {
+      "sha256": "21dc435151f4eb97b97d9ab4310cd17be80f3a88fecb0a8955be49822d89d1ce",
+      "size_bytes": 24506,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/h1301/fosdem-2025-6100-mysql-vector-and-ai.mp4",
+      "kind": "cover"
+    },
+    "fosdem-mysql-vector-ai.mp4": {
+      "sha256": "1b229cd7295cdd712731d7521ca11cb39423634542e2993e533f183cefdaddeb",
+      "size_bytes": 287349,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/h1301/fosdem-2025-6100-mysql-vector-and-ai.mp4",
+      "kind": "video",
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 0
+    },
+    "fosdem-mysql84-booking-kf.jpg": {
+      "sha256": "604e9eaa3d572fe71ade497ba56fed4d8f893cfe99d49f98d8acc5f306ade7b6",
+      "size_bytes": 26653,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/h1301/fosdem-2025-4711-upgrading-to-mysql-8-4-at-booking-com.mp4",
+      "kind": "keyframe_sprite"
+    },
+    "fosdem-mysql84-booking.jpg": {
+      "sha256": "90b0dd84ac562bb9b28f6d1bcc6eeb8aefe1abc1ef7bd15fc9dcf9eef7e2baf8",
+      "size_bytes": 29109,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/h1301/fosdem-2025-4711-upgrading-to-mysql-8-4-at-booking-com.mp4",
+      "kind": "cover"
+    },
+    "fosdem-mysql84-booking.mp4": {
+      "sha256": "49ea9ecf9a4608c71aa85ecd1dc36f6eadcc976322477dcbb7dde90358c89dbb",
+      "size_bytes": 282290,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/h1301/fosdem-2025-4711-upgrading-to-mysql-8-4-at-booking-com.mp4",
+      "kind": "video",
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 42
+    },
+    "fosdem-postgres-20y-kf.jpg": {
+      "sha256": "fca617440a094469668122cfcc1c4a92d5bb4f3a64e460eefeaf20ed312731ff",
+      "size_bytes": 25587,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-4615-postgresql-performance-20-years-of-improvements.mp4",
+      "kind": "keyframe_sprite"
+    },
+    "fosdem-postgres-20y.jpg": {
+      "sha256": "3bd9b1c8e0b7c112c04f172292bfb4a8805de5334c2ded823839bded541baf6a",
+      "size_bytes": 28383,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-4615-postgresql-performance-20-years-of-improvements.mp4",
+      "kind": "cover"
+    },
+    "fosdem-postgres-20y.mp4": {
+      "sha256": "b879e53e2fc81845ab9130fae638dad6d3d53f36787d1283c68cb50598943234",
+      "size_bytes": 303243,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-4615-postgresql-performance-20-years-of-improvements.mp4",
+      "kind": "video",
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 42
+    },
+    "fosdem-spegel-p2p-kf.jpg": {
+      "sha256": "27e93d83ad42bd4e2e99b59e562c27e966f602c21fbc6db343f5c704a6c47e9c",
+      "size_bytes": 24620,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ud2218a/fosdem-2025-4934-cache-me-if-you-can-p2p-image-sharing-in-kubernetes-with-spegel.mp4",
+      "kind": "keyframe_sprite"
+    },
+    "fosdem-spegel-p2p.jpg": {
+      "sha256": "65c5c55ea03382cf626ed2a39f68c08df48f75fa030fcb8258d1594e6293654e",
+      "size_bytes": 25174,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ud2218a/fosdem-2025-4934-cache-me-if-you-can-p2p-image-sharing-in-kubernetes-with-spegel.mp4",
+      "kind": "cover"
+    },
+    "fosdem-spegel-p2p.mp4": {
+      "sha256": "afdb8091fef90d23c184403d7e07c96327de376654f0beee123d01d74e2bc5fd",
+      "size_bytes": 304421,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ud2218a/fosdem-2025-4934-cache-me-if-you-can-p2p-image-sharing-in-kubernetes-with-spegel.mp4",
+      "kind": "video",
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 0
+    },
+    "fosdem-vitess-k8s-kf.jpg": {
+      "sha256": "bc3949e741feea73c73575be345bfb399cae94295cb703704a1731ba0283b2ce",
+      "size_bytes": 28623,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2114/fosdem-2025-4759-migrating-massive-aurora-and-mysql-databases-to-vitess-kubernetes-clusters-with-near-zero-downtime.mp4",
+      "kind": "keyframe_sprite"
+    },
+    "fosdem-vitess-k8s.jpg": {
+      "sha256": "c0d4a9f6d77bd8d6049bc9c9668736c71b2dc3dc8e1935024b2abde94d07b757",
+      "size_bytes": 33975,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2114/fosdem-2025-4759-migrating-massive-aurora-and-mysql-databases-to-vitess-kubernetes-clusters-with-near-zero-downtime.mp4",
+      "kind": "cover"
+    },
+    "fosdem-vitess-k8s.mp4": {
+      "sha256": "b0f234b973e3752a5d031647d918b215ddc9ca56dc4c92eb3cb1bb59f8f65994",
+      "size_bytes": 315974,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2114/fosdem-2025-4759-migrating-massive-aurora-and-mysql-databases-to-vitess-kubernetes-clusters-with-near-zero-downtime.mp4",
+      "kind": "video",
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 20
+    },
+    "fosdem-ydb-distributed-kf.jpg": {
+      "sha256": "50a7a1e227562ec94793d2303c29cdad0edea30082cb9565a2573ef8d092304b",
+      "size_bytes": 29071,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2114/fosdem-2025-5374-designing-ydb-constructing-a-distributed-cloud-native-dbms-for-oltp-and-olap-from-the-ground-up.mp4",
+      "kind": "keyframe_sprite"
+    },
+    "fosdem-ydb-distributed.jpg": {
+      "sha256": "40bb5f2fb148f1a25d4f546eb91ad6f9cff4b8af33d202fab46dde6d1e751a60",
+      "size_bytes": 31815,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2114/fosdem-2025-5374-designing-ydb-constructing-a-distributed-cloud-native-dbms-for-oltp-and-olap-from-the-ground-up.mp4",
+      "kind": "cover"
+    },
+    "fosdem-ydb-distributed.mp4": {
+      "sha256": "d5bcc694f455a3a2d71ebeae28adc5e453b99fdf1fb427c7812b8a3984196386",
+      "size_bytes": 284908,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2114/fosdem-2025-5374-designing-ydb-constructing-a-distributed-cloud-native-dbms-for-oltp-and-olap-from-the-ground-up.mp4",
+      "kind": "video",
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 0
+    },
+    "fosdem-yugabyte-pg-kf.jpg": {
+      "sha256": "0d3c26fbc8e866f391e3e5c2898f7e3c4743e78a267412b405e64b8f500112e4",
+      "size_bytes": 22776,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2114/fosdem-2025-5036-reusing-postgresql-codebase-in-a-distributed-sql-architecture-yugabytedb-.mp4",
+      "kind": "keyframe_sprite"
+    },
+    "fosdem-yugabyte-pg.jpg": {
+      "sha256": "e3d7960ea78dc26ae582078fc5930a7d592cd5a25d3f9c450c8f559180d80187",
+      "size_bytes": 25194,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2114/fosdem-2025-5036-reusing-postgresql-codebase-in-a-distributed-sql-architecture-yugabytedb-.mp4",
+      "kind": "cover"
+    },
+    "fosdem-yugabyte-pg.mp4": {
+      "sha256": "02a1a9ddffaa1fa2c98375e8b9121293e6367dd82d3c3ae8887fd93b8077969c",
+      "size_bytes": 276850,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2114/fosdem-2025-5036-reusing-postgresql-codebase-in-a-distributed-sql-architecture-yugabytedb-.mp4",
+      "kind": "video",
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 0
+    },
+    "fosdem-zgc-onramp-kf.jpg": {
+      "sha256": "0fc9ba19a457ef009ff5f65c45a57aa3caef1293481637612423f97dc14d9aa4",
+      "size_bytes": 26367,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2118/fosdem-2025-6497-zgc-paving-the-gc-on-ramp.mp4",
+      "kind": "keyframe_sprite"
+    },
+    "fosdem-zgc-onramp.jpg": {
+      "sha256": "f11297395a1c6deb5efe26d117e1f4c6f43a03a1e4795e532f7dec31187a71cf",
+      "size_bytes": 27559,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2118/fosdem-2025-6497-zgc-paving-the-gc-on-ramp.mp4",
+      "kind": "cover"
+    },
+    "fosdem-zgc-onramp.mp4": {
+      "sha256": "ff2b03f33bb951b217cc58b9e9b59016ddbfa7b012205798767ac82b26e49761",
+      "size_bytes": 296638,
+      "license": "CC-BY 2.0 (FOSDEM 2025)",
+      "source_url": "https://video.fosdem.org/2025/ua2118/fosdem-2025-6497-zgc-paving-the-gc-on-ramp.mp4",
+      "kind": "video",
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 0
     },
     "interview-cache-demo.mp3": {
       "sha256": "be3ee1e46c1264d350465420f3cf4fdf3e79dfacafc26cf3ebd6b0e4d7607459",
       "size_bytes": 439005,
       "license": "CC0-1.0 (Synthetic multi-speaker demo narration generated locally; zero personal recording)",
       "source_url": "https://github.com/05T1925/PitayaFlow",
-      "kind": "audio"
+      "kind": "audio",
+      "audio_source": "SYNTHETIC_DEMO_DIALOGUE"
     },
-    "iss-earth-architecture.jpg": {
-      "sha256": "3fb901b106258b4c4295b7b62259eac943745bdeba49e10baad3f633fbcdcc67",
-      "size_bytes": 22175,
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/Earth%20Views%20from%20the%20International%20Space%20Station",
-      "kind": "cover"
-    },
-    "iss-earth-architecture.mp4": {
-      "sha256": "b1a697cd812bc3f0f894a92c14d49aa75d0d44499539f11af7f9a0e77f5644d1",
-      "size_bytes": 602254,
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/Earth%20Views%20from%20the%20International%20Space%20Station",
-      "kind": "video"
-    },
-    "launch-ignition-pad.jpg": {
-      "sha256": "da937fd214b3909f06403200c574cc2dfa089a11e80686d98dcb0ca17559b24b",
-      "size_bytes": 20304,
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/KSC-20240525-MH-RKL01-0001-Rocket_Lab_PREFIRE_1_Launch_1080p-M6988",
-      "kind": "cover",
-      "note": "Alternate frame from NASA Rocket Lab PREFIRE-1 Launch"
-    },
-    "mars-landing-cam.jpg": {
-      "sha256": "53579087bc17acf27c567a168aaf2a2fc7f97b7d7f13db4e15074fd2eb640da3",
-      "size_bytes": 10205,
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/KSC-20240525-MH-RKL01-0001-Rocket_Lab_PREFIRE_1_Launch_1080p-M6988",
-      "kind": "cover",
-      "note": "Alternate frame from NASA Perseverance Rover Mars Landing"
-    },
-    "mars-rover-state-machine.jpg": {
-      "sha256": "3a77674ca10262583d9512cc8d926232040f383cdde64569a8901f13e632750c",
-      "size_bytes": 5493,
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/KSC-20240525-MH-RKL01-0001-Rocket_Lab_PREFIRE_1_Launch_1080p-M6988",
-      "kind": "cover"
-    },
-    "mars-rover-state-machine.mp4": {
-      "sha256": "d1cba41745202a8e05a05df01eb343b11f83b0c4fb5117bcb877bd64c8779468",
-      "size_bytes": 518877,
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/KSC-20240525-MH-RKL01-0001-Rocket_Lab_PREFIRE_1_Launch_1080p-M6988",
-      "kind": "video"
-    },
-    "night-sky-telemetry.jpg": {
-      "sha256": "aa43dc18c7c4c1c812771f6caf537e493810d3ea3f7a6f205ea5aecdf0743327",
-      "size_bytes": 23334,
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/GSFC_20180314_Aurora_m12865_Steve",
-      "kind": "cover",
-      "note": "Alternate frame from NASA GSFC STEVE Aurora Video"
-    },
-    "ocean-streaming-data.jpg": {
-      "sha256": "2b8d2a8a886b6fc5c1c6d2f4c2b3e280a2d91e52278bf8e8ab2c222412fb28b2",
-      "size_bytes": 32880,
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/GSFC_20161212_Ocean_m12456_Heat",
-      "kind": "cover"
-    },
-    "ocean-streaming-data.mp4": {
-      "sha256": "b244d1e4aeb03c460af5551f5677d28deb8aef3d235322de2c1f2c8feb854b83",
-      "size_bytes": 675551,
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/GSFC_20161212_Ocean_m12456_Heat",
-      "kind": "video"
-    },
-    "robot-arm-ops.jpg": {
-      "sha256": "aaaa862897f9c24dc08a137ba9b70f85a631783b44578735bbc9e3361d1d9af0",
-      "size_bytes": 56271,
+    "nasa-space-robotics-kf.jpg": {
+      "sha256": "7b484285a5ad24eeeeed99244554934dcf09852ea2e8035fff896047d79910aa",
+      "size_bytes": 17901,
       "license": "Public Domain (NASA)",
       "source_url": "https://images.nasa.gov/details/Do%20Robots%20Help%20Humans%20in%20Space_%20-%20Horizontal%20Video",
-      "kind": "cover",
-      "note": "Alternate frame from NASA Space Robotics Expert Video"
+      "kind": "keyframe_sprite"
     },
-    "rocket-launch-resilience.jpg": {
-      "sha256": "4071e302eee1805f8f9342969ddb28e6e0a78740ff9095555e209db322516166",
-      "size_bytes": 22277,
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/KSC-20240525-MH-RKL01-0001-Rocket_Lab_PREFIRE_1_Launch_1080p-M6988",
-      "kind": "cover"
-    },
-    "rocket-launch-resilience.mp4": {
-      "sha256": "01e476a4dfa3fbcb550216bdbb5c8e9273a513ce6d488c66df42e23447b303bc",
-      "size_bytes": 528023,
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/KSC-20240525-MH-RKL01-0001-Rocket_Lab_PREFIRE_1_Launch_1080p-M6988",
-      "kind": "video"
-    },
-    "sintel-multimodal-cinema.jpg": {
-      "sha256": "1bffa97e7341f55b7c3076665a05caa1b8b1a3b2d4776aaa80dab1c5590b6f80",
-      "size_bytes": 12590,
-      "license": "CC-BY 3.0 (Blender Foundation / W3C)",
-      "source_url": "https://media.w3.org/2010/05/sintel/trailer.mp4",
-      "kind": "cover"
-    },
-    "sintel-multimodal-cinema.mp4": {
-      "sha256": "5b4762ac1b0bcfb53cdfb5ae274c31e26350b1bc8998b64954898c844f08c98b",
-      "size_bytes": 736677,
-      "license": "CC-BY 3.0 (Blender Foundation / W3C)",
-      "source_url": "https://media.w3.org/2010/05/sintel/trailer.mp4",
-      "kind": "video"
-    },
-    "solar-corona-burst.jpg": {
-      "sha256": "3ce8e1cc4cd08d857cd4206d9b6837c75d03a2de0ba3f39477e700ad72e2701a",
-      "size_bytes": 23083,
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/GSFC_20160426_SDO_m12224_SolarFlare_4K",
-      "kind": "cover",
-      "note": "Alternate frame from NASA SDO 4K Solar Flare Capture"
-    },
-    "solar-peak-traffic.jpg": {
-      "sha256": "bbf63582528c18ed2af3bf6c68c11f694805156a559ac0bc5524a0a47179028a",
-      "size_bytes": 21198,
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/GSFC_20160426_SDO_m12224_SolarFlare_4K",
-      "kind": "cover"
-    },
-    "solar-peak-traffic.mp4": {
-      "sha256": "63007a462c85378e8cc07b0bff0dcfef36388b52177acd687606eae0c3722ca2",
-      "size_bytes": 394484,
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/GSFC_20160426_SDO_m12224_SolarFlare_4K",
-      "kind": "video"
-    },
-    "space-robotics-agent.jpg": {
-      "sha256": "7b85e08f6e1915a20006bbf63dcd4e24fe4a914ab24c90f1916e31d370464dc9",
-      "size_bytes": 33593,
+    "nasa-space-robotics.jpg": {
+      "sha256": "047c9c136657533d7d819650c370406823ef946a4e01dd7531ba46bd92ce8409",
+      "size_bytes": 15618,
       "license": "Public Domain (NASA)",
       "source_url": "https://images.nasa.gov/details/Do%20Robots%20Help%20Humans%20in%20Space_%20-%20Horizontal%20Video",
       "kind": "cover"
     },
-    "space-robotics-agent.mp4": {
+    "nasa-space-robotics.mp4": {
       "sha256": "40bd629d1aeb6d31ec08bb89f034a85558b5fdeb4c06eee063cb6f15166f8e1c",
       "size_bytes": 680847,
       "license": "Public Domain (NASA)",
       "source_url": "https://images.nasa.gov/details/Do%20Robots%20Help%20Humans%20in%20Space_%20-%20Horizontal%20Video",
-      "kind": "video"
-    },
-    "supercomputer-cluster.jpg": {
-      "sha256": "9a46fb605793ef8e56be1317f9082f85b4148c3b0a7161436e80dd3fc79c3ceb",
-      "size_bytes": 44133,
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/ARC-20190821-AAV3214-ModularSupercomputer-BRollResource-NASAWeb",
-      "kind": "cover"
-    },
-    "supercomputer-cluster.mp4": {
-      "sha256": "758060987898d2df4c765d0e97a1168ede1b044d49c4923c5866b2a2dadbb2c6",
-      "size_bytes": 657975,
-      "license": "Public Domain (NASA)",
-      "source_url": "https://images.nasa.gov/details/ARC-20190821-AAV3214-ModularSupercomputer-BRollResource-NASAWeb",
-      "kind": "video"
+      "kind": "video",
+      "audio_source": "ORIGINAL_SPEECH",
+      "has_audio": true,
+      "av_duration_diff_ms": 0
     }
   }
 }

@@ -4,6 +4,8 @@ import '../demo/demoData.js';
 import CommunityHub from '../community/CommunityHub.vue';
 import DualPaneWorkbench from '../workbench/DualPaneWorkbench.vue';
 import {createDanmuStreamController, parseSseChunk} from '../community/useDanmuStream.js';
+import {DEMO_VIDEOS, DEMO_WATCH_HISTORY} from '../demo/demoData.js';
+const latestDemoVideo = [...DEMO_VIDEOS].sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at))[0];
 
 let app;
 
@@ -66,11 +68,11 @@ describe('Grid + Immersive Feed CommunityHub', () => {
     expect(document.querySelector('[data-community-hero]')).not.toBeNull();
     expect(document.querySelectorAll('[data-channel-slug]')).toHaveLength(6);
 
-    // Hero primary CTA opens workbench with accurate resume_ms (7_200 for demo-video-raft 16s clip)
+    // Hero primary CTA opens workbench with the catalog-backed resume position.
     document.querySelector('[data-hero-study-btn]').click();
     expect(opened).toHaveBeenCalledWith(expect.objectContaining({
-      video_id: 'demo-video-raft',
-      resume_ms: 7_200,
+      video_id: latestDemoVideo.video_id,
+      resume_ms: DEMO_WATCH_HISTORY.find(item => item.video_id === latestDemoVideo.video_id)?.position_ms || 0,
     }));
 
     // Switch to immersive feed view
@@ -159,7 +161,7 @@ describe('useDanmuStream SSE consumer & lifecycle cleanup', () => {
     mount(DualPaneWorkbench, {
       demoMode: true,
       token: '',
-      selectedVideo: { video_id: 'demo-video-raft' },
+      selectedVideo: { video_id: DEMO_VIDEOS[0].video_id },
     });
     await settle();
 
@@ -184,10 +186,12 @@ describe('useDanmuStream SSE consumer & lifecycle cleanup', () => {
     await settle();
     expect(document.querySelector('[data-danmu-sidebar-list]').textContent).toContain('这里快照压缩边界讲得很清楚！');
 
-    // Click seeded danmu dm-2 at 492_000ms (08:12) -> jumps playback clock
-    document.querySelector('[data-danmu-row="dm-2"]').click();
+    // Click a catalog-backed danmu row and verify the precise in-clip timestamp.
+    const seededDanmu = DEMO_VIDEOS[0].danmaku[1];
+    document.querySelector(`[data-danmu-row="${seededDanmu.danmu_id}"]`).click();
     await settle();
-    expect(document.querySelector('[data-workbench-time]').textContent).toBe('08:12');
+    const expectedStamp = `${String(Math.floor(seededDanmu.playback_ms / 60000)).padStart(2, '0')}:${String(Math.floor(seededDanmu.playback_ms / 1000) % 60).padStart(2, '0')}`;
+    expect(document.querySelector('[data-workbench-time]').textContent).toBe(expectedStamp);
 
     // Zero real backend requests in Demo mode
     expect(fetchMock).not.toHaveBeenCalled();

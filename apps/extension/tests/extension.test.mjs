@@ -27,7 +27,7 @@ import {
   extractTimedCitations,
   formatCourseNoteSummary,
 } from '../lib/study-client.js';
-import { collectVideosDeep, deleteNote, enqueueOfflineCard, flushOfflineCards, listNotes, normalizePageUrl, pickPrimaryVideoDescriptor, saveNote, NOTES_KEY } from '../lib/video-companion.js';
+import { collectVideosDeep, deleteNote, enqueueOfflineCard, flushOfflineCards, listNotes, normalizePageUrl, offlineCardQueueKey, pickPrimaryVideoDescriptor, readVideoContext, saveNote, seekVideoInTab, NOTES_KEY } from '../lib/video-companion.js';
 import { createStreamLifecycle } from '../lib/stream-lifecycle.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -407,6 +407,54 @@ test('S14 extension: declares commands shortcut, strips tracking query params & 
   });
   assert.equal(calls, 2);
   assert.deepEqual(res, { flushed: 1, remaining: 1 });
+  delete globalThis.chrome;
+});
+
+test('S18 extension: isolates offline learning cards by server origin and account with idempotency IDs', async () => {
+  const store = {};
+  globalThis.chrome = {storage: {local: {get: async key => ({[key]: store[key]}), set: async value => Object.assign(store, value)}}};
+  const accountA = {serverOrigin: 'https://study.example.test', userId: 'user-a'};
+  const accountB = {serverOrigin: 'https://study.example.test', userId: 'user-b'};
+  await enqueueOfflineCard({videoId: 'v-a', note: 'A'}, accountA);
+  await enqueueOfflineCard({videoId: 'v-b', note: 'B'}, accountB);
+  const keyA = offlineCardQueueKey(accountA);
+  const keyB = offlineCardQueueKey(accountB);
+  assert.notEqual(keyA, keyB);
+  assert.equal(store[keyA].length, 1);
+  assert.equal(store[keyB].length, 1);
+  assert.match(store[keyA][0].payload.client_card_id, /^card-|^[0-9a-f-]{36}$/i);
+
+  const submitted = [];
+  const flushedA = await flushOfflineCards(async payload => { submitted.push(payload); }, accountA);
+  assert.deepEqual(flushedA, {flushed: 1, remaining: 0});
+  assert.deepEqual(submitted.map(payload => payload.videoId), ['v-a']);
+  assert.equal(store[keyB].length, 1, 'another account queue must remain untouched');
+  delete globalThis.chrome;
+});
+
+test('S18 extension: reads and seeks audio in the selected frame with media kind and course version', async () => {
+  const calls = [];
+  globalThis.chrome = {scripting: {
+    executeScript: async request => {
+      calls.push(request);
+      if (request.args) return [{result: true}];
+      return [{frameId: 7, result: {currentTime: 18.5, title: '音频页面', url: 'https://example.test/audio', hasMedia: true, hasVideo: false, mediaKind: 'audio', courseVersion: 'v3', playing: true, area: 1}}];
+    },
+  }};
+  const context = await readVideoContext(42);
+  assert.deepEqual(context, {
+    currentTime: 18.5,
+    title: '音频页面',
+    url: 'https://example.test/audio',
+    hasVideo: false,
+    hasMedia: true,
+    mediaKind: 'audio',
+    frameId: 7,
+    courseVersion: 'v3',
+  });
+  assert.equal(await seekVideoInTab(42, 18, {frameId: 7, mediaKind: 'audio'}), true);
+  assert.deepEqual(calls[1].target, {tabId: 42, frameIds: [7]});
+  assert.deepEqual(calls[1].args, [18, 'audio']);
   delete globalThis.chrome;
 });
 

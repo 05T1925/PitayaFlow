@@ -9,9 +9,10 @@ import TraceDagGraph from '../trace/TraceDagGraph.vue';
 import ContextDonut from '../trace/ContextDonut.vue';
 import AssistantStudioView from '../assistant/AssistantStudioView.vue';
 import CreatorSpaceView from '../community/CreatorSpaceView.vue';
-import {resetSharedDemoState} from '../demo/demoData.js';
+import {DEMO_VIDEOS, resetSharedDemoState} from '../demo/demoData.js';
 
 let activeApp = null;
+const demoVideoId = DEMO_VIDEOS[0].video_id;
 
 async function settle() {
   for (let i = 0; i < 6; i += 1) {
@@ -39,12 +40,12 @@ describe('S13 前端交互质感、Trace 联动与多栏目升级', () => {
   });
 
   it('supports /watch/:videoId deep-link route parsing and serialization', () => {
-    expect(parseRoute('/watch/demo-video-raft')).toEqual({
+    expect(parseRoute(`/watch/${demoVideoId}`)).toEqual({
       name: 'watch',
-      params: { videoId: 'demo-video-raft' },
+      params: { videoId: demoVideoId },
     });
-    expect(routePath({ name: 'watch', params: { videoId: 'demo-video-raft' } }))
-      .toBe('/watch/demo-video-raft');
+    expect(routePath({ name: 'watch', params: { videoId: demoVideoId } }))
+      .toBe(`/watch/${demoVideoId}`);
   });
 
   it('GlobalSearchBox displays hot search rankings on empty focus and supports keyboard navigation', async () => {
@@ -91,7 +92,7 @@ describe('S13 前端交互质感、Trace 联动与多栏目升级', () => {
 
   it('LiveDanmuStage opens upward settings popover with font size, area, speed, and keyword filters', async () => {
     const root = mountComp(LiveDanmuStage, {
-      videoId: 'demo-video-raft',
+      videoId: demoVideoId,
       sourceVersion: 1,
       currentMs: 1000,
       demoMode: true,
