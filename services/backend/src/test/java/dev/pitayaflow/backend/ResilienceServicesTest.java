@@ -357,6 +357,7 @@ class ResilienceServicesTest {
         when(db.update(contains("SET delivery_seq = delivery_seq + 1"), eq(45), eq(1L), eq(9L))).thenReturn(1);
         when(db.update(contains("SET delivery_seq = delivery_seq + 1"), eq(45), eq(2L), eq(0L))).thenReturn(1);
         when(db.update(contains("dead_lettered_at = NOW(3)"), eq(10), anyString(), eq(1L), eq(10L))).thenReturn(1);
+        when(db.update(contains("OUTBOX_DEAD_LETTERED"), eq("job-poison"))).thenReturn(1);
         when(mq.syncSend("pf-s1-probe", "job-poison", 3000))
                 .thenThrow(new RuntimeException("broker refused Bearer secret-token-123"));
 

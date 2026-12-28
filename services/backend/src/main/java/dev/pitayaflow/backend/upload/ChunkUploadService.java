@@ -273,20 +273,36 @@ public final class ChunkUploadService {
             }
             TreeSet<Integer> preflightReceived = parseReceivedChunks(snapshot.receivedChunksJson());
             if (!preflightReceived.contains(index)) {
-                writeChunkPart(safeId, index, payload);
+                writeChunkPart(safeId, index, chunkSha256, payload);
                 stagedBeforeLock = true;
             }
         }
         final boolean alreadyStagedRemotely = stagedBeforeLock;
         final boolean[] verifyDuplicateOutsideLock = {false};
-
-        Map<String, Object> result = transaction.execute(txStatus -> {
+        Map<String, Object> result;
+        try {
+            result = transaction.execute(txStatus -> {
             SessionRow locked = loadOwnedSession(ownerId, safeId, true);
             int expectedSize = expectedChunkSize(locked, index);
             if (payload.length != expectedSize) {
                 throw ApiError.bad("UPLOAD_CHUNK_INVALID");
             }
             TreeSet<Integer> received = parseReceivedChunks(locked.receivedChunksJson());
+            if (remoteChunkStaging) {
+                List<Map<String,Object>> bindings = db.queryForList(
+                        "SELECT sha256,object_key,size_bytes FROM pf_upload_chunk_binding WHERE upload_id=? AND part_index=? FOR UPDATE",
+                        safeId, index);
+                if (!bindings.isEmpty()) {
+                    String boundSha = String.valueOf(bindings.getFirst().get("sha256"));
+                    if (!boundSha.equals(chunkSha256)) {
+                        throw ApiError.conflict("UPLOAD_CHUNK_CONFLICT");
+                    }
+                } else {
+                    db.update(
+                            "INSERT INTO pf_upload_chunk_binding(upload_id,part_index,sha256,object_key,size_bytes) VALUES(?,?,?,?,?)",
+                            safeId, index, chunkSha256, remotePartKey(safeId, index, chunkSha256), payload.length);
+                }
+            }
             // Never replace acknowledged bytes, even on a retry with a stale connection.
             if (received.contains(index)) {
                 // Release FOR UPDATE row lock before any filesystem/object-store digest verification.
@@ -298,7 +314,7 @@ public final class ChunkUploadService {
                 return replay;
             }
             if (!alreadyStagedRemotely) {
-                writeChunkPart(safeId, index, payload);
+                writeChunkPart(safeId, index, chunkSha256, payload);
             }
             received.add(index);
             String updatedJson = serializeReceivedChunks(received);
@@ -327,7 +343,13 @@ public final class ChunkUploadService {
             view.put("chunk_size_bytes", payload.length);
             view.put("chunk_sha256", chunkSha256);
             return view;
-        });
+            });
+        } catch (RuntimeException failure) {
+            if (remoteChunkStaging && stagedBeforeLock) {
+                cleanupRemotePartIfUnbound(safeId, index, chunkSha256);
+            }
+            throw failure;
+        }
         if (verifyDuplicateOutsideLock[0]) {
             String existingDigest = stagedDigestForPart(safeId, index, payload.length);
             if (!existingDigest.equals(chunkSha256)) {
@@ -402,6 +424,7 @@ public final class ChunkUploadService {
         String uploadedObjectKey = null;
         boolean finalized = false;
         boolean markedFailed = false;
+        List<String> boundRemoteKeys = remoteChunkStaging ? readBoundRemotePartKeys(safeId) : List.of();
         try {
             MergeResult merged = mergeChunkFiles(safeId, claim.session().totalChunks());
             if (merged.mergedSize() != claim.session().totalSize()) {
@@ -458,6 +481,7 @@ public final class ChunkUploadService {
                     if (finalArtifactWriteId != null && artifactCleanup != null) {
                         artifactCleanup.commitWrite(finalArtifactWriteId);
                     }
+                    db.update("DELETE FROM pf_upload_chunk_binding WHERE upload_id=?", safeId);
                 } else {
                     int updated = db.update(
                             "UPDATE pf_upload_session SET status='COMPLETED', content_sha256=?, merge_lease_until=NULL, updated_at=NOW(3) "
@@ -466,6 +490,7 @@ public final class ChunkUploadService {
                     if (updated != 1) {
                         throw ApiError.conflict("upload session changed concurrently");
                     }
+                    db.update("DELETE FROM pf_upload_chunk_binding WHERE upload_id=?", safeId);
                 }
                 Map<String, Object> view = buildView(
                         claim.session().uploadId(),
@@ -504,7 +529,7 @@ public final class ChunkUploadService {
             throw new IllegalStateException("failed to finalize chunk upload", ex);
         } finally {
             if (remoteChunkStaging && canCleanupAfterMerge(ownerId, safeId, claim.mergingFence(), finalized)) {
-                cleanupRemoteChunkParts(safeId, claim.session().totalChunks());
+                cleanupRemoteChunkParts(boundRemoteKeys);
             }
             if (objectStore != null) {
                 if (canCleanupAfterMerge(ownerId, safeId, claim.mergingFence(), finalized)) {
@@ -521,7 +546,6 @@ public final class ChunkUploadService {
 
     public Map<String, Object> abortSession(long ownerId, String uploadId) {
         String safeId = requireSafeUploadId(uploadId);
-        int totalChunksToClean = 0;
         long nextFence = transaction.execute(txStatus -> {
             SessionRow locked = loadOwnedSession(ownerId, safeId, true);
             if (!"OPEN".equals(locked.status()) && !"ABORTED".equals(locked.status())) {
@@ -537,11 +561,9 @@ public final class ChunkUploadService {
             return locked.fenceToken();
         });
         if (remoteChunkStaging) {
-            Integer chunks = db.queryForObject(
-                    "SELECT total_chunks FROM pf_upload_session WHERE upload_id=? AND owner_id=?",
-                    Integer.class, safeId, ownerId);
-            totalChunksToClean = chunks == null ? 0 : chunks;
-            cleanupRemoteChunkParts(safeId, totalChunksToClean);
+            List<String> boundKeys = readBoundRemotePartKeys(safeId);
+            db.update("DELETE FROM pf_upload_chunk_binding WHERE upload_id=?", safeId);
+            cleanupRemoteChunkParts(boundKeys);
         }
         deleteSessionDirectory(safeId);
         Map<String, Object> view = new LinkedHashMap<>();
@@ -571,7 +593,9 @@ public final class ChunkUploadService {
             if (updated == 1) {
                 if (SAFE_UPLOAD_ID.matcher(uploadId).matches()) {
                     if (remoteChunkStaging && totalChunks > 0) {
-                        cleanupRemoteChunkParts(uploadId, totalChunks);
+                        List<String> boundKeys = readBoundRemotePartKeys(uploadId);
+                        cleanupRemoteChunkParts(boundKeys);
+                        db.update("DELETE FROM pf_upload_chunk_binding WHERE upload_id=?", uploadId);
                     }
                     deleteSessionDirectory(uploadId);
                 }
@@ -693,15 +717,26 @@ public final class ChunkUploadService {
         }
     }
 
-    private static String remotePartKey(String uploadId, int index) {
-        return "upload-staging/" + uploadId + "/chunk-" + index + ".part";
+    private static String remotePartKey(String uploadId, int index, String sha256) {
+        return "upload-staging/" + uploadId + "/chunk-" + index + "-" + sha256 + ".part";
+    }
+    private String boundRemotePartKey(String uploadId, int index) {
+        List<Map<String,Object>> rows = db.queryForList(
+                "SELECT object_key FROM pf_upload_chunk_binding WHERE upload_id=? AND part_index=?", uploadId, index);
+        if (rows.size() != 1) throw ApiError.conflict("staged chunk binding missing for index " + index);
+        return String.valueOf(rows.getFirst().get("object_key"));
+    }
+    private List<String> readBoundRemotePartKeys(String uploadId) {
+        return db.queryForList(
+                "SELECT object_key FROM pf_upload_chunk_binding WHERE upload_id=? ORDER BY part_index", uploadId)
+                .stream().map(row -> String.valueOf(row.get("object_key"))).toList();
     }
 
     private String stagedDigestForPart(String uploadId, int index, int expectedSize) {
         if (remoteChunkStaging) {
             try {
                 byte[] existing = Objects.requireNonNull(objectStore)
-                        .getBytes(remotePartKey(uploadId, index), Math.max(expectedSize, 1));
+                        .getBytes(boundRemotePartKey(uploadId, index), Math.max(expectedSize, 1));
                 return sha256Hex(existing);
             } catch (Exception ex) {
                 Path fallback = sessionDirectory(uploadId).resolve("chunk-" + index + ".part");
@@ -714,10 +749,10 @@ public final class ChunkUploadService {
         return stagedDigest(sessionDirectory(uploadId).resolve("chunk-" + index + ".part"));
     }
 
-    private void writeChunkPart(String uploadId, int index, byte[] payload) {
+    private void writeChunkPart(String uploadId, int index, String sha256, byte[] payload) {
         if (remoteChunkStaging) {
             try {
-                Objects.requireNonNull(objectStore).putBytes(remotePartKey(uploadId, index), payload);
+                Objects.requireNonNull(objectStore).putBytes(remotePartKey(uploadId, index, sha256), payload);
                 return;
             } catch (Exception ex) {
                 throw new IllegalStateException("failed to stage upload chunk in object store", ex);
@@ -726,16 +761,29 @@ public final class ChunkUploadService {
         writeChunkFile(uploadId, index, payload);
     }
 
-    private void cleanupRemoteChunkParts(String uploadId, int totalChunks) {
-        if (!remoteChunkStaging || totalChunks <= 0) {
+    private void cleanupRemoteChunkParts(List<String> objectKeys) {
+        if (!remoteChunkStaging || objectKeys == null || objectKeys.isEmpty()) {
             return;
         }
-        for (int i = 0; i < totalChunks; i++) {
+        for (String key : objectKeys) {
             try {
-                Objects.requireNonNull(objectStore).remove(remotePartKey(uploadId, i));
+                Objects.requireNonNull(objectStore).remove(key);
             } catch (Exception ignored) {
                 // Best-effort cleanup of staging objects.
             }
+        }
+    }
+    private void cleanupRemotePartIfUnbound(String uploadId, int index, String sha256) {
+        try {
+            List<Map<String,Object>> rows = db.queryForList(
+                    "SELECT sha256,object_key FROM pf_upload_chunk_binding WHERE upload_id=? AND part_index=?",
+                    uploadId, index);
+            if (rows.isEmpty() || !sha256.equals(String.valueOf(rows.getFirst().get("sha256")))) {
+                Objects.requireNonNull(objectStore).remove(remotePartKey(uploadId, index, sha256));
+            }
+        } catch (Exception cleanupFailure) {
+            log.debug("chunk_upload_loser_object_cleanup_skipped upload_id={} index={} type={}",
+                    uploadId, index, cleanupFailure.getClass().getSimpleName());
         }
     }
 
@@ -802,7 +850,7 @@ public final class ChunkUploadService {
     private InputStream openPartStream(String uploadId, Path sessionDir, int index) throws Exception {
         if (remoteChunkStaging) {
             try {
-                return Objects.requireNonNull(objectStore).openStream(remotePartKey(uploadId, index));
+                return Objects.requireNonNull(objectStore).openStream(boundRemotePartKey(uploadId, index));
             } catch (Exception ex) {
                 Path localFallback = sessionDir.resolve("chunk-" + index + ".part");
                 if (Files.isRegularFile(localFallback)) {

@@ -270,8 +270,13 @@ final class S14BackendAndResilienceTest {
         TransactionTemplate tx = mock(TransactionTemplate.class);
         IdentityService identity = mock(IdentityService.class);
         when(tx.execute(any())).thenAnswer(inv -> ((TransactionCallback<?>) inv.getArgument(0)).doInTransaction(mock(TransactionStatus.class)));
-        when(db.queryForList(contains("FROM pf_outbox WHERE id = ? FOR UPDATE"), eq(101L)))
-                .thenReturn(List.of(Map.of("id", 101L, "job_id", "job-dlq-1", "dead_lettered_at", "2026-12-27T09:00:00Z")));
+        when(db.queryForList(contains("FROM pf_outbox o LEFT JOIN pf_job j"), eq(101L)))
+                .thenReturn(List.of(Map.of(
+                        "id", 101L,
+                        "job_id", "job-dlq-1",
+                        "dead_lettered_at", "2026-12-27T09:00:00Z",
+                        "job_status", "FAILED",
+                        "failure_code", "OUTBOX_DEAD_LETTERED")));
         when(db.update(contains("UPDATE pf_job SET status = 'QUEUED'"), eq("job-dlq-1"))).thenReturn(1);
 
         OutboxAdminService service = new OutboxAdminService(db, tx, identity, null);

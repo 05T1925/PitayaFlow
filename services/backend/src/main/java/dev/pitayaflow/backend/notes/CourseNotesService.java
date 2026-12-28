@@ -100,6 +100,10 @@ public final class CourseNotesService {
 
     private record PlanKey(long ownerId, String videoId, long sourceVersion, String digest) {}
 
+    private static String evidenceDigest(String planDigest, long evidenceRevision) {
+        return ChapterPlanner.sha256((planDigest == null ? "" : planDigest) + "|evidence_revision=" + evidenceRevision);
+    }
+
     private Optional<String> findPlan(PlanKey key) {
         return db.queryForList("SELECT id FROM pf_course_note WHERE owner_id=? AND video_id=? AND source_version=? AND plan_digest=?",
                 String.class, key.ownerId(), key.videoId(), key.sourceVersion(), key.digest()).stream().findFirst();
@@ -108,7 +112,7 @@ public final class CourseNotesService {
     private Map<String, Object> generateLocked(long ownerId, String cleanVideoId, long expectedSourceVersion,
                                                 AtomicReference<PlanKey> inserting) {
         List<Map<String, Object>> vrows = db.queryForList(
-                "SELECT id, title, status, source_version, content_sha256, duration_ms "
+                "SELECT id, title, status, source_version, evidence_revision, content_sha256, duration_ms "
                         + "FROM pf_public_video WHERE id=? FOR SHARE",
                 cleanVideoId);
         if (vrows.size() != 1 || !"PUBLISHED".equals(vrows.getFirst().get("status"))) {
@@ -122,11 +126,13 @@ public final class CourseNotesService {
         long durationMs = ((Number) video.get("duration_ms")).longValue();
         String contentSha = String.valueOf(video.get("content_sha256"));
         String videoTitle = String.valueOf(video.get("title"));
+        long evidenceRevision = ((Number) video.getOrDefault("evidence_revision", 1L)).longValue();
 
         // A newly queued ASR job may not have written its coverage row yet.
         Boolean pending = db.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM pf_video_unit
-                               WHERE video_id=? AND source_version=? AND modality='NARRATION' AND status<>'SUCCEEDED')
+                               WHERE video_id=? AND source_version=? AND modality='NARRATION'
+                                 AND status IN ('PENDING','RUNNING','FAILED'))
                     OR EXISTS (SELECT 1 FROM pf_job WHERE subject_kind='PUBLIC_VIDEO' AND operation='VIDEO_ASR'
                                AND media_id=? AND media_version=? AND status IN ('QUEUED','RUNNING'))
                 """, Boolean.class, cleanVideoId, currentVersion, cleanVideoId, currentVersion);
@@ -136,7 +142,7 @@ public final class CourseNotesService {
         ChapterPlanner.Plan plan = ChapterPlanner.plan(
                 cleanVideoId, currentVersion, contentSha, durationMs, units);
 
-        PlanKey key = new PlanKey(ownerId, cleanVideoId, currentVersion, plan.planDigest());
+        PlanKey key = new PlanKey(ownerId, cleanVideoId, currentVersion, evidenceDigest(plan.planDigest(), evidenceRevision));
         var existing = findPlan(key);
         if (existing.isPresent()) return buildNoteView(ownerId, existing.get());
 
@@ -146,10 +152,10 @@ public final class CourseNotesService {
         db.update(
                 "INSERT INTO pf_course_note("
                         + "id, owner_id, video_id, source_version, content_sha256, plan_rule, "
-                        + "plan_digest, generation_mode, status, row_version) "
-                        + "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+                        + "plan_digest, generation_mode, status, row_version, evidence_revision) "
+                        + "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
                 notesId, ownerId, cleanVideoId, currentVersion, contentSha,
-                plan.planRule(), plan.planDigest(), MODE_EXTRACTIVE_LOCAL, noteStatus);
+                plan.planRule(), key.digest(), MODE_EXTRACTIVE_LOCAL, noteStatus, evidenceRevision);
         inserting.set(null);
 
         for (ChapterPlanner.PlannedChapter chapter : plan.chapters()) {
@@ -174,14 +180,15 @@ public final class CourseNotesService {
     }
 
     private record GenerationSnapshot(String videoId, long sourceVersion, String videoTitle, String contentSha,
-            long durationMs, ChapterPlanner.Plan plan) {}
+            long durationMs, ChapterPlanner.Plan plan, long evidenceRevision) {}
 
     private record StoredChapter(ChapterPlanner.PlannedChapter chapter, String status, String title,
             Map<String, Object> payload, String mode, @Nullable String fallbackReason) {}
 
     private Map<String, Object> generateModel(long ownerId, String videoId, long expectedSourceVersion) {
         GenerationSnapshot snapshot = tx.execute(status -> readSnapshot(videoId, expectedSourceVersion));
-        PlanKey existingKey = new PlanKey(ownerId, snapshot.videoId(), snapshot.sourceVersion(), snapshot.plan().planDigest());
+        PlanKey existingKey = new PlanKey(ownerId, snapshot.videoId(), snapshot.sourceVersion(),
+                evidenceDigest(snapshot.plan().planDigest(), snapshot.evidenceRevision()));
         Optional<Map<String, Object>> alreadyModel = tx.execute(status -> {
             List<Map<String, Object>> rows = db.queryForList(
                     "SELECT id, generation_mode FROM pf_course_note WHERE owner_id=? AND video_id=? AND source_version=? AND plan_digest=?",
@@ -231,7 +238,7 @@ public final class CourseNotesService {
 
     private GenerationSnapshot readSnapshot(String videoId, long expectedSourceVersion) {
         List<Map<String, Object>> rows = db.queryForList(
-                "SELECT title, status, source_version, content_sha256, duration_ms FROM pf_public_video WHERE id=? FOR SHARE",
+                "SELECT title, status, source_version, evidence_revision, content_sha256, duration_ms FROM pf_public_video WHERE id=? FOR SHARE",
                 videoId);
         if (rows.size() != 1 || !"PUBLISHED".equals(rows.getFirst().get("status"))) throw ApiError.missing();
         Map<String, Object> video = rows.getFirst();
@@ -239,16 +246,17 @@ public final class CourseNotesService {
         if (expectedSourceVersion > 0 && version != expectedSourceVersion) throw ApiError.conflict("video source version changed");
         Boolean pending = db.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM pf_video_unit WHERE video_id=? AND source_version=?
-                               AND modality='NARRATION' AND status<>'SUCCEEDED')
+                               AND modality='NARRATION' AND status IN ('PENDING','RUNNING','FAILED'))
                     OR EXISTS (SELECT 1 FROM pf_job WHERE subject_kind='PUBLIC_VIDEO' AND operation='VIDEO_ASR'
                                AND media_id=? AND media_version=? AND status IN ('QUEUED','RUNNING'))
                 """, Boolean.class, videoId, version, videoId, version);
         if (Boolean.TRUE.equals(pending)) throw ApiError.conflict("NOTES_SOURCE_NOT_READY");
+        long evidenceRevision = ((Number) video.getOrDefault("evidence_revision", 1L)).longValue();
         List<ChapterPlanner.NarrationUnit> units = loadNarrationUnits(videoId, version);
         ChapterPlanner.Plan plan = ChapterPlanner.plan(videoId, version, String.valueOf(video.get("content_sha256")),
                 ((Number) video.get("duration_ms")).longValue(), units);
         return new GenerationSnapshot(videoId, version, String.valueOf(video.get("title")),
-                String.valueOf(video.get("content_sha256")), ((Number) video.get("duration_ms")).longValue(), plan);
+                String.valueOf(video.get("content_sha256")), ((Number) video.get("duration_ms")).longValue(), plan, evidenceRevision);
     }
 
     private Map<String, Object> saveGenerated(long ownerId, GenerationSnapshot snapshot, List<StoredChapter> chapters,
@@ -258,7 +266,8 @@ public final class CourseNotesService {
         if (rows.size() != 1 || !"PUBLISHED".equals(rows.getFirst().get("status"))) throw ApiError.missing();
         long current = ((Number) rows.getFirst().get("source_version")).longValue();
         if (current != snapshot.sourceVersion()) throw ApiError.conflict("video source version changed");
-        PlanKey key = new PlanKey(ownerId, snapshot.videoId(), snapshot.sourceVersion(), snapshot.plan().planDigest());
+        PlanKey key = new PlanKey(ownerId, snapshot.videoId(), snapshot.sourceVersion(),
+                evidenceDigest(snapshot.plan().planDigest(), snapshot.evidenceRevision()));
         Optional<String> existing = findPlan(key);
         if (existing.isPresent()) {
             String existingId = existing.get();
@@ -279,8 +288,8 @@ public final class CourseNotesService {
         String mode = generated ? MODE_MODEL_GENERATED : MODE_EXTRACTIVE_LOCAL;
         String status = snapshot.plan().chapters().isEmpty() ? "NO_EVIDENCE" : "READY";
         inserting.set(key);
-        db.update("INSERT INTO pf_course_note(id, owner_id, video_id, source_version, content_sha256, plan_rule, plan_digest, generation_mode, fallback_reason, status, row_version) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
-                notesId, ownerId, snapshot.videoId(), snapshot.sourceVersion(), snapshot.contentSha(), snapshot.plan().planRule(), snapshot.plan().planDigest(), mode, fallbackReason, status);
+        db.update("INSERT INTO pf_course_note(id, owner_id, video_id, source_version, content_sha256, plan_rule, plan_digest, generation_mode, fallback_reason, status, row_version, evidence_revision) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
+                notesId, ownerId, snapshot.videoId(), snapshot.sourceVersion(), snapshot.contentSha(), snapshot.plan().planRule(), key.digest(), mode, fallbackReason, status, snapshot.evidenceRevision());
         inserting.set(null);
         for (StoredChapter item : chapters) {
             db.update("INSERT INTO pf_course_note_chapter(notes_id, chapter_no, start_ms, end_ms, unit_count, units_digest, current_rev, revision_count, status, title, instruction_text, result_json, generation_mode, fallback_reason) VALUES(?, ?, ?, ?, ?, ?, 1, 0, ?, ?, NULL, ?, ?, ?)",
@@ -360,13 +369,13 @@ public final class CourseNotesService {
             }
             String videoId = String.valueOf(identity.getFirst().get("video_id"));
             List<Map<String, Object>> videoRows = db.queryForList(
-                    "SELECT title, status AS video_status, source_version AS current_video_version, duration_ms "
+                    "SELECT title, status AS video_status, source_version AS current_video_version, evidence_revision, duration_ms "
                             + "FROM pf_public_video WHERE id=? FOR SHARE", videoId);
             if (videoRows.size() != 1) {
                 throw ApiError.missing();
             }
             List<Map<String, Object>> nrows = db.queryForList(
-                    "SELECT id, owner_id, video_id, source_version FROM pf_course_note WHERE id=? AND owner_id=? FOR UPDATE",
+                    "SELECT id, owner_id, video_id, source_version, evidence_revision FROM pf_course_note WHERE id=? AND owner_id=? FOR UPDATE",
                     notesId, ownerId);
             if (nrows.size() != 1) {
                 throw ApiError.missing();
@@ -378,7 +387,9 @@ public final class CourseNotesService {
             }
             long noteVersion = ((Number) note.get("source_version")).longValue();
             long currentVersion = ((Number) video.get("current_video_version")).longValue();
-            if (noteVersion != currentVersion) {
+            long noteEvidenceRevision = ((Number) note.getOrDefault("evidence_revision", 1L)).longValue();
+            long currentEvidenceRevision = ((Number) video.getOrDefault("evidence_revision", 1L)).longValue();
+            if (noteVersion != currentVersion || noteEvidenceRevision != currentEvidenceRevision) {
                 throw ApiError.conflict("NOTES_STALE");
             }
             String videoTitle = String.valueOf(video.get("title"));
@@ -430,8 +441,8 @@ public final class CourseNotesService {
         });
     }
 
-    private record RevisionSnapshot(String videoId, String videoTitle, long sourceVersion, long startMs, long endMs,
-            String unitsDigest, int currentRev, int revisionCount, ChapterPlanner.PlannedChapter chapter) {}
+    private record RevisionSnapshot(String videoId, String videoTitle, long sourceVersion, long evidenceRevision,
+            long startMs, long endMs, String unitsDigest, int currentRev, int revisionCount, ChapterPlanner.PlannedChapter chapter) {}
 
     private Map<String, Object> reviseModelChapter(long ownerId, String notesId, int chapterNo,
             @Nullable String instruction) {
@@ -448,17 +459,21 @@ public final class CourseNotesService {
             if (identity.size() != 1) throw ApiError.missing();
             String videoId = String.valueOf(identity.getFirst().get("video_id"));
             List<Map<String, Object>> videoRows = db.queryForList(
-                    "SELECT source_version AS current_video_version, status AS video_status FROM pf_public_video WHERE id=? FOR SHARE",
+                    "SELECT source_version AS current_video_version, evidence_revision, status AS video_status FROM pf_public_video WHERE id=? FOR SHARE",
                     videoId);
             if (videoRows.size() != 1) throw ApiError.missing();
             List<Map<String, Object>> noteRows = db.queryForList(
-                    "SELECT source_version FROM pf_course_note WHERE id=? AND owner_id=? FOR UPDATE", notesId, ownerId);
+                    "SELECT source_version, evidence_revision FROM pf_course_note WHERE id=? AND owner_id=? FOR UPDATE", notesId, ownerId);
             if (noteRows.size() != 1) throw ApiError.missing();
             Map<String, Object> note = noteRows.getFirst();
             Map<String, Object> video = videoRows.getFirst();
             if (!"PUBLISHED".equals(video.get("video_status"))) throw ApiError.missing();
+            long noteEvidenceRevision = ((Number) note.getOrDefault("evidence_revision", 1L)).longValue();
+            long currentEvidenceRevision = ((Number) video.getOrDefault("evidence_revision", 1L)).longValue();
             if (((Number) note.get("source_version")).longValue() != ((Number) video.get("current_video_version")).longValue()
-                    || ((Number) note.get("source_version")).longValue() != snapshot.sourceVersion()) {
+                    || ((Number) note.get("source_version")).longValue() != snapshot.sourceVersion()
+                    || noteEvidenceRevision != currentEvidenceRevision
+                    || currentEvidenceRevision != snapshot.evidenceRevision()) {
                 throw ApiError.conflict("NOTES_STALE");
             }
             List<Map<String, Object>> chapterRows = db.queryForList(
@@ -484,7 +499,7 @@ public final class CourseNotesService {
         if (identity.size() != 1) throw ApiError.missing();
         String videoId = String.valueOf(identity.getFirst().get("video_id"));
         List<Map<String, Object>> videoRows = db.queryForList(
-                "SELECT title, status AS video_status, source_version AS current_video_version FROM pf_public_video WHERE id=? FOR SHARE",
+                "SELECT title, status AS video_status, source_version AS current_video_version, evidence_revision FROM pf_public_video WHERE id=? FOR SHARE",
                 videoId);
         if (videoRows.size() != 1) throw ApiError.missing();
         List<Map<String, Object>> noteRows = db.queryForList(
@@ -495,6 +510,9 @@ public final class CourseNotesService {
         if (!"PUBLISHED".equals(video.get("video_status"))) throw ApiError.missing();
         long version = ((Number) note.get("source_version")).longValue();
         if (version != ((Number) video.get("current_video_version")).longValue()) throw ApiError.conflict("NOTES_STALE");
+        long noteEvidenceRevision = ((Number) note.getOrDefault("evidence_revision", 1L)).longValue();
+        long currentEvidenceRevision = ((Number) video.getOrDefault("evidence_revision", 1L)).longValue();
+        if (noteEvidenceRevision != currentEvidenceRevision) throw ApiError.conflict("NOTES_STALE");
         List<Map<String, Object>> crows = db.queryForList(
                 "SELECT start_ms, end_ms, units_digest, current_rev, revision_count FROM pf_course_note_chapter WHERE notes_id=? AND chapter_no=? FOR SHARE",
                 notesId, chapterNo);
@@ -510,7 +528,7 @@ public final class CourseNotesService {
                 .filter(u -> u.startMs() >= start && (chapterNo == (total == null ? chapterNo : total) ? u.startMs() <= end : u.startMs() < end))
                 .toList();
         ChapterPlanner.PlannedChapter planned = new ChapterPlanner.PlannedChapter(chapterNo, start, end, units, String.valueOf(chapter.get("units_digest")));
-        return new RevisionSnapshot(videoId, String.valueOf(video.get("title")), version,
+        return new RevisionSnapshot(videoId, String.valueOf(video.get("title")), version, currentEvidenceRevision,
                 start, end, String.valueOf(chapter.get("units_digest")), ((Number) chapter.get("current_rev")).intValue(), revisionCount, planned);
     }
 
@@ -518,7 +536,8 @@ public final class CourseNotesService {
         return db.query(
                 "SELECT id, start_ms, end_ms, origin, text_content, text_sha256 "
                         + "FROM pf_video_segment WHERE video_id=? AND source_version=? "
-                        + "AND source_type IN ('NARRATION','VISUAL') AND COALESCE(origin, '') <> 'KEYFRAME' "
+                        + "AND source_type IN ('NARRATION','VISUAL') AND COALESCE(origin, '') NOT IN ('KEYFRAME','OCR_FAILED') "
+                        + "AND text_content IS NOT NULL AND TRIM(text_content) <> '' "
                         + "ORDER BY start_ms ASC, id ASC",
                 (rs, n) -> {
                     String text = rs.getString("text_content") == null ? "" : rs.getString("text_content");
@@ -536,9 +555,9 @@ public final class CourseNotesService {
 
     private Map<String, Object> buildNoteView(long ownerId, String notesId) {
         List<Map<String, Object>> nrows = db.queryForList(
-                "SELECT n.id, n.owner_id, n.video_id, n.source_version, n.plan_rule, n.plan_digest, "
+                "SELECT n.id, n.owner_id, n.video_id, n.source_version, n.evidence_revision, n.plan_rule, n.plan_digest, "
                         + "n.generation_mode, n.fallback_reason, n.status, n.row_version, n.created_at, n.updated_at, "
-                        + "v.title AS video_title, v.status AS video_status, v.source_version AS current_video_version, "
+                        + "v.title AS video_title, v.status AS video_status, v.source_version AS current_video_version, v.evidence_revision AS current_evidence_revision, "
                         + "v.duration_ms "
                         + "FROM pf_course_note n JOIN pf_public_video v ON v.id = n.video_id "
                         + "WHERE n.id=? AND n.owner_id=?",
@@ -552,7 +571,9 @@ public final class CourseNotesService {
         }
         long noteVersion = ((Number) row.get("source_version")).longValue();
         long currentVersion = ((Number) row.get("current_video_version")).longValue();
-        boolean stale = noteVersion != currentVersion;
+        long noteEvidenceRevision = ((Number) row.getOrDefault("evidence_revision", 1L)).longValue();
+        long currentEvidenceRevision = ((Number) row.getOrDefault("current_evidence_revision", 1L)).longValue();
+        boolean stale = noteVersion != currentVersion || noteEvidenceRevision != currentEvidenceRevision;
 
         List<Map<String, Object>> chapterRows = db.queryForList(
                 "SELECT chapter_no, start_ms, end_ms, unit_count, current_rev, revision_count, "
@@ -593,6 +614,8 @@ public final class CourseNotesService {
         out.put("video_id", String.valueOf(row.get("video_id")));
         out.put("video_title", String.valueOf(row.get("video_title")));
         out.put("source_version", noteVersion);
+        out.put("evidence_revision", noteEvidenceRevision);
+        out.put("current_evidence_revision", currentEvidenceRevision);
         out.put("current_version", currentVersion);
         out.put("duration_ms", ((Number) row.get("duration_ms")).longValue());
         out.put("plan_rule", String.valueOf(row.get("plan_rule")));

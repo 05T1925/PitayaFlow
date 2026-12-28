@@ -170,7 +170,7 @@ class MemoryAndTraceTest {
         Map<String, Object> overBudget = memoryRow("m-big", 7L, "BACKGROUND", "b2", "x".repeat(200), "USER_MANUAL", 1L, "ACTIVE");
         Map<String, Object> validSecond = memoryRow("m-ok-2", 7L, "WEAKNESS", "sql", "indexes", "USER_MANUAL", 2L, "ACTIVE");
 
-        when(db.queryForList(contains("WHERE owner_id=? AND status='ACTIVE' AND id IN"), any(Object[].class)))
+        when(db.queryForList(contains("AND m.id IN"), any(Object[].class)))
                 .thenReturn(List.of(validFirst, staleVersion, paused, revoked, foreign, overBudget, validSecond));
 
         List<String> candidates = List.of("m-ok-1", "m-stale", "m-paused", "m-revoked", "m-foreign", "m-big", "m-ok-2");

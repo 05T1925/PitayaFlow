@@ -121,7 +121,8 @@ class ArtifactCleanupWiringTest {
         TransactionTemplate tx = passThroughTransaction();
         ArtifactCleanupService cleanup = mock(ArtifactCleanupService.class);
 
-        when(probe.inspect(any(), any(Duration.class))).thenReturn(Map.of("kind", "MP4", "duration_seconds", 30.0));
+        when(probe.inspect(any(), any(Duration.class)))
+                .thenReturn(Map.of("kind", "MP4", "duration_seconds", 30.0, "width", 1280, "height", 720));
         when(cleanup.registerPendingWrite(eq(10L), eq("PUBLIC_VIDEO"), anyString(), eq("MINIO"), startsWith("public-video/"), anyInt()))
                 .thenReturn("write-vid-1", "write-vid-2");
 

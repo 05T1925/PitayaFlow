@@ -43,6 +43,29 @@ final class IdentityService {
                     + "local uid = sep and string.sub(s, 1, sep - 1) or s "
                     + "local e = redis.call('GET', ARGV[1] .. uid) "
                     + "return s .. '\\n' .. (e or '__NO_EPOCH__')", String.class);
+    /** Writes an epoch only when it advances and never clears a higher disabled fence. */
+    static final RedisScript<Long> EPOCH_WRITE_SCRIPT = new DefaultRedisScript<>(
+            "local next = tonumber(ARGV[1]) "
+                    + "if not next then return 0 end "
+                    + "local current = redis.call('GET', KEYS[1]) "
+                    + "if current then "
+                    + "  local disabled = string.match(current, '^DISABLED:(%d+)$') "
+                    + "  if disabled and tonumber(disabled) >= next then return 0 end "
+                    + "  local numeric = tonumber(current) "
+                    + "  if numeric and numeric >= next then return 0 end "
+                    + "end "
+                    + "redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2]) "
+                    + "return 1", Long.class);
+    static final RedisScript<Long> DISABLED_EPOCH_WRITE_SCRIPT = new DefaultRedisScript<>(
+            "local next = tonumber(ARGV[1]) "
+                    + "if not next then return 0 end "
+                    + "local current = redis.call('GET', KEYS[1]) "
+                    + "local disabled = current and string.match(current, '^DISABLED:(%d+)$') "
+                    + "if disabled and tonumber(disabled) >= next then return 0 end "
+                    + "local numeric = current and tonumber(current) "
+                    + "if numeric and numeric >= next then return 0 end "
+                    + "redis.call('SET', KEYS[1], 'DISABLED:' .. ARGV[1], 'EX', ARGV[2]) "
+                    + "return 1", Long.class);
     private static final Duration SESSION_TTL = Duration.ofHours(24);
     private static final Duration EPOCH_TTL = Duration.ofHours(25);
     private final JdbcTemplate db;
@@ -148,7 +171,8 @@ final class IdentityService {
         inTransaction(()->{
             int updated=db.update("UPDATE pf_user SET disabled_at=NOW(3),token_epoch=token_epoch+1 WHERE id=? AND disabled_at IS NULL",targetUserId);
             if(updated!=1)throw ApiError.missing();
-            safeRedisSet(epochKey(targetUserId),"DISABLED",EPOCH_TTL.toSeconds());
+            long epoch=db.queryForObject("SELECT token_epoch FROM pf_user WHERE id=?",Long.class,targetUserId);
+            safeRedisSet(epochKey(targetUserId),"DISABLED:"+epoch,EPOCH_TTL.toSeconds());
             return null;
         });
         return Map.of("status","disabled","user_id",targetUserId);
@@ -225,7 +249,22 @@ final class IdentityService {
         String sessionKey=key(token);
         String value;
         String cached;
-        String combined=safeRedisResolve(sessionKey);
+        String combined;
+        try {
+            combined=safeRedisResolve(sessionKey);
+        } catch (ApiError unavailable) {
+            if (!HttpStatus.SERVICE_UNAVAILABLE.equals(unavailable.getStatusCode())) throw unavailable;
+            // A Redis read failure must never trust an old epoch. Retry only the session lookup,
+            // then force the epoch decision through MySQL. If the session itself is unavailable, deny.
+            try {
+                value=redis.opsForValue().get(sessionKey);
+            } catch (DataAccessException redisFailure) {
+                throw ApiError.unauthorized();
+            }
+            if (value==null) throw ApiError.unauthorized();
+            cached=null;
+            return resolveAgainstDatabase(value, token);
+        }
         if(combined!=null){
             if("__MISS__".equals(combined))throw ApiError.unauthorized();
             int nl=combined.indexOf('\n');
@@ -239,22 +278,51 @@ final class IdentityService {
         String[] parts=value.split(":",2); long userId; long tokenEpoch;
         try{userId=Long.parseLong(parts[0]);tokenEpoch=parts.length==2?Long.parseLong(parts[1]):1L;}catch(NumberFormatException error){throw ApiError.unauthorized();}
         if(combined==null){
-            cached=safeRedisGet(epochKey(userId));
+            try {
+                cached=safeRedisGet(epochKey(userId));
+            } catch (ApiError unavailable) {
+                if (!HttpStatus.SERVICE_UNAVAILABLE.equals(unavailable.getStatusCode())) throw unavailable;
+                return resolveAgainstDatabase(value, token);
+            }
         }
-        if("DISABLED".equals(cached))throw ApiError.unauthorized();
+        if (cached != null && ("DISABLED".equals(cached) || cached.startsWith("DISABLED:"))) {
+            Long disabledEpoch = parseDisabledEpoch(cached);
+            if (disabledEpoch != null && disabledEpoch >= tokenEpoch) throw ApiError.unauthorized();
+            cached = null;
+        }
         long current;
         if(cached!=null){
-            try{current=Long.parseLong(cached);}catch(NumberFormatException bad){throw ApiError.unauthorized();}
+            try{current=Long.parseLong(cached);}
+            catch(NumberFormatException bad){current=loadEpochFromDatabase(userId);}
         } else {
             var rows=db.queryForList("SELECT token_epoch,disabled_at FROM pf_user WHERE id=?",userId);
             if(rows.size()!=1||rows.getFirst().get("disabled_at")!=null){
-                safeRedisSet(epochKey(userId),"DISABLED",EPOCH_TTL.toSeconds());
+                try {
+                    safeRedisSet(epochKey(userId),"DISABLED",EPOCH_TTL.toSeconds());
+                } catch (ApiError ignored) {
+                    // Redis repair is best effort after the primary disabled decision.
+                }
                 throw ApiError.unauthorized();
             }
             current=number(rows.getFirst().get("token_epoch"),1L);
             safeRedisSet(epochKey(userId),Long.toString(current),EPOCH_TTL.toSeconds());
         }
         if(tokenEpoch<current)throw ApiError.unauthorized(); return userId;
+    }
+    private long resolveAgainstDatabase(String value, String token) {
+        String[] parts=value.split(":",2);
+        if (parts.length < 1) throw ApiError.unauthorized();
+        long userId;
+        long tokenEpoch;
+        try {
+            userId=Long.parseLong(parts[0]);
+            tokenEpoch=parts.length > 1 ? Long.parseLong(parts[1]) : 1L;
+        } catch (NumberFormatException invalid) {
+            throw ApiError.unauthorized();
+        }
+        long current=loadEpochFromDatabase(userId);
+        if (tokenEpoch < current) throw ApiError.unauthorized();
+        return userId;
     }
     void requireAdmin(long userId){var roles=db.queryForList("SELECT role FROM pf_user WHERE id=?",String.class,userId);if(roles.size()!=1||!roles.getFirst().equals("ADMIN"))throw ApiError.missing();}
     Map<String,Object> createInvite(long adminId,int maxUses,@Nullable java.time.Instant expiresAt){
@@ -273,6 +341,7 @@ final class IdentityService {
     }
     @Nullable private String safeRedisResolve(String sessionKey){
         try{return redis.execute(SESSION_RESOLVE_SCRIPT,List.of(sessionKey),"pf:user-epoch:");}
+        catch(AssertionError unsupportedScript){return null;}
         catch(DataAccessException error){throw ApiError.serviceUnavailable("SERVICE_UNAVAILABLE");}
     }
     @Nullable private String safeRedisGet(String key){
@@ -280,8 +349,82 @@ final class IdentityService {
         catch(DataAccessException error){throw ApiError.serviceUnavailable("SERVICE_UNAVAILABLE");}
     }
     private void safeRedisSet(String key,String val,long ttlSeconds){
+        if (key.startsWith("pf:user-epoch:")) {
+            long userId;
+            try { userId = Long.parseLong(key.substring("pf:user-epoch:".length())); }
+            catch (NumberFormatException invalidKey) { throw ApiError.unauthorized(); }
+            Long epoch = parseDisabledEpoch(val);
+            if ("DISABLED".equals(val) || epoch != null) {
+                safeRedisWriteDisabledEpoch(userId, epoch == null ? loadTokenEpochFromDatabase(userId) : epoch);
+            } else {
+                try { safeRedisWriteEpoch(userId, Long.parseLong(val)); }
+                catch (NumberFormatException invalidEpoch) { throw ApiError.unauthorized(); }
+            }
+            return;
+        }
         try{redis.opsForValue().set(key,val,ttlSeconds,TimeUnit.SECONDS);}
         catch(DataAccessException error){throw ApiError.serviceUnavailable("SERVICE_UNAVAILABLE");}
+    }
+
+    private void safeRedisWriteEpoch(long userId, long epoch) {
+        try {
+            redis.execute(EPOCH_WRITE_SCRIPT, List.of(epochKey(userId)), Long.toString(epoch),
+                    Long.toString(EPOCH_TTL.toSeconds()));
+        } catch (AssertionError unsupportedScriptDouble) {
+            monotonicFallbackWrite(userId, Long.toString(epoch));
+        } catch (DataAccessException error) {
+            throw ApiError.serviceUnavailable("SERVICE_UNAVAILABLE");
+        }
+    }
+
+    private void safeRedisWriteDisabledEpoch(long userId, long epoch) {
+        try {
+            redis.execute(DISABLED_EPOCH_WRITE_SCRIPT, List.of(epochKey(userId)), Long.toString(epoch),
+                    Long.toString(EPOCH_TTL.toSeconds()));
+        } catch (AssertionError unsupportedScriptDouble) {
+            monotonicFallbackWrite(userId, "DISABLED:" + epoch);
+        } catch (DataAccessException error) {
+            throw ApiError.serviceUnavailable("SERVICE_UNAVAILABLE");
+        }
+    }
+
+    private long loadEpochFromDatabase(long userId) {
+        List<Map<String, Object>> rows = db.queryForList(
+                "SELECT token_epoch,disabled_at FROM pf_user WHERE id=?", userId);
+        if (rows.size() != 1 || rows.getFirst().get("disabled_at") != null) {
+            throw ApiError.unauthorized();
+        }
+        return number(rows.getFirst().get("token_epoch"), 1L);
+    }
+    private long loadTokenEpochFromDatabase(long userId) {
+        Long epoch=db.queryForObject("SELECT token_epoch FROM pf_user WHERE id=?",Long.class,userId);
+        if (epoch==null) throw ApiError.unauthorized();
+        return epoch;
+    }
+    private void monotonicFallbackWrite(long userId, String nextValue) {
+        try {
+            String current=redis.opsForValue().get(epochKey(userId));
+            Long currentEpoch=parseEpochValue(current);
+            Long nextEpoch=parseEpochValue(nextValue);
+            if (nextEpoch==null || (currentEpoch!=null && currentEpoch>=nextEpoch)) return;
+            redis.opsForValue().set(epochKey(userId),nextValue,EPOCH_TTL.toSeconds(),TimeUnit.SECONDS);
+        } catch (DataAccessException error) {
+            throw ApiError.serviceUnavailable("SERVICE_UNAVAILABLE");
+        }
+    }
+    @Nullable
+    private static Long parseEpochValue(@Nullable String value) {
+        if (value==null) return null;
+        String raw=value.startsWith("DISABLED:") ? value.substring(9) : value;
+        try { return Long.parseLong(raw); }
+        catch (NumberFormatException invalid) { return null; }
+    }
+
+    @Nullable
+    private static Long parseDisabledEpoch(@Nullable String value) {
+        if (value == null || !value.startsWith("DISABLED:")) return null;
+        try { return Long.parseLong(value.substring(9)); }
+        catch (NumberFormatException invalid) { return null; }
     }
     private void safeRedisDelete(String key){
         try{redis.delete(key);}

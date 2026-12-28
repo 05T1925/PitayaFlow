@@ -214,7 +214,8 @@ class S5ClosureHardeningTest {
         // PublicVideoService.replace() with ArtifactCleanupService wired must NOT dual-write pf_video_retired_object.
         JdbcTemplate vdb = mock(JdbcTemplate.class);
         ObjectStore vobjects = mock(ObjectStore.class);
-        when(probe.inspect(any(), any(Duration.class))).thenReturn(Map.of("kind", "MP4", "duration_seconds", 10.0));
+        when(probe.inspect(any(), any(Duration.class)))
+                .thenReturn(Map.of("kind", "MP4", "duration_seconds", 10.0, "width", 1280, "height", 720));
         when(cleanup.registerPendingWrite(eq(10L), eq("PUBLIC_VIDEO"), eq("vid-1"), eq("MINIO"), startsWith("public-video/"), anyInt()))
                 .thenReturn("w-vid-2");
         String[] tokenRef = new String[1];
@@ -399,7 +400,8 @@ class S5ClosureHardeningTest {
         ObjectStore objects = mock(ObjectStore.class);
         Probe probe = mock(Probe.class);
         TransactionTemplate tx = passThroughTransaction();
-        when(probe.inspect(any(), any(Duration.class))).thenReturn(Map.of("kind", "MP4", "duration_seconds", 10.0));
+        when(probe.inspect(any(), any(Duration.class)))
+                .thenReturn(Map.of("kind", "MP4", "duration_seconds", 10.0, "width", 1280, "height", 720));
         String[] tokenRef = new String[1];
         when(vdb.update(startsWith("INSERT INTO pf_object_intent"), anyString(), anyString())).thenAnswer(inv -> {
             tokenRef[0] = inv.getArgument(2);

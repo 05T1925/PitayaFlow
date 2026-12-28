@@ -17,7 +17,7 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 
 @RestController
 @ConditionalOnProperty(name="pf.role",havingValue="api",matchIfMissing=true)
-@RequestMapping("/api/v1/videos")
+@RequestMapping({"/api/v1/videos", "/api/v1/public/videos"})
 final class PublicVideoController {
     record Version(long sourceVersion) {}
     record SegmentInput(long sourceVersion,long startMs,long endMs,String sourceType,String text,boolean synthetic) {}
@@ -164,6 +164,19 @@ final class PublicVideoController {
     }
     @PostMapping("/{id}/ask") Map<String,Object> ask(@PathVariable String id,@RequestBody Question input){
         return learning.ask(id,input.sourceVersion(),input.question());
+    }
+    @GetMapping("/{id}/captions") List<Map<String,Object>> captions(@PathVariable String id,
+            @RequestParam(required=false) Long at_ms, @RequestParam(required=false) Long from_ms,
+            @RequestParam(required=false) Long to_ms, @RequestParam(defaultValue="200") int limit) {
+        return learning.captions(id, at_ms, from_ms, to_ms, limit);
+    }
+    @GetMapping(value="/{id}/captions.vtt", produces="text/vtt; charset=UTF-8")
+    ResponseEntity<String> captionsVtt(@PathVariable String id) {
+        return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "private, no-store").body(learning.captionsVtt(id));
+    }
+    @GetMapping(value="/{id}/captions.srt", produces="application/x-subrip; charset=UTF-8")
+    ResponseEntity<String> captionsSrt(@PathVariable String id) {
+        return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "private, no-store").body(learning.captionsSrt(id));
     }
     /**
      * PF-MEDIA-03: version-bound cover from the private bucket. Same controlled path as play;

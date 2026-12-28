@@ -3,6 +3,7 @@ package dev.pitayaflow.backend;
 import dev.pitayaflow.backend.community.CommunityReadCache;
 import dev.pitayaflow.backend.community.DanmuRoomBroadcaster;
 import java.util.LinkedHashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -96,6 +97,62 @@ final class VideoLearningService {
         if(video.version()!=version)throw ApiError.missing();
         return db.query("SELECT * FROM pf_video_segment WHERE video_id=? AND source_version=? ORDER BY start_ms,id",
                 (rs,n)->segment(rs).view(id,version),id,version);
+    }
+    private static final int CAPTIONS_MAX = 20_000;
+    List<Map<String,Object>> captions(String id, @Nullable Long atMs, @Nullable Long fromMs, @Nullable Long toMs, int limit) {
+        if (limit < 1 || limit > 500) throw ApiError.bad("invalid danmu cursor");
+        return queryCaptions(id, atMs, fromMs, toMs, limit);
+    }
+    private List<Map<String,Object>> queryCaptions(String id, @Nullable Long atMs, @Nullable Long fromMs, @Nullable Long toMs, int limit) {
+        var video = videos.visible(id);
+        long version = video.version();
+        long from = fromMs == null ? 0L : Math.max(0L, fromMs);
+        long to = toMs == null ? Long.MAX_VALUE : Math.max(from, toMs);
+        StringBuilder sql = new StringBuilder(
+                "SELECT id,start_ms,end_ms,source_type,origin,time_precision,text_content FROM pf_video_segment "
+                        + "WHERE video_id=? AND source_version=? AND source_type='NARRATION' "
+                        + "AND COALESCE(origin,'') NOT IN ('KEYFRAME','OCR_FAILED') "
+                        + "AND start_ms < ? AND end_ms > ?");
+        List<Object> args = new ArrayList<>(List.of(id, version, to, from));
+        if (atMs != null) {
+            sql.append(" AND start_ms<=? AND end_ms>?");
+            args.add(atMs); args.add(atMs);
+        }
+        sql.append(" ORDER BY start_ms,id LIMIT ?");
+        args.add(limit);
+        return db.queryForList(sql.toString(), args.toArray()).stream().map(row -> {
+            Map<String,Object> item = new LinkedHashMap<>();
+            item.put("segment_id", row.get("id")); item.put("video_id", id);
+            item.put("source_version", version); item.put("start_ms", row.get("start_ms"));
+            item.put("end_ms", row.get("end_ms")); item.put("source_type", row.get("source_type"));
+            item.put("origin", row.get("origin")); item.put("time_precision", row.get("time_precision"));
+            item.put("text", row.get("text_content"));
+            return item;
+        }).toList();
+    }
+    String captionsVtt(String id) {
+        return formatCaptions(queryCaptions(id, null, null, null, CAPTIONS_MAX), true);
+    }
+    String captionsSrt(String id) {
+        return formatCaptions(queryCaptions(id, null, null, null, CAPTIONS_MAX), false);
+    }
+    private static String formatCaptions(List<Map<String,Object>> captions, boolean vtt) {
+        StringBuilder out = new StringBuilder();
+        if (vtt) out.append("WEBVTT\n\n");
+        int index = 1;
+        for (Map<String,Object> row : captions) {
+            long start = ((Number) row.get("start_ms")).longValue();
+            long end = ((Number) row.get("end_ms")).longValue();
+            out.append(index++).append('\n');
+            out.append(captionTime(start, vtt)).append(" --> " ).append(captionTime(end, vtt)).append('\n');
+            out.append(String.valueOf(row.getOrDefault("text", ""))).append("\n\n");
+        }
+        return out.toString();
+    }
+    private static String captionTime(long millis, boolean vtt) {
+        long safe = Math.max(0L, millis); long hours=safe/3_600_000L; long minutes=(safe/60_000L)%60;
+        long seconds=(safe/1_000L)%60; long fraction=safe%1_000L;
+        return String.format(Locale.ROOT, "%02d:%02d:%02d%c%03d", hours, minutes, seconds, vtt ? '.' : ',', fraction);
     }
     List<Map<String,Object>> ownSegments(String id,long owner,long version) {
         var video=videos.owned(id,owner);

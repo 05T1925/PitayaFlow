@@ -18,7 +18,6 @@ import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -63,10 +62,15 @@ public final class VideoVisualPipelineService {
             String text,
             String textSha256,
             @Nullable String unitKey,
-            @Nullable String thumbnailObjectKey) {
+            @Nullable String thumbnailObjectKey,
+            String origin) {
+        public VisualUnit(int frameIndex, long startMs, long endMs, long dhash64, String text, String textSha256,
+                @Nullable String unitKey, @Nullable String thumbnailObjectKey) {
+            this(frameIndex, startMs, endMs, dhash64, text, textSha256, unitKey, thumbnailObjectKey, "OCR");
+        }
         public VisualUnit(int frameIndex, long startMs, long endMs, long dhash64, String text, String textSha256) {
             this(frameIndex, startMs, endMs, dhash64, text, textSha256,
-                    "ocr-" + frameIndex + "-" + startMs, null);
+                    "ocr-" + frameIndex + "-" + startMs, null, "OCR");
         }
     }
 
@@ -460,39 +464,39 @@ public final class VideoVisualPipelineService {
                     ? Math.max(startMs + 1000L, unique.get(i + 1).frame().timestampMs())
                     : Math.max(startMs + 1000L, videoDurationMs);
             String extracted;
+            String origin;
             if (ocrProvider.isConfigured()) {
                 PipelineCheckpointStore.ChunkCheckpoint existing = completed.get(kept.frame().index());
                 if (existing != null && existing.unitsJson() != null) {
                     extracted = existing.unitsJson();
+                    origin = extracted.isBlank() ? "OCR_FAILED" : "OCR";
                     reused++;
                 } else {
                     Optional<String> ocrText;
+                    boolean failed = false;
                     try {
                         ocrText = ocrProvider.extractText(kept.frame().imagePath(), startMs);
                     } catch (RuntimeException ocrFailure) {
                         log.warn("video_visual_ocr_failed video_id={} frame={} type={}",
                                 videoId, kept.frame().index(), ocrFailure.getClass().getSimpleName());
                         ocrText = Optional.empty();
+                        failed = true;
                     }
                     extracted = ocrText.map(VideoVisualPipelineService::normalizeOcrText).orElse("");
+                    origin = failed || extracted.isBlank() ? "OCR_FAILED" : "OCR";
                     if (checkpoints != null) {
                         checkpoints.saveCompleted(jobId, STAGE_VISUAL_OCR, kept.frame().index(), startMs, endMs, extracted);
                     }
                 }
             } else {
                 long sec = startMs / 1000L;
-                extracted = String.format(Locale.ROOT,
-                        "[画面切换关键帧 #%d @ %02d:%02d] 感知指纹 dHash=%016x（未配置外部 OCR 端点，已保留时间轴视觉锚点）",
-                        i + 1, sec / 60, sec % 60, kept.dhash());
-            }
-            if (extracted.isBlank()) {
-                extracted = String.format(Locale.ROOT,
-                        "[视觉时间锚点 @ %dms] OCR 未返回文字，保留画面帧本身", startMs);
+                extracted = "";
+                origin = "KEYFRAME";
             }
             if (kept.frame().dedupReusedVisual()) {
-                extracted = extracted + " [dedup_reused_visual=true]";
+                if (!extracted.isBlank()) extracted = extracted + " [dedup_reused_visual=true]";
             }
-            if (!extracted.isBlank()) {
+            {
                 String unitKey = "ocr-" + kept.frame().index() + "-" + startMs;
                 String thumbKey = null;
                 if (persistThumbnails && objectStore != null && Files.isRegularFile(kept.frame().imagePath())) {
@@ -516,11 +520,10 @@ public final class VideoVisualPipelineService {
                 }
                 units.add(new VisualUnit(
                         kept.frame().index(), startMs, endMs, kept.dhash(),
-                        extracted, sha256(extracted), unitKey, thumbKey));
+                        extracted, sha256(extracted), unitKey, thumbKey, origin));
             }
         }
 
-        String originLabel = ocrProvider.isConfigured() ? "OCR" : "KEYFRAME";
         Set<String> newThumbKeys = new HashSet<>(uploadedKeys);
         Runnable persistAction = () -> {
             List<String> oldThumbKeys = db.queryForList(
@@ -546,7 +549,7 @@ public final class VideoVisualPipelineService {
                                 ps.setLong(3, unit.startMs());
                                 ps.setLong(4, unit.endMs());
                                 ps.setString(5, unit.text());
-                                ps.setString(6, originLabel);
+                                ps.setString(6, unit.origin());
                                 ps.setString(7, unit.unitKey());
                                 ps.setString(8, jobId);
                                 ps.setString(9, unit.textSha256());
@@ -566,7 +569,7 @@ public final class VideoVisualPipelineService {
                                 ps.setLong(3, unit.startMs());
                                 ps.setLong(4, unit.endMs());
                                 ps.setString(5, unit.text());
-                                ps.setString(6, originLabel);
+                                ps.setString(6, unit.origin());
                                 ps.setString(7, unit.unitKey());
                                 ps.setString(8, jobId);
                                 ps.setString(9, unit.textSha256());

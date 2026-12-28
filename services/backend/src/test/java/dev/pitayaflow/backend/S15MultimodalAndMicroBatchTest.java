@@ -75,7 +75,21 @@ class S15MultimodalAndMicroBatchTest {
         when(db.queryForList(anyString(), eq("video-1")))
                 .thenReturn(List.of(Map.of("status", "PUBLISHED", "source_version", 3L, "duration_ms", 10_000L)));
         when(db.queryForObject(anyString(), eq(Integer.class))).thenReturn(0);
-        when(db.queryForList(anyString(), eq("video-1"), eq(9L), anyString())).thenReturn(List.of());
+        String[] capturedDigest = new String[1];
+        when(db.batchUpdate(org.mockito.ArgumentMatchers.contains("INSERT INTO pf_danmu_ingest"),
+                org.mockito.ArgumentMatchers.<List<Object[]>>any())).thenAnswer(inv -> {
+            List<Object[]> rows = inv.getArgument(1);
+            capturedDigest[0] = String.valueOf(rows.getFirst()[4]);
+            return new int[] {1};
+        });
+        when(db.queryForList(org.mockito.ArgumentMatchers.contains("FROM pf_danmu_ingest"), any(Object[].class)))
+                .thenAnswer(inv -> capturedDigest[0] == null
+                        ? List.of()
+                        : List.of(Map.of(
+                                "ingest_id", 17L,
+                                "client_event_id", "123e4567-e89b-12d3-a456-426614174000",
+                                "payload_digest", capturedDigest[0],
+                                "status", "PENDING")));
         when(db.queryForObject(anyString(), eq(Long.class))).thenReturn(17L);
         TransactionTemplate transaction = passThroughTransaction();
         DanmuMicroBatchService service = new DanmuMicroBatchService(db, transaction);
