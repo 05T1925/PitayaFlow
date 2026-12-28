@@ -3,6 +3,7 @@ import {computed, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
 import {formatStamp} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
+import {buildDemoAgentRun, normalizeAgentRun} from './agent-loop.js';
 
 const props = defineProps({
   token: { type: String, default: '' },
@@ -118,6 +119,12 @@ const insightBusy = ref(false);
 const insightError = ref('');
 const quizOpen = ref({});
 const insightCopyNotice = ref('');
+const agentGoal = ref('请总结这段视频的关键技术点，并指出需要回听核对的边界');
+const agentMode = ref('AUTO');
+const agentRun = ref(null);
+const agentBusy = ref(false);
+const agentError = ref('');
+const analysisRuns = ref([]);
 
 watch(() => props.initialReport, next => {
   report.value = clonePlain(next);
@@ -398,10 +405,100 @@ async function runRoute() {
     routeBusy.value = false;
   }
 }
+
+async function loadAnalysisRuns() {
+  if (!props.videoId || props.demoMode || !props.token) return;
+  try {
+    const result = await apiJson(`/public/videos/${encodeURIComponent(props.videoId)}/analysis/runs`, {token: props.token});
+    analysisRuns.value = Array.isArray(result?.items) ? result.items : Array.isArray(result?.runs) ? result.runs : [];
+  } catch {
+    analysisRuns.value = [];
+  }
+}
+
+async function runAgentLoop() {
+  const goal = agentGoal.value.trim();
+  if (!goal || agentBusy.value) return;
+  agentBusy.value = true;
+  agentError.value = '';
+  try {
+    if (props.demoMode || !props.token || !props.videoId) {
+      agentRun.value = buildDemoAgentRun({goal, mode: agentMode.value, segments: props.segments});
+      return;
+    }
+    const result = await apiJson(`/public/videos/${encodeURIComponent(props.videoId)}/analysis`, {
+      token: props.token,
+      method: 'POST',
+      body: {goal, mode: agentMode.value},
+    });
+    agentRun.value = normalizeAgentRun(result, {mode: agentMode.value});
+    await loadAnalysisRuns();
+  } catch (error) {
+    agentError.value = String(error?.message || error);
+  } finally {
+    agentBusy.value = false;
+  }
+}
+
+function seekAgentEvidence(item) {
+  const ms = Number(item?.timestamp_ms ?? item?.start_ms ?? item?.at_ms);
+  if (Number.isFinite(ms) && ms >= 0) emit('seek', ms);
+}
+
+function agentSourceLabel(sourceType) {
+  const value = String(sourceType || 'ASR').toUpperCase();
+  if (value === 'MANUAL_NARRATION' || value === 'MANUAL') return '手工讲解';
+  if (value === 'OCR' || value.includes('KEYFRAME') || value.includes('FRAME')) return '关键帧';
+  return 'ASR';
+}
+
+watch(() => [props.videoId, props.token, props.demoMode], () => {
+  agentRun.value = null;
+}, {immediate: true});
 </script>
 
 <template>
   <section class="pf-evidence" aria-label="完整句证据核验面板" data-evidence-panel>
+    <section class="pf-agent-loop" data-agent-loop>
+      <header class="pf-subcard__head">
+        <div><h3>视频分析 AgentLoop</h3><p class="muted">Planner → Executor → Critic，两轮闭环核验</p></div>
+        <span class="pf-badge pf-badge--warn">AI 建议</span>
+      </header>
+      <div class="pf-form-grid">
+        <label class="field pf-form-grid__full">分析目标
+          <input v-model="agentGoal" data-agent-goal placeholder="输入自由分析目标" />
+        </label>
+        <label class="field">分析模式
+          <select v-model="agentMode" data-agent-mode>
+            <option value="AUTO">自动路由 AUTO</option><option value="GENERAL">通用</option><option value="STUDY">学习</option><option value="AUDIT">审校</option><option value="CREATOR">创作</option>
+          </select>
+        </label>
+        <div class="pf-inline-actions pf-align-end">
+          <button type="button" class="btn btn-primary btn-sm" :disabled="agentBusy || !agentGoal.trim()" data-run-agent-loop @click="runAgentLoop">{{ agentBusy ? '分析中…' : '运行两轮分析' }}</button>
+        </div>
+      </div>
+      <div class="pf-inline-actions pf-agent-examples" aria-label="快捷示例目标">
+        <button v-for="example in ['总结关键技术点', '核查数字冲突和缺失时间窗', '生成学习自测题', '整理创作分镜']" :key="example" type="button" class="pf-chip-btn pf-chip-btn--compact" @click="agentGoal = example">{{ example }}</button>
+      </div>
+      <p v-if="agentError" class="err-text" role="alert">{{ agentError }}</p>
+      <template v-if="agentRun">
+        <div class="pf-agent-route" data-agent-route>
+          <span class="pf-badge pf-badge--brand">{{ agentRun.requested_mode }} → {{ agentRun.resolved_mode }}</span>
+          <span class="muted">{{ agentRun.route_reason }}</span>
+          <span class="pf-badge pf-badge--neutral">{{ agentRun.verified_claim_count }}/{{ agentRun.total_claim_count }} 条已核验</span>
+        </div>
+        <div class="pf-agent-rounds">
+          <article v-for="(round, index) in agentRun.rounds" :key="`${round.role}-${round.round}-${index}`" class="pf-agent-round" :data-agent-role="round.role">
+            <div class="pf-agent-round__head"><strong>{{ round.title || round.role }}</strong><span class="pf-badge pf-badge--warn">AI 建议</span><span class="pf-badge pf-badge--neutral">Round {{ round.round }}</span></div>
+            <ul v-if="round.subtasks?.length" class="pf-plain-list"><li v-for="item in round.subtasks" :key="item">{{ item }}</li></ul>
+            <div v-if="round.missing_windows?.length" class="pf-inline-actions"><button v-for="window in round.missing_windows" :key="window.start_ms" type="button" class="pf-time-pill pf-tabular" @click="seekAgentEvidence(window)">缺失 {{ formatStamp(window.start_ms) }}–{{ formatStamp(window.end_ms) }}</button></div>
+            <div v-if="round.sections?.length" class="pf-agent-sections"><button v-for="section in round.sections" :key="section.id || section.segment_id || section.title" type="button" class="pf-agent-section" @click="seekAgentEvidence(section)"><span>{{ section.title || section.text }}</span><time>{{ formatStamp(section.timestamp_ms ?? section.start_ms ?? 0) }}</time><small>{{ agentSourceLabel(section.source_type) }}</small></button></div>
+            <p v-if="round.status" class="muted">核验状态：{{ round.status === 'PASS' ? '闭环通过' : round.status }}</p>
+          </article>
+        </div>
+        <article v-if="agentRun.final_report" class="pf-agent-final"><strong>{{ agentRun.final_report.title || '最终报告' }}</strong><p>{{ agentRun.final_report.summary }}</p></article>
+      </template>
+    </section>
     <div class="pf-view-switch pf-inline-actions" role="tablist" aria-label="证据工作视图" data-evidence-subtabs>
       <button type="button" class="pf-view-switch__btn" :class="{ 'is-active': insightView === 'report' }" :aria-selected="insightView === 'report'" role="tab" @click="insightView = 'report'; loadModeReport(insightMode)">四模式洞察报告</button>
       <button type="button" class="pf-view-switch__btn" :class="{ 'is-active': insightView === 'verify' }" :aria-selected="insightView === 'verify'" role="tab" @click="insightView = 'verify'">逐条论断核验</button>

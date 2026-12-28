@@ -37,6 +37,7 @@ import {applySpeakerMap} from './lib/speaker-map.js';
 import {RUNNING_SAVE_CONFIRM,transcriptDraftDirty,staleOutlineAfterSave} from './lib/review-readiness.js';
 import {HttpError,httpError} from './lib/http-error.js';
 import {followTranscriptEvents} from './lib/transcript-stream.js';
+import {createStreamLifecycle} from './lib/stream-lifecycle.js';
 import {onUnauthorized} from './lib/apiClient.js';
 
 const stamp=ms=>formatStamp(ms,{millis:true});
@@ -273,7 +274,12 @@ const reviewActive=ref(false),outlineBinding=ref(null),transcriptSaveStatus=ref(
 const transcriptDirty=computed(()=>!!transcript.value&&transcriptDraftDirty(draft.value,transcript.value.segments));
 watch(transcriptDirty,dirty=>{if(dirty&&transcriptSaveStatus.value?.tone==='ok')transcriptSaveStatus.value=null;});
 let transcriptRead=0,mediaSelection=0;
-let poll=null,streamAbort=null,streamEpoch=0,pendingRoute=null;
+let poll=null,pollAbort=null,pollGeneration=0,pollSchedule=null,streamAbort=null,streamEpoch=0,pendingRoute=null;
+const taskPollLifecycle=createStreamLifecycle({
+  channelName:'pitayaflow-transcript-poll',
+  onAbort:()=>{pollAbort?.abort();pollAbort=null;if(poll){clearTimeout(poll);poll=null;}},
+  onConnect:()=>{pollSchedule?.();},
+});
 const playback=computed(()=>selected.value&&playerReady.value?`/api/v1/media/${selected.value.media_id}/play`:null);
 const userInitial=computed(()=>{
   const raw=String(currentUser.value?.username||username.value||'').trim();
@@ -322,9 +328,11 @@ async function request(path,options={},signal=workspace.signal){
 }
 async function api(path,options={}){
   const {signal}=workspace;
-  const response=await request(path,options,signal);
+  const {signal:requestSignal,...requestOptions}=options;
+  const activeSignal=requestSignal||signal;
+  const response=await request(path,requestOptions,activeSignal);
   const data=response.status===204?null:await response.json();
-  signal.throwIfAborted();
+  activeSignal.throwIfAborted();
   return data;
 }
 async function apiPage(path){
@@ -408,8 +416,9 @@ function goVideos(){goView('videos');}
 function goCreator(tab='watch'){goView('creator',{query:{tab}});}
 function goAssistant(){goView('assistant');}
 function goTraces(attemptId=''){
-  if(attemptId)goView('traces',{params:{attemptId:String(attemptId)}});
-  else goView('traces');
+  const query = demoMode.value ? {demo:'1'} : undefined;
+  if(attemptId)goView('traces',{params:{attemptId:String(attemptId)}, ...(query?{query}:{})});
+  else goView('traces', query?{query}:{});
 }
 function openSpace(userId){
   if(!userId)return;
@@ -491,8 +500,16 @@ async function login(){await run(async()=>{
   await go(target||{name:'workbench'},{replace:true,demo:false});
 });}
 function stopStream(){streamEpoch++;streamAbort?.abort();streamAbort=null;}
+function stopTaskPoll(){
+  pollGeneration++;
+  pollSchedule=null;
+  pollAbort?.abort();
+  pollAbort=null;
+  if(poll){clearTimeout(poll);clearInterval(poll);poll=null;}
+  taskPollLifecycle.stop();
+}
 function clearAccount(){
-  clearInterval(poll);poll=null;stopStream();sessionToken.value='';currentUser.value=null;
+  stopTaskPoll();stopStream();sessionToken.value='';currentUser.value=null;
   sessionStorage.removeItem('pf_token');sessionStorage.removeItem('pf_media');sessionStorage.removeItem('pf_task');
   sessionStorage.removeItem(CHUNK_SESSION_KEY);sessionStorage.removeItem(URL_IMPORTS_SESSION_KEY);
   sessionStorage.removeItem(WATCH_UNDO_STORAGE_KEY);sessionStorage.removeItem(PRACTICE_DRAFTS_KEY);
@@ -546,7 +563,7 @@ async function selectMedia(item,options={}){
   transcriptRead++;
   const previous=sessionStorage.getItem('pf_media');
   if(previous!==item.media_id)sessionStorage.removeItem('pf_task');
-  if(poll){clearInterval(poll);poll=null;}stopStream();partialSegments.value=[];failedIntervals.value=[];
+  stopTaskPoll();stopStream();partialSegments.value=[];failedIntervals.value=[];
   selected.value=item;deleteConfirmationOpen.value=false;missing.value=false;denied.value=false;
   sessionStorage.setItem('pf_media',item.media_id);
   task.value=null;transcript.value=null;draft.value=[];playedMs.value=0;
@@ -623,19 +640,33 @@ function beginStream(id,mediaId){
   });
 }
 function beginPoll(){
-  if(poll)clearInterval(poll);if(!task.value)return;
+  stopTaskPoll();
+  if(!task.value)return;
   const id=task.value.task_id,mediaId=selected.value?.media_id;
   const selection=mediaSelection;
+  const generation=pollGeneration;
+  const isCurrent=()=>generation===pollGeneration&&task.value?.task_id===id&&selected.value?.media_id===mediaId;
+  const schedule=()=>{
+    if(!isCurrent()||!taskPollLifecycle.state.visible||!taskPollLifecycle.state.online)return;
+    const delay=Math.max(3000,Number(taskOverview.recommendedPollMs.value)||15000);
+    poll=setTimeout(()=>{poll=null;void check();},delay);
+  };
   const check=async()=>{try{
-    const latest=await api(`/jobs/${id}`);
-    if(selection!==mediaSelection||task.value?.task_id!==id||selected.value?.media_id!==mediaId)return;
+    if(!isCurrent()||!taskPollLifecycle.state.visible||!taskPollLifecycle.state.online)return;
+    const controller=new AbortController();pollAbort=controller;
+    const latest=await api(`/jobs/${id}`,{signal:controller.signal});
+    if(!isCurrent()||selection!==mediaSelection)return;
     task.value=latest;
     if(['SUCCEEDED','FAILED','CANCELLED'].includes(task.value.status)){
-      clearInterval(poll);poll=null;
+      stopTaskPoll();
       if(task.value.status==='SUCCEEDED')await loadTranscript();
+      return;
     }
-  }catch(failure){handleFailure(failure);}};
-  poll=setInterval(check,1500);void check();
+  }catch(failure){if(failure?.name!=='AbortError'&&isCurrent())handleFailure(failure);}finally{pollAbort=null;}
+    if(isCurrent())schedule();
+  };
+  pollSchedule=()=>{if(isCurrent()){if(poll){clearTimeout(poll);poll=null;}void check();}};
+  taskPollLifecycle.start();
 }
 async function cancel(){if(!task.value)return;await run(async()=>{task.value=await api(`/jobs/${task.value.task_id}/cancel`,{method:'POST'});stopStream();partialSegments.value=[];});}
 async function deleteSelectedMedia(){
@@ -644,7 +675,7 @@ async function deleteSelectedMedia(){
   await run(async()=>{
     await api(`/media/${mediaId}`,{method:'DELETE'});
     if(selected.value?.media_id!==mediaId)return;
-    if(poll){clearInterval(poll);poll=null;}stopStream();
+    stopTaskPoll();stopStream();
     playerRef.value?.pause();
     sessionStorage.removeItem('pf_media');sessionStorage.removeItem('pf_task');
     selected.value=null;task.value=null;transcript.value=null;draft.value=[];versionChoice.value='';deleteConfirmationOpen.value=false;
@@ -782,7 +813,7 @@ watch([demoMode,sessionToken],()=>{
   mediaSelection++;transcriptRead++;
   workspace=new AbortController();
   loadingMedia.value=false;busy.value=false;
-  clearInterval(poll);poll=null;stopStream();
+  stopTaskPoll();stopStream();
   reviewTarget.value=null;
   workbenchVideo.value=null;
   workbenchContext.value={title:'',videoId:'',sourceVersion:1};
@@ -813,7 +844,8 @@ onBeforeUnmount(()=>{
   window.removeEventListener('keydown',onKeydown);
   document.removeEventListener('click',onGlobalDocClick);
   stopPrefs();stopStorageSync();stopThemeSub();theme.destroy();taskOverview.stop();
-  if(poll)clearInterval(poll);
+  stopTaskPoll();
+  taskPollLifecycle.destroy();
   stopStream();
   navigator.serviceWorker?.removeEventListener('message',answerWorker);
   destroyRouter();

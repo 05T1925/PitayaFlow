@@ -9,6 +9,7 @@
  */
 import {httpError} from './http-error.js';
 import {pollDelay, selfHealing} from './video-qa.js';
+import {createStreamLifecycle} from './stream-lifecycle.js';
 
 export const STREAM_RETRY_MS = 750;
 export const STREAM_RETRY_CAP_MS = 15000;
@@ -30,17 +31,26 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
  * @param {(failure:Error)=>void} options.onUnauthorized a 401: the session is gone
  * @returns {Promise<'terminal'|'refused'|'unauthorized'|'stopped'>}
  */
-export async function followTranscriptEvents({open, isCurrent, onEvent, onError, onUnauthorized, sleep = wait, random = Math.random}) {
+export async function followTranscriptEvents({open, isCurrent, onEvent, onError, onUnauthorized, sleep = wait, random = Math.random, lifecycle: suppliedLifecycle = null}) {
   let cursor = 0, failures = 0;
+  const lifecycle = suppliedLifecycle || createStreamLifecycle({
+    channelName: 'pitayaflow-transcript-stream',
+    random,
+    onState: () => {},
+  });
+  if (!suppliedLifecycle) lifecycle.start();
   while (isCurrent()) {
+    await lifecycle.waitUntilReady();
+    if (!isCurrent()) break;
     try {
       const response = await open(cursor);
       if (!isCurrent()) return 'stopped';
       if (!response?.ok || !response.body) throw response?.ok ? new Error('增量事件没有内容') : await httpError(response);
       failures = 0;
       const reader = response.body.getReader(), decoder = new TextDecoder();
+      lifecycle.setAbort(() => { reader.cancel?.().catch(() => {}); });
       let buffer = '';
-      while (isCurrent()) {
+      while (isCurrent() && lifecycle.state.visible && lifecycle.state.online) {
         const {value, done} = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, {stream: true});
@@ -58,6 +68,7 @@ export async function followTranscriptEvents({open, isCurrent, onEvent, onError,
           } else if (event.status) return 'terminal';
         }
       }
+      lifecycle.setAbort(null);
     } catch (failure) {
       if (!isCurrent() || failure?.name === 'AbortError') return 'stopped';
       if (failure?.status === 401) { onUnauthorized(failure); return 'unauthorized'; }
@@ -65,7 +76,11 @@ export async function followTranscriptEvents({open, isCurrent, onEvent, onError,
       if (!selfHealing(failure?.status)) return 'refused';
     }
     if (!isCurrent()) return 'stopped';
-    await sleep(streamRetryDelay(failures++, random));
+    if (!lifecycle.state.visible || !lifecycle.state.online) continue;
+    lifecycle.updateCursor(cursor);
+    const retryMs = streamRetryDelay(failures++, random);
+    await sleep(retryMs);
   }
+  if (!suppliedLifecycle) lifecycle.destroy();
   return 'stopped';
 }

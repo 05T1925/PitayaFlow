@@ -22,6 +22,7 @@ import {questionStatusLabel} from '../../lib/answer-status.js';
 import {readPracticeDrafts, writePracticeDrafts} from '../../lib/practice-drafts.js';
 import {read as readPrefs, update as updatePrefs} from '../../lib/prefs.js';
 import {getLoadedDemoModule, loadDemoModule, loadSyntheticMediaEngine} from '../demo/demoLoader.js';
+import {copyCaptionCitation, createCaptionReference, findActiveCaption, formatCaptionCitation, sortCaptions} from './caption-utils.js';
 
 const props = defineProps({
   token: { type: String, default: '' },
@@ -110,6 +111,10 @@ const capturedFrame = ref(null); // { dataUrl, stamp, ms }
 const syntheticStream = shallowRef(null);
 const syntheticEngine = shallowRef(null);
 const syntheticCanvasHost = ref(null);
+const captionEnabled = ref(false);
+const captionNoteDraft = ref('');
+const captionCopyNotice = ref('');
+const captionSourceVersion = ref(null);
 const mediaFallbackToSynthetic = ref(false);
 const danmuViewMode = ref('live');
 const watchComments = ref([]);
@@ -678,6 +683,7 @@ function mapDemoVideoToSource(video) {
     previewUrl: video.preview_url || video.playback_url || null,
     hasAudio: video.has_audio !== false,
     licenseAttribution: video.license_attribution || '',
+    captions: Array.isArray(video.captions) ? video.captions : [],
     chapters,
     keyframes: Array.isArray(video.keyframes) ? video.keyframes : [],
     danmaku: [
@@ -756,6 +762,13 @@ function buildRealVideoSource(video) {
     // Community listings omit status. The versioned public segments request gates the study panel.
     rawRef: {...video, status: video.status ?? 'PUBLISHED'},
     chapters,
+    captions: rawSegments.map(segment => ({
+      segment_id: segment.segment_id,
+      start_ms: segment.start_ms,
+      end_ms: segment.end_ms,
+      text: segment.text,
+      source_type: segment.source_type === 'MANUAL_NARRATION' ? 'MANUAL_NARRATION' : 'ASR',
+    })),
     keyframes: [],
     danmaku: Array.isArray(video.danmaku) ? video.danmaku : [],
     segments: rawSegments,
@@ -802,6 +815,13 @@ function buildRealMediaSource(mediaItem) {
     rawRef: mediaItem,
     chapters,
     segments,
+    captions: segments.map(segment => ({
+      segment_id: segment.segment_id,
+      start_ms: segment.start_ms,
+      end_ms: segment.end_ms,
+      text: segment.text,
+      source_type: segment.source_type === 'MANUAL_NARRATION' ? 'MANUAL_NARRATION' : 'ASR',
+    })),
     questions,
     materials: [],
     evidence_report: null,
@@ -869,6 +889,7 @@ const SOURCES = computed(() => {
       chapters: demoInterview.chapters,
       segments: demoInterview.segments,
       questions: demoInterview.questions,
+      captions: demoInterview.captions || [],
       materials: demoInterview.materials || [],
       evidence_report: demoInterview.evidence_report,
       hasReview: true,
@@ -888,6 +909,43 @@ const currentSource = computed(() => {
   const found = SOURCES.value.find(item => item.id === selectedSourceId.value);
   return found || SOURCES.value[0];
 });
+
+const captionList = computed(() => sortCaptions(currentSource.value?.captions || []));
+const activeCaption = computed(() => captionEnabled.value ? findActiveCaption(captionList.value, currentMs.value) : null);
+const activeCaptionReference = computed(() => createCaptionReference({
+  videoId: currentSource.value?.kind === 'VIDEO' ? currentSource.value.id : '',
+  mediaId: currentSource.value?.kind === 'INTERVIEW' ? currentSource.value.id : '',
+  sourceVersion: currentSource.value?.source_version || 1,
+  caption: activeCaption.value,
+}));
+
+function toggleCaptions() {
+  if (!captionList.value.length) return;
+  captionEnabled.value = !captionEnabled.value;
+}
+
+async function copyActiveCaption() {
+  if (!activeCaptionReference.value) return;
+  const copied = await copyCaptionCitation(activeCaptionReference.value);
+  captionCopyNotice.value = copied ? '已复制时间戳字幕' : '复制不可用，请手动选择字幕';
+  setTimeout(() => { captionCopyNotice.value = ''; }, 1800);
+}
+
+function quoteCaptionToNote() {
+  if (!activeCaptionReference.value) return;
+  const citation = formatCaptionCitation(activeCaptionReference.value);
+  captionNoteDraft.value = captionNoteDraft.value ? `${captionNoteDraft.value}\n${citation}` : citation;
+  if (isCourse.value && activeTab.value !== 'report') {
+    activeTab.value = 'report';
+  }
+  captionCopyNotice.value = '已引用到学习笔记';
+  setTimeout(() => { captionCopyNotice.value = ''; }, 1800);
+}
+
+function quoteCaptionToDanmu() {
+  if (!activeCaptionReference.value) return;
+  danmuStageRef.value?.setDraftText?.(formatCaptionCitation(activeCaptionReference.value));
+}
 
 const currentDraftScope = computed(() => currentSource.value?.id || 'workbench-default');
 watch(currentDraftScope, scope => {
@@ -1251,6 +1309,17 @@ watch(
   { immediate: true },
 );
 
+watch(sourceKey, (nextKey, previousKey) => {
+  const version = currentSource.value?.source_version || 1;
+  if (previousKey && previousKey !== nextKey) {
+    captionNoteDraft.value = '';
+    captionCopyNotice.value = '';
+    danmuStageRef.value?.setDraftText?.('');
+  }
+  captionSourceVersion.value = version;
+  captionEnabled.value = false;
+});
+
 watch([sourceKey, () => props.token, () => props.transcript?.revision, refreshTick], async (_current, _previous, onCleanup) => {
   stopPlayback();
   danmuStream.disconnect();
@@ -1462,6 +1531,15 @@ defineExpose({ seekTo });
                 </div>
               </div>
               <small v-if="currentSource.licenseAttribution" class="pf-media-license" data-media-license>{{ currentSource.licenseAttribution }}</small>
+              <div v-if="activeCaption" class="pf-caption-overlay" data-caption-overlay>
+                <span class="pf-caption-overlay__text">{{ activeCaption.text }}</span>
+                <span class="pf-caption-overlay__meta">{{ activeCaption.source_type === 'MANUAL_NARRATION' ? '手工讲解' : 'ASR' }} · {{ formatStamp(activeCaption.start_ms) }}<template v-if="captionCopyNotice"> · {{ captionCopyNotice }}</template></span>
+                <div class="pf-caption-overlay__actions">
+                  <button type="button" class="pf-caption-action" title="复制字幕引用" @click="copyActiveCaption">复制</button>
+                  <button type="button" class="pf-caption-action" title="引用进学习笔记" @click="quoteCaptionToNote">笔记</button>
+                  <button type="button" class="pf-caption-action" title="填入弹幕草稿" @click="quoteCaptionToDanmu">弹幕</button>
+                </div>
+              </div>
             </div>
 
             <template #controls>
@@ -1518,6 +1596,7 @@ defineExpose({ seekTo });
                 <select v-model.number="playbackRate" class="pf-rate-select pf-tabular" aria-label="播放倍速">
                   <option v-for="rate in PLAYBACK_RATES" :key="rate" :value="rate">{{ rate.toFixed(rate % 1 === 0 ? 1 : 2) }}x</option>
                 </select>
+                <button type="button" class="btn btn-ghost btn-sm pf-cc-btn" :class="{ 'is-active': captionEnabled }" :disabled="!captionList.length" :aria-pressed="captionEnabled" :title="captionList.length ? '切换实时字幕' : '暂无字幕'" @click="toggleCaptions">CC</button>
                 <div class="pf-ui-volume-wrap">
                   <button type="button" class="btn btn-ghost btn-sm pf-ui-player-icon-btn" :aria-label="muted ? '取消静音' : '静音'" title="静音 (M)" @click="toggleMute">
                     <Icon :name="muted ? 'volume-mute' : 'volume'" :size="15" />
@@ -1618,6 +1697,13 @@ defineExpose({ seekTo });
           </div>
 
           <div class="pf-pane-content">
+            <div v-if="activeTab === 'report' && (captionNoteDraft || captionEnabled)" class="pf-caption-note-dock">
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px;">
+                <strong style="font-size: var(--fs-13);">字幕引用学习笔记</strong>
+                <button v-if="captionNoteDraft" type="button" class="btn btn-ghost btn-sm" @click="captionNoteDraft = ''">清空草稿</button>
+              </div>
+              <textarea v-model="captionNoteDraft" rows="2" class="pf-input" data-caption-note-input placeholder="点击播放器字幕条「笔记」后自动带入带时间戳引用，可在此补充学习笔记"></textarea>
+            </div>
             <CourseStudy
               v-show="activeTab === 'report'"
               :key="sourceKey"
@@ -1943,6 +2029,15 @@ defineExpose({ seekTo });
               ></audio>
             </div>
             <small v-if="currentSource.licenseAttribution" class="pf-media-license" data-media-license>{{ currentSource.licenseAttribution }}</small>
+              <div v-if="activeCaption" class="pf-caption-overlay pf-caption-overlay--inline" data-caption-overlay>
+                <span class="pf-caption-overlay__text">{{ activeCaption.text }}</span>
+                <span class="pf-caption-overlay__meta">{{ activeCaption.source_type === 'MANUAL_NARRATION' ? '手工讲解' : 'ASR' }} · {{ formatStamp(activeCaption.start_ms) }}</span>
+                <div class="pf-caption-overlay__actions">
+                  <button type="button" class="pf-caption-action" @click="copyActiveCaption">复制</button>
+                  <button type="button" class="pf-caption-action" @click="quoteCaptionToNote">笔记</button>
+                  <button type="button" class="pf-caption-action" @click="quoteCaptionToDanmu">弹幕</button>
+                </div>
+              </div>
             <div v-if="!syntheticStream && syntheticEngine && syntheticEngine.canvas" ref="syntheticCanvasHost" class="pf-stage-media pf-synthetic-canvas-stage" role="img" aria-label="合成板书舞台"></div>
             <div v-if="!syntheticStream && !syntheticEngine && (!currentSource.playbackUrl || currentSource.mediaKind !== 'MP4')" class="pf-stage-wave" role="group" aria-label="音频动态波形（点击定位）">
               <button
@@ -1983,6 +2078,7 @@ defineExpose({ seekTo });
             <select v-model.number="playbackRate" class="pf-rate-select pf-tabular" aria-label="播放倍速">
               <option v-for="rate in PLAYBACK_RATES" :key="rate" :value="rate">{{ rate.toFixed(rate % 1 === 0 ? 1 : 2) }}x</option>
             </select>
+            <button type="button" class="btn btn-ghost btn-sm pf-cc-btn" :class="{ 'is-active': captionEnabled }" :disabled="!captionList.length" :aria-pressed="captionEnabled" :title="captionList.length ? '切换实时字幕' : '暂无字幕'" @click="toggleCaptions">CC</button>
             <button type="button" class="btn btn-ghost btn-sm pf-ui-player-icon-btn" :aria-label="muted ? '取消静音' : '静音'" title="静音 (M)" @click="toggleMute">
               <Icon :name="muted ? 'volume-mute' : 'volume'" :size="15" />
             </button>
@@ -2066,6 +2162,10 @@ defineExpose({ seekTo });
                 <button type="button" :aria-pressed="showGaps" @click="showGaps = true">待核对 {{ gaps.length }}</button>
               </div>
             </header>
+            <section v-if="isCourse" class="pf-caption-note-dock" data-caption-note-dock>
+              <div class="pf-subcard__head"><strong>字幕引用笔记</strong><span class="muted">{{ captionCopyNotice || (captionList.length ? 'CC 开启后可引用当前句段' : '暂无字幕') }}</span></div>
+              <textarea v-model="captionNoteDraft" rows="2" class="pf-input" data-caption-note-input placeholder="引用字幕后可在这里继续补充学习笔记"></textarea>
+            </section>
 
             <!-- 轨 A 确定性表达节奏与跨场薄弱点雷达（零模型消耗） -->
             <SpeechFlowRadarPanel

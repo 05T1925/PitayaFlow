@@ -114,7 +114,10 @@ watch(
 function toggleEnabled() {
   enabled.value = !enabled.value;
 }
-defineExpose({ toggleEnabled, enabled });
+function setDraftText(text) {
+  draftText.value = String(text || '');
+}
+defineExpose({ toggleEnabled, enabled, setDraftText });
 
 function onDocClick(event) {
   if (settingsOpen.value && !settingsAnchorRef.value?.contains?.(event.target)) {

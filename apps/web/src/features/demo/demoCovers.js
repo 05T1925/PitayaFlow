@@ -1,7 +1,7 @@
 /**
  * Original lightweight SVG visual assets for PitayaFlow's panoramic hero banner,
  * 12 course covers, and keyframe slide thumbnails.
- * Zero external image dependencies; razor-sharp on Retina displays and GitHub Pages.
+ * Zero external image dependencies with crisp rendering on high-density displays.
  */
 
 function toSvgUri(svg) {

@@ -28,6 +28,7 @@ import {
   formatCourseNoteSummary,
 } from '../lib/study-client.js';
 import { collectVideosDeep, deleteNote, enqueueOfflineCard, flushOfflineCards, listNotes, normalizePageUrl, pickPrimaryVideoDescriptor, saveNote, NOTES_KEY } from '../lib/video-companion.js';
+import { createStreamLifecycle } from '../lib/stream-lifecycle.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const extRoot = path.resolve(__dirname, '..');
@@ -152,10 +153,10 @@ test('parseVideoUrl blocks SSRF, non-HTTPS schemes, userinfo, non-443 ports, and
     ['https://example.com/watch?v=123', 'HOST_NOT_ALLOWED'],
     ['https://video.example.org/watch/1', 'HOST_NOT_ALLOWED'],
     ['https://short.example.net/video', 'HOST_NOT_ALLOWED'],
-    ['https://www.youtube.com/watch?v=abc', 'HOST_NOT_ALLOWED'],
-    ['https://youtu.be/abc', 'HOST_NOT_ALLOWED'],
-    ['https://archive.org/details/ocw', 'HOST_NOT_ALLOWED'],
-    ['https://sub.ocw.mit.edu/1', 'HOST_NOT_ALLOWED'],
+    ['https://video.example.invalid/watch?v=abc', 'HOST_NOT_ALLOWED'],
+    ['https://short.example.invalid/abc', 'HOST_NOT_ALLOWED'],
+    ['https://archive.example.invalid/details/course', 'HOST_NOT_ALLOWED'],
+    ['https://sub.course.example.invalid/1', 'HOST_NOT_ALLOWED'],
     ['https://video.example.org/watch/demo\n123', 'INVALID_URL'],
   ];
 
@@ -167,7 +168,7 @@ test('parseVideoUrl blocks SSRF, non-HTTPS schemes, userinfo, non-443 ports, and
 });
 
 test('buildTimestampUrl restricts timestamp targets to approved OCW hosts', () => {
-  for (const url of ['https://video.example.org/watch/1', 'https://youtu.be/abc', 'https://archive.org/test']) {
+  for (const url of ['https://video.example.org/watch/1', 'https://short.example.invalid/abc', 'https://archive.example.invalid/test']) {
     assert.throws(() => buildTimestampUrl(url, 125), { code: 'HOST_NOT_ALLOWED' });
   }
   assert.equal(
@@ -407,4 +408,30 @@ test('S14 extension: declares commands shortcut, strips tracking query params & 
   assert.equal(calls, 2);
   assert.deepEqual(res, { flushed: 1, remaining: 1 });
   delete globalThis.chrome;
+});
+
+test('S17 extension lifecycle pauses hidden sidebars and resumes once when visible again', () => {
+  const docListeners = new Map();
+  const winListeners = new Map();
+  const doc = {visibilityState: 'visible', addEventListener: (name, fn) => docListeners.set(name, fn), removeEventListener: () => {}};
+  const win = {addEventListener: (name, fn) => winListeners.set(name, fn), removeEventListener: () => {}};
+  const aborts = [];
+  const resumes = [];
+  const controller = createStreamLifecycle({document: doc, window: win, navigator: {onLine: true}, onAbort: () => aborts.push('abort'), onResume: () => resumes.push('resume')});
+  controller.start();
+  doc.visibilityState = 'hidden';
+  docListeners.get('visibilitychange')();
+  assert.equal(controller.state.phase, 'hidden');
+  assert.deepEqual(aborts, ['abort']);
+  doc.visibilityState = 'visible';
+  docListeners.get('visibilitychange')();
+  assert.equal(resumes.length, 1);
+  controller.destroy();
+});
+
+test('S17 extension source declares cross-sidebar BroadcastChannel coordination', () => {
+  const source = readFileSync(path.join(extRoot, 'sidepanel.js'), 'utf8');
+  assert.ok(source.includes("new BroadcastChannel('pitayaflow-extension-streams')"));
+  assert.ok(source.includes('extension-stream-resume'));
+  assert.ok(source.includes("visibilityState === 'hidden'"));
 });

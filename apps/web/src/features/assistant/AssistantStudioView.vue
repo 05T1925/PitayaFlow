@@ -19,6 +19,7 @@ const emit = defineEmits(['open-trace', 'open-video', 'open-workbench', 'back-ho
 
 const sessions = ref([]);
 const sessionSearch = ref('');
+const showAllDemoSessions = ref(false);
 const activeSessionId = ref('');
 const renamingSessionId = ref('');
 const renameDraft = ref('');
@@ -42,10 +43,33 @@ const slashActiveIndex = ref(0);
 const renameInputRef = ref(null);
 const composerInputRef = ref(null);
 let activeStreamController = null;
+let assistantThreadsPromise = null;
 
-async function loadDemoPack() {
+function toDemoSessionRows(threads) {
+  return (Array.isArray(threads) ? threads : []).map(t => ({
+    session_id: t.session_id,
+    title: t.title,
+    video_id: t.video_id || null,
+    message_count: (t.messages || []).length,
+    last_attempt_id: t.last_attempt_id || null,
+    updated_at: t.updated_at || new Date().toISOString(),
+    _messages: t.messages || [],
+  }));
+}
+
+async function loadDemoPack(onBase, {waitForAssistant = true} = {}) {
   const mod = await loadDemoModule();
-  return mod.getSharedDemoState();
+  const base = mod.getSharedDemoState();
+  onBase?.(base);
+  assistantThreadsPromise ||= import('../demo/demoAssistantThreads.js');
+  if (!waitForAssistant) {
+    return {...base, assistantThreads: base.assistantThreads || []};
+  }
+  const assistantMod = await assistantThreadsPromise;
+  return {
+    ...base,
+    assistantThreads: assistantMod.DEMO_ASSISTANT_THREADS,
+  };
 }
 
 function abortActiveStream() {
@@ -178,6 +202,10 @@ const filteredSessions = computed(() => {
   if (!q) return sessions.value;
   return sessions.value.filter(s => String(s.title || '').toLowerCase().includes(q));
 });
+const visibleSessions = computed(() => {
+  if (!props.demoMode || showAllDemoSessions.value || sessionSearch.value.trim()) return filteredSessions.value;
+  return filteredSessions.value.slice(0, 3);
+});
 
 function scrollToBottom() {
   void nextTick(() => {
@@ -274,7 +302,7 @@ function toggleToolsFor(msgId) {
 
 async function loadVideoChoices() {
   if (props.demoMode || !props.token) {
-    const pack = await loadDemoPack();
+    const pack = await loadDemoPack(undefined, {waitForAssistant: false});
     availableVideos.value = pack.videos || [];
     if (!boundVideoId.value && availableVideos.value.length) {
       boundVideoId.value = availableVideos.value[0].video_id;
@@ -294,23 +322,26 @@ async function initSessions() {
   errorText.value = '';
   try {
     if (props.demoMode || !props.token) {
-      const pack = await loadDemoPack();
+      const pack = await loadDemoPack(base => {
+        if (!sessions.value.length) {
+          sessions.value = toDemoSessionRows(base.assistantThreads);
+          if (sessions.value.length && !activeSessionId.value) {
+            void selectSession(sessions.value[0].session_id, {closeMemoryPanel: false});
+          }
+        }
+        availableVideos.value = base.videos || [];
+        if (!boundVideoId.value && availableVideos.value.length) {
+          boundVideoId.value = availableVideos.value[0].video_id;
+        }
+      });
       availableVideos.value = pack.videos || [];
       if (!boundVideoId.value && availableVideos.value.length) {
         boundVideoId.value = availableVideos.value[0].video_id;
       }
       const preset = pack.assistantThreads || [];
-      sessions.value = preset.map(t => ({
-        session_id: t.session_id,
-        title: t.title,
-        video_id: t.video_id || null,
-        message_count: (t.messages || []).length,
-        last_attempt_id: t.last_attempt_id || null,
-        updated_at: t.updated_at || new Date().toISOString(),
-        _messages: t.messages || [],
-      }));
+      sessions.value = toDemoSessionRows(preset);
       if (sessions.value.length && !activeSessionId.value) {
-        await selectSession(sessions.value[0].session_id);
+        await selectSession(sessions.value[0].session_id, {closeMemoryPanel: false});
       }
       return;
     }
@@ -320,7 +351,7 @@ async function initSessions() {
     ]);
     sessions.value = Array.isArray(res?.items) ? res.items : [];
     if (sessions.value.length && !activeSessionId.value) {
-      await selectSession(sessions.value[0].session_id);
+      await selectSession(sessions.value[0].session_id, {closeMemoryPanel: false});
     }
   } catch (err) {
     errorText.value = String(err?.message || err);
@@ -329,10 +360,10 @@ async function initSessions() {
   }
 }
 
-async function selectSession(sid) {
+async function selectSession(sid, {closeMemoryPanel = true} = {}) {
   abortActiveStream();
   mobileRailOpen.value = false;
-  showMemoryPanel.value = false;
+  if (closeMemoryPanel) showMemoryPanel.value = false;
   confirmDeleteId.value = '';
   renamingSessionId.value = '';
   activeSessionId.value = sid;
@@ -594,7 +625,7 @@ async function sendPrompt(raw = promptText.value) {
     }
 
     // Demo deterministic rich replay
-    const pack = await loadDemoPack();
+    const pack = await loadDemoPack(undefined, {waitForAssistant: false});
     const vid = activeVideoMeta.value || pack.videos?.[0];
     const isDanmu = /弹幕|高能|讨论最多|几条/i.test(clean);
     const isMem = /记得|记忆|偏好|目标/i.test(clean);
@@ -738,15 +769,16 @@ onBeforeUnmount(() => { abortActiveStream(); });
 
       <div class="pf-assistant-rail__head">
         <span>最近对话</span>
-        <span class="pf-tabular">{{ filteredSessions.length }}</span>
+          <span class="pf-tabular">{{ filteredSessions.length }}</span>
+          <button v-if="props.demoMode && filteredSessions.length > 3 && !sessionSearch.trim()" type="button" class="pf-link-btn" data-toggle-all-assistant-sessions @click="showAllDemoSessions = !showAllDemoSessions">{{ showAllDemoSessions ? '收起场景' : '查看全部场景' }}</button>
       </div>
 
       <p v-if="!filteredSessions.length && !loadingSessions" class="muted pf-assistant-empty-hint">
         {{ sessionSearch.trim() ? '未找到匹配的历史会话。' : '聊过的内容会留在这里，随时回来继续。' }}
       </p>
 
-      <ul v-else class="pf-session-list" data-assistant-sessions>
-        <li v-for="sess in filteredSessions" :key="sess.session_id" class="pf-session-item">
+      <ul v-else class="pf-session-list" style="max-height: calc(100dvh - 260px); overflow-y: auto;" data-assistant-sessions>
+        <li v-for="sess in visibleSessions" :key="sess.session_id" class="pf-session-item">
           <form v-if="renamingSessionId === sess.session_id" class="pf-session-rename-form" @submit.prevent="commitRename(sess)">
             <input ref="renameInputRef" v-model="renameDraft" type="text" maxlength="80" aria-label="重命名会话" @blur="commitRename(sess)" />
           </form>
