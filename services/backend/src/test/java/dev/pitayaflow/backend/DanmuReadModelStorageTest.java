@@ -233,9 +233,10 @@ class DanmuReadModelStorageTest {
         db.update("UPDATE pf_video_stats SET play_total=99 WHERE video_id=?",id);
         assertEquals(99L,number(listed(id),"play_count"),"the list reads the narrow row");
         videos.recordPlay(id,third);
-        long healed=db.queryForObject("SELECT COALESCE(SUM(play_total),0) FROM pf_video_play WHERE video_id=?",Long.class,id);
+        assertEquals(100L,number(listed(id),"play_count"),"hot-path recordPlay increments atomically without scanning pf_video_play");
+        long healed=videos.reconcilePlayTotal(id);
         assertEquals(3L,healed);
-        assertEquals(healed,number(listed(id),"play_count"),"the next counted play writes the true total");
+        assertEquals(healed,number(listed(id),"play_count"),"explicit reconciliation restores the true total");
         // Without the stats row the counted play rolls back as a whole (playback itself never fails).
         db.update("DELETE FROM pf_video_stats WHERE video_id=?",id);
         videos.recordPlay(id,author);

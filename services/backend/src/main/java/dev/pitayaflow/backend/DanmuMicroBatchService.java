@@ -13,8 +13,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
@@ -110,13 +112,24 @@ public final class DanmuMicroBatchService {
                 throw ApiError.bad("invalid playback time");
             }
         }
-        List<Map<String, Object>> out = new ArrayList<>(prepared.size());
-        for (PreparedEvent event : prepared) {
-            String digest = digest(cleanVideoId, senderId, event.sourceVersion(), event.playbackMs(),
-                    event.text(), event.eventId(), event.color(), event.mode());
-            out.add(enqueuePrepared(cleanVideoId, senderId, event, digest));
+        List<String> digests = prepared.stream().map(event -> digest(cleanVideoId, senderId, event.sourceVersion(),
+                event.playbackMs(), event.text(), event.eventId(), event.color(), event.mode())).toList();
+        AtomicInteger reserved = new AtomicInteger();
+        try {
+            return java.util.Objects.requireNonNull(transaction.execute(status -> enqueuePreparedBatch(
+                    cleanVideoId, senderId, prepared, digests, reserved)));
+        } catch (DuplicateKeyException concurrent) {
+            releaseReservations(reserved.get());
+            List<Map<String,Object>> replayed = new ArrayList<>(prepared.size());
+            for (int i = 0; i < prepared.size(); i++) {
+                PreparedEvent event = prepared.get(i);
+                replayed.add(enqueuePrepared(cleanVideoId, senderId, event, digests.get(i)));
+            }
+            return replayed;
+        } catch (RuntimeException failure) {
+            releaseReservations(reserved.get());
+            throw failure;
         }
-        return out;
     }
 
     private Map<String, Object> enqueuePrepared(
@@ -135,6 +148,66 @@ public final class DanmuMicroBatchService {
     }
 
     private record PreparedEvent(long sourceVersion, long playbackMs, String text, String eventId, String color, String mode) {}
+
+    private List<Map<String,Object>> enqueuePreparedBatch(String videoId, long senderId, List<PreparedEvent> events,
+            List<String> digests, AtomicInteger reserved) {
+        Map<String, Integer> firstByEventId = new LinkedHashMap<>();
+        for (int i = 0; i < events.size(); i++) {
+            Integer first = firstByEventId.putIfAbsent(events.get(i).eventId(), i);
+            if (first != null && !digests.get(first).equals(digests.get(i))) {
+                throw ApiError.conflict("clientEventId already used for a different danmu");
+            }
+        }
+        List<String> uniqueEventIds = new ArrayList<>(firstByEventId.keySet());
+        String placeholders = placeholders(uniqueEventIds.size());
+        List<Object> args = new ArrayList<>(); args.add(videoId); args.add(senderId);
+        args.addAll(uniqueEventIds);
+        List<Map<String,Object>> existingRows = db.queryForList(
+                "SELECT ingest_id,payload_digest,status,assigned_danmu_id,client_event_id FROM pf_danmu_ingest "
+                        + "WHERE video_id=? AND sender_id=? AND client_event_id IN (" + placeholders + ")", args.toArray());
+        Map<String,Map<String,Object>> existing = new HashMap<>();
+        for (Map<String,Object> row : existingRows) existing.put(String.valueOf(row.get("client_event_id")), row);
+        List<Object[]> inserts = new ArrayList<>();
+        for (String eventId : uniqueEventIds) {
+            int i = firstByEventId.get(eventId);
+            PreparedEvent event = events.get(i); Map<String,Object> row = existing.get(eventId);
+            if (row != null) {
+                if (!digests.get(i).equals(String.valueOf(row.get("payload_digest")))) {
+                    throw ApiError.conflict("clientEventId already used for a different danmu");
+                }
+                continue;
+            }
+            reservePendingSlot();
+            reserved.incrementAndGet();
+            inserts.add(new Object[] {videoId, senderId, event.eventId(), event.sourceVersion(), digests.get(i),
+                    event.playbackMs(), event.text(), event.color(), event.mode()});
+        }
+        if (!inserts.isEmpty()) {
+            db.batchUpdate(
+                    "INSERT INTO pf_danmu_ingest(video_id,sender_id,client_event_id,source_version,payload_digest,playback_ms,text_content,color,mode,status) VALUES(?,?,?,?,?,?,?,?,?,'PENDING')",
+                    inserts);
+        }
+        List<Object> lookup = new ArrayList<>(); lookup.add(videoId); lookup.add(senderId);
+        lookup.addAll(uniqueEventIds);
+        List<Map<String,Object>> rows = db.queryForList(
+                "SELECT ingest_id,payload_digest,status,assigned_danmu_id,client_event_id FROM pf_danmu_ingest "
+                        + "WHERE video_id=? AND sender_id=? AND client_event_id IN (" + placeholders + ")", lookup.toArray());
+        Map<String,Map<String,Object>> byId = new HashMap<>();
+        for (Map<String,Object> row : rows) byId.put(String.valueOf(row.get("client_event_id")), row);
+        List<Map<String,Object>> out = new ArrayList<>(events.size());
+        for (int i = 0; i < events.size(); i++) {
+            Map<String,Object> row = byId.get(events.get(i).eventId());
+            if (row == null) throw new IllegalStateException("danmu ingest row missing after batch insert");
+            out.add(replay(row, videoId, senderId, events.get(i).eventId(), digests.get(i)));
+        }
+        return out;
+    }
+
+    private void releaseReservations(int count) {
+        if (count > 0) {
+            pendingEstimate.updateAndGet(value -> Math.max(0L, value - count));
+        }
+    }
 
     /** Claims and applies one batch. The broadcaster is called only after the transaction commits. */
     public int flushPendingBatch(int maxBatchSize) {
@@ -378,12 +451,12 @@ public final class DanmuMicroBatchService {
 
     private Map<String, Map<String, Object>> lookupVideos(Set<String> videoIds) {
         if (videoIds.isEmpty()) return Map.of();
-        String placeholders = placeholders(videoIds.size());
-        List<Map<String, Object>> rows = db.queryForList(
-                "SELECT id,status,source_version,duration_ms FROM pf_public_video WHERE id IN (" + placeholders + ")",
-                videoIds.toArray());
         Map<String, Map<String, Object>> out = new HashMap<>();
-        for (Map<String, Object> row : rows) out.put(String.valueOf(row.get("id")), row);
+        for (String videoId : new TreeSet<>(videoIds)) {
+            List<Map<String,Object>> rows = db.queryForList(
+                    "SELECT id,status,source_version,duration_ms FROM pf_public_video WHERE id=? FOR SHARE", videoId);
+            if (!rows.isEmpty()) out.put(videoId, rows.getFirst());
+        }
         return out;
     }
 

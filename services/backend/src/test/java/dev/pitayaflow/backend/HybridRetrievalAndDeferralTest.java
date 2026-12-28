@@ -147,7 +147,7 @@ class HybridRetrievalAndDeferralTest {
 
         when(db.queryForList(contains("FROM pf_public_video WHERE id=?"), eq("vid-9")))
                 .thenReturn(List.of(Map.of("owner_id", 10L, "source_version", 2L, "status", "PUBLISHED")));
-        when(db.queryForList(contains("FROM pf_memory_item WHERE owner_id=? AND status='ACTIVE' AND id IN"), any(Object[].class)))
+        when(db.queryForList(contains("AND m.id IN"), any(Object[].class)))
                 .thenReturn(List.of(activeMatch, staleInDb, revokedInDb, foreignInDb));
 
         RetrievalPort.LexicalRetriever lexical = (videoId, ver, query, limit) -> List.of(

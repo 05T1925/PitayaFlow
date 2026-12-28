@@ -453,7 +453,8 @@ class S5ClosureStorageTest {
 
             ObjectStore objects = mock(ObjectStore.class);
             Probe probe = mock(Probe.class);
-            when(probe.inspect(any(), any(Duration.class))).thenReturn(Map.of("kind", "MP4", "duration_seconds", 10.0));
+            when(probe.inspect(any(), any(Duration.class))).thenReturn(Map.of(
+                    "kind", "MP4", "duration_seconds", 10.0, "width", 1280, "height", 720));
             ArtifactCleanupService cleanup = new ArtifactCleanupService(db, tx, objects);
             PublicVideoService videos = new PublicVideoService(
                     db, objects, probe, new ProbeTempFiles(tempDir.toString()), tx, CoverFrames.disabled(), cleanup);

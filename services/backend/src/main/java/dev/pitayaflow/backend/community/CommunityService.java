@@ -1545,15 +1545,14 @@ public final class CommunityService {
 
         List<Map<String, Object>> recentRows;
         boolean useLegacyCommentSql = false;
+        String baseSql;
         try {
-            recentRows = db.queryForList(
-                    COMMENT_SNAPSHOT_SQL + "ORDER BY c.created_at DESC, c.id DESC LIMIT ?",
-                    cleanVideoId, sourceVersion, COMMENT_FETCH_LIMIT);
+            baseSql = COMMENT_SNAPSHOT_SQL;
+            recentRows = commentRowsForSort(baseSql, cleanVideoId, sourceVersion, sort);
         } catch (DataAccessException legacySchema) {
             useLegacyCommentSql = true;
-            recentRows = db.queryForList(
-                    COMMENT_SNAPSHOT_LEGACY_SQL + "ORDER BY c.created_at DESC, c.id DESC LIMIT ?",
-                    cleanVideoId, sourceVersion, COMMENT_FETCH_LIMIT);
+            baseSql = COMMENT_SNAPSHOT_LEGACY_SQL;
+            recentRows = commentRowsForSort(baseSql, cleanVideoId, sourceVersion, sort);
         }
         // S14: Preserve composite-index ORDER BY above and separately rescue a pinned root if evicted by the 500-row cap.
         if (recentRows.size() == COMMENT_FETCH_LIMIT) {
@@ -1726,6 +1725,25 @@ public final class CommunityService {
             response.put("_video_owner_id", videoOwnerId);
         }
         return response;
+    }
+
+    private List<Map<String,Object>> commentRowsForSort(String baseSql, String videoId, long sourceVersion, String sort) {
+        if (!"hot".equals(sort)) {
+            return db.queryForList(baseSql + "ORDER BY c.created_at DESC, c.id DESC LIMIT ?", videoId, sourceVersion, COMMENT_FETCH_LIMIT);
+        }
+        List<Map<String,Object>> roots = db.queryForList(baseSql
+                + "AND c.parent_id IS NULL ORDER BY c.is_pinned DESC, c.like_count DESC, c.created_at DESC, c.id DESC LIMIT ?",
+                videoId, sourceVersion, COMMENT_FETCH_LIMIT);
+        if (roots.isEmpty()) return roots;
+        List<String> rootIds = roots.stream().map(row -> String.valueOf(row.get("id"))).toList();
+        String placeholders = String.join(",", Collections.nCopies(rootIds.size(), "?"));
+        List<Object> args = new ArrayList<>(); args.add(videoId); args.add(sourceVersion); args.addAll(rootIds);
+        List<Map<String,Object>> replies = db.queryForList(baseSql
+                + "AND c.parent_id IS NOT NULL AND c.root_id IN (" + placeholders + ") ORDER BY c.created_at ASC, c.id ASC",
+                args.toArray());
+        List<Map<String,Object>> combined = new ArrayList<>(roots.size() + replies.size());
+        combined.addAll(roots); combined.addAll(replies);
+        return combined;
     }
 
     private Set<String> loadViewerLikedComments(@Nullable Long viewerId, List<String> commentIds) {

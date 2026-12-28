@@ -136,6 +136,7 @@ public final class GlobalSearchService {
                     cacheKey,
                     Duration.ofSeconds(PUBLIC_SEARCH_CACHE_TTL_SECONDS),
                     () -> executePublicSearch(query, booleanQuery, likePattern, limit, needVideos, needSegments));
+            result = revalidatePublishedSearch(result);
             int hitCount = (result.get("videos") instanceof List<?> vl ? vl.size() : 0)
                     + (result.get("segments") instanceof List<?> sl ? sl.size() : 0);
             if (hitCount > 0) {
@@ -177,6 +178,48 @@ public final class GlobalSearchService {
         return out;
     }
 
+    @SuppressWarnings("unchecked")
+    private Map<String,Object> revalidatePublishedSearch(Map<String,Object> cached) {
+        Set<String> ids = new LinkedHashSet<>();
+        for (String key : List.of("videos", "segments")) {
+            Object raw = cached.get(key);
+            if (raw instanceof List<?> rows) {
+                for (Object value : rows) {
+                    if (value instanceof Map<?,?> row && row.get("video_id") != null) ids.add(String.valueOf(row.get("video_id")));
+                }
+            }
+        }
+        if (ids.isEmpty()) return cached;
+        try {
+            String placeholders = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
+            List<Map<String,Object>> rows = db.queryForList(
+                    "SELECT id,source_version FROM pf_public_video WHERE status='PUBLISHED' AND id IN (" + placeholders + ")",
+                    ids.toArray());
+            Map<String,Long> visible = new java.util.HashMap<>();
+            for (Map<String,Object> row : rows) visible.put(String.valueOf(row.get("id")), ((Number) row.get("source_version")).longValue());
+            Map<String,Object> out = new LinkedHashMap<>(cached);
+            for (String key : List.of("videos", "segments")) {
+                Object raw = cached.get(key);
+                if (!(raw instanceof List<?> list)) continue;
+                List<Map<String,Object>> filtered = new ArrayList<>();
+                for (Object value : list) {
+                    if (!(value instanceof Map<?,?> row)) continue;
+                    String id = row.get("video_id") == null ? "" : String.valueOf(row.get("video_id"));
+                    long version = row.get("source_version") instanceof Number number ? number.longValue() : -1L;
+                    Long current = visible.get(id);
+                    if (current != null && version >= 0 && current == version) filtered.add((Map<String,Object>) row);
+                }
+                out.put(key, filtered);
+            }
+            return out;
+        } catch (DataAccessException error) {
+            log.warn("public_search_cache_revalidation_failed type={}", error.getClass().getSimpleName());
+            Map<String,Object> empty = new LinkedHashMap<>(cached);
+            empty.put("videos", List.of()); empty.put("segments", List.of());
+            return empty;
+        }
+    }
+
     /** Lightweight prefix/keyword autocomplete suggestions across published titles and channels. */
     public Map<String, Object> suggest(String rawQuery, @Nullable Integer rawLimit) {
         String query = normalizeQuery(rawQuery);
@@ -187,7 +230,8 @@ public final class GlobalSearchService {
             empty.put("items", List.of());
             return empty;
         }
-        String cacheKey = CommunityReadCache.hashKeyPart(query.toLowerCase(Locale.ROOT)) + ":" + limit;
+        String cacheKey = "g" + (readCache == null ? 0L : readCache.publicSearchGeneration()) + ":"
+                + CommunityReadCache.hashKeyPart(query.toLowerCase(Locale.ROOT)) + ":" + limit;
         if (readCache != null) {
             return readCache.getOrLoadMap("search_suggest", cacheKey, Duration.ofSeconds(SUGGEST_CACHE_TTL_SECONDS),
                     () -> loadSuggest(query, limit));
@@ -321,7 +365,7 @@ public final class GlobalSearchService {
                                 + "FROM pf_video_segment s JOIN pf_public_video v "
                                 + "ON v.id = s.video_id AND v.source_version = s.source_version "
                                 + "WHERE v.status = 'PUBLISHED' AND s.source_type IN ('NARRATION','VISUAL') "
-                                + "AND COALESCE(s.origin, '') <> 'KEYFRAME' "
+                                + "AND COALESCE(s.origin, '') NOT IN ('KEYFRAME','OCR_FAILED') "
                                 + "AND MATCH(s.text_content) AGAINST(? IN BOOLEAN MODE) "
                                 + "ORDER BY score DESC, s.start_ms ASC LIMIT ?",
                         booleanQuery, booleanQuery, limit);
@@ -336,7 +380,7 @@ public final class GlobalSearchService {
                         + "FROM pf_video_segment s JOIN pf_public_video v "
                         + "ON v.id = s.video_id AND v.source_version = s.source_version "
                         + "WHERE v.status = 'PUBLISHED' AND s.source_type IN ('NARRATION','VISUAL') "
-                        + "AND COALESCE(s.origin, '') <> 'KEYFRAME' "
+                                + "AND COALESCE(s.origin, '') NOT IN ('KEYFRAME','OCR_FAILED') "
                         + "AND s.text_content LIKE ? ESCAPE '\\\\' "
                         + "ORDER BY s.start_ms ASC LIMIT ?",
                 likePattern, limit);

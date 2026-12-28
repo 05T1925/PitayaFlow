@@ -13,6 +13,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.lang.Nullable;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.stereotype.Component;
 
 /**
@@ -33,6 +34,7 @@ final class OutboxPublisher {
 
     private final JdbcTemplate db;
     private final RocketMQTemplate mq;
+    private final TransactionTemplate transaction;
     @Nullable
     private final ContentLeaseDeferralService contentDeferral;
     @Nullable
@@ -43,9 +45,10 @@ final class OutboxPublisher {
             JdbcTemplate db,
             RocketMQTemplate mq,
             @Nullable ContentLeaseDeferralService contentDeferral,
-            @Nullable PitayaMetrics metrics) {
+            @Nullable PitayaMetrics metrics, @Nullable TransactionTemplate transaction) {
         this.db = db;
         this.mq = mq;
+        this.transaction = transaction;
         this.contentDeferral = contentDeferral;
         this.metrics = metrics;
     }
@@ -54,11 +57,11 @@ final class OutboxPublisher {
             JdbcTemplate db,
             RocketMQTemplate mq,
             @Nullable ContentLeaseDeferralService contentDeferral) {
-        this(db, mq, contentDeferral, null);
+        this(db, mq, contentDeferral, null, null);
     }
 
     OutboxPublisher(JdbcTemplate db, RocketMQTemplate mq) {
-        this(db, mq, null, null);
+        this(db, mq, null, null, null);
     }
 
     @Scheduled(fixedDelay = 500, initialDelay = 1000)
@@ -102,15 +105,8 @@ final class OutboxPublisher {
                 int nextAttempt = attempts + 1;
                 String safeError = sanitizeError(ex);
                 if (nextAttempt >= MAX_ATTEMPTS) {
-                    int deadLettered = db.update(
-                            "UPDATE pf_outbox SET attempts = ?, dead_lettered_at = NOW(3), claim_until = NULL, last_error = ? "
-                                    + "WHERE id = ? AND delivery_seq = ? AND delivered_at IS NULL",
-                            nextAttempt, safeError, rowId, nextSeq);
+                    int deadLettered = markDeadLetter(rowId, nextSeq, jobId, nextAttempt, safeError);
                     if (deadLettered == 1) {
-                        db.update(
-                                "UPDATE pf_job SET status='FAILED', failure_code='OUTBOX_DEAD_LETTERED', updated_at=NOW(3) "
-                                        + "WHERE id=? AND status='QUEUED'",
-                                jobId);
                         if (metrics != null) {
                             metrics.recordOutboxEvent("dead_lettered");
                         }
@@ -134,6 +130,24 @@ final class OutboxPublisher {
                 continue;
             }
         }
+    }
+
+    private int markDeadLetter(long rowId, long deliverySeq, String jobId, int attempts, String error) {
+        java.util.function.Supplier<Integer> action = () -> {
+            int marked = db.update(
+                    "UPDATE pf_outbox SET attempts = ?, dead_lettered_at = NOW(3), claim_until = NULL, last_error = ? "
+                            + "WHERE id = ? AND delivery_seq = ? AND delivered_at IS NULL",
+                    attempts, error, rowId, deliverySeq);
+            if (marked == 1) {
+                int failed = db.update("UPDATE pf_job SET status='FAILED', failure_code='OUTBOX_DEAD_LETTERED', updated_at=NOW(3) "
+                        + "WHERE id=? AND status IN ('QUEUED','RUNNING')", jobId);
+                if (failed != 1) {
+                    throw new IllegalStateException("outbox dead-letter job state changed");
+                }
+            }
+            return marked;
+        };
+        return transaction == null ? action.get() : transaction.execute(status -> action.get());
     }
 
     /** Bounded hourly retention sweep so delivered outbox rows do not accumulate unboundedly. */

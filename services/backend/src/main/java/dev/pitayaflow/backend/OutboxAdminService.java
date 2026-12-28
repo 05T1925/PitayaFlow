@@ -4,6 +4,7 @@ import dev.pitayaflow.backend.observability.PitayaMetrics;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.Objects;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -55,7 +56,8 @@ final class OutboxAdminService {
         }
         Map<String, Object> result = Objects.requireNonNull(transaction.execute(tx -> {
             List<Map<String, Object>> rows = db.queryForList(
-                    "SELECT id, job_id, delivered_at, dead_lettered_at FROM pf_outbox WHERE id = ? FOR UPDATE",
+                    "SELECT o.id, o.job_id, o.delivered_at, o.dead_lettered_at, j.status AS job_status, j.failure_code "
+                            + "FROM pf_outbox o LEFT JOIN pf_job j ON j.id=o.job_id WHERE o.id = ? FOR UPDATE",
                     outboxId);
             if (rows.size() != 1) {
                 throw ApiError.missing();
@@ -65,6 +67,12 @@ final class OutboxAdminService {
                 throw ApiError.conflict("outbox row is not dead-lettered");
             }
             String jobId = String.valueOf(row.get("job_id"));
+            String jobStatus = row.get("job_status") == null ? "" : String.valueOf(row.get("job_status"));
+            String failureCode = row.get("failure_code") == null ? "" : String.valueOf(row.get("failure_code"));
+            if (Set.of("SUCCEEDED", "CANCELLED", "RUNNING").contains(jobStatus)
+                    || !"FAILED".equals(jobStatus) || !"OUTBOX_DEAD_LETTERED".equals(failureCode)) {
+                throw ApiError.conflict("outbox row is not dead-lettered");
+            }
             db.update(
                     "UPDATE pf_outbox SET dead_lettered_at = NULL, attempts = 0, claim_until = NULL, "
                             + "last_error = NULL, next_send_at = NOW(3), delivery_seq = delivery_seq + 1 "
@@ -76,6 +84,9 @@ final class OutboxAdminService {
                             + "updated_at = NOW(3) "
                             + "WHERE id = ? AND status = 'FAILED' AND failure_code = 'OUTBOX_DEAD_LETTERED'",
                     jobId);
+            if (jobRequeued != 1) {
+                throw ApiError.conflict("outbox row is not dead-lettered");
+            }
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("outbox_id", outboxId);
             body.put("job_id", jobId);

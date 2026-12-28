@@ -33,7 +33,14 @@ import org.springframework.web.multipart.MultipartFile;
 final class PublicVideoService {
     private static final Logger log = LoggerFactory.getLogger(PublicVideoService.class);
     record Video(String id, long ownerId, String objectKey, String title, String sha256,
-                 long size, long durationMs, long version, String status, String coverKey, Long coverVersion) {
+                 long size, long durationMs, long version, String status, String coverKey, Long coverVersion,
+                 Integer videoWidth, Integer videoHeight, Double videoFps, String videoCodec, String audioCodec,
+                 Integer audioSampleRate, Integer audioChannels, Boolean hasAudio, Integer avDurationDiffMs) {
+        Video(String id, long ownerId, String objectKey, String title, String sha256, long size, long durationMs,
+                long version, String status, String coverKey, Long coverVersion) {
+            this(id, ownerId, objectKey, title, sha256, size, durationMs, version, status, coverKey, coverVersion,
+                    null, null, null, null, null, null, null, null, null);
+        }
         /** Stable field order; counters and cover are filled by the caller (no N+1 in list paths). */
         Map<String,Object> view(long playCount,long danmuCount,long danmuRevision) {
             var view=new LinkedHashMap<String,Object>();
@@ -48,6 +55,13 @@ final class PublicVideoService {
             view.put("danmu_revision",danmuRevision);
             view.put("cover_url",coverKey==null||coverVersion==null?null
                     :"/api/v1/videos/"+id+"/cover?sourceVersion="+coverVersion);
+            var streams = new LinkedHashMap<String,Object>();
+            streams.put("video_width", videoWidth); streams.put("video_height", videoHeight);
+            streams.put("video_fps", videoFps); streams.put("video_codec", videoCodec);
+            streams.put("audio_codec", audioCodec); streams.put("audio_sample_rate", audioSampleRate);
+            streams.put("audio_channels", audioChannels); streams.put("has_audio", hasAudio);
+            streams.put("av_duration_diff_ms", avDurationDiffMs);
+            view.put("media_streams", streams);
             return view;
         }
     }
@@ -112,8 +126,16 @@ final class PublicVideoService {
         return new Video(rs.getString("id"),rs.getLong("owner_id"),rs.getString("object_key"),rs.getString("title"),
                 rs.getString("content_sha256"),rs.getLong("size_bytes"),rs.getLong("duration_ms"),
                 rs.getLong("source_version"),rs.getString("status"),
-                rs.getString("cover_key"),rs.getObject("cover_version",Long.class));
+                rs.getString("cover_key"),rs.getObject("cover_version",Long.class),
+                nullableInt(rs, "video_width"), nullableInt(rs, "video_height"), nullableDouble(rs, "video_fps"),
+                nullableString(rs, "video_codec"), nullableString(rs, "audio_codec"),
+                nullableInt(rs, "audio_sample_rate"), nullableInt(rs, "audio_channels"),
+                nullableBoolean(rs, "has_audio"), nullableInt(rs, "av_duration_diff_ms"));
     }
+    private static Integer nullableInt(java.sql.ResultSet rs, String column) { try { return rs.getObject(column, Integer.class); } catch (java.sql.SQLException ignored) { return null; } }
+    private static Double nullableDouble(java.sql.ResultSet rs, String column) { try { return rs.getObject(column, Double.class); } catch (java.sql.SQLException ignored) { return null; } }
+    private static String nullableString(java.sql.ResultSet rs, String column) { try { return rs.getString(column); } catch (java.sql.SQLException ignored) { return null; } }
+    private static Boolean nullableBoolean(java.sql.ResultSet rs, String column) { try { return rs.getObject(column, Boolean.class); } catch (java.sql.SQLException ignored) { return null; } }
     Video owned(String id,long owner) {
         var rows=db.query("SELECT * FROM pf_public_video WHERE id=? AND owner_id=?",(rs,n)->row(rs),id,owner);
         if(rows.size()!=1)throw ApiError.missing();return rows.getFirst();
@@ -175,8 +197,10 @@ final class PublicVideoService {
         try {
             transaction.executeWithoutResult(tx->{
                 requireLiveIntent(key,uploaded.claimToken());
-                db.update("INSERT INTO pf_public_video(id,owner_id,object_key,title,content_sha256,size_bytes,duration_ms,source_version,status,rights_confirmed_at) VALUES(?,?,?,?,?,?,?,1,'DRAFT',NOW(3))",
-                        id,owner,key,title.trim(),uploaded.sha256(),uploaded.size(),uploaded.durationMs());
+                db.update("INSERT INTO pf_public_video(id,owner_id,object_key,title,content_sha256,size_bytes,duration_ms,source_version,status,rights_confirmed_at,video_width,video_height,video_fps,video_codec,audio_codec,audio_sample_rate,audio_channels,has_audio,av_duration_diff_ms) VALUES(?,?,?,?,?,?,?,1,'DRAFT',NOW(3),?,?,?,?,?,?,?,?,?)",
+                        id,owner,key,title.trim(),uploaded.sha256(),uploaded.size(),uploaded.durationMs(),
+                        uploaded.videoWidth(),uploaded.videoHeight(),uploaded.videoFps(),uploaded.videoCodec(),uploaded.audioCodec(),
+                        uploaded.audioSampleRate(),uploaded.audioChannels(),uploaded.hasAudio(),uploaded.avDurationDiffMs());
                 // PF-S3-02: the counters row exists from the start, so every later maintenance UPDATE hits one row.
                 db.update("INSERT INTO pf_video_stats(video_id) VALUES(?)",id);
                 deleteIntent(key,uploaded.claimToken());
@@ -205,10 +229,12 @@ final class PublicVideoService {
                         "WITHDRAWN".equals(rows.getFirst().get("status"))) {throw ApiError.conflict("video source version changed");}
                 String old=(String)rows.getFirst().get("object_key");
                 String oldCover=(String)rows.getFirst().get("cover_key");
-                db.update("UPDATE pf_public_video SET object_key=?,title=?,content_sha256=?,size_bytes=?,duration_ms=?,source_version=source_version+1,"
+                db.update("UPDATE pf_public_video SET object_key=?,title=?,content_sha256=?,size_bytes=?,duration_ms=?,video_width=?,video_height=?,video_fps=?,video_codec=?,audio_codec=?,audio_sample_rate=?,audio_channels=?,has_audio=?,av_duration_diff_ms=?,source_version=source_version+1,"
                                 + "evidence_revision=evidence_revision+1,comment_revision=comment_revision+1,status='DRAFT',"
                                 + "rights_confirmed_at=NOW(3),cover_key=NULL,cover_version=NULL WHERE id=?",
-                        key,title.trim(),uploaded.sha256(),uploaded.size(),uploaded.durationMs(),id);
+                        key,title.trim(),uploaded.sha256(),uploaded.size(),uploaded.durationMs(),uploaded.videoWidth(),uploaded.videoHeight(),
+                        uploaded.videoFps(),uploaded.videoCodec(),uploaded.audioCodec(),uploaded.audioSampleRate(),uploaded.audioChannels(),
+                        uploaded.hasAudio(),uploaded.avDurationDiffMs(),id);
                 try {
                     db.update("UPDATE pf_video_mode_report SET status='STALE',updated_at=CURRENT_TIMESTAMP(3) "
                             + "WHERE video_id=? AND source_version=? AND status='READY'", id, expectedVersion);
@@ -256,7 +282,9 @@ final class PublicVideoService {
         }
         return viewFor(owned(id,owner));
     }
-    private record Uploaded(String sha256,long size,long durationMs,String claimToken,@Nullable String pendingWriteId) {}
+    private record Uploaded(String sha256,long size,long durationMs,String claimToken,@Nullable String pendingWriteId,
+            Integer videoWidth,Integer videoHeight,Double videoFps,String videoCodec,String audioCodec,
+            Integer audioSampleRate,Integer audioChannels,Boolean hasAudio,Integer avDurationDiffMs) {}
     private Uploaded storeFile(long owner,String videoId,String key,MultipartFile file) throws Exception {
         var temp=tempFiles.create();Exception primary=null;
         try {
@@ -265,6 +293,10 @@ final class PublicVideoService {
             if(size<1||size>32*1024*1024)throw ApiError.bad("invalid video size");
             var details=probe.inspect(temp,Duration.ofSeconds(12));
             if(!"MP4".equals(details.get("kind")))throw ApiError.bad("MP4 required");
+            if(((Number) details.getOrDefault("width", 0)).intValue() <= 0
+                    || ((Number) details.getOrDefault("height", 0)).intValue() <= 0) {
+                throw ApiError.bad("unsupported media");
+            }
             long duration=Math.round(((Number)details.get("duration_seconds")).doubleValue()*1000);
             if(duration<1||duration>7_200_000)throw ApiError.bad("invalid video duration");
             String sha=MediaService.sha256File(temp);
@@ -283,7 +315,12 @@ final class PublicVideoService {
             try {
                 objects.put(key,temp);
                 if(leaseLost.get())throw ApiError.conflict("public video upload qualification expired");
-                return new Uploaded(sha,size,duration,token,pendingWriteId);
+                return new Uploaded(sha,size,duration,token,pendingWriteId,
+                        integer(details.get("video_width")), integer(details.get("video_height")),
+                        decimal(details.get("video_fps")), textOrNull(details.get("video_codec")),
+                        textOrNull(details.get("audio_codec")), integer(details.get("audio_sample_rate")),
+                        integer(details.get("audio_channels")), booleanOrNull(details.get("has_audio")),
+                        integer(details.get("av_duration_diff_ms")));
             } catch(Exception failure){
                 primary=failure;
                 reapOwnIntent(key,token);
@@ -292,6 +329,10 @@ final class PublicVideoService {
         } catch(Exception failure){primary=failure;throw failure;}
         finally{tempFiles.cleanup(temp,primary);}
     }
+    private static Integer integer(Object value) { return value instanceof Number number ? number.intValue() : null; }
+    private static Double decimal(Object value) { return value instanceof Number number ? number.doubleValue() : null; }
+    private static String textOrNull(Object value) { return value == null ? null : String.valueOf(value); }
+    private static Boolean booleanOrNull(Object value) { return value instanceof Boolean bool ? bool : null; }
     private void commitPendingWrite(@Nullable String writeId, String videoId) {
         if (artifactCleanup == null || writeId == null) {
             return;
@@ -522,7 +563,7 @@ final class PublicVideoService {
                         + "WHERE video_id=? AND user_id=? AND last_play_at<=DATE_SUB(NOW(3),INTERVAL 10 MINUTE)",id,userId);
                 if(counted==0)counted=db.update("INSERT IGNORE INTO pf_video_play(video_id,user_id,last_play_at,play_total) VALUES(?,?,NOW(3),1)",id,userId);
                 if(counted==0)return; // deduplicated inside the window: nothing changed
-                if(db.update("UPDATE pf_video_stats SET play_total=(SELECT COALESCE(SUM(play_total),0) FROM pf_video_play WHERE video_id=?) WHERE video_id=?",id,id)!=1) {
+                if(db.update("UPDATE pf_video_stats SET play_total=play_total+1 WHERE video_id=?",id)!=1) {
                     throw new IllegalStateException("video stats row missing");
                 }
                 try {
@@ -535,6 +576,19 @@ final class PublicVideoService {
         } catch(Exception error) {
             log.debug("play_count_skipped video={} type={}",id,error.getClass().getSimpleName());
         }
+    }
+    /** Explicit reconciliation path that repairs pf_video_stats.play_total from pf_video_play without hot-path SUM scans. */
+    long reconcilePlayTotal(String id) {
+        return transaction.execute(tx -> {
+            if (db.queryForList("SELECT play_total FROM pf_video_stats WHERE video_id=? FOR UPDATE", id).size() != 1) {
+                throw new IllegalStateException("video stats row missing");
+            }
+            Long truth = db.queryForObject(
+                    "SELECT COALESCE(SUM(play_total),0) FROM pf_video_play WHERE video_id=?", Long.class, id);
+            long normalized = truth == null ? 0L : truth;
+            db.update("UPDATE pf_video_stats SET play_total=? WHERE video_id=?", normalized, id);
+            return normalized;
+        });
     }
     InputStream openRange(String key,long offset,long length) throws java.io.IOException {
         try{return objects.openRange(key,offset,length);}catch(Exception error){throw new java.io.IOException("public video read failed",error);}

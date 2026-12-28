@@ -33,7 +33,7 @@ final class Probe {
         if (cancelled.getAsBoolean()) throw ApiError.conflict("probe cancelled");
         // Isolated host-fault injection: packet listing fills the pipe while a real ffprobe remains alive.
         java.util.List<String> command=new java.util.ArrayList<>(java.util.List.of(executable,"-v","error","-show_entries",
-            faultStreamPackets?"format=format_name,duration:stream=codec_type,index,start_time,channels:packet=pts_time,size":"format=format_name,duration:stream=codec_type,index,start_time,channels",
+            faultStreamPackets?"format=format_name,duration:stream=codec_type,index,start_time,duration,codec_name,width,height,r_frame_rate,avg_frame_rate,sample_rate,channels:packet=pts_time,size":"format=format_name,duration:stream=codec_type,index,start_time,duration,codec_name,width,height,r_frame_rate,avg_frame_rate,sample_rate,channels",
             "-of","json"));
         if(faultStreamPackets)command.add("-show_packets");
         command.add(path.toString());
@@ -60,13 +60,31 @@ final class Probe {
             if (process.exitValue() != 0 || output.length > 65_536) throw ApiError.bad("unsupported media");
             JsonNode root = mapper.readTree(output);
             String format = root.path("format").path("format_name").asText("");
-            int audioCount=0,firstIndex=0,channels=0;double audioStart=0;
-            for (JsonNode stream : root.path("streams")) if (stream.path("codec_type").asText().equals("audio")) {
-                if(audioCount==0){firstIndex=stream.path("index").asInt(0);channels=stream.path("channels").asInt(0);
-                    try{audioStart=Double.parseDouble(stream.path("start_time").asText("0"));}catch(NumberFormatException ignored){audioStart=0;}}
-                audioCount++;
+            int audioCount=0,firstIndex=0,channels=0,sampleRate=0;
+            int width=0,height=0;
+            String videoCodec="",audioCodec="",fps="";
+            double audioStart=0,videoDuration=-1,audioDuration=-1;
+            for (JsonNode stream : root.path("streams")) {
+                String codecType=stream.path("codec_type").asText("");
+                if ("video".equals(codecType) && width == 0) {
+                    width=stream.path("width").asInt(0);
+                    height=stream.path("height").asInt(0);
+                    videoCodec=stream.path("codec_name").asText("");
+                    fps=stream.path("r_frame_rate").asText("");
+                    if (fps.isBlank() || "0/0".equals(fps)) fps=stream.path("avg_frame_rate").asText("");
+                    videoDuration=parseFinite(stream.path("duration").asText(""));
+                } else if ("audio".equals(codecType)) {
+                    if(audioCount==0){
+                        firstIndex=stream.path("index").asInt(0);
+                        channels=stream.path("channels").asInt(0);
+                        sampleRate=stream.path("sample_rate").asInt(0);
+                        audioCodec=stream.path("codec_name").asText("");
+                        audioStart=parseFinite(stream.path("start_time").asText("0"));
+                        audioDuration=parseFinite(stream.path("duration").asText(""));
+                    }
+                    audioCount++;
+                }
             }
-            if (audioCount==0) throw ApiError.bad("audio track required");
             String kind;
             if (format.contains("wav")) {
                 kind = "WAV";
@@ -87,9 +105,23 @@ final class Probe {
             if (!Double.isFinite(duration) || duration <= 0 || duration > 7200) {
                 throw ApiError.bad("invalid duration");
             }
-            if(!Double.isFinite(audioStart)||audioStart<0||audioStart>=duration)throw ApiError.bad("audio timeline invalid");
-            return Map.of("kind", kind, "duration_seconds", duration, "format", format,"audio_stream_count",audioCount,
-                    "audio_stream_index",firstIndex,"audio_start_ms",Math.round(audioStart*1000),"channels",channels);
+            if(audioCount>0 && (!Double.isFinite(audioStart)||audioStart<0||audioStart>=duration))throw ApiError.bad("audio timeline invalid");
+            long avDiffMs = Double.isFinite(videoDuration) && Double.isFinite(audioDuration)
+                    ? Math.round(Math.abs(videoDuration - audioDuration) * 1000.0) : 0L;
+            double parsedFps=parseRate(fps);
+            return Map.ofEntries(
+                    Map.entry("kind", kind), Map.entry("duration_seconds", duration), Map.entry("format", format),
+                    Map.entry("audio_stream_count",audioCount), Map.entry("audio_stream_index",firstIndex),
+                    Map.entry("audio_start_ms",Math.round(audioStart*1000)), Map.entry("channels",channels),
+                    Map.entry("width", width), Map.entry("height", height), Map.entry("fps", parsedFps),
+                    Map.entry("videoCodec", videoCodec), Map.entry("audioCodec", audioCodec),
+                    Map.entry("audioSampleRate", sampleRate), Map.entry("audioChannels", channels),
+                    Map.entry("hasAudio", audioCount > 0), Map.entry("avDurationDiffMs", avDiffMs),
+                    Map.entry("video_width", width), Map.entry("video_height", height),
+                    Map.entry("video_fps", parsedFps), Map.entry("video_codec", videoCodec),
+                    Map.entry("audio_codec", audioCodec), Map.entry("audio_sample_rate", sampleRate),
+                    Map.entry("audio_channels", channels), Map.entry("has_audio", audioCount > 0),
+                    Map.entry("av_duration_diff_ms", avDiffMs));
         } finally {
             if (process.isAlive()) terminate(process);
         }
@@ -105,5 +137,22 @@ final class Probe {
         if (process.isAlive() || descendants.stream().anyMatch(ProcessHandle::isAlive)) {
             throw new IllegalStateException("probe process did not stop");
         }
+    }
+    private static double parseFinite(String value) {
+        try {
+            double parsed=Double.parseDouble(value);
+            return Double.isFinite(parsed) ? parsed : Double.NaN;
+        } catch (NumberFormatException ignored) { return Double.NaN; }
+    }
+    private static double parseRate(String value) {
+        if (value == null || value.isBlank()) return 0.0;
+        String[] parts=value.split("/",2);
+        try {
+            if (parts.length == 2) {
+                double denominator=Double.parseDouble(parts[1]);
+                return denominator == 0 ? 0.0 : Double.parseDouble(parts[0]) / denominator;
+            }
+            return Double.parseDouble(value);
+        } catch (NumberFormatException ignored) { return 0.0; }
     }
 }

@@ -19,6 +19,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Host-owned personal long-term memory backed by {@code pf_memory_item} and {@code pf_memory_audit}.
@@ -30,6 +32,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @Service
 public final class PersonalMemoryService {
+    private static final Logger log = LoggerFactory.getLogger(PersonalMemoryService.class);
     public static final Set<String> CATEGORIES = Set.of("GOAL", "PREFERENCE", "WEAKNESS", "BACKGROUND");
     public static final Set<String> PRIORITIES = Set.of("PINNED", "ON_DEMAND");
     public static final String STATUS_ACTIVE = "ACTIVE";
@@ -190,8 +193,9 @@ public final class PersonalMemoryService {
             if (val instanceof Boolean b) return b;
             if (val instanceof Number n) return n.intValue() != 0;
             return !"0".equals(String.valueOf(val));
-        } catch (Exception ignored) {
-            return true;
+        } catch (Exception error) {
+            log.warn("personal_memory_switch_read_failed type={}", error.getClass().getSimpleName());
+            return false;
         }
     }
 
@@ -390,16 +394,16 @@ public final class PersonalMemoryService {
         List<Map<String, Object>> rows;
         try {
             rows = db.queryForList(
-                    "SELECT id, category, fact_key, content, version, source_kind, source_ref, COALESCE(priority, 'ON_DEMAND') AS priority "
-                            + "FROM pf_memory_item WHERE owner_id=? AND status='ACTIVE' "
-                            + "AND (expires_at IS NULL OR expires_at > NOW(3)) "
-                            + "ORDER BY CASE WHEN priority='PINNED' THEN 0 ELSE 1 END, updated_at DESC, id DESC LIMIT 96",
+                    "SELECT m.id, m.category, m.fact_key, m.content, m.version, m.source_kind, m.source_ref, "
+                            + "COALESCE(m.priority, 'ON_DEMAND') AS priority "
+                            + "FROM pf_memory_item m JOIN pf_user u ON u.id=m.owner_id "
+                            + "WHERE m.owner_id=? AND u.memory_enabled=1 AND m.status='ACTIVE' "
+                            + "AND (m.expires_at IS NULL OR m.expires_at > CURRENT_TIMESTAMP(3)) "
+                            + "ORDER BY CASE WHEN m.priority='PINNED' THEN 0 ELSE 1 END, m.updated_at DESC, m.id DESC LIMIT 96",
                     ownerId);
-        } catch (org.springframework.dao.DataAccessException legacySchema) {
-            rows = db.queryForList(
-                    "SELECT id, category, fact_key, content, version, source_kind, source_ref FROM pf_memory_item "
-                            + "WHERE owner_id=? AND status='ACTIVE' ORDER BY updated_at DESC, id DESC LIMIT 96",
-                    ownerId);
+        } catch (org.springframework.dao.DataAccessException error) {
+            log.warn("personal_memory_recall_failed type={}", error.getClass().getSimpleName());
+            return new RecallWithManifest(List.of(), new RecallManifest(0, 0, 0, 0, 0.0));
         }
         if (rows.isEmpty()) return new RecallWithManifest(List.of(), new RecallManifest(0, 0, 0, 0, 0.0));
         Set<String> queryGrams = lexicalGrams(query);
@@ -755,10 +759,18 @@ public final class PersonalMemoryService {
             args[1 + i] = idList.get(i);
         }
 
-        List<Map<String, Object>> rows = db.queryForList(
-                "SELECT id, owner_id, category, fact_key, content, source_kind, version, status "
-                        + "FROM pf_memory_item WHERE owner_id=? AND status='ACTIVE' AND id IN (" + placeholders + ")",
-                args);
+        List<Map<String, Object>> rows;
+        try {
+            rows = db.queryForList(
+                    "SELECT m.id, m.owner_id, m.category, m.fact_key, m.content, m.source_kind, m.version, m.status "
+                            + "FROM pf_memory_item m JOIN pf_user u ON u.id=m.owner_id "
+                            + "WHERE m.owner_id=? AND u.memory_enabled=1 AND m.status='ACTIVE' "
+                            + "AND (m.expires_at IS NULL OR m.expires_at > CURRENT_TIMESTAMP(3)) AND m.id IN (" + placeholders + ")",
+                    args);
+        } catch (org.springframework.dao.DataAccessException error) {
+            log.warn("personal_memory_guard_failed type={}", error.getClass().getSimpleName());
+            return List.of();
+        }
 
         Map<String, Map<String, Object>> verifiedById = new HashMap<>();
         for (Map<String, Object> row : rows) {

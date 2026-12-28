@@ -339,9 +339,19 @@ final class PublicVideoNarration {
             String refusal=subjectChange(video,claim);
             if(refusal!=null){settle(claim,refusal);return Outcome.REFUSED;}
             db.update("DELETE FROM pf_video_segment WHERE video_id=? AND source_version=? AND origin='ASR'",videoId,claim.mediaVersion());
-            for(Unit unit:units) {
-                db.update("INSERT INTO pf_video_segment(video_id,source_version,start_ms,end_ms,source_type,text_content,origin,time_precision,unit_key,job_id,text_sha256) VALUES(?,?,?,?,'NARRATION',?,'ASR','UTTERANCE',?,?,?)",
-                        videoId,claim.mediaVersion(),unit.startMs(),unit.endMs(),unit.text(),unit.key(),claim.taskId(),TranscriptService.hash(unit.text()));
+            if (!units.isEmpty()) {
+                db.batchUpdate(
+                        "INSERT INTO pf_video_segment(video_id,source_version,start_ms,end_ms,source_type,text_content,origin,time_precision,unit_key,job_id,text_sha256) VALUES(?,?,?,?,'NARRATION',?,'ASR','UTTERANCE',?,?,?)",
+                        units, 200, (ps, unit) -> {
+                            ps.setString(1, videoId);
+                            ps.setLong(2, claim.mediaVersion());
+                            ps.setLong(3, unit.startMs());
+                            ps.setLong(4, unit.endMs());
+                            ps.setString(5, unit.text());
+                            ps.setString(6, unit.key());
+                            ps.setString(7, claim.taskId());
+                            ps.setString(8, TranscriptService.hash(unit.text()));
+                        });
             }
             cover(videoId,claim.mediaVersion(),duration,units.isEmpty()?"NO_SPEECH":"SUCCEEDED",null,claim.taskId());
             db.update("UPDATE pf_public_video SET evidence_revision=evidence_revision+1,updated_at=updated_at WHERE id=?",
