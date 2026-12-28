@@ -28,8 +28,10 @@ export async function deliverBridgeResult(host, result, spec, requireActive = ()
     terminal_error_kind: terminalErrorKind(result.terminal_error, result.terminal_error_code),
     execution,
     ...(result.runtime_metrics ? { runtime_metrics: result.runtime_metrics } : {}),
-    draft: result.draft, validation: result.validation, registered_tools: result.registered_tools, cleanup }
-  if (!validateProtocol('bridge_result', frame)) throw new Error('invalid bridge result frame')
+    // Rejected candidates never cross stdout. Keep only structural validation metadata.
+    draft: allowed ? result.draft : null, validation: result.validation, registered_tools: result.registered_tools, cleanup }
+  const protocolFrame = allowed ? frame : { ...frame, draft: {} }
+  if (!validateProtocol('bridge_result', protocolFrame)) throw new Error('invalid bridge result frame')
   if (allowed) {
     // PF-LV-12S: the endpoint prefix comes from the scenario; the bridge main() fills it in.
     const ready = await request(`${spec.bridge_url}/internal/agent/${spec.tool_endpoint ?? 'grants'}/${encodeURIComponent(spec.attempt_id)}/ready?case_id=${encodeURIComponent(spec.case_id)}&owner_id=${encodeURIComponent(spec.owner_id)}`,

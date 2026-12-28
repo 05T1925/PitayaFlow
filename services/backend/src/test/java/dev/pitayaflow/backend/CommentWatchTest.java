@@ -273,7 +273,7 @@ class CommentWatchTest {
                         "id", "vid-mvcc", "owner_id", 10L, "title", "MySQL MVCC 深度解析",
                         "source_version", 3L, "feedback_revision", 4L, "duration_ms", 120_000L, "status", "PUBLISHED")));
 
-        when(db.queryForList(contains("FROM pf_video_danmu"), eq("vid-mvcc"), eq(3L), eq(10L)))
+        when(db.queryForList(contains("FROM pf_video_danmu"), eq("vid-mvcc"), eq(3L)))
                 .thenReturn(List.of(
                         Map.of("id", 1L, "playback_ms", 15_200L, "sender_id", 21L,
                                 "text_content", "为什么 RR 隔离级别还能防幻读？",
@@ -285,7 +285,7 @@ class CommentWatchTest {
                                 "text_content", "太强了打卡",
                                 "created_at", Timestamp.from(Instant.parse("2026-12-24T13:15:00Z")))));
 
-        when(db.queryForList(contains("FROM pf_video_comment"), eq("vid-mvcc"), eq(3L), eq(10L)))
+        when(db.queryForList(contains("FROM pf_video_comment"), eq("vid-mvcc"), eq(3L)))
                 .thenReturn(List.of(
                         Map.of("id", "c-q1", "author_id", 24L,
                                 "body", "请问 undo log 版本链过长会不会影响查询性能？",
@@ -316,7 +316,8 @@ class CommentWatchTest {
         assertEquals(1, clusters.get(1).get("question_count"));
 
         verify(db).update(contains("INSERT INTO pf_creator_feedback_report"),
-                eq(report.get("report_id")), eq("vid-mvcc"), eq(10L), eq(3L), eq(3), eq(2), any(), any(), eq(4L));
+                eq(report.get("report_id")), eq("vid-mvcc"), eq(10L), eq(3L), eq(3), eq(2), any(), any(), eq(4L),
+                any(), eq("DIRECT_READ"), any());
 
         // MockMvc end-to-end check on portal, config, and GET feedback report.
         Map<String, Object> portalRow = new LinkedHashMap<>();

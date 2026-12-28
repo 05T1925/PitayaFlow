@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { draftProfile, scenarioForMode } from '../contracts/scenario.mjs'
 import { validateContextEnvelope } from '../contracts/context-envelope.mjs'
-import { createToolCircuit } from '../../services/agent-runtime/tool-circuit.mjs'
+import { createToolCircuit, planToolBatch } from '../../services/agent-runtime/tool-circuit.mjs'
 import { deliverEvidencePage, requireDeliverableEvidence } from './evidence-page.mjs'
 
 const root = process.env.PF_DSH_SOURCE
@@ -74,6 +74,14 @@ export function apply(ctx) {
   let toolCircuitTrips = 0
   const delivery = { evidence_too_large: false }
   let auditPayload = null
+  let batchTracker = null
+  if (process.env.PF_TOOL_BATCH_ITEMS) {
+    try {
+      batchTracker = planToolBatch(JSON.parse(process.env.PF_TOOL_BATCH_ITEMS), { batchId: process.env.PF_BATCH_ID ?? null })
+    } catch (error) {
+      throw Object.assign(new Error('PF_TOOL_BATCH_INVALID'), { cause: error })
+    }
+  }
 
   const persistAudit = () => {
     if (!process.env.PF_AUDIT_FILE || !auditPayload) return
@@ -97,8 +105,13 @@ export function apply(ctx) {
       async execute(args) {
         requireDeliverableEvidence(delivery)
         toolCalls++
+        const callIndex = toolCalls - 1
+        if (batchTracker && callIndex < batchTracker.plannedCount) batchTracker.start(callIndex)
         // PF-HARNESS-02 E: the review quota comes from the first page's totals; synthetic keeps 2.
-        if (toolCalls > Math.min(pageLimit ?? maxToolCalls, maxToolCalls)) throw new Error('PF_TOOL_CALL_LIMIT')
+        if (toolCalls > Math.min(pageLimit ?? maxToolCalls, maxToolCalls)) {
+          const results = batchTracker?.finalize('BUDGET_EXHAUSTED', callIndex - 1)
+          throw /** @type {Error & { batch_results?: unknown }} */ (Object.assign(new Error('PF_TOOL_CALL_LIMIT'), { batch_results: results }))
+        }
 
         const dispatched = await toolCircuit.dispatch(registeredTool, async () => {
           const grant = process.env.PF_GRANT_FILE
@@ -138,8 +151,10 @@ export function apply(ctx) {
           toolCircuitTrips++
           if (auditPayload) auditPayload.tool_circuit_snapshot = dispatched.circuit_snapshot
           persistAudit()
-          const tripped = /** @type {Error & { code?: string }} */ (new Error(`PF_TOOL_CIRCUIT_OPEN:${dispatched.code}`))
+          const results = batchTracker?.finalize('CIRCUIT_OPEN', callIndex)
+          const tripped = /** @type {Error & { code?: string, batch_results?: unknown }} */ (new Error(`PF_TOOL_CIRCUIT_OPEN:${dispatched.code}`))
           tripped.code = dispatched.code
+          tripped.batch_results = results
           throw tripped
         }
         if (!dispatched.ok) {
@@ -148,6 +163,12 @@ export function apply(ctx) {
             if (auditPayload) auditPayload.tool_circuit_snapshot = dispatched.circuit_snapshot
             persistAudit()
           }
+          if (dispatched.tripped) batchTracker?.finalize('CIRCUIT_OPEN', callIndex)
+          else if (dispatched.failure_class === 'CANCELLED' || dispatched.code === 'CANCELLED') {
+            batchTracker?.finalize('USER_CANCELLED', callIndex)
+          } else if (dispatched.code === 'PF_TOOL_CALL_LIMIT' || dispatched.code === 'BUDGET_EXHAUSTED') {
+            batchTracker?.finalize('BUDGET_EXHAUSTED', callIndex)
+          }
           throw dispatched.error instanceof Error ? dispatched.error : new Error('PF_TOOL_ERROR')
         }
 
@@ -155,10 +176,12 @@ export function apply(ctx) {
           auditPayload.tool_circuit_snapshot = dispatched.circuit_snapshot
           persistAudit()
         }
-        return deliverEvidencePage(dispatched.result, () => {
+        const delivered = deliverEvidencePage(dispatched.result, () => {
           delivery.evidence_too_large = true
           persistAudit()
         })
+        batchTracker?.complete(callIndex, { status: 'COMPLETED', result: delivered })
+        return delivered
       },
     }))
   } catch (error) { registrationError = error }

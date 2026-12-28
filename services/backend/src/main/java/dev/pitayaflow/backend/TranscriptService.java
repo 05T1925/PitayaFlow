@@ -65,6 +65,9 @@ final class TranscriptService {
     }
     Map<String,Object> accept(long owner,String mediaId,String idem) {
         if(idem==null || !idem.matches("[A-Za-z0-9_-]{8,100}"))throw ApiError.bad("invalid idempotency key");
+        if(queueAdmission!=null)queueAdmission.lockLane("TRANSCRIBE");
+        Map<String,Object> replay = findIdempotentReplay(owner, mediaId, idem);
+        if(replay != null)return replay;
         if(!asr.configured())throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE,"ASR_UNCONFIGURED");
         try{asr.validateConfig();}catch(DeepgramAsr.Failure failure){throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE,failure.code);}
         QuotaGuardService.Reservation reservation=quotaGuard==null?null:quotaGuard.reserve(owner,"transcribe");
@@ -101,6 +104,24 @@ final class TranscriptService {
             return response;
         }catch(DuplicateKeyException error){throw ApiError.conflict("concurrent idempotency request");}
         finally{if(!createdNew&&quotaGuard!=null)quotaGuard.refund(reservation);}
+    }
+    @Nullable
+    private Map<String,Object> findIdempotentReplay(long owner,String mediaId,String idem) {
+        try {
+            var mediaRows=db.queryForList("SELECT content_version,content_sha256 FROM pf_media WHERE id=? AND owner_id=? AND status='ACTIVE'",mediaId,owner);
+            if(mediaRows==null||mediaRows.size()!=1)return null;
+            var mediaRow=mediaRows.getFirst();
+            long version=((Number)mediaRow.get("content_version")).longValue();
+            String digest=hash(String.valueOf(mediaRow.get("content_sha256"))+"|"+version+"|"+asr.configVersion());
+            var prior=db.queryForList("SELECT id,request_digest FROM pf_job WHERE owner_id=? AND operation='TRANSCRIBE' AND media_id=? AND media_version=? AND idempotency_key=?",owner,mediaId,version,idem);
+            if(prior==null||prior.isEmpty())return null;
+            if(!digest.equals(prior.getFirst().get("request_digest")))throw ApiError.conflict("idempotency key changed input");
+            return Map.of("task_id",prior.getFirst().get("id"),"status","existing");
+        } catch (ApiError error) {
+            throw error;
+        } catch (Exception ignored) {
+            return null;
+        }
     }
     void run(String id) {
         if(!slots.tryAcquire())return;

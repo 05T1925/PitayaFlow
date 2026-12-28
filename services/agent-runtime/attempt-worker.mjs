@@ -97,6 +97,7 @@ allowedEnv.push('PF_BRIDGE_URL','PF_BRIDGE_TOKEN','PF_BRIDGE_ATTEMPT','PF_BRIDGE
 allowedEnv.push('PF_ATTEMPT_MODE')
 allowedEnv.push('PF_EXECUTION_POLICY', 'PF_REQUEST_AUDIT_FILE', 'PF_REQUEST_DEADLINE_AT', 'PF_TOOL_CIRCUIT_THRESHOLD', 'DSH_CONTEXT_WINDOW')
 allowedEnv.push('PF_TOOL_CIRCUIT_SNAPSHOT')
+allowedEnv.push('PF_TOOL_BATCH_ITEMS', 'PF_BATCH_ID', 'PF_BRIDGE_BATCH')
 // PF-HARNESS-01 B: the provider key reaches the DSH child only in live mode, never via RunSpec.
 // PF-DETERMINISM-01 A: the sampling pin travels with the same gate, so a scripted demo can never
 // inherit a value that only the live bundle understands.
@@ -128,7 +129,10 @@ function failureClassFor(error) {
   return FAILURE_CLASSES.EXECUTION_FAILURE
 }
 function classifiedError(error) {
-  return { ...describeError(error), failure_class: failureClassFor(error), batch_id: batchId, attempt_id: attemptId, event_seq: ++eventSeq }
+  const batchResults = error && typeof error === 'object' && Array.isArray(error.batch_results)
+    ? error.batch_results : undefined
+  return { ...describeError(error), failure_class: failureClassFor(error), batch_id: batchId, attempt_id: attemptId, event_seq: ++eventSeq,
+    ...(batchResults ? { batch_results: batchResults } : {}) }
 }
 const roundMarks = () => ({ node_ms: Math.round(bootMarks.node_ms), sdk_import_ms: Math.round(bootMarks.sdk_import_ms),
   plugin_setup_ms: Math.round(bootMarks.plugin_setup_ms), run_prep_ms: Math.round(bootMarks.run_prep_ms),

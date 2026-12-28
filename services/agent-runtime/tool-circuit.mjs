@@ -12,6 +12,71 @@ export const FAILURE_CLASSES = Object.freeze({
   CANCELLED: 'CANCELLED',
 })
 export const EVIDENCE_REFERENCE_PROJECTION = 'EVIDENCE_REFERENCE_V1'
+export const BATCH_TERMINAL_REASONS = Object.freeze(['CIRCUIT_OPEN', 'BUDGET_EXHAUSTED', 'USER_CANCELLED'])
+
+/** Tracks a planned tool batch and makes every unstarted item explicit on cancellation. */
+export class ToolBatchTracker {
+  constructor(items, options = {}) {
+    if (!Array.isArray(items)) throw new TypeError('batch items must be an array')
+    this.batchId = options.batchId ?? null
+    this.items = items.map((item, index) => {
+      const record = item && typeof item === 'object' ? item : {}
+      return Object.freeze({
+        batch_id: this.batchId,
+        call_id: String(record.call_id ?? record.callId ?? `call-${index + 1}`),
+        call_index: Number.isSafeInteger(record.call_index) ? record.call_index : index,
+        tool_name: String(record.tool_name ?? record.toolName ?? record.name ?? 'tool'),
+      })
+    })
+    this.states = this.items.map(() => null)
+    this.started = new Set()
+  }
+
+  start(callIndex) {
+    const index = this.items.findIndex(item => item.call_index === callIndex)
+    if (index < 0) throw new RangeError('unknown call_index')
+    this.started.add(index)
+    this.states[index] = Object.freeze({ ...this.items[index], status: 'STARTED', handler_executed: true })
+    return this.items[index]
+  }
+
+  complete(callIndex, result = {}) {
+    const index = this.items.findIndex(item => item.call_index === callIndex)
+    if (index < 0) throw new RangeError('unknown call_index')
+    this.states[index] = Object.freeze({ ...result, ...this.items[index], status: result.status ?? 'COMPLETED', handler_executed: true })
+    return this.states[index]
+  }
+
+  finalize(reason, blockedBy) {
+    if (!BATCH_TERMINAL_REASONS.includes(reason)) throw new TypeError('invalid batch stop reason')
+    const blocker = this.items.find((item, index) => item.call_index === blockedBy || index === blockedBy)
+    const blockerId = blocker?.call_id ?? blockedBy ?? null
+    for (let index = 0; index < this.items.length; index += 1) {
+      if (this.states[index]?.status === 'STARTED') {
+        this.states[index] = Object.freeze({ ...this.items[index], status: 'INTERRUPTED', handler_executed: true, reason })
+        continue
+      }
+      if (this.states[index] !== null || this.started.has(index)) continue
+      this.states[index] = Object.freeze({ ...this.items[index], status: 'NOT_EXECUTED', handler_executed: false, reason, blocked_by: blockerId })
+    }
+    return this.results()
+  }
+
+  results() {
+    return this.states.map((state, index) => state ?? Object.freeze({ ...this.items[index], status: 'NOT_EXECUTED', handler_executed: false, reason: 'USER_CANCELLED', blocked_by: null }))
+  }
+
+  get plannedCount() { return this.items.length }
+}
+
+export function planToolBatch(items, options = {}) {
+  return new ToolBatchTracker(items, options)
+}
+
+export function finalizeToolBatch(tracker, reason, blockedBy) {
+  if (!(tracker instanceof ToolBatchTracker)) throw new TypeError('tracker must be a ToolBatchTracker')
+  return tracker.finalize(reason, blockedBy)
+}
 
 /**
  * @typedef {'PARAM_CORRECTION' | 'EXECUTION_FAILURE' | 'POLICY_DENIAL' | 'CANCELLED'} FailureClass

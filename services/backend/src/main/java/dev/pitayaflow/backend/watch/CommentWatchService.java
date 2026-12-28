@@ -85,6 +85,7 @@ public final class CommentWatchService implements CommentWatchIntake {
     private final TransactionTemplate transaction;
     private final ObjectMapper mapper;
     private final CommentWatchFastPath fastPath;
+    private final FeedbackBudgetSelector feedbackBudgetSelector;
     private final Clock clock;
     @Nullable
     private final CommentWatchDraftGateway draftGateway;
@@ -105,8 +106,10 @@ public final class CommentWatchService implements CommentWatchIntake {
             ObjectMapper mapper,
             CommentWatchFastPath fastPath,
             @Nullable CommentWatchDraftGateway draftGateway,
-            @Nullable UserCredentialService credentials) {
-        this(db, transaction, mapper, fastPath, Clock.systemUTC(), draftGateway, credentials);
+            @Nullable UserCredentialService credentials,
+            @org.springframework.beans.factory.annotation.Value("${pf.creator.feedback.direct-read-budget-chars:24000}")
+            int directReadBudgetChars) {
+        this(db, transaction, mapper, fastPath, Clock.systemUTC(), draftGateway, credentials, directReadBudgetChars);
     }
 
     public CommentWatchService(
@@ -116,6 +119,16 @@ public final class CommentWatchService implements CommentWatchIntake {
             CommentWatchFastPath fastPath,
             @Nullable CommentWatchDraftGateway draftGateway) {
         this(db, transaction, mapper, fastPath, Clock.systemUTC(), draftGateway, null);
+    }
+
+    public CommentWatchService(
+            JdbcTemplate db,
+            TransactionTemplate transaction,
+            ObjectMapper mapper,
+            CommentWatchFastPath fastPath,
+            @Nullable CommentWatchDraftGateway draftGateway,
+            @Nullable UserCredentialService credentials) {
+        this(db, transaction, mapper, fastPath, Clock.systemUTC(), draftGateway, credentials);
     }
 
     /** Convenience test constructor without remote draft gateway. */
@@ -156,10 +169,24 @@ public final class CommentWatchService implements CommentWatchIntake {
             Clock clock,
             @Nullable CommentWatchDraftGateway draftGateway,
             @Nullable UserCredentialService credentials) {
+        this(db, transaction, mapper, fastPath, clock, draftGateway, credentials,
+                FeedbackBudgetSelector.DEFAULT_DIRECT_READ_BUDGET_CHARS);
+    }
+
+    public CommentWatchService(
+            JdbcTemplate db,
+            TransactionTemplate transaction,
+            ObjectMapper mapper,
+            CommentWatchFastPath fastPath,
+            Clock clock,
+            @Nullable CommentWatchDraftGateway draftGateway,
+            @Nullable UserCredentialService credentials,
+            int directReadBudgetChars) {
         this.db = db;
         this.transaction = transaction;
         this.mapper = mapper;
         this.fastPath = fastPath;
+        this.feedbackBudgetSelector = new FeedbackBudgetSelector(directReadBudgetChars);
         this.clock = clock == null ? Clock.systemUTC() : clock;
         this.draftGateway = draftGateway;
         this.credentials = credentials;
@@ -957,24 +984,30 @@ public final class CommentWatchService implements CommentWatchIntake {
         List<Map<String, Object>> danmuRows = db.queryForList(
                 "SELECT id, playback_ms, sender_id, text_content, created_at "
                         + "FROM pf_video_danmu "
-                        + "WHERE video_id = ? AND source_version = ? AND sender_id <> ? "
-                        + "ORDER BY created_at DESC, id DESC LIMIT 500",
-                cleanVideoId, sourceVersion, creatorId);
+                        + "WHERE video_id = ? AND source_version = ? "
+                        + "ORDER BY created_at DESC, id DESC",
+                cleanVideoId, sourceVersion);
 
         // Current read is required even when the caller has already opened an older RR snapshot.
         List<Map<String, Object>> commentRows = db.queryForList(
-                "SELECT id, author_id, root_id, like_count, body, created_at "
+                "SELECT id, author_id, root_id, like_count, body, status, created_at "
                         + "FROM pf_video_comment "
-                        + "WHERE video_id = ? AND source_version = ? AND author_id <> ? AND status = 'ACTIVE' "
-                        + "ORDER BY created_at DESC, id DESC LIMIT 500 FOR SHARE",
-                cleanVideoId, sourceVersion, creatorId);
+                        + "WHERE video_id = ? AND source_version = ? "
+                        + "ORDER BY created_at DESC, id DESC FOR SHARE",
+                cleanVideoId, sourceVersion);
+        FeedbackBudgetSelector.Selection selection = feedbackBudgetSelector.select(commentRows, danmuRows, creatorId);
+        List<Map<String, Object>> selectedComments = selection.comments().stream()
+                .map(LinkedHashMap::new).collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+        List<Map<String, Object>> selectedDanmu = selection.danmu().stream()
+                .map(LinkedHashMap::new).collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+        attachSelectedCommentReplyCounts(cleanVideoId, sourceVersion, selectedComments);
 
         List<Map<String, Object>> clusters = new ArrayList<>();
-        buildDanmuQuestionClusters(danmuRows, durationMs, clusters);
-        buildCommentQuestionCluster(commentRows, clusters);
+        buildDanmuQuestionClusters(selectedDanmu, durationMs, clusters);
+        buildCommentQuestionCluster(selectedComments, clusters);
 
         String summaryMarkdown = renderFeedbackMarkdown(
-                videoTitle, sourceVersion, danmuRows.size(), commentRows.size(), clusters);
+                videoTitle, sourceVersion, selectedDanmu.size(), selectedComments.size(), clusters);
         String clustersJson = writeJsonObject(clusters);
         String reportId = UUID.randomUUID().toString();
         Instant createdAt = clock.instant();
@@ -998,41 +1031,106 @@ public final class CommentWatchService implements CommentWatchIntake {
         String snapshotHash = sha256(clustersJson + "|" + writeJsonObject(anchors) + "|" + feedbackRevision + "|" + danmuRevision);
         persistFeedbackSnapshot(snapshotId, cleanVideoId, sourceVersion, feedbackRevision, danmuRevision,
                 snapshotHash, rawDanmuCount, rawCommentCount,
-                Math.max(0, rawDanmuCount - danmuRows.size()) + Math.max(0, rawCommentCount - commentRows.size()),
-                deduplicatedCount, clustersJson, anchors);
+                Math.max(0, rawDanmuCount - selectedDanmu.size()) + Math.max(0, rawCommentCount - selectedComments.size()),
+                deduplicatedCount, clustersJson, anchors, selection);
 
-        db.update(
-                "INSERT INTO pf_creator_feedback_report("
-                        + "id, video_id, author_id, source_version, total_danmu, total_comments, "
-                        + "question_clusters_json, summary_markdown, audience_only, feedback_revision) "
-                        + "VALUES(?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?)",
-                reportId,
-                cleanVideoId,
-                creatorId,
-                sourceVersion,
-                rawDanmuCount,
-                rawCommentCount,
-                clustersJson,
-                summaryMarkdown,
-                feedbackRevision);
+        Map<String, Object> coverage = computeAnchorCoverage(anchors);
+        String coverageJson = writeJsonObject(coverage);
+        try {
+            db.update(
+                    "INSERT INTO pf_creator_feedback_report("
+                            + "id, video_id, author_id, source_version, total_danmu, total_comments, "
+                            + "question_clusters_json, summary_markdown, audience_only, feedback_revision, snapshot_id, selection_mode, coverage_json) "
+                            + "VALUES(?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?)",
+                    reportId, cleanVideoId, creatorId, sourceVersion, rawDanmuCount, rawCommentCount,
+                    clustersJson, summaryMarkdown, feedbackRevision, snapshotId, selection.mode(), coverageJson);
+        } catch (DataAccessException legacySchema) {
+            db.update(
+                    "INSERT INTO pf_creator_feedback_report("
+                            + "id, video_id, author_id, source_version, total_danmu, total_comments, "
+                            + "question_clusters_json, summary_markdown, audience_only, feedback_revision) "
+                            + "VALUES(?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?)",
+                    reportId, cleanVideoId, creatorId, sourceVersion, rawDanmuCount, rawCommentCount,
+                    clustersJson, summaryMarkdown, feedbackRevision);
+        }
 
         Map<String, Object> reportView = buildReportView(
                 reportId,
                 cleanVideoId,
                 creatorId,
                 sourceVersion,
-                danmuRows.size(),
-                commentRows.size(),
+                selectedDanmu.size(),
+                selectedComments.size(),
                 clusters,
                 summaryMarkdown,
                 createdAt.toString(),
                 feedbackRevision, snapshotId, snapshotHash, deduplicatedCount);
         reportView.put("raw_danmu_count", rawDanmuCount);
         reportView.put("raw_comment_count", rawCommentCount);
-        reportView.put("excluded_count", Math.max(0, rawDanmuCount - danmuRows.size())
-                + Math.max(0, rawCommentCount - commentRows.size()));
+        reportView.put("excluded_count", Math.max(0, rawDanmuCount - selectedDanmu.size())
+                + Math.max(0, rawCommentCount - selectedComments.size()));
+        reportView.put("selection_mode", selection.mode());
+        reportView.put("selection_counts", selection.counts());
+        reportView.put("excluded_reasons", selection.excludedReasons());
+        reportView.put("coverage", coverage);
         reportView.put("video_anchors", anchors);
         return reportView;
+    }
+
+    private static Map<String, Object> computeAnchorCoverage(List<Map<String, Object>> anchors) {
+        int visualCount = 0;
+        int asrCount = 0;
+        int manualNarrationCount = 0;
+        for (Map<String, Object> row : anchors) {
+            String sourceType = String.valueOf(row.getOrDefault("source_type", ""));
+            String origin = String.valueOf(row.getOrDefault("origin", ""));
+            if ("VISUAL".equalsIgnoreCase(sourceType) || "KEYFRAME".equalsIgnoreCase(origin)
+                    || "OCR".equalsIgnoreCase(origin)) {
+                visualCount++;
+            } else if ("NARRATION".equalsIgnoreCase(sourceType)) {
+                if ("ASR".equalsIgnoreCase(origin)) {
+                    asrCount++;
+                } else {
+                    manualNarrationCount++;
+                }
+            }
+        }
+        Map<String, Object> coverage = new LinkedHashMap<>();
+        coverage.put("visual_sampling", visualCount > 0 ? "SAMPLED" : "UNKNOWN");
+        coverage.put("asr_transcript", asrCount > 0 ? "AVAILABLE"
+                : (manualNarrationCount > 0 ? "MANUAL_NARRATION_ONLY" : "UNKNOWN"));
+        coverage.put("visual_keyframe_count", visualCount);
+        coverage.put("asr_segment_count", asrCount);
+        coverage.put("manual_narration_count", manualNarrationCount);
+        return coverage;
+    }
+
+    private void attachSelectedCommentReplyCounts(
+            String videoId, long sourceVersion, List<Map<String, Object>> selectedComments) {
+        List<String> roots = selectedComments.stream()
+                .map(row -> row.get("root_id") == null ? null : String.valueOf(row.get("root_id")))
+                .filter(Objects::nonNull)
+                .filter(root -> !root.isBlank())
+                .distinct()
+                .toList();
+        if (roots.isEmpty()) return;
+        String placeholders = String.join(",", roots.stream().map(root -> "?").toList());
+        List<Object> args = new ArrayList<>();
+        args.add(videoId);
+        args.add(sourceVersion);
+        args.addAll(roots);
+        List<Map<String, Object>> replies = db.queryForList(
+                "SELECT root_id, COUNT(*) AS reply_count FROM pf_video_comment WHERE video_id=? "
+                        + "AND source_version=? AND status='ACTIVE' AND root_id IN (" + placeholders + ") "
+                        + "GROUP BY root_id", args.toArray());
+        Map<String, Object> counts = new LinkedHashMap<>();
+        for (Map<String, Object> reply : replies) {
+            counts.put(String.valueOf(reply.get("root_id")), reply.get("reply_count"));
+        }
+        for (Map<String, Object> comment : selectedComments) {
+            String root = comment.get("root_id") == null ? "" : String.valueOf(comment.get("root_id"));
+            if (!root.isBlank()) comment.put("reply_count", counts.getOrDefault(root, 0));
+        }
     }
 
     /** Retrieve the latest generated audience feedback report for an owned video. */
@@ -1148,6 +1246,20 @@ public final class CommentWatchService implements CommentWatchIntake {
                 report.put("deduplicated_count", snapshot.get("deduplicated_count"));
                 report.put("video_anchors_json", snapshot.get("video_anchors_json"));
                 if ("CORRUPT".equals(snapshot.get("status"))) report.put("status", "CORRUPT");
+                try {
+                    List<Map<String, Object>> selectionRows = db.queryForList(
+                            "SELECT selection_mode,selection_counts_json,coverage_json FROM pf_feedback_snapshot "
+                                    + "WHERE snapshot_id=? LIMIT 1", snapshot.get("snapshot_id"));
+                    if (!selectionRows.isEmpty()) {
+                        Map<String, Object> selection = selectionRows.getFirst();
+                        report.put("selection_mode", selection.get("selection_mode"));
+                        report.put("selection_counts_json", selection.get("selection_counts_json"));
+                        report.put("coverage_json", selection.get("coverage_json"));
+                    }
+                } catch (DataAccessException legacySchema) {
+                    log.debug("feedback_snapshot_selection_columns_unavailable type={}",
+                            legacySchema.getClass().getSimpleName());
+                }
             }
         } catch (DataAccessException unavailable) {
             log.warn("feedback_snapshot_read_skipped video_id={} type={}", videoId,
@@ -1249,6 +1361,7 @@ public final class CommentWatchService implements CommentWatchIntake {
                 Map<String, Object> quote = new LinkedHashMap<>();
                 quote.put("comment_id", row.get("id"));
                 quote.put("root_id", row.get("root_id"));
+                quote.put("reply_count", row.getOrDefault("reply_count", 0));
                 quote.put("like_count", row.get("like_count"));
                 quote.put("sent_at", formatTimestamp(row.get("created_at")));
                 quote.put("text", body);
@@ -1276,7 +1389,7 @@ public final class CommentWatchService implements CommentWatchIntake {
         StringBuilder md = new StringBuilder();
         md.append("# 观众反馈报告：").append(videoTitle).append(" (v").append(sourceVersion).append(")\n\n");
         md.append("> **声明**：").append(AUDIENCE_OPINION_DISCLAIMER).append("\n\n");
-        md.append("- 当前版本的观众发言，排除作者本人。每类最多取最近 500 条。弹幕按播放时间分组，评论仅记录发布时间。\n");
+        md.append("- 当前版本的观众发言，排除作者本人。条目按直读预算或代表性主题聚类选择。弹幕按播放时间分组，评论仅记录发布时间。\n");
         md.append("- 采样范围：弹幕 ").append(totalDanmu).append(" 条，评论 ").append(totalComments).append(" 条\n");
         md.append("- 识别到的观众疑问聚类：").append(clusters.size()).append(" 组\n\n");
 
@@ -1421,17 +1534,29 @@ public final class CommentWatchService implements CommentWatchIntake {
             int excludedCount,
             int deduplicatedCount,
             String clustersJson,
-            List<Map<String, Object>> anchors) {
+            List<Map<String, Object>> anchors,
+            FeedbackBudgetSelector.Selection selection) {
         try {
             db.update("INSERT INTO pf_feedback_snapshot(snapshot_id,video_id,source_version,feedback_revision,"
                             + "danmu_revision,snapshot_hash,raw_danmu_count,raw_comment_count,excluded_count,"
-                            + "deduplicated_count,clusters_json,video_anchors_json,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                            + "deduplicated_count,clusters_json,video_anchors_json,status,selection_mode,selection_counts_json,coverage_json) "
+                            + "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     snapshotId, videoId, sourceVersion, feedbackRevision, danmuRevision, snapshotHash,
                     rawDanmuCount, rawCommentCount, excludedCount, deduplicatedCount, clustersJson,
-                    writeJsonObject(anchors), "READY");
+                    writeJsonObject(anchors), "READY", selection.mode(), writeJsonObject(selection.counts()),
+                    writeJsonObject(Map.of("visual_sampling", "UNKNOWN", "asr_transcript", "UNKNOWN")));
         } catch (DataAccessException unavailable) {
-            log.warn("feedback_snapshot_persist_skipped video_id={} type={}", videoId,
-                    unavailable.getClass().getSimpleName());
+            try {
+                db.update("INSERT INTO pf_feedback_snapshot(snapshot_id,video_id,source_version,feedback_revision,"
+                                + "danmu_revision,snapshot_hash,raw_danmu_count,raw_comment_count,excluded_count,"
+                                + "deduplicated_count,clusters_json,video_anchors_json,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        snapshotId, videoId, sourceVersion, feedbackRevision, danmuRevision, snapshotHash,
+                        rawDanmuCount, rawCommentCount, excludedCount, deduplicatedCount, clustersJson,
+                        writeJsonObject(anchors), "READY");
+            } catch (DataAccessException legacyUnavailable) {
+                log.warn("feedback_snapshot_persist_skipped video_id={} type={}", videoId,
+                        legacyUnavailable.getClass().getSimpleName());
+            }
         }
     }
 

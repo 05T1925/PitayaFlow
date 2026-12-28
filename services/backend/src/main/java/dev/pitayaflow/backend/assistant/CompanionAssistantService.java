@@ -38,6 +38,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -81,6 +82,8 @@ public final class CompanionAssistantService {
     private static final int MAX_RETRIEVAL_QUERY_CHARS = 200;
     private static final int MAX_CONCURRENT_PER_USER = 2;
     private static final int COMPACTION_THRESHOLD_MESSAGES = 12;
+    private static final int MAX_STREAM_RESPONSE_BYTES = 64 * 1024;
+    private static final Set<String> NORMAL_FINISH_REASONS = Set.of("stop", "completed", "end_turn", "deterministic");
     private static final TypeReference<List<Map<String, Object>>> LIST_OF_MAP = new TypeReference<>() {};
     private static final Pattern REFERENTIAL_FOLLOWUP = Pattern.compile(
             "(这一段|这段|刚才|上面|前面|那个|这个|继续|展开|详细|举个例|为啥|为什么|how about|that part|this part|elaborate)",
@@ -511,7 +514,8 @@ public final class CompanionAssistantService {
             cancelled.set(true);
             releaseOnce.run();
         });
-        asyncExecutor.execute(() -> {
+        try {
+            asyncExecutor.execute(() -> {
             try {
                 if (cancelled.get()) return;
                 emitSse(emitter, "stage", Map.of("stage", "routing", "label", "正在进行安全守卫、意图与指代识别…"));
@@ -570,7 +574,12 @@ public final class CompanionAssistantService {
             } finally {
                 releaseOnce.run();
             }
-        });
+            });
+        } catch (RuntimeException rejected) {
+            cancelled.set(true);
+            releaseOnce.run();
+            throw rejected;
+        }
         return emitter;
     }
 
@@ -693,6 +702,8 @@ public final class CompanionAssistantService {
         if (safeHistory.isEmpty() && sessionId != null && db != null) {
             safeHistory = loadPersistedHistory(ownerId, sessionId);
         }
+        HistorySelectionPolicy.Selection historySelection = HistorySelectionPolicy.select(rawMessage, safeHistory);
+        safeHistory = historySelection.history();
 
         // Stage 1: Run entry
         spans.add(spanV2(++seq, "turn", "run_start", 0L, 1L, "ok", null, null, null, null, null, null));
@@ -718,6 +729,8 @@ public final class CompanionAssistantService {
             blockedOut.put("retrieval_mode", "NONE");
             blockedOut.put("resolved_query", rawMessage);
             blockedOut.put("reference_resolved", false);
+            blockedOut.put("history_selection_mode", HistorySelectionPolicy.Mode.NONE.name());
+            blockedOut.put("skipped_history_turns", historySelection.skippedHistoryTurns());
             blockedOut.put("attempt_id", attemptId);
             if (sessionId != null) blockedOut.put("session_id", sessionId);
             blockedOut.put("citations", List.of());
@@ -782,6 +795,8 @@ public final class CompanionAssistantService {
             faqOut.put("memory_suggestions", List.of());
             faqOut.put("tool_calls", toolCalls);
             Map<String, Object> faqMeta = preparationMeta(preparation);
+            faqMeta.put("history_selection_mode", historySelection.mode().name());
+            faqMeta.put("skipped_history_turns", historySelection.skippedHistoryTurns());
             PrefixMetrics faqPrefix = measurePrefix(rawMessage, null);
             faqMeta.put("stable_prefix_hash", faqPrefix.stablePrefixHash());
             faqMeta.put("stable_prefix_bytes", faqPrefix.stablePrefixBytes());
@@ -846,6 +861,8 @@ public final class CompanionAssistantService {
             clarifyOut.put("memory_suggestions", List.of());
             clarifyOut.put("tool_calls", List.of(toolCall("clarify_prompt", "ok", 1L, "缺参触发结构化澄清选项")));
             Map<String, Object> clarifyMeta = preparationMeta(preparation);
+            clarifyMeta.put("history_selection_mode", historySelection.mode().name());
+            clarifyMeta.put("skipped_history_turns", historySelection.skippedHistoryTurns());
             PrefixMetrics clarifyPrefix = measurePrefix(rawMessage, null);
             clarifyMeta.put("stable_prefix_hash", clarifyPrefix.stablePrefixHash());
             clarifyMeta.put("stable_prefix_bytes", clarifyPrefix.stablePrefixBytes());
@@ -1183,6 +1200,8 @@ public final class CompanionAssistantService {
             out.put("tool_data", structuredToolData);
         }
         Map<String, Object> meta = preparationMeta(preparation);
+        meta.put("history_selection_mode", historySelection.mode().name());
+        meta.put("skipped_history_turns", historySelection.skippedHistoryTurns());
         meta.put("stable_prefix_hash", prefixMetrics.stablePrefixHash());
         meta.put("stable_prefix_bytes", prefixMetrics.stablePrefixBytes());
         meta.put("dynamic_tail_bytes", prefixMetrics.dynamicTailBytes());
@@ -1793,23 +1812,37 @@ public final class CompanionAssistantService {
                         sourceVersion,
                         mediaId.isEmpty() ? null : mediaId,
                         attemptId);
+                try {
+                    db.update("UPDATE pf_companion_session SET next_turn_seq=3 WHERE id=? AND owner_id=?", sid, ownerId);
+                } catch (org.springframework.dao.DataAccessException ignored) {
+                    // Compatibility with pre-V51 test schemas.
+                }
             } else {
                 requireCommitAllowed(cancelled);
                 try {
+                    Integer nextSeq = db.queryForObject(
+                            "SELECT next_turn_seq FROM pf_companion_session WHERE id=? AND owner_id=? FOR UPDATE",
+                            Integer.class, sid, ownerId);
                     Integer maxSeq = db.queryForObject(
                             "SELECT COALESCE(MAX(turn_seq), 0) FROM pf_companion_message WHERE session_id=? AND owner_id=?",
                             Integer.class, sid, ownerId);
-                    baseSeq = maxSeq == null ? 0 : maxSeq;
-                } catch (Exception ignored) {
-                    baseSeq = 0;
+                    int durableNext = (maxSeq == null ? 0 : maxSeq) + 1;
+                    baseSeq = Math.max(nextSeq == null ? 1 : nextSeq, durableNext);
+                    db.update("UPDATE pf_companion_session SET next_turn_seq=? WHERE id=? AND owner_id=?",
+                            baseSeq + 2, sid, ownerId);
+                } catch (org.springframework.dao.DataAccessException legacySchema) {
+                    Integer maxSeq = db.queryForObject(
+                            "SELECT COALESCE(MAX(turn_seq), 0) FROM pf_companion_message WHERE session_id=? AND owner_id=?",
+                            Integer.class, sid, ownerId);
+                    baseSeq = (maxSeq == null ? 0 : maxSeq) + 1;
                 }
                 db.update(
                         "UPDATE pf_companion_session SET message_count = message_count + 2, last_attempt_id = ?, "
                                 + "updated_at = CURRENT_TIMESTAMP(3) WHERE id = ? AND owner_id = ?",
                         attemptId, sid, ownerId);
             }
-            int userSeq = baseSeq + 1;
-            int assistantSeq = baseSeq + 2;
+            int userSeq = sid == null ? 1 : (baseSeq == 0 ? 1 : baseSeq);
+            int assistantSeq = userSeq + 1;
             String userMsgId = UUID.randomUUID().toString();
             String assistantMsgId = UUID.randomUUID().toString();
             String citationsJson = mapper.writeValueAsString(citations);
@@ -1832,6 +1865,8 @@ public final class CompanionAssistantService {
                 requireCommitAllowed(cancelled);
             } catch (org.springframework.dao.DataAccessException legacySchema) {
                 requireCommitAllowed(cancelled);
+                db.update("DELETE FROM pf_companion_message WHERE id IN (?, ?) AND session_id=? AND owner_id=?",
+                        userMsgId, assistantMsgId, sid, ownerId);
                 db.update(
                         "INSERT INTO pf_companion_message(id, session_id, owner_id, role, content, intent) VALUES(?,?,?,?,?,?)",
                         userMsgId, sid, ownerId, "user", userMessage, intent);
@@ -1871,26 +1906,55 @@ public final class CompanionAssistantService {
         requireCommitAllowed(cancelled);
         try {
             int evenThrough = (throughSeq / 2) * 2;
+            Integer summaryThrough = db.queryForObject(
+                    "SELECT COALESCE(summary_through_seq, 0) FROM pf_companion_session WHERE id=? AND owner_id=? FOR UPDATE",
+                    Integer.class, sessionId, ownerId);
+            int expectedSeq = Math.max(0, summaryThrough == null ? 0 : summaryThrough) + 1;
+            if (expectedSeq > evenThrough) return;
             List<Map<String, Object>> older = db.queryForList(
                     "SELECT role, turn_seq, content FROM pf_companion_message "
-                            + "WHERE session_id=? AND owner_id=? AND turn_seq > 0 AND turn_seq <= ? "
+                            + "WHERE session_id=? AND owner_id=? AND turn_seq >= ? AND turn_seq <= ? "
                             + "ORDER BY turn_seq ASC LIMIT 24",
-                    sessionId, ownerId, evenThrough);
-            if (older.size() < 4) return;
+                    sessionId, ownerId, expectedSeq, evenThrough);
+            if (older.size() < 2) return;
             StringBuilder summary = new StringBuilder("早期对话摘要（第 1–").append(evenThrough / 2).append(" 轮）：");
             int pairs = 0;
-            for (int i = 0; i + 1 < older.size() && pairs < 6; i += 2) {
-                String q = clean(String.valueOf(older.get(i).get("content")));
-                String a = clean(String.valueOf(older.get(i + 1).get("content")));
-                if (q.isEmpty()) continue;
+            String stopReason = null;
+            for (int i = 0; i < older.size() && pairs < 6; i += 2) {
+                Map<String, Object> user = older.get(i);
+                int userSeq = user.get("turn_seq") instanceof Number n ? n.intValue() : 0;
+                String userRole = clean(String.valueOf(user.get("role"))).toLowerCase(Locale.ROOT);
+                if (userSeq != expectedSeq || !"user".equals(userRole) || i + 1 >= older.size()) {
+                    stopReason = userSeq <= 0 ? "INVALID_SEQUENCE" : "INCOMPLETE_PAIR";
+                    break;
+                }
+                Map<String, Object> assistant = older.get(i + 1);
+                int assistantSeq = assistant.get("turn_seq") instanceof Number n ? n.intValue() : 0;
+                String assistantRole = clean(String.valueOf(assistant.get("role"))).toLowerCase(Locale.ROOT);
+                if (assistantSeq != expectedSeq + 1 || !"assistant".equals(assistantRole)) {
+                    stopReason = assistantSeq <= 0 ? "INVALID_SEQUENCE" : "ROLE_OR_SEQUENCE_MISMATCH";
+                    break;
+                }
+                String q = clean(String.valueOf(user.get("content")));
+                String a = clean(String.valueOf(assistant.get("content")));
+                if (q.isEmpty() || a.isEmpty()) {
+                    stopReason = "EMPTY_PAIR";
+                    break;
+                }
                 String qClip = q.length() > 36 ? q.substring(0, 36) + "…" : q;
                 String aClip = a.length() > 48 ? a.substring(0, 48) + "…" : a;
                 summary.append("[").append(++pairs).append("] 问「").append(qClip).append("」→ 答「").append(aClip).append("」；");
+                expectedSeq += 2;
             }
+            if (pairs == 0) return;
             String text = summary.length() > 900 ? summary.substring(0, 900) : summary.toString();
             requireCommitAllowed(cancelled);
             db.update("UPDATE pf_companion_session SET summary_text=?, summary_through_seq=? WHERE id=? AND owner_id=?",
-                    text, evenThrough, sessionId, ownerId);
+                    text, expectedSeq - 1, sessionId, ownerId);
+            if (stopReason != null) {
+                log.warn("companion_summary_compaction_stopped session_id={} reason={} through_seq={}",
+                        sessionId, stopReason, expectedSeq - 1);
+            }
         } catch (CommitCancelledException cancelledCommit) {
             throw cancelledCommit;
         } catch (Exception ignored) {
@@ -2198,6 +2262,10 @@ public final class CompanionAssistantService {
                     while ((line = reader.readLine()) != null) {
                         if (cancelled.get()) break;
                         responseBytes += line.getBytes(StandardCharsets.UTF_8).length + 1;
+                        if (responseBytes > MAX_STREAM_RESPONSE_BYTES) {
+                            cancelled.set(true);
+                            break;
+                        }
                         if (!line.startsWith("data:")) continue;
                         String data = line.substring(5).trim();
                         if (data.isEmpty()) continue;
@@ -2244,7 +2312,7 @@ public final class CompanionAssistantService {
                 String clipped = fullText.length() > 1_200 ? fullText.substring(0, 1_200) : fullText;
                 return new ModelOutcome(clipped, ttftMs, durationMs, inTok, outTok, cachedTok, uStatus,
                         responseBytes, respModel, promptMetrics.withProviderCachedTokens(cachedTok),
-                        sawDone && finishReason != null && !finishReason.isBlank() && !cancelled.get());
+                        sawDone && finishReason != null && NORMAL_FINISH_REASONS.contains(finishReason) && !cancelled.get());
             }
 
             HttpResponse<String> response = outbound.send(httpReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8), Duration.ofMillis(timeoutMs));
@@ -2279,7 +2347,7 @@ public final class CompanionAssistantService {
             String clipped = content.length() > 1_200 ? content.substring(0, 1_200) : content;
             return new ModelOutcome(clipped, null, durationMs, inTok, outTok, cachedTok, uStatus,
                     respBody.getBytes(StandardCharsets.UTF_8).length, respModel, promptMetrics.withProviderCachedTokens(cachedTok),
-                    finish.isTextual() && !finish.asText().isBlank() && !cancelled.get());
+                    finish.isTextual() && NORMAL_FINISH_REASONS.contains(finish.asText()) && !cancelled.get());
         } catch (Exception ex) {
             if (ex instanceof InterruptedException) {
                 Thread.currentThread().interrupt();

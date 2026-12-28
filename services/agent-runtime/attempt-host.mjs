@@ -276,6 +276,12 @@ export class AttemptHost {
         ? { PF_TOOL_CIRCUIT_THRESHOLD: process.env.PF_TOOL_CIRCUIT_THRESHOLD } : {}),
       ...(process.env.PF_TOOL_CIRCUIT_SNAPSHOT
         ? { PF_TOOL_CIRCUIT_SNAPSHOT: process.env.PF_TOOL_CIRCUIT_SNAPSHOT } : {}),
+      ...(process.env.PF_TOOL_BATCH_ITEMS
+        ? { PF_TOOL_BATCH_ITEMS: process.env.PF_TOOL_BATCH_ITEMS } : {}),
+      ...(Array.isArray(this.spec.toolBatchItems)
+        ? { PF_TOOL_BATCH_ITEMS: JSON.stringify(this.spec.toolBatchItems) } : {}),
+      ...(process.env.PF_BATCH_ID
+        ? { PF_BATCH_ID: process.env.PF_BATCH_ID } : {}),
       ...(process.env.DSH_CONTEXT_WINDOW
         ? { DSH_CONTEXT_WINDOW: process.env.DSH_CONTEXT_WINDOW } : {}),
       PF_OWNER_ID: this.spec.ownerId, PF_SCENARIO: this.spec.scenario ?? 'success',

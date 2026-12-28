@@ -118,7 +118,7 @@ public final class DurableCallLedgerService {
                 """);
     }
 
-    /** Releases reservations left in PREPARED by a crashed caller, marks expired dispatches unknown, and settles stale non-job UNKNOWN rows. */
+    /** Releases stale PREPARED rows, settles orphaned RESULT_STAGED receipts, and charges unknown dispatches conservatively. */
     public int reconcileStalePreparedAndExpiredDispatches() {
         return tx.execute(status -> {
             int changed = 0;
@@ -133,6 +133,24 @@ public final class DurableCallLedgerService {
                 if (updated == 1) {
                     db.update("UPDATE pf_budget_ledger SET reserved_units=reserved_units-?,row_version=row_version+1 WHERE owner_id=? AND scope=?",
                             row.get("reserved_units"), row.get("owner_id"), row.get("scope"));
+                    changed++;
+                }
+            }
+            var staged = db.queryForList("""
+                    SELECT call_id,attempt_id,work_fence,reserved_units,usage_status,total_tokens FROM pf_agent_call_ledger
+                    WHERE state='RESULT_STAGED' AND updated_at < DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 5 MINUTE)
+                    AND (job_id IS NULL OR created_at < DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 15 MINUTE))
+                    ORDER BY updated_at LIMIT 100 FOR UPDATE SKIP LOCKED
+                    """);
+            for (var row : staged) {
+                long reserved = ((Number) row.get("reserved_units")).longValue();
+                String usageStatus = row.get("usage_status") == null ? null : String.valueOf(row.get("usage_status"));
+                Number totalTokens = (Number) row.get("total_tokens");
+                long settleUnits = (("REPORTED".equals(usageStatus) || "ESTIMATED".equals(usageStatus))
+                        && totalTokens != null && totalTokens.longValue() >= 0)
+                        ? totalTokens.longValue() : reserved;
+                if (commitCall(String.valueOf(row.get("call_id")), String.valueOf(row.get("attempt_id")),
+                        ((Number) row.get("work_fence")).longValue(), settleUnits)) {
                     changed++;
                 }
             }
@@ -198,6 +216,46 @@ public final class DurableCallLedgerService {
             recordUsageSlot(callId, 1, usageStatus, inputTokens, outputTokens, totalTokens, responseModel);
             return true;
         });
+    }
+
+    /** Stage a receipt and settle its reservation in one idempotent transaction. */
+    public boolean stageAndCommitCall(String callId, String attemptId, long workFence, String usageStatus,
+                                      Long inputTokens, Long outputTokens, Long totalTokens, String responseModel,
+                                      Integer ttftMs, Integer durationMs, long actualUnits) {
+        if (actualUnits < 0) throw new IllegalArgumentException("negative charge");
+        return tx.execute(status -> {
+            var rows = db.queryForList("SELECT owner_id,scope,reserved_units,state FROM pf_agent_call_ledger "
+                    + "WHERE call_id=? AND attempt_id=? AND work_fence=? FOR UPDATE", callId, attemptId, workFence);
+            if (rows.isEmpty()) return false;
+            String state = String.valueOf(rows.getFirst().get("state"));
+            if ("COMMITTED".equals(state)) return true;
+            if (!"DISPATCHING".equals(state) && !"RESULT_STAGED".equals(state)) return false;
+            if ("DISPATCHING".equals(state)) {
+                db.update("UPDATE pf_agent_call_ledger SET state='RESULT_STAGED',ttft_ms=?,duration_ms=? "
+                        + "WHERE call_id=? AND state='DISPATCHING'", ttftMs, durationMs, callId);
+                try {
+                    db.update("INSERT INTO pf_agent_usage_slot(call_id,slot_seq,usage_status,input_tokens,output_tokens,total_tokens,response_model) "
+                            + "VALUES(?,?,?,?,?,?,?)", callId, 1, usageStatus, inputTokens, outputTokens, totalTokens, responseModel);
+                } catch (DuplicateKeyException duplicate) {
+                    // Replayed receipt is already durable.
+                }
+                db.update("UPDATE pf_agent_call_ledger SET usage_status=?,input_tokens=COALESCE(?,input_tokens),"
+                        + "output_tokens=COALESCE(?,output_tokens),total_tokens=COALESCE(?,total_tokens) WHERE call_id=?",
+                        usageStatus, inputTokens, outputTokens, totalTokens, callId);
+            }
+            long reserved = ((Number) rows.getFirst().get("reserved_units")).longValue();
+            int changed = db.update("UPDATE pf_budget_ledger SET reserved_units=reserved_units-?,used_units=used_units+?,row_version=row_version+1 "
+                    + "WHERE owner_id=? AND scope=? AND reserved_units>=?", reserved, actualUnits,
+                    rows.getFirst().get("owner_id"), rows.getFirst().get("scope"), reserved);
+            if (changed != 1) throw ApiError.tooManyRequests("AI_BUDGET_EXHAUSTED");
+            db.update("UPDATE pf_agent_call_ledger SET state='COMMITTED',settled_units=?,failure_code=NULL WHERE call_id=? AND state='RESULT_STAGED'",
+                    actualUnits, callId);
+            return true;
+        });
+    }
+
+    public boolean stageAndCommitCall(String callId, String attemptId, long workFence, long actualUnits) {
+        return stageAndCommitCall(callId, attemptId, workFence, "UNKNOWN", null, null, null, null, null, null, actualUnits);
     }
 
     public boolean recordUsageSlot(String callId, int slotSeq, String usageStatus, Long inputTokens,

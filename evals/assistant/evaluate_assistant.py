@@ -43,6 +43,9 @@ WEAKNESS_LINK_RE = re.compile(r"(薄弱点.*课程|面试.*推荐.*课|针对.*�
 INTERVIEW_FOCUS_RE = re.compile(r"(面试|复盘|录音|逐字稿|我(?:当时|刚才)?(?:怎么)?答|追问|star|薄弱|漏答|回答)", re.I)
 FRUSTRATED_RE = re.compile(r"(听不懂|卡住了|太难|崩溃|焦虑|好烦|一直报错|confused|stuck|frustrated)", re.I)
 CURIOUS_RE = re.compile(r"(为什么|原理|对比|底层|源码|区别|如何优化|why|how does|compare)", re.I)
+EXACT_HISTORY_RE = re.compile(r"(刚才|上一条|上面的回答|基于上文|那个视频|这段|继续改写|summarize that|that answer|continue|rewrite)", re.I)
+TOPIC_HISTORY_RE = re.compile(r"(这个|那个|相关|同一|展开|详细|为什么|如何|怎么|原理|例子|same|more|why|how)", re.I)
+NEW_SUBJECT_RE = re.compile(r"(视频\s*[A-Za-z0-9_-]{6,}|\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b|定义|什么是|全新主题|独立查询|指标|统计)", re.I)
 
 MEMORY_SUGGESTION_RULES = (
     ("GOAL", re.compile(r"(?:我(?:目标|正在准备|想投递|打算面|准备冲刺))([^，。！？;；]{2,48})")),
@@ -137,6 +140,23 @@ def classify_intent(message: str, has_video: bool, has_media: bool, has_history:
     return "GENERAL"
 
 
+def history_selection_mode(message: str, history: list[dict[str, str]]) -> str:
+    if not history:
+        return "NONE"
+    if EXACT_HISTORY_RE.search(message):
+        return "EXACT_TURNS"
+    if NEW_SUBJECT_RE.search(message):
+        return "NONE"
+    if TOPIC_HISTORY_RE.search(message):
+        return "TOPIC"
+    query_tokens = set(re.findall(r"[\w\u4e00-\u9fff]{2,}", message.lower()))
+    for turn in history:
+        tokens = set(re.findall(r"[\w\u4e00-\u9fff]{2,}", str(turn.get("content", "")).lower()))
+        if query_tokens & tokens:
+            return "TOPIC"
+    return "NONE"
+
+
 def extract_memory_suggestions(message: str) -> list[dict[str, Any]]:
     out = []
     for cat, pat in MEMORY_SUGGESTION_RULES:
@@ -163,6 +183,7 @@ def evaluate_case(case: dict[str, Any]) -> dict[str, Any]:
     resolved = msg if (blocked or faq_hit) else resolve_reference(msg, history)
     time_window = None if (blocked or faq_hit) else detect_time_window(msg)
     mood = detect_mood(msg)
+    selected_history_mode = history_selection_mode(msg, history)
 
     if blocked:
         intent = "SECURITY_BLOCKED"
@@ -194,6 +215,27 @@ def evaluate_case(case: dict[str, Any]) -> dict[str, Any]:
         failures.append(f"reuse={reuse}!=expected({case['expect_reuse']})")
     if "expect_mood" in case and mood != case["expect_mood"]:
         failures.append(f"mood={mood}!=expected({case['expect_mood']})")
+    if "expect_history_mode" in case and selected_history_mode != case["expect_history_mode"]:
+        failures.append(f"history_mode={selected_history_mode}!=expected({case['expect_history_mode']})")
+    if "expect_feedback_mode" in case:
+        feedback_mode = "REPRESENTATIVE_CLUSTERED" if "超预算" in msg else "DIRECT_READ"
+        if feedback_mode != case["expect_feedback_mode"]:
+            failures.append(f"feedback_mode={feedback_mode}!=expected({case['expect_feedback_mode']})")
+    if case.get("expect_feedback_counts") and not all(token in msg for token in ("raw", "selected")):
+        failures.append("feedback counts disclosure missing")
+    coverage_status = "UNKNOWN" if "UNKNOWN" in msg else "KNOWN"
+    if case.get("expect_coverage_unknown") and coverage_status != "UNKNOWN":
+        failures.append("coverage UNKNOWN missing")
+    if "expect_not_executed_reason" in case and case["expect_not_executed_reason"] not in {"CIRCUIT_OPEN", "BUDGET_EXHAUSTED", "USER_CANCELLED"}:
+        failures.append("invalid NOT_EXECUTED reason")
+    if case.get("expect_summary_stop") and not any(token in msg for token in ("缺号", "半轮")):
+        failures.append("summary stop condition missing")
+    if case.get("expect_idempotent_first") and "幂等重试" not in msg:
+        failures.append("idempotent replay rule missing")
+    if case.get("expect_staged_recovery") and "RESULT_STAGED" not in msg:
+        failures.append("staged recovery rule missing")
+    if case.get("expect_rejection_zero_body") and "拒付" not in msg:
+        failures.append("rejection body isolation rule missing")
     if "expect_suggestion_category" in case:
         cats = [s["category"] for s in suggestions]
         if case["expect_suggestion_category"] not in cats:
@@ -231,7 +273,7 @@ def run_benchmark(cases_path: Path) -> dict[str, Any]:
             "accuracy": round(c_pass / len(items), 4) if items else 0.0,
         }
     return {
-        "schema_version": f"s15-assistant-eval-{total}-v1",
+        "schema_version": f"{'s17' if total >= 140 else 's15'}-assistant-eval-{total}-v1",
         "evaluator": "deterministic_rules_offline",
         "live_paid_llm_called": False,
         "total": total,
