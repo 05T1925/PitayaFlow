@@ -1,6 +1,8 @@
 import pathlib
+import sys
 import unittest
 
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import evaluate_assistant
 
 
@@ -15,7 +17,8 @@ class CompanionAssistantEvalTests(unittest.TestCase):
 
     def test_supported_case_sets_pass_100_percent(self) -> None:
         for name, expected in (("cases-60.json", 60), ("cases-100.json", 100),
-                               ("cases-120.json", 120), ("cases-140.json", 140)):
+                               ("cases-120.json", 120), ("cases-140.json", 140),
+                               ("cases-160.json", 160)):
             with self.subTest(name=name):
                 summary = evaluate_assistant.run_benchmark(pathlib.Path(__file__).with_name(name))
                 self.assertEqual(summary["total"], expected)

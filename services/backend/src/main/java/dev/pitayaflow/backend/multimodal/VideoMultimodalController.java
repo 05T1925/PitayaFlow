@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -74,7 +75,11 @@ public final class VideoMultimodalController {
     }
 
     @GetMapping("/{videoId}/analysis/runs")
-    public List<Map<String, Object>> analysisRuns(@PathVariable String videoId, HttpServletRequest request) {
+    public List<Map<String, Object>> analysisRuns(
+            @PathVariable String videoId,
+            @RequestParam(name = "page", defaultValue = "0") int page,
+            @RequestParam(name = "pageSize", defaultValue = "20") int pageSize,
+            HttpServletRequest request) {
         if (agentLoop == null) {
             throw ApiError.serviceUnavailable("video analysis is unavailable");
         }
@@ -82,7 +87,7 @@ public final class VideoMultimodalController {
         if (viewerId == null) {
             throw ApiError.unauthorized();
         }
-        return agentLoop.listRuns(videoId, viewerId);
+        return agentLoop.listRuns(videoId, viewerId, page, pageSize);
     }
 
     private static Long viewerId(HttpServletRequest request) {

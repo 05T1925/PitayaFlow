@@ -64,6 +64,35 @@ public final class VideoModeReportService {
         String mode = route.mode().name();
         Map<String, Object> video = visibleVideo(videoId);
         TemporalVideoContext context = contextService.assembleContext(videoId, viewerId);
+        return generateReportFromSnapshot(videoId, viewerId, mode, goal, runId, video, context, Map.of(), "READY");
+    }
+
+    /** Persist the final report from the same frozen context and Critic verdict used by the loop. */
+    public Map<String, Object> generateReport(
+            String videoId,
+            @Nullable Long viewerId,
+            String rawMode,
+            String goal,
+            @Nullable String runId,
+            Map<String, Object> frozenVideo,
+            TemporalVideoContext frozenContext,
+            Map<String, Object> criticVerdict,
+            String status) {
+        AnalysisModeRouter.RouteDecision route = router.route(goal, rawMode);
+        return generateReportFromSnapshot(videoId, viewerId, route.mode().name(), goal, runId,
+                frozenVideo, frozenContext, criticVerdict, status);
+    }
+
+    private Map<String, Object> generateReportFromSnapshot(
+            String videoId,
+            @Nullable Long viewerId,
+            String mode,
+            String goal,
+            @Nullable String runId,
+            Map<String, Object> video,
+            TemporalVideoContext context,
+            Map<String, Object> criticVerdict,
+            String requestedStatus) {
         List<TemporalVideoContext.Unit> units = context.units();
         if (units.isEmpty()) {
             throw ApiError.conflict("video evidence context is empty");
@@ -71,10 +100,12 @@ public final class VideoModeReportService {
         Map<String, Object> sections = buildSections(mode, goal, units);
         validateSections(mode, sections);
         List<Map<String, Object>> bindings = evidenceBindings(units);
-        Map<String, Object> verification = verifyEvidence(units);
+        Map<String, Object> verification = criticVerdict == null || criticVerdict.isEmpty()
+                ? verifyEvidence(units) : new LinkedHashMap<>(criticVerdict);
         String reportId = UUID.randomUUID().toString();
         long sourceVersion = number(video.get("source_version"));
         long evidenceVersion = number(context.coverage().get("evidence_version"));
+        String reportStatus = "PARTIAL".equalsIgnoreCase(requestedStatus) ? "PARTIAL" : "READY";
         Map<String, Object> report = new LinkedHashMap<>();
         report.put("report_id", reportId);
         report.put("video_id", videoId);
@@ -86,7 +117,7 @@ public final class VideoModeReportService {
         report.put("evidence_version", evidenceVersion);
         report.put("mode", mode);
         report.put("schema_version", SCHEMA_VERSION);
-        report.put("status", "READY");
+        report.put("status", reportStatus);
         report.put("title", String.valueOf(video.getOrDefault("title", "视频分析报告")));
         report.put("summary", summary(mode, goal, units.size()));
         report.put("sections", sections);
@@ -95,7 +126,7 @@ public final class VideoModeReportService {
         report.put("verification", verification);
         report.put("ai_label", "DETERMINISTIC_STRUCTURED");
         report.put("advisory_disclaimer", "这是基于已绑定视频证据的结构化建议，需由创作者或学习者自行核验。");
-        persist(report, videoId, sourceVersion, evidenceVersion, video, viewerId, runId);
+        persist(report, videoId, sourceVersion, evidenceVersion, video, viewerId, runId, reportStatus);
         return report;
     }
 
@@ -104,11 +135,11 @@ public final class VideoModeReportService {
         long sourceVersion = number(video.get("source_version"));
         try {
             db.update("UPDATE pf_video_mode_report SET status='STALE',updated_at=CURRENT_TIMESTAMP(3) "
-                    + "WHERE video_id=? AND source_version<>? AND status='READY'", videoId, sourceVersion);
+                    + "WHERE video_id=? AND source_version<>? AND status IN ('READY','PARTIAL')", videoId, sourceVersion);
             List<Map<String, Object>> rows = db.queryForList(
                     "SELECT id,video_id,owner_id,requester_id,visibility,run_id,source_version,evidence_version,mode,"
                             + "schema_version,status,title,summary,sections_json,evidence_bindings_json,coverage_json,created_at,updated_at "
-                            + "FROM pf_video_mode_report WHERE video_id=? AND status='READY' AND (requester_id=? OR visibility='PUBLIC' "
+                            + "FROM pf_video_mode_report WHERE video_id=? AND status IN ('READY','PARTIAL') AND (requester_id=? OR visibility='PUBLIC' "
                             + "OR (requester_id IS NULL AND owner_id=?)) ORDER BY created_at DESC,id DESC",
                     videoId, viewerId, viewerId);
             List<Map<String, Object>> out = new ArrayList<>(rows.size());
@@ -143,13 +174,13 @@ public final class VideoModeReportService {
     }
 
     private void persist(Map<String, Object> report, String videoId, long sourceVersion, long evidenceVersion,
-            Map<String, Object> video, @Nullable Long requesterId, @Nullable String runId) {
+            Map<String, Object> video, @Nullable Long requesterId, @Nullable String runId, String status) {
         try {
             db.update("INSERT INTO pf_video_mode_report(id,video_id,owner_id,requester_id,visibility,run_id,"
                             + "source_version,evidence_version,mode,schema_version,status,title,summary,sections_json,"
                             + "evidence_bindings_json,coverage_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     report.get("report_id"), videoId, video.get("owner_id"), requesterId, "PRIVATE", runId,
-                    sourceVersion, evidenceVersion, report.get("mode"), SCHEMA_VERSION, "READY",
+                    sourceVersion, evidenceVersion, report.get("mode"), SCHEMA_VERSION, status,
                     report.get("title"), report.get("summary"),
                     writeJson(report.get("sections")), writeJson(report.get("evidence_bindings")), writeJson(report.get("coverage")));
         } catch (DataAccessException unavailable) {
@@ -233,6 +264,8 @@ public final class VideoModeReportService {
         binding.put("start_ms", unit == null ? -1L : unit.startMs());
         binding.put("end_ms", unit == null ? -1L : unit.endMs());
         binding.put("source_kind", unit == null ? "UNKNOWN" : unit.sourceKind());
+        if (unit != null && unit.asrSegmentId() != null) binding.put("asr_segment_id", unit.asrSegmentId());
+        if (unit != null && unit.ocrSegmentId() != null) binding.put("ocr_segment_id", unit.ocrSegmentId());
         return binding;
     }
 

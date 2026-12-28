@@ -493,6 +493,9 @@ public final class TraceStudioService {
         detail.put("context_breakdown", breakdown);
         detail.put("timeline", dag.get("nodes"));
         detail.put("dag", dag);
+        detail.put("planned_tool_calls", dag.get("planned_tool_calls"));
+        detail.put("executed_tool_calls", dag.get("executed_tool_calls"));
+        detail.put("not_executed_tool_calls", dag.get("not_executed_tool_calls"));
         List<Map<String, Object>> ledgerRawRows = db.queryForList(
                 "SELECT call_id, job_id, state, usage_status, reserved_units, settled_units, "
                         + "input_tokens, output_tokens, total_tokens, created_at "
@@ -742,6 +745,8 @@ public final class TraceStudioService {
         String lastModelNodeId = null;
         int modelCount = 0;
         int toolCount = 0;
+        int executedToolCount = 0;
+        int notExecutedToolCount = 0;
         int errorCount = 0;
         int blockedCount = 0;
         String bottleneckNodeId = null;
@@ -759,6 +764,10 @@ public final class TraceStudioService {
 
             if ("model".equals(type)) modelCount++;
             if ("tool".equals(type)) toolCount++;
+            if ("tool".equals(type)) {
+                if ("not_executed".equals(status)) notExecutedToolCount++;
+                else executedToolCount++;
+            }
             if ("error".equals(status)) errorCount++;
             if ("blocked".equals(status)) blockedCount++;
 
@@ -766,7 +775,7 @@ public final class TraceStudioService {
                     ? Math.max(0L, span.path("duration_ms").asLong()) : 0L;
             if (!"turn".equals(type)) {
                 sumDurationMs += dur;
-                if (dur > bottleneckMs && !"skipped".equals(status)) {
+                if (dur > bottleneckMs && !"skipped".equals(status) && !"not_executed".equals(status)) {
                     bottleneckMs = dur;
                     bottleneckNodeId = nodeId;
                 }
@@ -828,7 +837,8 @@ public final class TraceStudioService {
             long dur = n.get("duration_ms") instanceof Number num ? num.longValue() : 0L;
             boolean isBottleneck = bottleneckNodeId != null && bottleneckNodeId.equals(n.get("node_id"));
             n.put("is_bottleneck", isBottleneck);
-            if (!"skipped".equals(st) && (isBottleneck || "error".equals(st) || "blocked".equals(st)
+            if (!"skipped".equals(st) && !"not_executed".equals(st)
+                    && (isBottleneck || "error".equals(st) || "blocked".equals(st)
                     || (sumDurationMs > 0 && dur * 4 >= sumDurationMs))) {
                 criticalPath.add(String.valueOf(n.get("node_id")));
             }
@@ -839,6 +849,9 @@ public final class TraceStudioService {
         dag.put("span_count", nodes.size());
         dag.put("model_count", modelCount);
         dag.put("tool_count", toolCount);
+        dag.put("planned_tool_calls", toolCount);
+        dag.put("executed_tool_calls", executedToolCount);
+        dag.put("not_executed_tool_calls", notExecutedToolCount);
         dag.put("error_count", errorCount);
         dag.put("blocked_count", blockedCount);
         dag.put("bottleneck_node_id", bottleneckNodeId);

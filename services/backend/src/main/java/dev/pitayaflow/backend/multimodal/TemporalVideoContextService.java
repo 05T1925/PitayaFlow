@@ -3,7 +3,6 @@ package dev.pitayaflow.backend.multimodal;
 import dev.pitayaflow.backend.ApiError;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,12 +34,33 @@ public final class TemporalVideoContextService {
         }
         Map<String, Object> video = videos.getFirst();
         long sourceVersion = number(video.get("source_version"));
+        long evidenceRevision = number(video.get("evidence_revision")) <= 0 ? 1L : number(video.get("evidence_revision"));
+        return assembleContext(videoId, viewerId, sourceVersion, evidenceRevision);
+    }
+
+    /** Assemble against an already frozen video snapshot. A concurrent revision change fails closed. */
+    public TemporalVideoContext assembleContext(
+            String videoId, @Nullable Long viewerId, long frozenSourceVersion, long frozenEvidenceRevision) {
+        if (videoId == null || videoId.isBlank() || videoId.strip().length() > 36
+                || frozenSourceVersion < 0 || frozenEvidenceRevision < 1) {
+            throw ApiError.missing();
+        }
+        List<Map<String, Object>> videos = db.queryForList(
+                "SELECT owner_id,source_version,evidence_revision,duration_ms,status FROM pf_public_video WHERE id=?", videoId.strip());
+        if (videos.size() != 1 || !"PUBLISHED".equals(videos.getFirst().get("status"))) {
+            throw ApiError.missing();
+        }
+        Map<String, Object> video = videos.getFirst();
+        if (number(video.get("source_version")) != frozenSourceVersion
+                || Math.max(1L, number(video.get("evidence_revision"))) != frozenEvidenceRevision) {
+            throw ApiError.conflict("video evidence revision changed during analysis");
+        }
         long durationMs = number(video.get("duration_ms"));
         List<Map<String, Object>> rows = db.queryForList(
                 "SELECT id,start_ms,end_ms,source_type,text_content,origin,thumbnail_object_key "
                         + "FROM pf_video_segment WHERE video_id=? AND source_version=? "
                         + "AND source_type IN ('NARRATION','VISUAL') ORDER BY start_ms,id",
-                videoId.strip(), sourceVersion);
+                videoId.strip(), frozenSourceVersion);
         List<RawUnit> raw = new ArrayList<>(rows.size());
         for (Map<String, Object> row : rows) {
             long start = Math.max(0L, number(row.get("start_ms")));
@@ -57,8 +77,8 @@ public final class TemporalVideoContextService {
         }
         raw.sort(Comparator.comparingLong(RawUnit::startMs).thenComparing(RawUnit::unitId));
         List<TemporalVideoContext.Unit> units = mergeOverlaps(raw);
-        Map<String, Object> coverage = coverage(videoId.strip(), sourceVersion,
-                number(video.get("evidence_revision")) <= 0 ? 1L : number(video.get("evidence_revision")),
+        Map<String, Object> coverage = coverage(videoId.strip(), frozenSourceVersion,
+                frozenEvidenceRevision,
                 durationMs, raw, units);
         return new TemporalVideoContext(List.copyOf(units), Map.copyOf(coverage));
     }
@@ -104,7 +124,18 @@ public final class TemporalVideoContextService {
                 unsampledGaps.add(Map.of("start_ms", coveredUntil, "end_ms", durationMs, "gap_ms", gap));
             }
         }
-        int keyframes = (int) raw.stream().filter(unit -> "VISUAL_KEYFRAME".equals(unit.kind())).count();
+        List<Long> visualPts = raw.stream()
+                .filter(unit -> "VISUAL_KEYFRAME".equals(unit.kind()))
+                .map(RawUnit::startMs)
+                .distinct()
+                .sorted()
+                .toList();
+        VisualGapSummary visualGaps = visualGaps(visualPts, durationMs);
+        // Static-gap metrics are derived only from real visual keyframe PTS. Narration intervals
+        // cannot hide a visual sampling blind spot.
+        actualMaxGap = visualGaps.actualMaxGapMs();
+        unsampledGaps = new ArrayList<>(visualGaps.unsampledGaps());
+        int keyframes = visualPts.size();
         int asr = (int) raw.stream().filter(unit -> "ASR".equals(unit.kind())).count();
         int manual = (int) raw.stream().filter(unit -> "MANUAL_NARRATION".equals(unit.kind())).count();
         int ocr = (int) raw.stream().filter(unit -> "OCR".equals(unit.kind())).count();
@@ -116,6 +147,7 @@ public final class TemporalVideoContextService {
         out.put("asr_segment_count", asr);
         out.put("manual_narration_count", manual);
         out.put("visual_keyframe_count", keyframes);
+        out.put("visual_sampling_status", keyframes == 0 ? "MISSING" : "SAMPLED");
         out.put("ocr_unit_count", ocr);
         out.put("missing_windows_ms", missing);
         out.put("evidence_version", sourceVersion);
@@ -127,23 +159,39 @@ public final class TemporalVideoContextService {
     }
 
     private static List<TemporalVideoContext.Unit> mergeOverlaps(List<RawUnit> raw) {
-        Set<String> consumed = new HashSet<>();
+        List<RawUnit> asr = raw.stream().filter(unit -> "ASR".equals(unit.kind())).toList();
+        List<RawUnit> ocr = raw.stream().filter(unit -> "OCR".equals(unit.kind()))
+                .sorted(Comparator.comparingLong(RawUnit::startMs).thenComparing(RawUnit::unitId)).toList();
+        Map<String, RawUnit> matches = new LinkedHashMap<>();
+        int ocrIndex = 0;
+        for (RawUnit narration : asr) {
+            while (ocrIndex < ocr.size() && ocr.get(ocrIndex).endMs() <= narration.startMs()) {
+                ocrIndex++;
+            }
+            if (ocrIndex < ocr.size() && overlaps(narration, ocr.get(ocrIndex))) {
+                matches.put(narration.unitId(), ocr.get(ocrIndex));
+                ocrIndex++;
+            }
+        }
+
+        Set<String> consumed = new java.util.HashSet<>();
         List<TemporalVideoContext.Unit> out = new ArrayList<>();
         for (RawUnit current : raw) {
             if (consumed.contains(current.unitId())) continue;
             if ("ASR".equals(current.kind())) {
-                RawUnit overlap = raw.stream()
-                        .filter(candidate -> "OCR".equals(candidate.kind()) && overlaps(current, candidate))
-                        .findFirst().orElse(null);
+                RawUnit overlap = matches.get(current.unitId());
                 if (overlap != null) {
                     consumed.add(overlap.unitId());
                     out.add(new TemporalVideoContext.Unit(current.unitId(), Math.min(current.startMs(), overlap.startMs()),
-                            Math.max(current.endMs(), overlap.endMs()), "ASR+OCR", current.text(), overlap.thumbnail(), overlap.text()));
+                            Math.max(current.endMs(), overlap.endMs()), "ASR+OCR", current.text(), overlap.thumbnail(),
+                            overlap.text(), current.unitId(), overlap.unitId()));
                     continue;
                 }
             }
             out.add(new TemporalVideoContext.Unit(current.unitId(), current.startMs(), current.endMs(), current.kind(),
-                    current.text(), current.thumbnail(), "OCR".equals(current.kind()) ? current.text() : ""));
+                    current.text(), current.thumbnail(), "OCR".equals(current.kind()) ? current.text() : "",
+                    "ASR".equals(current.kind()) ? current.unitId() : null,
+                    "OCR".equals(current.kind()) ? current.unitId() : null));
         }
         out.sort(Comparator.comparingLong(TemporalVideoContext.Unit::startMs).thenComparing(TemporalVideoContext.Unit::unitId));
         return out;
@@ -151,6 +199,28 @@ public final class TemporalVideoContextService {
 
     private static boolean overlaps(RawUnit left, RawUnit right) {
         return left.startMs() < right.endMs() && right.startMs() < left.endMs();
+    }
+
+    private static VisualGapSummary visualGaps(List<Long> visualPts, long durationMs) {
+        if (visualPts.isEmpty()) {
+            long gap = Math.max(0L, durationMs);
+            return new VisualGapSummary(gap, gap > 30_000L
+                    ? List.of(Map.of("start_ms", 0L, "end_ms", durationMs, "gap_ms", gap))
+                    : List.of());
+        }
+        long maxGap = 0L;
+        List<Map<String, Object>> gaps = new ArrayList<>();
+        long previous = 0L;
+        for (long pts : visualPts) {
+            long gap = Math.max(0L, pts - previous);
+            maxGap = Math.max(maxGap, gap);
+            if (gap > 30_000L) gaps.add(Map.of("start_ms", previous, "end_ms", pts, "gap_ms", gap));
+            previous = pts;
+        }
+        long tail = Math.max(0L, durationMs - previous);
+        maxGap = Math.max(maxGap, tail);
+        if (tail > 30_000L) gaps.add(Map.of("start_ms", previous, "end_ms", durationMs, "gap_ms", tail));
+        return new VisualGapSummary(maxGap, List.copyOf(gaps));
     }
 
     private static String kind(String sourceType, String origin) {
@@ -169,4 +239,6 @@ public final class TemporalVideoContextService {
     }
 
     private record RawUnit(String unitId, long startMs, long endMs, String kind, String text, String thumbnail) {}
+
+    private record VisualGapSummary(long actualMaxGapMs, List<Map<String, Object>> unsampledGaps) {}
 }

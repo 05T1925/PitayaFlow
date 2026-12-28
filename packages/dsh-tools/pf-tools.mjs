@@ -106,7 +106,6 @@ export function apply(ctx) {
         requireDeliverableEvidence(delivery)
         toolCalls++
         const callIndex = toolCalls - 1
-        if (batchTracker && callIndex < batchTracker.plannedCount) batchTracker.start(callIndex)
         // PF-HARNESS-02 E: the review quota comes from the first page's totals; synthetic keeps 2.
         if (toolCalls > Math.min(pageLimit ?? maxToolCalls, maxToolCalls)) {
           const results = batchTracker?.finalize('BUDGET_EXHAUSTED', callIndex - 1)
@@ -114,6 +113,9 @@ export function apply(ctx) {
         }
 
         const dispatched = await toolCircuit.dispatch(registeredTool, async () => {
+          // A tool is started only after budget and circuit admission, immediately before the
+          // handler performs its first grant or bridge request.
+          if (batchTracker && callIndex < batchTracker.plannedCount) batchTracker.start(callIndex)
           const grant = process.env.PF_GRANT_FILE
             ? JSON.parse(readFileSync(process.env.PF_GRANT_FILE, 'utf8'))
             : { owner_id: ownerId, case_id: fixture.case_id, authorization_revision: process.env.PF_AUTH_REV ?? 'auth-1', allowed: true }

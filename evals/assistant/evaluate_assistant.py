@@ -43,9 +43,11 @@ WEAKNESS_LINK_RE = re.compile(r"(薄弱点.*课程|面试.*推荐.*课|针对.*�
 INTERVIEW_FOCUS_RE = re.compile(r"(面试|复盘|录音|逐字稿|我(?:当时|刚才)?(?:怎么)?答|追问|star|薄弱|漏答|回答)", re.I)
 FRUSTRATED_RE = re.compile(r"(听不懂|卡住了|太难|崩溃|焦虑|好烦|一直报错|confused|stuck|frustrated)", re.I)
 CURIOUS_RE = re.compile(r"(为什么|原理|对比|底层|源码|区别|如何优化|why|how does|compare)", re.I)
-EXACT_HISTORY_RE = re.compile(r"(刚才|上一条|上面的回答|基于上文|那个视频|这段|继续改写|summarize that|that answer|continue|rewrite)", re.I)
+EXACT_HISTORY_RE = re.compile(r"(刚才|刚刚|上一条|上面的回答|基于上文|那个视频|这段|那昨天|昨天呢|那今天|今天呢|继续改写|summarize that|that answer|continue|rewrite)", re.I)
 TOPIC_HISTORY_RE = re.compile(r"(这个|那个|相关|同一|展开|详细|为什么|如何|怎么|原理|例子|same|more|why|how)", re.I)
 NEW_SUBJECT_RE = re.compile(r"(视频\s*[A-Za-z0-9_-]{6,}|\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b|定义|什么是|全新主题|独立查询|指标|统计)", re.I)
+INDEPENDENT_TECHNICAL_RE = re.compile(r"(如何|怎么|对比|比较|什么是|定义|how|compare|what is)", re.I)
+DEICTIC_REFERENCE_RE = re.compile(r"(这个|那个|这段|那条|刚刚|刚才|上一条|上面的|基于上文|继续|展开|详细|same|that|this|continue|rewrite)", re.I)
 
 MEMORY_SUGGESTION_RULES = (
     ("GOAL", re.compile(r"(?:我(?:目标|正在准备|想投递|打算面|准备冲刺))([^，。！？;；]{2,48})")),
@@ -145,11 +147,15 @@ def history_selection_mode(message: str, history: list[dict[str, str]]) -> str:
         return "NONE"
     if EXACT_HISTORY_RE.search(message):
         return "EXACT_TURNS"
+    query_tokens = set(re.findall(r"[\w\u4e00-\u9fff]{2,}", message.lower()))
+    history_tokens = [set(re.findall(r"[\w\u4e00-\u9fff]{2,}", str(turn.get("content", "")).lower())) for turn in history]
+    if INDEPENDENT_TECHNICAL_RE.search(message) and not DEICTIC_REFERENCE_RE.search(message):
+        if not any(query_tokens & tokens for tokens in history_tokens):
+            return "NONE"
     if NEW_SUBJECT_RE.search(message):
         return "NONE"
     if TOPIC_HISTORY_RE.search(message):
         return "TOPIC"
-    query_tokens = set(re.findall(r"[\w\u4e00-\u9fff]{2,}", message.lower()))
     for turn in history:
         tokens = set(re.findall(r"[\w\u4e00-\u9fff]{2,}", str(turn.get("content", "")).lower()))
         if query_tokens & tokens:
@@ -236,6 +242,16 @@ def evaluate_case(case: dict[str, Any]) -> dict[str, Any]:
         failures.append("staged recovery rule missing")
     if case.get("expect_rejection_zero_body") and "拒付" not in msg:
         failures.append("rejection body isolation rule missing")
+    if case.get("expect_none_context_isolation") and selected_history_mode != "NONE":
+        failures.append("NONE context isolation missing")
+    if case.get("expect_not_executed_terminal") and not all(token in msg for token in ("NOT_EXECUTED", "not_executed")):
+        failures.append("NOT_EXECUTED terminal trace contract missing")
+    if case.get("expect_video_freeze") and not all(token in msg for token in ("source_version", "evidence_revision", "冻结")):
+        failures.append("video evidence freeze contract missing")
+    if case.get("expect_claim_rejection") and "无依据" not in msg:
+        failures.append("unsupported claim rejection missing")
+    if case.get("expect_board_only_note") and "纯板书" not in msg:
+        failures.append("board-only note case missing")
     if "expect_suggestion_category" in case:
         cats = [s["category"] for s in suggestions]
         if case["expect_suggestion_category"] not in cats:
@@ -287,7 +303,7 @@ def run_benchmark(cases_path: Path) -> dict[str, Any]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Evaluate a deterministic companion assistant case set.")
-    parser.add_argument("--input", default=str(Path(__file__).with_name("cases-60.json")))
+    parser.add_argument("--input", "--cases", dest="input", default=str(Path(__file__).with_name("cases-60.json")))
     parser.add_argument("--min-accuracy", type=float, default=0.95)
     parser.add_argument("--write-report", default=None)
     args = parser.parse_args()

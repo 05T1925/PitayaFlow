@@ -277,6 +277,18 @@ public final class AttemptTraceService {
         meta.put("schema", fileMeta == null ? 1 : fileMeta.path("schema").asInt(1));
         meta.put("span_count", ((Number) row.get("span_count")).intValue());
         meta.put("tool_count", ((Number) row.get("tool_count")).intValue());
+        int plannedTools = 0;
+        int executedTools = 0;
+        int notExecutedTools = 0;
+        for (JsonNode span : spans) {
+            if (!"tool".equals(span.path("type").asText(""))) continue;
+            plannedTools++;
+            if ("not_executed".equals(span.path("status").asText(""))) notExecutedTools++;
+            else executedTools++;
+        }
+        meta.put("planned_tool_calls", plannedTools);
+        meta.put("executed_tool_calls", executedTools);
+        meta.put("not_executed_tool_calls", notExecutedTools);
         meta.put("model_count", ((Number) row.get("model_count")).intValue());
         meta.put("error_count", ((Number) row.get("error_count")).intValue());
         meta.put("total_ms", ((Number) row.get("total_ms")).longValue());

@@ -15,7 +15,25 @@ public final class HistorySelectionPolicy {
         EXACT_TURNS
     }
 
-    public record Selection(Mode mode, List<Map<String, String>> history, int skippedHistoryTurns) {}
+    public record Selection(
+            Mode mode,
+            List<Map<String, String>> history,
+            int skippedHistoryTurns,
+            String sessionSummary,
+            List<Map<String, String>> contextReferences) {
+        public Selection(Mode mode, List<Map<String, String>> history, int skippedHistoryTurns) {
+            this(mode, history, skippedHistoryTurns, null, List.of());
+        }
+
+        public Selection withContext(String summary, List<Map<String, String>> references) {
+            if (mode == Mode.NONE) {
+                return new Selection(mode, List.of(), skippedHistoryTurns, null, List.of());
+            }
+            return new Selection(mode, history, skippedHistoryTurns,
+                    summary == null || summary.isBlank() ? null : summary,
+                    references == null ? List.of() : List.copyOf(references));
+        }
+    }
 
     private static final Pattern EXACT_REFERENCE = Pattern.compile(
             "(刚才|上一条|上面的回答|基于上文|这个结论|那个视频|这段|继续|改写|"
@@ -23,10 +41,15 @@ public final class HistorySelectionPolicy {
                     + "summarize that|that answer|continue|rewrite|what about yesterday)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern TOPIC_REFERENCE = Pattern.compile(
-            "(这个|那个|相关|同一|再说|展开|详细|为什么|如何|怎么|原理|例子|topic|same|more|why|how)",
+            "(这个|那个|相关|同一|再说|展开|详细|为什么|原理|例子|topic|same|more|why)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern EXPLICIT_NEW_SUBJECT = Pattern.compile(
             "(视频\\s*[A-Za-z0-9_-]{6,}|\\b\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}\\b|定义|什么是|全新主题|独立查询|指标|统计)",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern INDEPENDENT_TECHNICAL_QUESTION = Pattern.compile(
+            "(如何|怎么|对比|比较|什么是|定义|how|compare|what is)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern DEICTIC_REFERENCE = Pattern.compile(
+            "(这个|那个|这段|那条|刚刚|刚才|上一条|上面的|基于上文|继续|展开|详细|same|that|this|continue|rewrite)",
             Pattern.CASE_INSENSITIVE);
     private static final Set<String> STOP_WORDS = Set.of(
             "的", "了", "是", "我", "你", "这", "那个", "一下", "请", "如何", "怎么");
@@ -42,6 +65,11 @@ public final class HistorySelectionPolicy {
         if (EXACT_REFERENCE.matcher(query).find()) {
             List<Map<String, String>> exact = lastPair(history);
             return new Selection(Mode.EXACT_TURNS, exact, Math.max(0, history.size() - exact.size()));
+        }
+        if (INDEPENDENT_TECHNICAL_QUESTION.matcher(query).find()
+                && !DEICTIC_REFERENCE.matcher(query).find()
+                && !hasTopicOverlap(query, history)) {
+            return new Selection(Mode.NONE, List.of(), history.size());
         }
         if (TOPIC_REFERENCE.matcher(query).find()) {
             List<Map<String, String>> topic = topicTurns(query, history);
