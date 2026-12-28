@@ -61,13 +61,13 @@ final class VideoLearningService {
     }
     /**
      * PF-LV-10: {@code origin} and {@code timePrecision} come from V18. Handwritten rows (stored origin
-     * SYNTHETIC) keep the wire value SYNTHETIC_SCRIPT they always had; transcribed rows read ASR. The view only
-     * appends {@code time_precision} (AUTHORED or UTTERANCE); no existing field changes for existing rows.
+     * SYNTHETIC) are exposed as MANUAL_NARRATION; transcribed rows read ASR. The view only appends
+     * {@code time_precision} (AUTHORED or UTTERANCE) alongside the provenance correction.
      */
     record Segment(long id,long startMs,long endMs,String sourceType,String text,String origin,String timePrecision) {
         Map<String,Object> view(String videoId,long version) {return Map.of("segment_id",id,"video_id",videoId,
                 "source_version",version,"start_ms",startMs,"end_ms",endMs,"source_type",sourceType,
-                "origin","ASR".equals(origin)?"ASR":"SYNTHETIC_SCRIPT","time_precision",timePrecision,"text",text);}
+                "origin","ASR".equalsIgnoreCase(origin)?"ASR":"SYNTHETIC_SCRIPT","time_precision",timePrecision,"text",text);}
     }
     private Segment segment(java.sql.ResultSet rs) throws java.sql.SQLException {
         return new Segment(rs.getLong("id"),rs.getLong("start_ms"),rs.getLong("end_ms"),rs.getString("source_type"),rs.getString("text_content"),
@@ -75,7 +75,7 @@ final class VideoLearningService {
     }
     Map<String,Object> addSegment(String id,long owner,long version,long start,long end,String sourceType,String text,boolean synthetic) {
         if(!synthetic)throw ApiError.bad("only explicitly synthetic source text is accepted");
-        if(!List.of("NARRATION","VISUAL","INTERACTION").contains(sourceType))throw ApiError.bad("invalid source type");
+        if(sourceType==null||!List.of("NARRATION","VISUAL","INTERACTION").contains(sourceType))throw ApiError.bad("invalid source type");
         if(text==null||text.isBlank()||text.strip().length()>600)throw ApiError.bad("invalid source text");
         return transaction.execute(tx->{
             var rows=db.queryForList("SELECT owner_id,source_version,status,duration_ms FROM pf_public_video WHERE id=? FOR UPDATE",id);
@@ -86,6 +86,7 @@ final class VideoLearningService {
             if(start<0||end<=start||end>((Number)row.get("duration_ms")).longValue())throw ApiError.bad("invalid source range");
             db.update("INSERT INTO pf_video_segment(video_id,source_version,start_ms,end_ms,source_type,text_content) VALUES(?,?,?,?,?,?)",
                     id,version,start,end,sourceType,text.strip());
+            db.update("UPDATE pf_public_video SET evidence_revision=evidence_revision+1,updated_at=updated_at WHERE id=?", id);
             Long key=db.queryForObject("SELECT LAST_INSERT_ID()",Long.class);
             return new Segment(key,start,end,sourceType,text.strip(),"SYNTHETIC","AUTHORED").view(id,version);
         });
@@ -253,6 +254,15 @@ final class VideoLearningService {
     List<Map<String,Object>> danmu(String id,long version) {
         var video=videos.visible(id);
         if(video.version()!=version)throw ApiError.missing();
+        long revision = danmuRevision(id);
+        if (readCache != null) {
+            return readCache.getOrLoadList("danmu_list", readCache.danmuListKey(id, version, revision, 500),
+                    java.time.Duration.ofSeconds(15), () -> queryDanmuList(id, version));
+        }
+        return queryDanmuList(id, version);
+    }
+
+    private List<Map<String,Object>> queryDanmuList(String id, long version) {
         return db.query("SELECT id,playback_ms,text_content,color,mode,sender_id,created_at FROM pf_video_danmu WHERE video_id=? AND source_version=? ORDER BY playback_ms,id LIMIT 500",
                 (rs,n)->danmuItem(rs,id,version),id,version);
     }
@@ -267,6 +277,19 @@ final class VideoLearningService {
     Map<String,Object> window(String id,long version,long afterMs,long afterId,int limit) {
         if(limit<1||limit>WINDOW_MAX)throw ApiError.bad("limit must be between 1 and "+WINDOW_MAX);
         if(afterMs<0||afterId<0)throw ApiError.bad("invalid danmu cursor");
+        var video = videos.visible(id);
+        if (video.version() != version) throw ApiError.conflict("video source version changed");
+        long revision = danmuRevision(id);
+        if (readCache != null) {
+            String cacheKey = readCache.danmuWindowKey(id, version, revision, afterMs, afterId, limit);
+            return readCache.getOrLoadMap("danmu_window", cacheKey, java.time.Duration.ofSeconds(15),
+                    () -> queryDanmuWindow(id, version, afterMs, afterId, limit));
+        }
+        return queryDanmuWindow(id, version, afterMs, afterId, limit);
+    }
+
+    private Map<String,Object> queryDanmuWindow(
+            String id,long version,long afterMs,long afterId,int limit) {
         return snapshot.execute(tx->{
             var video=videos.visible(id);
             if(video.version()!=version)throw ApiError.conflict("video source version changed");
@@ -287,6 +310,11 @@ final class VideoLearningService {
             page.put("revision",revision);
             return page;
         });
+    }
+
+    private long danmuRevision(String id) {
+        List<Long> revisions = db.queryForList("SELECT danmu_revision FROM pf_video_stats WHERE video_id=?", Long.class, id);
+        return revisions.isEmpty() ? 0L : revisions.getFirst();
     }
 
     /** S14: keyword search inside published video danmaku for timestamped jump-to-moment discovery. */

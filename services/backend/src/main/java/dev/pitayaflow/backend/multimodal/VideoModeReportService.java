@@ -55,6 +55,11 @@ public final class VideoModeReportService {
     }
 
     public Map<String, Object> generateReport(String videoId, @Nullable Long viewerId, String rawMode, String goal) {
+        return generateReport(videoId, viewerId, rawMode, goal, null);
+    }
+
+    public Map<String, Object> generateReport(
+            String videoId, @Nullable Long viewerId, String rawMode, String goal, @Nullable String runId) {
         AnalysisModeRouter.RouteDecision route = router.route(goal, rawMode);
         String mode = route.mode().name();
         Map<String, Object> video = visibleVideo(videoId);
@@ -63,8 +68,7 @@ public final class VideoModeReportService {
         if (units.isEmpty()) {
             throw ApiError.conflict("video evidence context is empty");
         }
-        Map<String, Object> evidence = binding(units.isEmpty() ? null : units.getFirst());
-        Map<String, Object> sections = buildSections(mode, goal, units, evidence);
+        Map<String, Object> sections = buildSections(mode, goal, units);
         validateSections(mode, sections);
         List<Map<String, Object>> bindings = evidenceBindings(units);
         Map<String, Object> verification = verifyEvidence(units);
@@ -75,6 +79,9 @@ public final class VideoModeReportService {
         report.put("report_id", reportId);
         report.put("video_id", videoId);
         report.put("owner_id", video.get("owner_id"));
+        report.put("requester_id", viewerId);
+        report.put("visibility", "PRIVATE");
+        report.put("run_id", runId);
         report.put("source_version", sourceVersion);
         report.put("evidence_version", evidenceVersion);
         report.put("mode", mode);
@@ -88,7 +95,7 @@ public final class VideoModeReportService {
         report.put("verification", verification);
         report.put("ai_label", "DETERMINISTIC_STRUCTURED");
         report.put("advisory_disclaimer", "这是基于已绑定视频证据的结构化建议，需由创作者或学习者自行核验。");
-        persist(report, videoId, sourceVersion, evidenceVersion, video);
+        persist(report, videoId, sourceVersion, evidenceVersion, video, viewerId, runId);
         return report;
     }
 
@@ -99,15 +106,20 @@ public final class VideoModeReportService {
             db.update("UPDATE pf_video_mode_report SET status='STALE',updated_at=CURRENT_TIMESTAMP(3) "
                     + "WHERE video_id=? AND source_version<>? AND status='READY'", videoId, sourceVersion);
             List<Map<String, Object>> rows = db.queryForList(
-                    "SELECT id,video_id,owner_id,source_version,evidence_version,mode,schema_version,status,title,summary,"
-                            + "sections_json,evidence_bindings_json,coverage_json,created_at,updated_at "
-                            + "FROM pf_video_mode_report WHERE video_id=? ORDER BY created_at DESC,id DESC", videoId);
+                    "SELECT id,video_id,owner_id,requester_id,visibility,run_id,source_version,evidence_version,mode,"
+                            + "schema_version,status,title,summary,sections_json,evidence_bindings_json,coverage_json,created_at,updated_at "
+                            + "FROM pf_video_mode_report WHERE video_id=? AND status='READY' AND (requester_id=? OR visibility='PUBLIC' "
+                            + "OR (requester_id IS NULL AND owner_id=?)) ORDER BY created_at DESC,id DESC",
+                    videoId, viewerId, viewerId);
             List<Map<String, Object>> out = new ArrayList<>(rows.size());
             for (Map<String, Object> row : rows) {
                 Map<String, Object> report = new LinkedHashMap<>();
                 report.put("report_id", row.get("id"));
                 report.put("video_id", row.get("video_id"));
                 report.put("owner_id", row.get("owner_id"));
+                report.put("requester_id", row.get("requester_id"));
+                report.put("visibility", row.get("visibility"));
+                report.put("run_id", row.get("run_id"));
                 report.put("source_version", row.get("source_version"));
                 report.put("evidence_version", row.get("evidence_version"));
                 report.put("mode", row.get("mode"));
@@ -131,16 +143,17 @@ public final class VideoModeReportService {
     }
 
     private void persist(Map<String, Object> report, String videoId, long sourceVersion, long evidenceVersion,
-            Map<String, Object> video) {
+            Map<String, Object> video, @Nullable Long requesterId, @Nullable String runId) {
         try {
-            db.update("INSERT INTO pf_video_mode_report(id,video_id,owner_id,source_version,evidence_version,mode,"
-                            + "schema_version,status,title,summary,sections_json,evidence_bindings_json,coverage_json) "
-                            + "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    report.get("report_id"), videoId, video.get("owner_id"), sourceVersion, evidenceVersion,
-                    report.get("mode"), SCHEMA_VERSION, "READY", report.get("title"), report.get("summary"),
+            db.update("INSERT INTO pf_video_mode_report(id,video_id,owner_id,requester_id,visibility,run_id,"
+                            + "source_version,evidence_version,mode,schema_version,status,title,summary,sections_json,"
+                            + "evidence_bindings_json,coverage_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    report.get("report_id"), videoId, video.get("owner_id"), requesterId, "PRIVATE", runId,
+                    sourceVersion, evidenceVersion, report.get("mode"), SCHEMA_VERSION, "READY",
+                    report.get("title"), report.get("summary"),
                     writeJson(report.get("sections")), writeJson(report.get("evidence_bindings")), writeJson(report.get("coverage")));
         } catch (DataAccessException unavailable) {
-            report.put("persistence_status", "DEGRADED_NO_REPORT_TABLE");
+            throw ApiError.serviceUnavailable("video report persistence failed");
         }
     }
 
@@ -152,41 +165,51 @@ public final class VideoModeReportService {
         return rows.getFirst();
     }
 
-    private Map<String, Object> buildSections(String mode, String goal, List<TemporalVideoContext.Unit> units,
-            Map<String, Object> evidence) {
+    private Map<String, Object> buildSections(String mode, String goal, List<TemporalVideoContext.Unit> units) {
         Map<String, Object> sections = new LinkedHashMap<>();
         List<String> names = REQUIRED_SECTIONS.get(mode);
-        for (String name : names) {
+        for (int index = 0; index < names.size(); index++) {
+            String name = names.get(index);
+            TemporalVideoContext.Unit unit = units.get(index % units.size());
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("label", name);
-            item.put("content", contentFor(name, goal, units));
-            item.put("evidence", evidence);
+            item.put("content", contentFor(name, goal, List.of(unit)));
+            item.put("evidence", binding(unit));
             sections.put(name, List.of(item));
         }
         return sections;
     }
 
-    private static String contentFor(String section, String goal, List<TemporalVideoContext.Unit> units) {
+    private static Object contentFor(String section, String goal, List<TemporalVideoContext.Unit> units) {
         String text = units.isEmpty() ? "暂无可绑定证据" : units.getFirst().text();
+        long startMs = units.isEmpty() ? 0L : units.getFirst().startMs();
+        String window = units.isEmpty() ? "00:00-00:00" : timeWindow(units.getFirst());
         return switch (section) {
             case "summary" -> "围绕" + safeGoal(goal) + "整理当前视频证据。";
             case "chapters" -> "从 " + units.size() + " 个时序单元生成章节线索。";
             case "takeaways", "concepts", "objectives", "anchors" -> text;
-            case "pitfalls", "conflicts" -> "需结合绑定片段复核潜在误解。";
-            case "quiz" -> "根据绑定片段形成一道复习问题。";
-            case "claims", "grounding" -> text;
-            case "verdict" -> "以服务端证据核验结果为准。";
-            case "hook" -> text;
-            case "density" -> "按时序单元数量评估信息密度。";
-            case "audience" -> "观众反馈需与视频证据分开核验。";
-            case "actions" -> "保留可追溯的编辑行动项。";
+            case "pitfalls" -> "需结合绑定片段复核潜在误解。";
+            case "quiz" -> Map.of(
+                    "question", "请根据 " + window + " 的原文复述关键概念",
+                    "time_window", window,
+                    "reference_points", text,
+                    "timestamp_ms", startMs);
+            case "claims" -> Map.of("check_item", "原文论断是否完整", "quote", text);
+            case "grounding" -> Map.of("check_item", "引用是否落在真实时间窗", "quote", text,
+                    "timestamp_ms", startMs);
+            case "conflicts" -> Map.of("risk", "需核对否定、数值和前后语义冲突", "evidence", text);
+            case "verdict" -> Map.of("verdict", "以服务端证据核验结果为准", "evidence", text);
+            case "hook" -> Map.of("timestamp_ms", startMs, "script", text);
+            case "density" -> Map.of("timestamp_ms", startMs, "beat", "按该时间窗推进信息");
+            case "audience" -> Map.of("timestamp_ms", startMs, "note", "观众反馈需与视频证据分开核验");
+            case "actions" -> Map.of("timestamp_ms", startMs, "action", "保留可追溯的编辑行动项");
             default -> text;
         };
     }
 
     private Map<String, Object> verifyEvidence(List<TemporalVideoContext.Unit> units) {
         List<EvidenceVerificationService.SourceSegment> segments = units.stream()
-                .filter(unit -> !"KEYFRAME".equals(unit.sourceKind()))
+                .filter(unit -> !"VISUAL_KEYFRAME".equals(unit.sourceKind()))
                 .map(unit -> new EvidenceVerificationService.SourceSegment(
                         unit.unitId(), unit.sourceKind(), unit.text(), unit.startMs(), unit.endMs()))
                 .toList();
@@ -194,7 +217,7 @@ public final class VideoModeReportService {
         EvidenceVerificationService.SourceSegment first = segments.getFirst();
         EvidenceVerificationService.VerificationReport report = verifier.verifyClaims(segments, List.of(
                 new EvidenceVerificationService.ClaimAssertion("report-claim-1", first.segmentId(),
-                        first.text(), first.text(), null)));
+                        first.text(), "该时间窗支持核对的内容是：" + first.text(), null)));
         return Map.of("status", report.supportedCount() > 0 ? EvidenceVerificationService.STATUS_SUPPORTED
                         : EvidenceVerificationService.STATUS_INSUFFICIENT,
                 "claim_binding_rate", report.claimBindingRate(), "citation_match_rate", report.citationMatchRate());
@@ -227,6 +250,10 @@ public final class VideoModeReportService {
 
     private static String safeGoal(String goal) {
         return goal == null || goal.isBlank() ? "视频理解" : goal.strip().substring(0, Math.min(goal.strip().length(), 120));
+    }
+
+    private static String timeWindow(TemporalVideoContext.Unit unit) {
+        return unit.startMs() + "ms-" + unit.endMs() + "ms";
     }
 
     private String writeJson(Object value) {

@@ -34,23 +34,35 @@ public final class VideoFrameExtractor {
     private static final Logger log = LoggerFactory.getLogger(VideoFrameExtractor.class);
     private static final int MAX_FRAMES_CAP = 120;
     private static final int TIMEOUT_SECONDS = 45;
+    private static final long DEFAULT_MAX_STATIC_GAP_MS = 30_000L;
     private static final Pattern SHOWINFO_PTS = Pattern.compile("pts_time:([0-9]+(?:\\.[0-9]+)?)");
 
     private final String ffmpeg;
+    private final long maxStaticGapMs;
     @Nullable
     private final MediaProcessGuard processGuard;
 
     @Autowired
     public VideoFrameExtractor(
             @Value("${pf.asr.ffmpeg:ffmpeg}") String ffmpeg,
-            @Nullable MediaProcessGuard processGuard) {
+            @Nullable MediaProcessGuard processGuard,
+            @Value("${pf.visual.max-static-gap-ms:30000}") long maxStaticGapMs) {
         this.ffmpeg = (ffmpeg == null || ffmpeg.isBlank()) ? "ffmpeg" : ffmpeg.trim();
         this.processGuard = processGuard;
+        this.maxStaticGapMs = Math.max(1L, maxStaticGapMs);
+    }
+
+    public VideoFrameExtractor(String ffmpeg, @Nullable MediaProcessGuard processGuard) {
+        this(ffmpeg, processGuard, DEFAULT_MAX_STATIC_GAP_MS);
     }
 
     /** Backwards-compatible constructor for unit tests without a concurrency guard. */
     public VideoFrameExtractor(String ffmpeg) {
         this(ffmpeg, null);
+    }
+
+    public VideoFrameExtractor(String ffmpeg, long maxStaticGapMs) {
+        this(ffmpeg, null, maxStaticGapMs);
     }
 
     public List<VideoVisualPipelineService.CandidateFrame> extractKeyframes(
@@ -72,11 +84,19 @@ public final class VideoFrameExtractor {
             long videoDurationMs,
             int maxFrames,
             boolean highResForOcr) throws Exception {
+        return extractKeyframes(videoPath, outDir, videoDurationMs, maxFrames, highResForOcr, maxStaticGapMs);
+    }
+
+    public List<VideoVisualPipelineService.CandidateFrame> extractKeyframes(
+            Path videoPath, Path outDir, long videoDurationMs, int maxFrames, boolean highResForOcr,
+            long requestedMaxStaticGapMs) throws Exception {
         if (processGuard != null) {
             return processGuard.withFfmpegPermit(() ->
-                    extractKeyframesInternal(videoPath, outDir, videoDurationMs, maxFrames, highResForOcr));
+                    extractKeyframesInternal(videoPath, outDir, videoDurationMs, maxFrames, highResForOcr,
+                            Math.max(1L, requestedMaxStaticGapMs)));
         }
-        return extractKeyframesInternal(videoPath, outDir, videoDurationMs, maxFrames, highResForOcr);
+        return extractKeyframesInternal(videoPath, outDir, videoDurationMs, maxFrames, highResForOcr,
+                Math.max(1L, requestedMaxStaticGapMs));
     }
 
     private List<VideoVisualPipelineService.CandidateFrame> extractKeyframesInternal(
@@ -84,7 +104,8 @@ public final class VideoFrameExtractor {
             Path outDir,
             long videoDurationMs,
             int maxFrames,
-            boolean highResForOcr) throws IOException, InterruptedException {
+            boolean highResForOcr,
+            long requestedMaxStaticGapMs) throws IOException, InterruptedException {
         int limit = Math.clamp(maxFrames <= 0 ? 48 : maxFrames, 1, MAX_FRAMES_CAP);
         int width = highResForOcr ? 960 : 640;
         String quality = highResForOcr ? "4" : "5";
@@ -149,7 +170,47 @@ public final class VideoFrameExtractor {
             }
             result.add(new VideoVisualPipelineService.CandidateFrame(i, ts, extracted.get(i)));
         }
-        return result;
+        return fillStaticGaps(result, span, limit, requestedMaxStaticGapMs);
+    }
+
+    private static List<VideoVisualPipelineService.CandidateFrame> fillStaticGaps(
+            List<VideoVisualPipelineService.CandidateFrame> frames, long durationMs, int limit, long maxGapMs) {
+        if (frames.isEmpty() || maxGapMs <= 0) return frames;
+        List<VideoVisualPipelineService.CandidateFrame> sorted = new ArrayList<>(frames);
+        sorted.sort(Comparator.comparingLong(VideoVisualPipelineService.CandidateFrame::timestampMs));
+        List<VideoVisualPipelineService.CandidateFrame> out = new ArrayList<>();
+        int syntheticIndex = -1;
+        for (int i = 0; i < sorted.size(); i++) {
+            VideoVisualPipelineService.CandidateFrame current = sorted.get(i);
+            if (i == 0 && current.timestampMs() > maxGapMs) {
+                long anchor = maxGapMs;
+                while (anchor < current.timestampMs() && out.size() < limit) {
+                    out.add(new VideoVisualPipelineService.CandidateFrame(
+                            syntheticIndex--, anchor, current.imagePath(), true));
+                    anchor += maxGapMs;
+                }
+            }
+            if (!out.isEmpty()) {
+                VideoVisualPipelineService.CandidateFrame previous = out.getLast();
+                long anchor = previous.timestampMs() + maxGapMs;
+                while (anchor < current.timestampMs() && out.size() < limit) {
+                    out.add(new VideoVisualPipelineService.CandidateFrame(
+                            syntheticIndex--, anchor, previous.imagePath(), true));
+                    anchor += maxGapMs;
+                }
+            }
+            if (out.size() < limit) out.add(current);
+        }
+        if (!out.isEmpty()) {
+            VideoVisualPipelineService.CandidateFrame last = out.getLast();
+            long anchor = last.timestampMs() + maxGapMs;
+            while (anchor < durationMs && out.size() < limit) {
+                out.add(new VideoVisualPipelineService.CandidateFrame(syntheticIndex--, anchor, last.imagePath(), true));
+                anchor += maxGapMs;
+            }
+        }
+        out.sort(Comparator.comparingLong(VideoVisualPipelineService.CandidateFrame::timestampMs));
+        return out;
     }
 
     private FfmpegRun runVfrFfmpeg(

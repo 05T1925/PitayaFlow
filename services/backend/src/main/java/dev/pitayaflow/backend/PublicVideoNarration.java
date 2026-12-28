@@ -344,6 +344,8 @@ final class PublicVideoNarration {
                         videoId,claim.mediaVersion(),unit.startMs(),unit.endMs(),unit.text(),unit.key(),claim.taskId(),TranscriptService.hash(unit.text()));
             }
             cover(videoId,claim.mediaVersion(),duration,units.isEmpty()?"NO_SPEECH":"SUCCEEDED",null,claim.taskId());
+            db.update("UPDATE pf_public_video SET evidence_revision=evidence_revision+1,updated_at=updated_at WHERE id=?",
+                    videoId);
             // The subject-joined publish re-checks DRAFT, version, epoch, token and lease in one statement;
             // zero rows rolls the units and the coverage back with it.
             if(!leases.publish(claim,json,SUBJECT))throw new IllegalStateException("claim changed during narration publication");

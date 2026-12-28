@@ -29,7 +29,7 @@ public final class TemporalVideoContextService {
             throw ApiError.missing();
         }
         List<Map<String, Object>> videos = db.queryForList(
-                "SELECT owner_id,source_version,duration_ms,status FROM pf_public_video WHERE id=?", videoId.strip());
+                "SELECT owner_id,source_version,evidence_revision,duration_ms,status FROM pf_public_video WHERE id=?", videoId.strip());
         if (videos.size() != 1 || !"PUBLISHED".equals(videos.getFirst().get("status"))) {
             throw ApiError.missing();
         }
@@ -57,11 +57,13 @@ public final class TemporalVideoContextService {
         }
         raw.sort(Comparator.comparingLong(RawUnit::startMs).thenComparing(RawUnit::unitId));
         List<TemporalVideoContext.Unit> units = mergeOverlaps(raw);
-        Map<String, Object> coverage = coverage(videoId.strip(), sourceVersion, durationMs, raw, units);
+        Map<String, Object> coverage = coverage(videoId.strip(), sourceVersion,
+                number(video.get("evidence_revision")) <= 0 ? 1L : number(video.get("evidence_revision")),
+                durationMs, raw, units);
         return new TemporalVideoContext(List.copyOf(units), Map.copyOf(coverage));
     }
 
-    private Map<String, Object> coverage(String videoId, long sourceVersion, long durationMs,
+    private Map<String, Object> coverage(String videoId, long sourceVersion, long evidenceRevision, long durationMs,
             List<RawUnit> raw, List<TemporalVideoContext.Unit> units) {
         String asrStatus = "MISSING";
         String ocrStatus = "MISSING";
@@ -81,20 +83,45 @@ public final class TemporalVideoContextService {
         }
         long coveredUntil = 0L;
         long missing = 0L;
+        long actualMaxGap = 0L;
+        List<Map<String, Object>> unsampledGaps = new ArrayList<>();
         for (TemporalVideoContext.Unit unit : units) {
-            if (unit.startMs() > coveredUntil) missing += unit.startMs() - coveredUntil;
+            if (unit.startMs() > coveredUntil) {
+                long gap = unit.startMs() - coveredUntil;
+                missing += gap;
+                actualMaxGap = Math.max(actualMaxGap, gap);
+                if (gap > 30_000L) {
+                    unsampledGaps.add(Map.of("start_ms", coveredUntil, "end_ms", unit.startMs(), "gap_ms", gap));
+                }
+            }
             coveredUntil = Math.max(coveredUntil, unit.endMs());
         }
-        if (durationMs > coveredUntil) missing += durationMs - coveredUntil;
-        int keyframes = (int) raw.stream().filter(unit -> "KEYFRAME".equals(unit.kind())).count();
-        int narration = (int) raw.stream().filter(unit -> "ASR".equals(unit.kind())).count();
+        if (durationMs > coveredUntil) {
+            long gap = durationMs - coveredUntil;
+            missing += gap;
+            actualMaxGap = Math.max(actualMaxGap, gap);
+            if (gap > 30_000L) {
+                unsampledGaps.add(Map.of("start_ms", coveredUntil, "end_ms", durationMs, "gap_ms", gap));
+            }
+        }
+        int keyframes = (int) raw.stream().filter(unit -> "VISUAL_KEYFRAME".equals(unit.kind())).count();
+        int asr = (int) raw.stream().filter(unit -> "ASR".equals(unit.kind())).count();
+        int manual = (int) raw.stream().filter(unit -> "MANUAL_NARRATION".equals(unit.kind())).count();
+        int ocr = (int) raw.stream().filter(unit -> "OCR".equals(unit.kind())).count();
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("asr_status", asrStatus);
         out.put("ocr_status", ocrStatus);
         out.put("keyframe_count", keyframes);
-        out.put("narration_count", narration);
+        out.put("narration_count", asr);
+        out.put("asr_segment_count", asr);
+        out.put("manual_narration_count", manual);
+        out.put("visual_keyframe_count", keyframes);
+        out.put("ocr_unit_count", ocr);
         out.put("missing_windows_ms", missing);
         out.put("evidence_version", sourceVersion);
+        out.put("evidence_revision", evidenceRevision);
+        out.put("actual_max_static_gap_ms", actualMaxGap);
+        out.put("unsampled_gaps", List.copyOf(unsampledGaps));
         out.put("degraded", !"SUCCEEDED".equals(asrStatus) || !"SUCCEEDED".equals(ocrStatus) || missing > 0);
         return out;
     }
@@ -127,9 +154,13 @@ public final class TemporalVideoContextService {
     }
 
     private static String kind(String sourceType, String origin) {
-        if ("NARRATION".equals(sourceType) || "ASR".equals(origin)) return "ASR";
+        if ("NARRATION".equals(sourceType)) {
+            if ("ASR".equalsIgnoreCase(origin) || "MACHINE".equalsIgnoreCase(origin)) return "ASR";
+            return "MANUAL_NARRATION";
+        }
+        if ("ASR".equalsIgnoreCase(origin)) return "ASR";
         if ("OCR".equals(origin)) return "OCR";
-        if ("KEYFRAME".equals(origin) || "VISUAL".equals(sourceType)) return "KEYFRAME";
+        if ("KEYFRAME".equals(origin) || "VISUAL".equals(sourceType)) return "VISUAL_KEYFRAME";
         return "UNKNOWN";
     }
 

@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -34,6 +35,9 @@ public final class DanmuMicroBatchService {
             "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
     private static final java.util.regex.Pattern COLOR_PATTERN = java.util.regex.Pattern.compile("^#[0-9a-fA-F]{6}$");
     private static final java.util.Set<String> MODES = java.util.Set.of("scroll", "top", "bottom");
+
+    public record BatchEvent(long sourceVersion, long playbackMs, String text, String clientEventId,
+            @Nullable String color, @Nullable String mode) {}
 
     private final JdbcTemplate db;
     private final TransactionTemplate transaction;
@@ -76,36 +80,61 @@ public final class DanmuMicroBatchService {
             String clientEventId,
             @Nullable String rawColor,
             @Nullable String rawMode) {
+        return enqueueBatch(videoId, senderId, List.of(new BatchEvent(
+                sourceVersion, playbackMs, text, clientEventId, rawColor, rawMode))).getFirst();
+    }
+
+    public List<Map<String, Object>> enqueueBatch(String videoId, long senderId, List<BatchEvent> events) {
         String cleanVideoId = requireVideoId(videoId);
-        String cleanText = requireText(text);
-        String eventId = requireEventId(clientEventId);
-        if (senderId <= 0 || sourceVersion <= 0 || playbackMs < 0) {
+        if (senderId <= 0 || events == null || events.isEmpty() || events.size() > 500) {
             throw ApiError.bad("invalid danmu event");
         }
-        String color = normalizeColor(rawColor);
-        String mode = normalizeMode(rawMode);
-        Map<String, Object> video = lookupVideo(cleanVideoId);
-        if (!"PUBLISHED".equals(video.get("status"))) {
-            throw ApiError.missing();
+        List<PreparedEvent> prepared = new ArrayList<>(events.size());
+        Map<Long, Map<String, Object>> versions = new TreeMap<>();
+        for (BatchEvent event : events) {
+            if (event == null || event.sourceVersion() <= 0 || event.playbackMs() < 0) {
+                throw ApiError.bad("invalid danmu event");
+            }
+            String cleanText = requireText(event.text());
+            String eventId = requireEventId(event.clientEventId());
+            String color = normalizeColor(event.color());
+            String mode = normalizeMode(event.mode());
+            prepared.add(new PreparedEvent(event.sourceVersion(), event.playbackMs(), cleanText, eventId, color, mode));
+            versions.putIfAbsent(event.sourceVersion(), Map.of());
         }
-        if (((Number) video.get("source_version")).longValue() != sourceVersion) {
-            throw ApiError.conflict("video source version changed");
+        Map<Long, Map<String, Object>> videoByVersion = lookupVideoVersions(cleanVideoId, versions.keySet());
+        for (PreparedEvent event : prepared) {
+            Map<String, Object> video = videoByVersion.get(event.sourceVersion());
+            if (video == null || !"PUBLISHED".equals(video.get("status"))) throw ApiError.missing();
+            if (event.playbackMs() > ((Number) video.get("duration_ms")).longValue()) {
+                throw ApiError.bad("invalid playback time");
+            }
         }
-        if (playbackMs > ((Number) video.get("duration_ms")).longValue()) {
-            throw ApiError.bad("invalid playback time");
+        List<Map<String, Object>> out = new ArrayList<>(prepared.size());
+        for (PreparedEvent event : prepared) {
+            String digest = digest(cleanVideoId, senderId, event.sourceVersion(), event.playbackMs(),
+                    event.text(), event.eventId(), event.color(), event.mode());
+            out.add(enqueuePrepared(cleanVideoId, senderId, event, digest));
         }
-        String digest = digest(cleanVideoId, senderId, sourceVersion, playbackMs, cleanText, eventId, color, mode);
+        return out;
+    }
+
+    private Map<String, Object> enqueuePrepared(
+            String cleanVideoId, long senderId, PreparedEvent event, String digest) {
         try {
             Map<String, Object> result = transaction.execute(status -> insertOrReplay(
-                    cleanVideoId, senderId, sourceVersion, playbackMs, cleanText, eventId, color, mode, digest));
+                    cleanVideoId, senderId, event.sourceVersion(), event.playbackMs(), event.text(), event.eventId(),
+                    event.color(), event.mode(), digest));
             if (result == null) {
                 throw new IllegalStateException("danmu ingest transaction returned null");
             }
             return result;
         } catch (DuplicateKeyException duplicate) {
-            return replayOrConflict(cleanVideoId, senderId, eventId, digest);
+            return replayOrConflict(cleanVideoId, senderId, event.eventId(), digest);
         }
     }
+
+    private record PreparedEvent(long sourceVersion, long playbackMs, String text, String eventId, String color, String mode) {}
 
     /** Claims and applies one batch. The broadcaster is called only after the transaction commits. */
     public int flushPendingBatch(int maxBatchSize) {
@@ -232,8 +261,29 @@ public final class DanmuMicroBatchService {
             byVideo.computeIfAbsent(String.valueOf(row.get("video_id")), ignored -> new ArrayList<>()).add(row);
         }
         int applied = 0;
+        Map<String, Map<String, Object>> currentVideos = lookupVideos(
+                byVideo.keySet());
         for (Map.Entry<String, List<Map<String, Object>>> entry : byVideo.entrySet()) {
             List<Map<String, Object>> rows = entry.getValue();
+            Map<String, Object> currentVideo = currentVideos.get(entry.getKey());
+            if (currentVideo == null || !"PUBLISHED".equals(currentVideo.get("status"))) {
+                markStaleDropped(rows);
+                applied += rows.size();
+                continue;
+            }
+            List<Map<String, Object>> validRows = new ArrayList<>();
+            List<Map<String, Object>> staleRows = new ArrayList<>();
+            long currentVersion = ((Number) currentVideo.get("source_version")).longValue();
+            for (Map<String, Object> row : rows) {
+                if (((Number) row.get("source_version")).longValue() == currentVersion) validRows.add(row);
+                else staleRows.add(row);
+            }
+            if (!staleRows.isEmpty()) {
+                markStaleDropped(staleRows);
+                applied += staleRows.size();
+            }
+            rows = validRows;
+            if (rows.isEmpty()) continue;
             rows.sort(Comparator.comparingLong(row -> ((Number) row.get("ingest_id")).longValue()));
             List<Object[]> values = rows.stream().map(row -> new Object[] {
                 row.get("video_id"), row.get("source_version"), row.get("sender_id"), row.get("playback_ms"),
@@ -278,7 +328,9 @@ public final class DanmuMicroBatchService {
                 payload.put("text", row.get("text_content"));
                 payload.put("color", row.get("color"));
                 payload.put("mode", row.get("mode"));
-                broadcasts.add(payload);
+                if (insertedCounts != null && i < insertedCounts.length && insertedCounts[i] > 0) {
+                    broadcasts.add(payload);
+                }
                 applied++;
             }
             int[] markedCounts = db.batchUpdate("UPDATE pf_danmu_ingest SET status='APPLIED',assigned_danmu_id=?,"
@@ -307,6 +359,39 @@ public final class DanmuMicroBatchService {
             throw ApiError.missing();
         }
         return rows.getFirst();
+    }
+
+    private Map<Long, Map<String, Object>> lookupVideoVersions(String videoId, Set<Long> versions) {
+        Map<Long, Map<String, Object>> out = new TreeMap<>();
+        List<Map<String, Object>> rows = db.queryForList(
+                "SELECT status,source_version,duration_ms FROM pf_public_video WHERE id=?", videoId);
+        if (rows.size() != 1) throw ApiError.missing();
+        Map<String, Object> row = rows.getFirst();
+        long version = ((Number) row.get("source_version")).longValue();
+        for (Long requested : versions) {
+            if (requested == version) {
+                out.put(requested, row);
+            }
+        }
+        return out;
+    }
+
+    private Map<String, Map<String, Object>> lookupVideos(Set<String> videoIds) {
+        if (videoIds.isEmpty()) return Map.of();
+        String placeholders = placeholders(videoIds.size());
+        List<Map<String, Object>> rows = db.queryForList(
+                "SELECT id,status,source_version,duration_ms FROM pf_public_video WHERE id IN (" + placeholders + ")",
+                videoIds.toArray());
+        Map<String, Map<String, Object>> out = new HashMap<>();
+        for (Map<String, Object> row : rows) out.put(String.valueOf(row.get("id")), row);
+        return out;
+    }
+
+    private void markStaleDropped(List<Map<String, Object>> rows) {
+        if (rows.isEmpty()) return;
+        db.batchUpdate("UPDATE pf_danmu_ingest SET status='STALE_DROPPED',lease_until=NULL,applied_at=NOW(3) "
+                        + "WHERE ingest_id=? AND status='PROCESSING'",
+                rows, rows.size(), (ps, row) -> ps.setObject(1, row.get("ingest_id")));
     }
 
     private int countPending() {

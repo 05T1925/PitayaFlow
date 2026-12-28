@@ -60,14 +60,15 @@ public final class AnalysisModeRouter {
                     "复习", "考点", "笔记", "知识点", "闪卡", "习题", "学习大纲", "背诵",
                     "刷题", "面试准备", "公式", "自测", "study", "exam", "flashcard", "quiz", "notes"));
 
-    private static final List<String> FACT_SOURCES = List.of("ASR", "OCR", "ASR+OCR", "MATERIAL");
+    private static final List<String> FACT_SOURCES = List.of(
+            "ASR", "MANUAL_NARRATION", "OCR", "VISUAL_KEYFRAME", "ASR+OCR", "MATERIAL");
 
     public RouteDecision route(@Nullable String prompt) {
         return route(prompt, null);
     }
 
     public RouteDecision route(@Nullable String prompt, @Nullable String explicitMode) {
-        if (explicitMode != null && !explicitMode.isBlank()) {
+        if (explicitMode != null && !explicitMode.isBlank() && !"AUTO".equalsIgnoreCase(explicitMode.trim())) {
             AnalysisMode parsed = parseMode(explicitMode);
             return buildDecision(parsed, "EXPLICIT", List.of(parsed.name()), 1.0);
         }
@@ -206,7 +207,8 @@ public final class AnalysisModeRouter {
             case STUDY -> List.of(
                     new OutlineSection("objectives", "学习目标与前置概念", "明确掌握边界与依赖概念"),
                     new OutlineSection("concepts", "核心知识点拆解", "按概念、原理与例子结构化展开"),
-                    new OutlineSection("pitfalls", "易错点与自测题", "提炼高频误区并附练习检验"),
+                    new OutlineSection("pitfalls", "易错点", "提炼高频误区"),
+                    new OutlineSection("quiz", "真实时间轴自测", "基于原片时间窗生成题目与参考要点"),
                     new OutlineSection("anchors", "原片证据锚点", "为每条知识点绑定时间戳原文"));
             case AUDIT -> List.of(
                     new OutlineSection("claims", "待核验论断清单", "逐条拆解可证伪的事实主张"),

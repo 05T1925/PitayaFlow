@@ -205,7 +205,9 @@ final class PublicVideoService {
                         "WITHDRAWN".equals(rows.getFirst().get("status"))) {throw ApiError.conflict("video source version changed");}
                 String old=(String)rows.getFirst().get("object_key");
                 String oldCover=(String)rows.getFirst().get("cover_key");
-                db.update("UPDATE pf_public_video SET object_key=?,title=?,content_sha256=?,size_bytes=?,duration_ms=?,source_version=source_version+1,status='DRAFT',rights_confirmed_at=NOW(3),cover_key=NULL,cover_version=NULL WHERE id=?",
+                db.update("UPDATE pf_public_video SET object_key=?,title=?,content_sha256=?,size_bytes=?,duration_ms=?,source_version=source_version+1,"
+                                + "evidence_revision=evidence_revision+1,comment_revision=comment_revision+1,status='DRAFT',"
+                                + "rights_confirmed_at=NOW(3),cover_key=NULL,cover_version=NULL WHERE id=?",
                         key,title.trim(),uploaded.sha256(),uploaded.size(),uploaded.durationMs(),id);
                 try {
                     db.update("UPDATE pf_video_mode_report SET status='STALE',updated_at=CURRENT_TIMESTAMP(3) "
@@ -415,10 +417,11 @@ final class PublicVideoService {
             if(!"PUBLISHED".equals(rows.getFirst().get("status")))throw ApiError.conflict("video is not published");
             String objectKey = (String) rows.getFirst().get("object_key");
             String coverKey = (String) rows.getFirst().get("cover_key");
-            db.update("UPDATE pf_public_video SET status='WITHDRAWN' WHERE id=?",id);
+            db.update("UPDATE pf_public_video SET status='WITHDRAWN',evidence_revision=evidence_revision+1,"
+                    + "comment_revision=comment_revision+1 WHERE id=?",id);
             try {
                 db.update("UPDATE pf_video_mode_report SET status='STALE',updated_at=CURRENT_TIMESTAMP(3) "
-                        + "WHERE video_id=? AND status='READY'", id);
+                        + "WHERE video_id=? AND source_version=? AND status='READY'", id, version);
             } catch (org.springframework.jdbc.BadSqlGrammarException unavailable) {
                 log.debug("mode_report_withdraw_stale_update_skipped type={}", unavailable.getClass().getSimpleName());
             }
