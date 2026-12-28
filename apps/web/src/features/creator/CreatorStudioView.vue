@@ -142,7 +142,9 @@ async function loadManageData() {
       const {DEMO_SERIES, getSharedDemoState} = await loadDemoModule();
       const demo = getSharedDemoState();
       channels.value = demo.channels;
-      myVideos.value = demo.videos.map(v => ({ ...v, status: 'PUBLISHED' }));
+      myVideos.value = demo.videos
+        .filter(v => Number(v.author_id ?? v.owner_id) === Number(props.currentUser?.user_id ?? v.author_id ?? v.owner_id))
+        .map(v => ({ ...v, status: 'PUBLISHED' }));
       mySeries.value = DEMO_SERIES.map(s => ({
         ...s,
         video_count: s.video_ids.length,
@@ -271,7 +273,8 @@ async function extractVisualKeyframes(video) {
   manageNotice.value = '';
   try {
     if (props.demoMode) {
-      manageNotice.value = `「${video.title}」视觉关键帧体验预览：扫描 24 帧 → 64 位 dHash 去重保留 7 个关键帧（去重率 70.8%）。`;
+      const frameCount = Array.isArray(video.keyframes) ? video.keyframes.length : 0;
+      manageNotice.value = '「' + video.title + '」视觉关键帧体验预览：目录提供 ' + frameCount + ' 帧真实关键帧，已按原片时间码展示。';
       return;
     }
     const res = await apiJson(
@@ -656,7 +659,7 @@ onMounted(() => {
             </div>
             <div v-if="myVideos.length" class="pf-series-video-picks">
               <span class="muted">勾选纳入本合集的课程：</span>
-              <label v-for="v in myVideos.slice(0, 12)" :key="`pick-${v.video_id}`" class="pf-series-pick-chip">
+              <label v-for="v in myVideos" :key="`pick-${v.video_id}`" class="pf-series-pick-chip">
                 <input type="checkbox" :checked="selectedSeriesVideoIds.includes(v.video_id)" @change="toggleSeriesVideo(v.video_id)" />
                 <span>{{ String(v.title || '').slice(0, 18) }}</span>
               </label>

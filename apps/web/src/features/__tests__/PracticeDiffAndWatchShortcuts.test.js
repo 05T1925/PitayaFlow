@@ -52,6 +52,7 @@ describe('PracticeDiffPanel & MaterialExcerptDrawer in DualPaneWorkbench', () =>
 
     mount(DualPaneWorkbench, { demoMode: true, token: '' });
     await settle();
+    await vi.waitFor(() => expect(document.querySelector('[data-toggle-practice-diff="q-2"]')).not.toBeNull());
 
     // Expand Q2 practice card & enter revised answer addressing gap 1 (TTL + Pub/Sub) but not gap 2
     document.querySelector('[data-toggle-practice-diff="q-2"]').click();
@@ -86,8 +87,8 @@ describe('PracticeDiffPanel & MaterialExcerptDrawer in DualPaneWorkbench', () =>
     await settle();
 
     expect(document.querySelector('[data-material-excerpt-result]')).not.toBeNull();
-    expect(document.querySelector('[data-truncated-material-bytes]').textContent).toContain('安全截断');
-    expect(document.querySelectorAll('[data-excerpt-item]').length).toBeGreaterThan(0);
+    expect(document.querySelector('[data-truncated-material-bytes]')).toBeNull();
+    expect(document.querySelector('[data-material-excerpt-result]').textContent).toContain('当前场次未绑定背景材料');
 
     // Demo mode must never trigger network requests
     expect(fetchMock).not.toHaveBeenCalled();

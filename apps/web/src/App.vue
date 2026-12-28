@@ -202,6 +202,21 @@ function onCompanionSeek(ms){
   playerRef.value?.seek?.(target);
 }
 async function onAssistantOpenVideo(payload){
+  if(payload?.mediaId){
+    if(demoMode.value||!token.value){
+      const mod=await import('./features/demo/demoData.js');
+      const interview=mod.DEMO_INTERVIEW_SESSION;
+      if(interview?.media_id===payload.mediaId){
+        workbenchVideo.value={...interview, media_id:interview.media_id, resume_ms:Number(payload.startMs)||0};
+        workbenchMode.value='dual';
+        await go({name:'workbench',params:{mediaId:payload.mediaId},query:(Number(payload.startMs)||0)>0?{t:String(Math.floor(Number(payload.startMs)/1000))}:{} });
+        return;
+      }
+    }
+    await openMedia(payload.mediaId,{mediaId:payload.mediaId});
+    if(Number(payload.startMs)>0) workbenchVideo.value={...workbenchVideo.value,resume_ms:Number(payload.startMs)};
+    return;
+  }
   if(!payload?.videoId){goHome();return;}
   let meta;
   if(demoMode.value||!token.value){

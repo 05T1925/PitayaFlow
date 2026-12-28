@@ -90,7 +90,7 @@
 .pf-caption-overlay {
   position: absolute; left: 50%; bottom: 20px; z-index: 4; transform: translateX(-50%);
   width: min(92%, 760px); display: grid; gap: 5px; justify-items: center;
-  padding: 10px 14px; color: var(--text-on-brand); background: color-mix(in srgb, var(--ink-900) 82%, transparent);
+  padding: 10px 14px; color: #f8fafc; background: rgba(12, 16, 24, 0.88);
   border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent); border-radius: var(--radius-8);
   text-align: center; box-shadow: var(--shadow-card); pointer-events: auto;
 }
@@ -100,12 +100,15 @@
 }
 .pf-dual-shell .pf-player-controls { flex-wrap: wrap; row-gap: 6px; }
 .pf-caption-overlay__text { font-size: var(--fs-16); line-height: 1.45; overflow-wrap: anywhere; }
+.pf-caption-overlay__original { font-size: var(--fs-13); line-height: 1.35; color: #dbeafe; overflow-wrap: anywhere; }
 .pf-caption-overlay__meta { color: var(--text-muted); font: var(--fs-11) var(--font-mono); }
 .pf-caption-overlay__actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
 .pf-caption-action { border: 1px solid var(--border-strong); background: var(--surface-elevated); color: var(--text-body); border-radius: 6px; padding: 3px 8px; font-size: var(--fs-11); }
 .pf-caption-action:hover { border-color: var(--brand-500); color: var(--brand-600); }
 .pf-cc-btn { min-width: 36px; font-family: var(--font-mono); font-weight: 700; }
 .pf-cc-btn.is-active { color: var(--brand-600); border-color: var(--brand-500); background: var(--surface-3); }
+.pf-media-info-badge { display: inline-block; margin: 0 0 8px; color: var(--text-muted); font: var(--fs-11) var(--font-mono); }
+.pf-share-fallback { min-width: min(360px, 100%); max-width: 100%; border: 1px solid var(--border-strong); border-radius: 6px; padding: 6px 8px; color: var(--text-body); background: var(--surface-elevated); }
 .pf-caption-note-dock { margin: 0 0 16px; padding: 12px; border: 1px solid var(--border-1); border-radius: var(--radius-8); background: var(--surface-2); }
 .pf-caption-note-dock textarea { width: 100%; resize: vertical; }
 .pf-agent-loop { margin: 0 0 18px; padding: 14px; border: 1px solid var(--border-1); border-radius: var(--radius-8); background: var(--surface-2); }
@@ -149,6 +152,7 @@
   .pf-entry h1 { font-size: clamp(23px,6.65vw,32px); }
   .pf-caption-overlay { bottom: 6px; width: calc(100% - 14px); padding: 5px 8px; gap: 3px; }
   .pf-caption-overlay__text { font-size: 12px; line-height: 1.3; }
+  .pf-caption-overlay__original { font-size: 11px; line-height: 1.25; }
   .pf-caption-overlay__meta { font-size: 10px; }
   .pf-caption-action { padding: 2px 6px; font-size: 10px; }
   .pf-agent-section { grid-template-columns: 1fr auto; }

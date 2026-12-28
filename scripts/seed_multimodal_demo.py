@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Seed the controlled multimodal demonstration through explicit API calls.
+"""Seed the checked-in multimodal catalog through the service API.
 
-The script is manual, validates the attribution manifest before network access, supports a
-dry run, and uses stable idempotency keys for retries.
+The catalog is the only content source. Dry-run validates every referenced asset and
+time range without contacting the service. Live runs reuse existing records and fill
+missing segments, danmaku, comments, covers, and publication state.
 """
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import sys
 import time
@@ -60,194 +60,304 @@ class ApiClient:
     def login(self) -> None:
         if not self.username or not self.password:
             raise RuntimeError("--username and --password are required for a live seed")
-        response = self.request("POST", "/api/v1/login",
-                                {"username": self.username, "password": self.password})
+        response = self.request("POST", "/api/v1/login", {"username": self.username, "password": self.password})
         token = response.get("token") or response.get("access_token")
-        if isinstance(token, str) and token:
-            self.token = token
-
-
-def read_manifest(media_dir: Path) -> tuple[dict[str, Any], dict[str, Path], int]:
-    data = json.loads((media_dir / "ATTRIBUTION.json").read_text(encoding="utf-8"))
-    files = data.get("files")
-    if not isinstance(files, dict):
-        raise RuntimeError("ATTRIBUTION.json has no files object")
-    paths: dict[str, Path] = {}
-    total_bytes = 0
-    for name, item in files.items():
-        path = media_dir / name
-        if not path.is_file() or path.parent != media_dir:
-            raise RuntimeError(f"media file is missing: {name}")
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        if not isinstance(item, dict) or digest != item.get("sha256"):
-            raise RuntimeError(f"media SHA-256 mismatch: {name}")
-        paths[name] = path
-        total_bytes += path.stat().st_size
-    return data, paths, total_bytes
+        if not isinstance(token, str) or not token:
+            raise RuntimeError("login response has no token")
+        self.token = token
 
 
 def multipart_body(field: str, filename: str, content: bytes) -> tuple[bytes, str]:
     boundary = "----PitayaFlowSeed-" + uuid.uuid4().hex
     head = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"; "
-            f"filename=\"{filename}\"\r\nContent-Type: application/octet-stream\r\n\r\n").encode()
-    return head + content + f"\r\n--{boundary}--\r\n".encode(), f"multipart/form-data; boundary={boundary}"
+            f"filename=\"{filename}\"\r\nContent-Type: application/octet-stream\r\n\r\n").encode("utf-8")
+    return head + content + f"\r\n--{boundary}--\r\n".encode("utf-8"), f"multipart/form-data; boundary={boundary}"
 
 
-def upload(client: ApiClient, path: Path) -> str:
+def read_catalog(media_dir: Path) -> tuple[dict[str, Any], dict[str, Path], int]:
+    catalog = json.loads((media_dir / "catalog.json").read_text(encoding="utf-8"))
+    videos = catalog.get("videos")
+    if not isinstance(videos, list) or len(videos) != 20:
+        raise RuntimeError("catalog.json must contain exactly 20 videos")
+    paths: dict[str, Path] = {}
+    total_bytes = 0
+    for item in videos:
+        if not isinstance(item, dict):
+            raise RuntimeError("catalog video entry is invalid")
+        for field in ("file", "cover", "keyframe_sprite"):
+            name = item.get(field)
+            path = media_dir / str(name or "")
+            if not name or not path.is_file() or path.parent != media_dir:
+                raise RuntimeError(f"missing catalog asset: {name}")
+            paths[str(name)] = path
+            total_bytes += path.stat().st_size
+        validate_video(item)
+    audio = catalog.get("interview_audio")
+    audio_path = media_dir / str(audio.get("file", "")) if isinstance(audio, dict) else media_dir / ""
+    if not isinstance(audio, dict) or not audio_path.is_file():
+        raise RuntimeError("catalog interview audio is missing")
+    paths[audio_path.name] = audio_path
+    total_bytes += audio_path.stat().st_size
+    return catalog, paths, total_bytes
+
+
+def validate_range(start: Any, end: Any, duration: int, label: str) -> None:
+    start_ms = int(start)
+    end_ms = int(end)
+    if start_ms < 0 or end_ms <= start_ms or end_ms > duration:
+        raise RuntimeError(f"invalid time range in {label}: {start_ms}..{end_ms}/{duration}")
+
+
+def validate_video(video: dict[str, Any]) -> None:
+    video_id = str(video.get("video_id", ""))
+    duration = int(video.get("duration_ms", 0))
+    if not video_id or duration <= 0:
+        raise RuntimeError("catalog video has no valid id or duration")
+    captions = video.get("captions", [])
+    if not isinstance(captions, list) or not captions:
+        raise RuntimeError(f"video {video_id} has no captions")
+    for row in captions:
+        validate_range(row.get("start_ms"), row.get("end_ms"), duration, video_id + ":caption")
+    for field in ("chapters", "keyframes"):
+        for row in video.get(field, []):
+            point = int(row.get("start_ms", -1))
+            if point < 0 or point >= duration:
+                raise RuntimeError(f"{field} time exceeds duration for {video_id}")
+    for row in video.get("danmaku", []):
+        point = int(row.get("playback_ms", -1))
+        if point < 0 or point >= duration:
+            raise RuntimeError(f"danmaku time exceeds duration for {video_id}")
+
+
+def rows_from_response(response: Any) -> list[dict[str, Any]]:
+    if isinstance(response, list):
+        return [row for row in response if isinstance(row, dict)]
+    if isinstance(response, dict):
+        value = response.get("items") or response.get("videos") or response.get("data")
+        if isinstance(value, list):
+            return [row for row in value if isinstance(row, dict)]
+    return []
+
+
+def comment_tree_count(comments: Any) -> int:
+    if not isinstance(comments, list):
+        return 0
+    return sum(1 + comment_tree_count(row.get("replies", [])) for row in comments if isinstance(row, dict))
+
+
+def flatten_comment_tree(comments: Any, parent_id: str | None = None) -> list[tuple[dict[str, Any], str | None]]:
+    rows: list[tuple[dict[str, Any], str | None]] = []
+    if not isinstance(comments, list):
+        return rows
+    for row in comments:
+        if not isinstance(row, dict):
+            continue
+        rows.append((row, parent_id))
+        rows.extend(flatten_comment_tree(row.get("replies", []), str(row.get("comment_id") or "")))
+    return rows
+
+
+def seed_danmu_id(video_id: str, danmu_id: Any) -> str:
+    """Map catalog-local IDs to stable UUIDs accepted by the batch API."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"pitayaflow-seed:danmu:{video_id}:{danmu_id}"))
+
+
+def upload_public_video(client: ApiClient, video: dict[str, Any], path: Path) -> dict[str, Any]:
     body, content_type = multipart_body("file", path.name, path.read_bytes())
-    response = client.request("POST", "/api/v1/media", binary=body, content_type=content_type)
-    value = response.get("id") or response.get("media_id") or response.get("asset_id")
-    if not isinstance(value, str) or not value:
-        raise RuntimeError("media upload response has no identifier")
-    return value
-
-
-def upload_public_video(client: ApiClient, path: Path, title: str) -> dict[str, Any]:
-    body, content_type = multipart_body("file", path.name, path.read_bytes())
-    query = urlencode({"title": title, "rightsConfirmed": "true"})
+    query = urlencode({"title": video["title"], "rightsConfirmed": "true"})
     response = client.request("POST", f"/api/v1/videos?{query}", binary=body, content_type=content_type)
     if not isinstance(response, dict):
         raise RuntimeError("public video upload response is invalid")
     return response
 
 
-TIMELINE_TEXT = [
-    "这里开始进入关键状态转移。", "时间轴和画面可以互相校验。", "这个参数变化很值得记录。",
-    "注意音频流与画面节奏的对应关系。", "状态机的边界在这里出现。", "数据流向可以从证据卡回看。",
-    "这一帧适合做复习卡片。", "观测指标和用户动作需要分开理解。", "这里的延迟来自真实媒体读取。",
-    "用时间戳能快速定位原始片段。", "这一段展示了异常后的恢复。", "结尾处可以回顾整条链路。",
-]
+def post_optional(client: ApiClient, method: str, path: str, payload: Any = None,
+                  *, binary: bytes | None = None, content_type: str = "application/json") -> bool:
+    try:
+        client.request(method, path, payload, binary=binary, content_type=content_type)
+        return True
+    except RuntimeError as error:
+        if "HTTP 404" in str(error) or "HTTP 405" in str(error):
+            return False
+        raise
 
 
-def seed_video(client: ApiClient, reply_client: ApiClient, stem: str, video: Path, cover: Path,
-               duration_ms: int, cover_sha256: str, dry_run: bool,
-               wait_rate_limit: bool) -> tuple[str, int, int, int, bool]:
-    title = f"多模态演示：{stem}"
+def seed_video(client: ApiClient, video: dict[str, Any], assets: dict[str, Path], existing: list[dict[str, Any]],
+               dry_run: bool, comment_clients: list[ApiClient] | None = None) -> dict[str, Any]:
+    video_id = str(video["video_id"])
+    match = next((row for row in existing if row.get("video_id") == video_id or row.get("slug") == video.get("slug")
+                  or row.get("title") == video.get("title")), None)
     if dry_run:
-        return f"dry-run-{stem}", 12, 2, 0, True
-    existing = client.request("GET", "/api/v1/videos/mine")
-    rows = existing if isinstance(existing, list) else existing.get("items", []) if isinstance(existing, dict) else []
-    match = next((row for row in rows if isinstance(row, dict) and row.get("title") == title), None)
-    if match is not None:
-        video_id = match.get("video_id") or match.get("id")
-        if isinstance(video_id, str) and video_id:
-            return video_id, 0, 0, 0, False
-    created = upload_public_video(client, video, title)
-    video_id = created.get("video_id") or created.get("id")
-    source_version = int(created.get("source_version", 1))
-    if not isinstance(video_id, str) or not video_id:
-        raise RuntimeError("video creation response has no identifier")
-    encoded = quote(video_id, safe="")
-    client.request("POST", f"/api/v1/videos/{encoded}/segments", {
-        "sourceVersion": source_version, "startMs": 0, "endMs": max(1, duration_ms),
-        "sourceType": "NARRATION",
-        "text": f"{title}，封面 {cover.name}，封面 SHA-256 {cover_sha256}",
-        "synthetic": True,
-    })
-    client.request("POST", f"/api/v1/videos/{encoded}/publish", {"sourceVersion": source_version})
-    events = [{"sourceVersion": source_version,
-               "clientEventId": str(uuid.uuid5(uuid.NAMESPACE_URL, f"pitayaflow-seed:{stem}:danmu:{index}")),
-               "playbackMs": min(max(0, duration_ms - 1), round(duration_ms * index / (len(TIMELINE_TEXT) + 1))),
-               "text": text} for index, text in enumerate(TIMELINE_TEXT, 1)]
-    client.request("POST", f"/api/v1/videos/{encoded}/danmu/batch-ingest", events)
+        return {"video_id": video_id, "created": match is None, "segments": len(video["captions"]),
+                "danmaku": len(video.get("danmaku", [])), "comments": comment_tree_count(video.get("comments", [])),
+                "rate_limited_comments": 0}
+    created = match is None
+    record = upload_public_video(client, video, assets[video["file"]]) if created else match
+    actual_id = str(record.get("video_id") or record.get("id") or video_id)
+    version = int(record.get("source_version") or video.get("source_version") or 1)
+    actual_duration_ms = int(record.get("duration_ms") or video.get("duration_ms") or 0)
+    status = str(record.get("status") or ("DRAFT" if created else ""))
+    encoded = quote(actual_id, safe="")
+    try:
+        current_segments = rows_from_response(
+            client.request("GET", f"/api/v1/videos/{encoded}/mine/segments?sourceVersion={version}")
+        )
+    except RuntimeError:
+        try:
+            current_segments = rows_from_response(
+                client.request("GET", f"/api/v1/videos/{encoded}/segments?sourceVersion={version}")
+            )
+        except RuntimeError:
+            current_segments = []
+    existing_seg_keys = {
+        (int(row.get("start_ms", -1)), int(row.get("end_ms", -1)), str(row.get("text") or "").strip())
+        for row in current_segments
+    }
+    segment_count = 0
+    if status != "PUBLISHED":
+        for caption in video.get("captions", []):
+            start_ms = max(0, int(caption["start_ms"]))
+            raw_end = int(caption["end_ms"])
+            end_ms = min(raw_end, actual_duration_ms) if actual_duration_ms > 0 else raw_end
+            if end_ms <= start_ms:
+                continue
+            orig = str(caption.get("original_text") or "").strip()
+            zh = str(caption.get("text") or "").strip()
+            combined = f"{orig} | {zh}" if orig and zh and orig != zh else (zh or orig)
+            text = combined[:590]
+            if (start_ms, end_ms, text) in existing_seg_keys:
+                continue
+            client.request("POST", f"/api/v1/videos/{encoded}/segments", {
+                "sourceVersion": version,
+                "startMs": start_ms,
+                "endMs": end_ms,
+                "sourceType": "NARRATION",
+                "text": text,
+                "synthetic": True,
+            })
+            existing_seg_keys.add((start_ms, end_ms, text))
+            segment_count += 1
+        client.request("POST", f"/api/v1/videos/{encoded}/publish", {"sourceVersion": version})
+    events = [{
+        "sourceVersion": version,
+        "clientEventId": seed_danmu_id(video_id, row["danmu_id"]),
+        "playbackMs": min(int(row["playback_ms"]), max(0, actual_duration_ms - 100)) if actual_duration_ms > 0 else int(row["playback_ms"]),
+        "text": row["text"],
+        "color": row.get("color") or "#FFFFFF",
+        "mode": row.get("mode") or "scroll",
+    } for row in video.get("danmaku", [])]
+    danmaku_count = 0
+    if events:
+        try:
+            ack = client.request("POST", f"/api/v1/videos/{encoded}/danmu/batch-ingest", events)
+            if isinstance(ack, list):
+                danmaku_count = len({
+                    item.get("ingest_id")
+                    for item in ack
+                    if isinstance(item, dict) and item.get("status") == "PENDING"
+                })
+            else:
+                danmaku_count = len(events)
+        except RuntimeError as error:
+            if "HTTP 404" not in str(error) and "HTTP 405" not in str(error):
+                raise
+    comments_count = 0
+    rate_limited_comments = 0
+    pool = comment_clients if comment_clients else [client]
+    cursor_idx = 0
 
-    def post_comment(actor: ApiClient, body_payload: dict[str, Any]) -> dict[str, Any] | None:
-        for attempt in range(2):
+    def post_comment_with_pool(payload: dict[str, Any]) -> dict[str, Any] | None:
+        nonlocal cursor_idx, rate_limited_comments
+        for attempt in range(len(pool)):
+            actor = pool[(cursor_idx + attempt) % len(pool)]
             try:
-                return actor.request("POST", f"/api/v1/community/videos/{encoded}/comments", body_payload)
+                resp = actor.request("POST", f"/api/v1/community/videos/{encoded}/comments", payload)
+                cursor_idx = (cursor_idx + attempt + 1) % len(pool)
+                return resp if isinstance(resp, dict) else {}
             except RuntimeError as err:
-                if "HTTP 429" not in str(err):
-                    raise
-                if wait_rate_limit and attempt == 0:
-                    time.sleep(61)
+                if "HTTP 429" in str(err):
                     continue
-                return None
+                raise
+        rate_limited_comments += 1
         return None
 
-    posted_comments = 0
-    rate_limited = 0
-    root = post_comment(reply_client, {"sourceVersion": source_version, "body": "这段时间轴证据很清晰，适合复习。"})
-    if root is None:
-        rate_limited += 1
-    else:
-        posted_comments += 1
-        root_id = root.get("comment_id")
-        if isinstance(root_id, str) and root_id:
-            client.request("PUT", f"/api/v1/community/videos/{encoded}/comments/{quote(root_id, safe='')}/pin")
-            reply = post_comment(client, {
-                "sourceVersion": source_version,
-                "body": "感谢反馈！已核对音画轨道连续，可直接按时间码回放原声。",
-                "parentId": root_id,
-            })
-            if reply is None:
-                rate_limited += 1
-            else:
-                posted_comments += 1
-    return video_id, len(events), posted_comments, rate_limited, True
+    try:
+        current_comments = rows_from_response(client.request("GET", f"/api/v1/community/videos/{encoded}/comments"))
+    except RuntimeError:
+        current_comments = []
+    existing_roots: dict[str, dict[str, Any]] = {}
+    existing_replies: dict[tuple[str, str], dict[str, Any]] = {}
+    for row, parent_id in flatten_comment_tree(current_comments):
+        body = str(row.get("body") or "")
+        if parent_id is None:
+            existing_roots.setdefault(body, row)
+        else:
+            existing_replies.setdefault((parent_id, body), row)
+    for root in video.get("comments", []):
+        root_body = str(root.get("body") or "")
+        root_match = existing_roots.get(root_body)
+        root_id = str(root_match.get("comment_id")) if root_match and root_match.get("comment_id") else None
+        if not root_id:
+            root_response = post_comment_with_pool({"sourceVersion": version, "body": root_body})
+            if root_response is None:
+                continue
+            comments_count += 1
+            root_id = root_response.get("comment_id")
+        if not root_id:
+            continue
+        for reply in root.get("replies", []):
+            reply_body = str(reply.get("body") or "")
+            if (root_id, reply_body) in existing_replies:
+                continue
+            rep_resp = post_comment_with_pool({"sourceVersion": version, "body": reply_body, "parentId": root_id})
+            if rep_resp is not None:
+                comments_count += 1
+    return {"video_id": actual_id, "created": created, "segments": segment_count,
+            "danmaku": danmaku_count, "comments": comments_count,
+            "rate_limited_comments": rate_limited_comments}
 
 
 def run(args: argparse.Namespace) -> dict[str, Any]:
     started = time.monotonic()
     media_dir = Path(args.media_dir)
-    attribution, paths, total_bytes = read_manifest(media_dir)
-    videos = sorted(path for path in paths.values() if path.suffix.lower() == ".mp4")
+    catalog, assets, total_bytes = read_catalog(media_dir)
     client = ApiClient(args.api_base, args.username, args.password)
-    reply_clients: list[ApiClient] = []
-    if not args.dry_run:
-        client.login()
-        if args.reply_username and args.reply_password:
-            rc = ApiClient(args.api_base, args.reply_username, args.reply_password)
-            rc.login()
-            reply_clients.append(rc)
-        if args.reply2_username and args.reply2_password:
-            rc2 = ApiClient(args.api_base, args.reply2_username, args.reply2_password)
-            rc2.login()
-            reply_clients.append(rc2)
-    created = skipped = danmu_count = comment_count = rate_limited_count = 0
-    cover_metadata: list[dict[str, str]] = []
-    for idx, video in enumerate(videos):
-        cover = media_dir / f"{video.stem}.jpg"
-        if not cover.is_file():
-            raise RuntimeError(f"cover is missing for {video.name}")
-        cover_sha256 = hashlib.sha256(cover.read_bytes()).hexdigest()
-        attribution_item = attribution.get("files", {}).get(cover.name, {})
-        if cover_sha256 != attribution_item.get("sha256"):
-            raise RuntimeError(f"cover SHA-256 mismatch: {cover.name}")
-        duration_ms = int(next((item.get("duration_ms", 16000) for item in attribution.get("assets", [])
-                               if item.get("file") == video.name), 16000))
-        reply_actor = reply_clients[idx % len(reply_clients)] if reply_clients else client
-        video_id, danmu, comments, limited, was_created = seed_video(
-            client, reply_actor, video.stem, video, cover, duration_ms, cover_sha256,
-            args.dry_run, args.wait_rate_limit)
-        cover_metadata.append({"video_id": video_id, "file": cover.name, "sha256": cover_sha256})
-        if was_created:
-            created += 1
-        else:
-            skipped += 1
-        danmu_count += danmu
-        comment_count += comments
-        rate_limited_count += limited
-    interview = paths.get("interview-cache-demo.mp3")
-    interview_status = "missing"
-    if interview is not None:
-        if args.dry_run:
-            interview_status = "would-upload"
-        else:
-            existing_media = client.request("GET", "/api/v1/media")
-            media_items = existing_media if isinstance(existing_media, list) else existing_media.get("items", []) if isinstance(existing_media, dict) else []
-            found_audio = next((m for m in media_items if isinstance(m, dict) and m.get("filename") == interview.name), None)
-            if found_audio is not None:
-                found_id = found_audio.get("id") or found_audio.get("media_id")
-                interview_status = f"skipped_idempotent:{found_id}"
-            else:
-                interview_media_id = upload(client, interview)
-                interview_status = f"uploaded:{interview_media_id}"
-    return {"created": created, "skipped_idempotent": skipped, "videos": len(videos),
-            "danmu_entries": danmu_count, "comment_entries": comment_count,
-            "rate_limited_comments": rate_limited_count,
-            "interview_audio": interview_status, "media_bytes": total_bytes,
-            "cover_metadata": cover_metadata,
-            "dry_run": bool(args.dry_run),
+    if args.dry_run:
+        results = [seed_video(client, video, assets, [], True) for video in catalog["videos"]]
+        audio = catalog["interview_audio"]
+        return {"status": "ok", "dry_run": True, "videos": len(results),
+                "captions": sum(item["segments"] for item in results),
+                "danmaku_entries": sum(item["danmaku"] for item in results),
+                "comments": sum(item["comments"] for item in results),
+                "interview_audio": str(audio["file"]), "media_bytes": total_bytes,
+                "elapsed_ms": round((time.monotonic() - started) * 1000, 2)}
+    client.login()
+    comment_clients: list[ApiClient] = [client]
+    if args.comment_accounts:
+        for pair in args.comment_accounts.split(","):
+            pair = pair.strip()
+            if ":" not in pair:
+                continue
+            c_user, c_pass = pair.split(":", 1)
+            c_client = ApiClient(args.api_base, c_user.strip(), c_pass.strip())
+            c_client.login()
+            comment_clients.append(c_client)
+    existing = rows_from_response(client.request("GET", "/api/v1/videos/mine?limit=100"))
+    results = [seed_video(client, video, assets, existing, False, comment_clients) for video in catalog["videos"]]
+    audio = catalog["interview_audio"]
+    media_rows = rows_from_response(client.request("GET", "/api/v1/media?limit=100"))
+    found_audio = next((row for row in media_rows if row.get("filename") == audio["file"]), None)
+    audio_status = "existing" if found_audio else "uploaded"
+    if not found_audio:
+        body, content_type = multipart_body("file", audio["file"], assets[audio["file"]].read_bytes())
+        client.request("POST", "/api/v1/media", binary=body, content_type=content_type)
+    return {"status": "ok", "dry_run": False, "videos": len(results),
+            "created": sum(1 for item in results if item["created"]),
+            "segments": sum(item["segments"] for item in results),
+            "danmaku_entries": sum(item["danmaku"] for item in results),
+            "comments": sum(item["comments"] for item in results),
+            "rate_limited_comments": sum(item["rate_limited_comments"] for item in results),
+            "interview_audio": audio_status, "media_bytes": total_bytes,
             "elapsed_ms": round((time.monotonic() - started) * 1000, 2)}
 
 
@@ -257,11 +367,7 @@ def main() -> int:
     parser.add_argument("--media-dir", type=Path, default=DEFAULT_MEDIA_DIR)
     parser.add_argument("--username")
     parser.add_argument("--password")
-    parser.add_argument("--reply-username")
-    parser.add_argument("--reply-password")
-    parser.add_argument("--reply2-username")
-    parser.add_argument("--reply2-password")
-    parser.add_argument("--wait-rate-limit", action="store_true")
+    parser.add_argument("--comment-accounts", default="", help="Comma-separated user:pass list for multi-user community comment seeding")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     try:

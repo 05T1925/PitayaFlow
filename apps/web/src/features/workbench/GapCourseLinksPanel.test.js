@@ -24,6 +24,7 @@ describe('GapCourseLinksPanel', () => {
     mount({demoMode: true});
     document.querySelector('button').click();
     await settle();
+    await vi.waitFor(() => expect(document.querySelectorAll('.gap-course-links__item').length).toBeGreaterThan(0));
     expect(document.querySelectorAll('.gap-course-links__item').length).toBeGreaterThan(0);
     expect(document.body.textContent).toContain('体验模式');
     expect(fetch).not.toHaveBeenCalled();

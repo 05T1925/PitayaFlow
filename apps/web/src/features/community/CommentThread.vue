@@ -53,8 +53,14 @@ function toggleExpandReplies(commentId) {
 function submitRoot() {
   const text = rootBody.value.trim();
   if (!text) return;
-  emit('submit', { body: text, parentId: null, replyToUserId: null });
-  rootBody.value = '';
+  emit('submit', {
+    body: text,
+    parentId: null,
+    replyToUserId: null,
+    onSuccess: () => {
+      if (rootBody.value.trim() === text) rootBody.value = '';
+    },
+  });
 }
 
 function openReply(comment, parentRootId) {
@@ -73,14 +79,19 @@ function openReply(comment, parentRootId) {
 function submitReply() {
   const text = replyBody.value.trim();
   if (!text || !replyTarget.value) return;
+  const target = replyTarget.value;
   emit('submit', {
     body: text,
-    parentId: replyTarget.value.parentId,
-    replyToUserId: replyTarget.value.replyToUserId,
-    replyToUsername: replyTarget.value.replyToName,
+    parentId: target.parentId,
+    replyToUserId: target.replyToUserId,
+    replyToUsername: target.replyToName,
+    onSuccess: () => {
+      if (replyBody.value.trim() === text && replyTarget.value === target) {
+        replyBody.value = '';
+        replyTarget.value = null;
+      }
+    },
   });
-  replyBody.value = '';
-  replyTarget.value = null;
 }
 
 function startEdit(comment) {

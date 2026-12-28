@@ -52,6 +52,17 @@ function isCurrentFrame(frame, idx) {
   return props.currentMs >= start && props.currentMs < nextStart;
 }
 
+function spriteStyle(frame) {
+  const count = Number(frame?.sprite_count) || 0;
+  const index = Math.max(0, Math.min(count - 1, Number(frame?.sprite_index) || 0));
+  const position = count === 3 ? ['0%', '50%', '100%'][index] : String((index / Math.max(1, count - 1)) * 100) + '%';
+  return {
+    backgroundImage: 'url(' + frame.sprite_url + ')',
+    backgroundSize: String(count * 100) + '% 100%',
+    backgroundPosition: position + ' center',
+  };
+}
+
 async function loadKeyframes() {
   if (!props.isReal || props.demoMode || !props.token || !props.videoId) {
     remoteFrames.value = [];
@@ -106,8 +117,15 @@ watch(() => [props.videoId, props.sourceVersion, props.isReal, props.demoMode, p
         @click="emit('seek', frame.start_ms || 0)"
       >
         <div class="pf-ui-kf-thumb">
+          <div
+            v-if="frame.sprite_url && frame.sprite_count && frame.sprite_index !== undefined"
+            class="pf-ui-kf-thumb__sprite"
+            :style="spriteStyle(frame)"
+            role="img"
+            :aria-label="frame.text || '关键帧 ' + (idx + 1)"
+          ></div>
           <img
-            v-if="frame.thumbnail_url"
+            v-else-if="frame.thumbnail_url"
             :src="frame.thumbnail_url"
             :alt="frame.text || `关键帧 ${idx + 1}`"
             loading="lazy"

@@ -257,6 +257,17 @@ const treeNodes = computed(() => {
 const selectedNode = computed(() =>
   nodes.value.find(node => node.node_id === selectedNodeId.value) || nodes.value[0] || null,
 );
+const blockedByNode = computed(() => {
+  const id = selectedNode.value?.blocked_by;
+  return id ? nodes.value.find(node => node.node_id === id) || null : null;
+});
+const plannedToolCalls = computed(() => Array.isArray(detail.value?.planned_tool_calls) ? detail.value.planned_tool_calls : []);
+const executedToolCalls = computed(() => Array.isArray(detail.value?.executed_tool_calls) ? detail.value.executed_tool_calls : []);
+const notExecutedToolCalls = computed(() => Array.isArray(detail.value?.not_executed_tool_calls) ? detail.value.not_executed_tool_calls : []);
+
+function selectBlockedBy() {
+  if (blockedByNode.value) selectedNodeId.value = blockedByNode.value.node_id;
+}
 
 const runtimeSlotMeta = computed(() => {
   const d = detail.value;
@@ -436,7 +447,14 @@ async function onImportTraceFile(event) {
   try {
     const raw = await file.text();
     let parsedDetail = null;
-    if (raw.trim().startsWith('{')) {
+    const trimmed = raw.trim();
+    try {
+      const standard = JSON.parse(trimmed);
+      parsedDetail = standard.detail || standard;
+    } catch {
+      // Fall through to JSONL parsing below.
+    }
+    if (!parsedDetail && trimmed.startsWith('{')) {
       const lines = raw.trim().split(/\r?\n/).filter(Boolean);
       if (lines.length > 1) {
         // JSONL trace file
@@ -949,6 +967,13 @@ onMounted(() => {
           </div>
         </section>
 
+        <section v-if="detail" class="pf-trace-tool-plan" aria-label="工具调用计划" data-trace-tool-plan>
+          <span>计划 {{ plannedToolCalls.length }}</span>
+          <span>已执行 {{ executedToolCalls.length }}</span>
+          <span>未执行 {{ notExecutedToolCalls.length }}</span>
+          <code v-if="notExecutedToolCalls.length">{{ notExecutedToolCalls.join('、') }}</code>
+        </section>
+
         <section v-if="callLedgerRows.length" class="pf-call-ledger" aria-label="持久调用账本明细" data-trace-call-ledger>
           <div class="pf-subcard__head"><h4>持久调用账本（Call Ledger）</h4><span class="pf-badge pf-badge--ok">{{ callLedgerRows.length }} 条</span></div>
           <table class="pf-ledger-table pf-tabular">
@@ -980,7 +1005,7 @@ onMounted(() => {
             <div><dt>type / parent</dt><dd>{{ selectedNode.type }} ← {{ selectedNode.parent_id || 'ROOT' }}</dd></div>
             <div><dt>at_ms</dt><dd>{{ formatStamp(selectedNode.at_ms || 0, { millis: true }) }}</dd></div>
             <div><dt>duration_ms</dt><dd>{{ isNotExecutedNode(selectedNode) ? '未启动' : `${selectedNode.duration_ms ?? '—'} ms` }}</dd></div>
-            <div v-if="isNotExecutedNode(selectedNode)"><dt>blocked_by</dt><dd>{{ selectedNode.blocked_by || '—' }}</dd></div>
+            <div v-if="isNotExecutedNode(selectedNode)"><dt>blocked_by</dt><dd><button v-if="blockedByNode" type="button" class="pf-link-btn" data-blocked-by-link @click="selectBlockedBy">{{ blockedByNode.node_id }}</button><span v-else>—</span></dd></div>
             <div v-if="selectedNode.cache_state"><dt>cache_state</dt><dd>{{ selectedNode.cache_state }}</dd></div>
             <div v-if="selectedNode.hit_count !== null && selectedNode.hit_count !== undefined"><dt>hit_count</dt><dd>{{ selectedNode.hit_count }}</dd></div>
             <div v-if="selectedNode.bytes !== null && selectedNode.bytes !== undefined"><dt>bytes</dt><dd>{{ selectedNode.bytes }} B</dd></div>

@@ -145,6 +145,7 @@ describe('CommentWatchWorkbench', () => {
     vi.stubGlobal('fetch', fetchMock);
     mountWatch({ token: '', demoMode: true });
     await settle();
+    await vi.waitFor(() => expect(document.querySelector('[data-select-all-watch]')).not.toBeNull());
     expect(document.querySelector('[data-watch-undo-bar]')).toBeNull();
     document.querySelector('[data-select-all-watch]').click();
     await nextTick();

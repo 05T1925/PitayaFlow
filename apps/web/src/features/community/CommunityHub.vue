@@ -311,6 +311,10 @@ function clearVideoPreview() {
   activePreviewId.value = '';
 }
 
+function onPageVisibilityChange() {
+  if (document.hidden) clearVideoPreview();
+}
+
 function scheduleVideoPreview(video) {
   const source = video?.preview_url || video?.playback_url;
   if (!source || activePreviewId.value === video.video_id) return;
@@ -342,7 +346,12 @@ const filteredDemoVideos = computed(() => {
       || String(v.author_name || '').toLowerCase().includes(q);
   });
   const list = [...filtered];
-  if (sortBy.value === 'plays') {
+  if (sortBy.value === 'latest') {
+    list.sort((a, b) => {
+      const dateDiff = Date.parse(String(b.published_at || b.created_at || '')) - Date.parse(String(a.published_at || a.created_at || ''));
+      return Number.isFinite(dateDiff) && dateDiff !== 0 ? dateDiff : String(b.video_id || '').localeCompare(String(a.video_id || ''));
+    });
+  } else if (sortBy.value === 'plays') {
     list.sort((a, b) => (Number(b.play_count) || 0) - (Number(a.play_count) || 0));
   } else if (sortBy.value === 'danmu') {
     list.sort((a, b) => (Number(b.danmu_count) || 0) - (Number(a.danmu_count) || 0));
@@ -421,6 +430,7 @@ async function loadChannels() {
 
 async function loadFeed(append = false) {
   const request = ++feedRequest;
+  clearVideoPreview();
   if (!append) {
     ++commentsRequest;
     selectedVideo.value = null;
@@ -574,7 +584,7 @@ async function openVideo(video, explicitSort = null) {
     const demo = await loadDemoState();
     const found = demo.videos.find(v => v.video_id === video.video_id);
     const fullComments = [...(found?.comments || [])];
-    const base = video.video_id === 'demo-video-raft' ? fullComments.slice(0, 1) : fullComments;
+    const base = fullComments;
     if ((explicitSort || commentSort.value) === 'hot') {
       base.sort((a, b) => (Number(b.like_count) || 0) - (Number(a.like_count) || 0));
     }
@@ -697,7 +707,7 @@ async function toggleFollow(video) {
   }
 }
 
-async function onPostComment({ body, parentId, replyToUserId, replyToUsername }) {
+async function onPostComment({ body, parentId, replyToUserId, replyToUsername, onSuccess }) {
   if (!selectedVideo.value) return;
   if (!props.demoMode && !props.token) {
     requireSignedIn('请先登录工作区后再发表评论或回复讨论；也可以开启「免登录体验」试玩示例评论区。');
@@ -739,6 +749,7 @@ async function onPostComment({ body, parentId, replyToUserId, replyToUsername })
       const total = countCommentTree(comments.value);
       totalActiveComments.value = total;
       selectedVideo.value.comment_count = total;
+      onSuccess?.();
       return;
     }
 
@@ -753,10 +764,39 @@ async function onPostComment({ body, parentId, replyToUserId, replyToUsername })
       },
     });
     await openVideo(selectedVideo.value);
+    onSuccess?.();
   } catch (err) {
     errorText.value = String(err?.message || err);
   } finally {
     commentBusy.value = false;
+  }
+}
+
+async function onTogglePin(comment) {
+  if (!selectedVideo.value || !comment?.comment_id) return;
+  if (!props.demoMode && !props.token) {
+    requireSignedIn('请先登录工作区后再管理评论置顶。');
+    return;
+  }
+  try {
+    if (props.demoMode) {
+      const nextPinned = !comment.is_pinned;
+      comments.value = comments.value.map(node => ({
+        ...node,
+        is_pinned: node.comment_id === comment.comment_id ? nextPinned : false,
+      }));
+      const demo = await loadDemoState();
+      const demoVideo = demo.videos.find(v => v.video_id === selectedVideo.value.video_id);
+      if (demoVideo) demoVideo.comments = comments.value;
+      return;
+    }
+    await apiJson(`/community/videos/${encodeURIComponent(selectedVideo.value.video_id)}/comments/${encodeURIComponent(comment.comment_id)}/pin`, {
+      token: props.token,
+      method: comment.is_pinned ? 'DELETE' : 'PUT',
+    });
+    await openVideo(selectedVideo.value, commentSort.value);
+  } catch (err) {
+    errorText.value = String(err?.message || err);
   }
 }
 
@@ -911,6 +951,7 @@ watch(() => props.initialFeedScope, next => {
 
 onMounted(async () => {
   window.addEventListener('keydown', onWindowKeydown);
+  document.addEventListener('visibilitychange', onPageVisibilityChange);
   heroTimer = setInterval(() => {
     if (!heroPaused.value && showHeroMosaic.value && heroCandidates.value.length > 1) {
       stepHero(1);
@@ -921,6 +962,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onWindowKeydown);
+  document.removeEventListener('visibilitychange', onPageVisibilityChange);
   if (heroTimer) clearInterval(heroTimer);
   clearVideoPreview();
   for (const timer of popTimers.values()) clearTimeout(timer);
@@ -1561,12 +1603,14 @@ onBeforeUnmount(() => {
           :total-active="totalActiveComments"
           :busy="commentBusy"
           :can-post="Boolean(token || demoMode)"
+          :can-pin="Boolean(token || demoMode)"
           :video-owner-id="selectedVideo.owner_id"
           :max-ms="selectedVideo.duration_ms || undefined"
           :sort="commentSort"
           @submit="onPostComment"
           @edit="onEditComment"
           @delete="onDeleteComment"
+          @toggle-pin="onTogglePin"
           @sort-change="onCommentSortChange"
           @toggle-like="onToggleCommentLike"
           @seek="onCommentSeek"
