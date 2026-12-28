@@ -8,6 +8,7 @@
 import {onBeforeUnmount, ref} from 'vue';
 import {createSseBackoffController} from '../../lib/sse-retry.js';
 import {httpError} from '../../lib/http-error.js';
+import {createStreamLifecycle} from '../../lib/stream-lifecycle.js';
 
 const QUESTION_RE = /[?？]|(?:请问|怎么|为什么|如何|是否|吗$|呢$|会不会|能不能|是不是)/;
 
@@ -100,7 +101,25 @@ export function createDanmuStreamController(options = {}) {
   let activeController = null;
   let activeGeneration = 0;
   let demoTimer = null;
+  let demoCursor = 0;
+  let demoFinished = false;
   let seenIds = new Set();
+  let activeConfig = null;
+  const lifecycle = createStreamLifecycle({
+    channelName: 'pitayaflow-danmu-stream',
+    onAbort: () => {
+      stopDemoTimer();
+      activeController?.abort?.();
+      activeController = null;
+    },
+    onState: next => {
+      if (next.phase === 'hidden' || next.phase === 'offline' || next.phase === 'coordinated') status.value = 'paused';
+    },
+    onConnect: () => {
+      if (!activeConfig || lifecycle.state.phase !== 'connecting') return;
+      startActiveConnection();
+    },
+  });
 
   function stopDemoTimer() {
     if (demoTimer !== null) {
@@ -111,6 +130,10 @@ export function createDanmuStreamController(options = {}) {
 
   function disconnect() {
     activeGeneration += 1;
+    activeConfig = null;
+    demoCursor = 0;
+    demoFinished = false;
+    lifecycle.stop();
     stopDemoTimer();
     if (activeController) {
       activeController.abort();
@@ -235,6 +258,44 @@ export function createDanmuStreamController(options = {}) {
     }
   }
 
+  function startDemoTimer(config) {
+    status.value = 'demo';
+    subscribers.value = 18;
+    const generation = activeGeneration;
+    if (demoIntervalMs <= 0 || demoFinished) return;
+    demoTimer = setInterval(() => {
+      if (generation !== activeGeneration) { stopDemoTimer(); return; }
+      if (!lifecycle.state.visible || !lifecycle.state.online) return;
+      const tpl = DEMO_SIMULATED_SUFFIX[demoCursor % DEMO_SIMULATED_SUFFIX.length];
+      demoCursor += 1;
+      const nowMs = Math.max(0, Math.round(Number(config.getPlaybackMs()) || 0));
+      appendItems([{
+        danmu_id: `dm-demo-live-${config.videoId}-${demoCursor}`,
+        video_id: config.videoId,
+        source_version: config.sourceVersion,
+        playback_ms: nowMs > 0 ? nowMs : tpl.offsetMs,
+        text: tpl.text,
+        color: tpl.color,
+      }], {live: true});
+      if (demoCursor >= DEMO_SIMULATED_SUFFIX.length) {
+        demoFinished = true;
+        stopDemoTimer();
+      }
+    }, demoIntervalMs);
+  }
+
+  function startActiveConnection() {
+    if (!activeConfig || activeController || !lifecycle.state.visible || !lifecycle.state.online) return;
+    if (activeConfig.demoMode || !activeConfig.isReal) {
+      startDemoTimer(activeConfig);
+      return;
+    }
+    const controller = new AbortController();
+    activeController = controller;
+    lifecycle.setAbort(() => controller.abort());
+    void runRealStream({videoId: activeConfig.videoId, token: activeConfig.token, generation: activeGeneration, controller});
+  }
+
   function connect({ videoId, sourceVersion = 1, token = '', demoMode = false, isReal = true, seedItems = [], getPlaybackMs = () => 0 } = {}) {
     disconnect();
     seenIds = new Set();
@@ -242,45 +303,17 @@ export function createDanmuStreamController(options = {}) {
     liveQueue.value = [];
     lastError.value = '';
     if (!videoId) return;
+    activeConfig = {videoId, sourceVersion, token, demoMode, isReal, getPlaybackMs};
 
     if (Array.isArray(seedItems) && seedItems.length) {
       appendItems(seedItems, { live: false });
     }
 
     if (demoMode || !isReal) {
-      status.value = 'demo';
-      subscribers.value = 18;
-      let cursor = 0;
-      const generation = activeGeneration;
-      if (demoIntervalMs > 0) {
-        demoTimer = setInterval(() => {
-          if (generation !== activeGeneration) {
-            stopDemoTimer();
-            return;
-          }
-          const tpl = DEMO_SIMULATED_SUFFIX[cursor % DEMO_SIMULATED_SUFFIX.length];
-          cursor += 1;
-          const nowMs = Math.max(0, Math.round(Number(getPlaybackMs()) || 0));
-          appendItems([{
-            danmu_id: `dm-demo-live-${videoId}-${cursor}`,
-            video_id: videoId,
-            source_version: sourceVersion,
-            playback_ms: nowMs > 0 ? nowMs : tpl.offsetMs,
-            text: tpl.text,
-            color: tpl.color,
-          }], { live: true });
-          if (cursor >= DEMO_SIMULATED_SUFFIX.length) {
-            stopDemoTimer();
-          }
-        }, demoIntervalMs);
-      }
+      lifecycle.start();
       return;
     }
-
-    const generation = activeGeneration;
-    const controller = new AbortController();
-    activeController = controller;
-    void runRealStream({ videoId, token, generation, controller });
+    lifecycle.start();
   }
 
   return {
@@ -293,6 +326,7 @@ export function createDanmuStreamController(options = {}) {
     disconnect,
     appendItems,
     injectLocal,
+    lifecycle,
   };
 }
 

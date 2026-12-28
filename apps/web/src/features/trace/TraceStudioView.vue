@@ -7,6 +7,7 @@ import TraceDagGraph from './TraceDagGraph.vue';
 import {formatDateTime, formatStamp} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
 import {loadDemoModule} from '../demo/demoLoader.js';
+import {isNotExecutedNode, normalizeTraceDetail, normalizeTraceNode} from './trace-contract.js';
 
 const props = defineProps({
   token: { type: String, default: '' },
@@ -33,6 +34,7 @@ const STATUS_LABELS = {
   BLOCKED: '安全拦截',
   RUNNING: '运行中',
   QUEUED: '排队中',
+  NOT_EXECUTED: '未启动',
 };
 
 const USAGE_LABELS = {
@@ -127,6 +129,7 @@ const filteredRuns = computed(() => {
   if (f === 'ALL') return runs.value;
   if (f === 'FAILED') return runs.value.filter(r => r.status === 'FAILED' || (Number(r.error_count) || 0) > 0);
   if (f === 'BLOCKED') return runs.value.filter(r => r.status === 'BLOCKED');
+  if (f === 'NOT_EXECUTED') return runs.value.filter(r => r.status === 'NOT_EXECUTED' || r.detail?.dag?.nodes?.some(isNotExecutedNode));
   return runs.value.filter(r => r.scenario === f);
 });
 
@@ -152,7 +155,7 @@ const bottleneckInfo = computed(() => {
       sharePct: dag.bottleneck_share_pct ?? null,
     };
   }
-  const executed = nodes.value.filter(n => n.status !== 'skipped' && Number(n.duration_ms) > 0);
+  const executed = nodes.value.filter(n => !isNotExecutedNode(n) && Number(n.duration_ms) > 0);
   if (!executed.length) return null;
   const maxNode = executed.reduce((a, b) => ((Number(b.duration_ms) || 0) > (Number(a.duration_ms) || 0) ? b : a));
   const total = Math.max(1, Number(detail.value?.latency?.total_ms) || executed.reduce((s, n) => s + (Number(n.duration_ms) || 0), 0));
@@ -399,13 +402,13 @@ async function selectRun(attemptId) {
       const demoTraces = await loadDemoTraces();
       const found = demoTraces.find(item => item.attempt_id === attemptId)
         || runs.value.find(item => item.attempt_id === attemptId);
-      detail.value = found?.detail || null;
+      detail.value = normalizeTraceDetail(found?.detail || null);
     } else {
       const localImported = runs.value.find(item => item.attempt_id === attemptId && item._imported);
       if (localImported) {
-        detail.value = localImported.detail;
+        detail.value = normalizeTraceDetail(localImported.detail);
       } else {
-        detail.value = await apiJson(`/traces/${encodeURIComponent(attemptId)}`, { token: props.token });
+        detail.value = normalizeTraceDetail(await apiJson(`/traces/${encodeURIComponent(attemptId)}`, { token: props.token }));
       }
     }
     selectedNodeId.value = nodes.value[0]?.node_id || '';
@@ -453,8 +456,10 @@ async function onImportTraceFile(event) {
             name: s.name || s.type || 'span',
             at_ms: Number(s.at_ms) || 0,
             duration_ms: Number(s.duration_ms) || 0,
-            status: s.status || 'ok',
+            status: normalizeTraceNode({status: s.status || 'ok', reason_code: s.reason_code, blocked_by: s.blocked_by}).status,
             error_code: s.error_code || null,
+            reason_code: s.reason_code || (String(s.status || '').toLowerCase() === 'skipped' ? 'OUT_OF_SCOPE' : null),
+            blocked_by: s.blocked_by || null,
             cache_state: s.cache_state || null,
             hit_count: s.hit_count ?? null,
             bytes: s.bytes ?? null,
@@ -494,6 +499,7 @@ async function onImportTraceFile(event) {
     if (!parsedDetail || !parsedDetail.attempt_id) {
       throw new Error('不支持的日志格式：请导入 PitayaFlow Trace JSON 或脱敏 JSONL 文件');
     }
+    parsedDetail = normalizeTraceDetail(parsedDetail);
     const syntheticRun = {
       attempt_id: parsedDetail.attempt_id,
       scenario: parsedDetail.scenario || 'IMPORTED',
@@ -686,6 +692,7 @@ onMounted(() => {
           <button type="button" class="pf-chip-btn pf-chip-btn--compact" :class="{ 'is-active': scenarioFilter === 'INTERVIEW_REVIEW' }" @click="scenarioFilter = 'INTERVIEW_REVIEW'">面试复盘</button>
           <button type="button" class="pf-chip-btn pf-chip-btn--compact" :class="{ 'is-active': scenarioFilter === 'FAILED' }" @click="scenarioFilter = 'FAILED'">异常</button>
           <button type="button" class="pf-chip-btn pf-chip-btn--compact" :class="{ 'is-active': scenarioFilter === 'BLOCKED' }" data-trace-filter-blocked @click="scenarioFilter = 'BLOCKED'">安全拦截</button>
+          <button type="button" class="pf-chip-btn pf-chip-btn--compact" :class="{ 'is-active': scenarioFilter === 'NOT_EXECUTED' }" data-trace-filter-not-executed @click="scenarioFilter = 'NOT_EXECUTED'">未启动</button>
         </div>
         <p v-if="!filteredRuns.length && !loadingList" class="muted">当前筛选下暂无追踪记录。</p>
         <ul v-else class="pf-run-list">
@@ -881,7 +888,7 @@ onMounted(() => {
             <button
               type="button"
               class="pf-span-node"
-              :class="{ 'is-selected': selectedNode?.node_id === node.node_id, 'is-error': node.status === 'error', 'is-skipped': node.status === 'skipped' }"
+              :class="{ 'is-selected': selectedNode?.node_id === node.node_id, 'is-error': node.status === 'error', 'is-skipped': isNotExecutedNode(node) }"
               :data-trace-node="node.node_id"
               @click="selectedNodeId = node.node_id"
             >
@@ -890,9 +897,9 @@ onMounted(() => {
                 {{ node.type }}
               </span>
               <strong class="pf-span-node__name">{{ node.name }}</strong>
-              <span class="pf-span-node__dur pf-tabular">{{ node.status === 'skipped' ? '未执行' : `${node.duration_ms ?? 0} ms` }}</span>
-              <span class="pf-badge" :class="node.status === 'error' ? 'pf-badge--conflict' : (node.status === 'skipped' ? 'pf-badge--neutral' : 'pf-badge--ok')">
-                {{ node.error_code || node.status }}
+              <span class="pf-span-node__dur pf-tabular">{{ isNotExecutedNode(node) ? '未启动' : `${node.duration_ms ?? 0} ms` }}</span>
+              <span class="pf-badge" :class="node.status === 'error' ? 'pf-badge--conflict' : (isNotExecutedNode(node) ? 'pf-badge--neutral' : 'pf-badge--ok')">
+                {{ node.reason_code || node.error_code || node.status }}
               </span>
             </button>
           </li>
@@ -915,20 +922,20 @@ onMounted(() => {
               :key="node.node_id"
               type="button"
               class="pf-gantt-row"
-              :class="{ 'is-selected': selectedNode?.node_id === node.node_id, 'is-error': node.status === 'error', 'is-skipped': node.status === 'skipped', 'is-bottleneck': bottleneckInfo?.nodeId === node.node_id }"
+              :class="{ 'is-selected': selectedNode?.node_id === node.node_id, 'is-error': node.status === 'error', 'is-skipped': isNotExecutedNode(node), 'is-bottleneck': bottleneckInfo?.nodeId === node.node_id }"
               :data-trace-node="node.node_id"
               @click="selectedNodeId = node.node_id"
             >
               <span class="pf-gantt-label" :title="node.name">{{ node.name }}</span>
               <span class="pf-gantt-track">
                 <span
-                  v-if="node.status !== 'skipped'"
+                  v-if="!isNotExecutedNode(node)"
                   class="pf-gantt-bar"
                   :class="`is-${node.status === 'error' ? 'error' : node.type}`"
                   :style="timelineBarStyle(node)"
                 ></span>
               </span>
-              <span class="pf-gantt-dur pf-tabular">{{ node.status === 'skipped' ? '已跳过' : `${node.duration_ms ?? 0}ms` }}</span>
+              <span class="pf-gantt-dur pf-tabular">{{ isNotExecutedNode(node) ? '未启动' : `${node.duration_ms ?? 0}ms` }}</span>
             </button>
           </div>
         </div>
@@ -964,15 +971,16 @@ onMounted(() => {
         <article v-if="selectedNode" class="panel panel-compact pf-span-hero-card" data-span-inspector>
           <div class="pf-subcard__head">
             <h4>{{ selectedNode.name }}</h4>
-            <span class="pf-badge" :class="selectedNode.status === 'error' ? 'pf-badge--conflict' : (selectedNode.status === 'skipped' ? 'pf-badge--neutral' : 'pf-badge--ok')">
-              {{ selectedNode.error_code || (selectedNode.status === 'skipped' ? '已跳过' : selectedNode.status) }}
+            <span class="pf-badge" :class="selectedNode.status === 'error' ? 'pf-badge--conflict' : (isNotExecutedNode(selectedNode) ? 'pf-badge--neutral' : 'pf-badge--ok')">
+              {{ selectedNode.reason_code || selectedNode.error_code || (isNotExecutedNode(selectedNode) ? '未启动' : selectedNode.status) }}
             </span>
           </div>
           <dl class="pf-span-fields pf-tabular">
             <div><dt>seq / node</dt><dd>#{{ selectedNode.seq }} · {{ selectedNode.node_id }}</dd></div>
             <div><dt>type / parent</dt><dd>{{ selectedNode.type }} ← {{ selectedNode.parent_id || 'ROOT' }}</dd></div>
             <div><dt>at_ms</dt><dd>{{ formatStamp(selectedNode.at_ms || 0, { millis: true }) }}</dd></div>
-            <div><dt>duration_ms</dt><dd>{{ selectedNode.status === 'skipped' ? '未执行' : `${selectedNode.duration_ms ?? '—'} ms` }}</dd></div>
+            <div><dt>duration_ms</dt><dd>{{ isNotExecutedNode(selectedNode) ? '未启动' : `${selectedNode.duration_ms ?? '—'} ms` }}</dd></div>
+            <div v-if="isNotExecutedNode(selectedNode)"><dt>blocked_by</dt><dd>{{ selectedNode.blocked_by || '—' }}</dd></div>
             <div v-if="selectedNode.cache_state"><dt>cache_state</dt><dd>{{ selectedNode.cache_state }}</dd></div>
             <div v-if="selectedNode.hit_count !== null && selectedNode.hit_count !== undefined"><dt>hit_count</dt><dd>{{ selectedNode.hit_count }}</dd></div>
             <div v-if="selectedNode.bytes !== null && selectedNode.bytes !== undefined"><dt>bytes</dt><dd>{{ selectedNode.bytes }} B</dd></div>

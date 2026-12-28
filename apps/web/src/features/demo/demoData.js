@@ -48,6 +48,42 @@ function buildKeyframes(palette, chapters) {
   }));
 }
 
+// Sentence-level narration samples stay independent from chapter labels.
+const CAPTION_SCRIPTS = {
+  'demo-video-raft': ['先确认多数派仍然存在，再开始新一轮选举。', 'Pre-Vote 让分区节点先探测，不会直接抬高当前任期。', '日志冲突时，Leader 携带 ConflictTerm 和 ConflictIndex 一次回退。', '快照传输需要分块并限制并发，避免阻塞心跳。', '线性一致读必须经过 ReadIndex 的多数派确认。'],
+  'demo-video-jvm': ['先用 JFR 观察分配速率和停顿分布，再调整堆参数。', 'ZGC 把对象颜色元数据编码到指针高位。', '读屏障发现旧指针后会在本地完成自愈。', '分代模式把短命对象和长寿对象分开回收。', '容器场景要同时观察 CPU 限流和并发标记线程。'],
+  'demo-video-agent-eval': ['稳定的系统提示和工具定义应保持在前缀起点。', '动态时间戳放到尾部，才能持续命中前缀缓存。', '每条论断都要绑定完整句原文和可回听时间窗。', '规则先拦截数字冲突，再决定是否需要语义复核。', '模型建议必须和事实证据分开呈现。'],
+  'demo-video-star-review': ['先复述问题边界，再用一个真实场景说明行动。', '量化指标要同时给出负载、延迟和观测方法。', '只规划的能力要明确说成计划，不能改写成已上线。', '遇到保密问题可以解释公开的架构原则。', '最后用六十秒把取舍和结果收束起来。'],
+  'demo-video-algo-graph': ['拓扑排序先计算入度，再把零入度节点加入队列。', 'Dijkstra 每次选择当前距离最小的未确定节点。', '边权非负是贪心成立的必要条件。', '分层图可以把状态和转移拆成两张表。', '复杂度分析要同时说明堆操作和边遍历。'],
+  'demo-video-fe-render': ['浏览器会把样式、布局和绘制安排成一条流水线。', '合成层适合承载独立动画，能减少主线程重排。', '虚拟列表通过回收不可见节点控制 DOM 数量。', '长任务会直接推高 INP，应该从事件处理路径排查。', '最后用帧率和长任务分布验证优化是否有效。'],
+  'demo-video-mysql-mvcc': ['ReadView 决定事务能够看到哪些已提交版本。', 'Next-Key Lock 同时覆盖记录和间隙。', '死锁日志要先还原加锁顺序，再找最小冲突环。', '缩短事务范围通常比盲目增加重试更有效。', '修复后要用同样的并发脚本复测回滚路径。'],
+  'demo-video-redis-singleflight': ['SingleFlight 把同一个热点 Key 的回源请求合并。', '空值哨兵可以阻断不存在 Key 的反复穿透。', 'Lua 限流脚本把计数和过期放在一次原子执行里。', '随机 TTL 让大批缓存不要在同一秒失效。', '最终要用命中率、回源量和 P99 一起验收。'],
+  'demo-video-rag-hybrid': ['BM25 擅长匹配术语，向量检索擅长捕捉语义近邻。', 'RRF 用排名融合两路结果，避免单一分数不可比。', '记忆召回必须带上用户和版本边界。', '向量服务不可用时，关键词检索仍然提供保底。', '答案引用要回到原文片段而不是只展示相似度。'],
+  'demo-video-dp-state': ['状态压缩先识别真正影响未来决策的变量。', '滚动数组可以把线性空间降到常数级。', '区间 DP 的枚举顺序必须保证子区间已经求解。', '树形 DP 通过后序遍历合并子树贡献。', '边界值测试比记住转移方程更能发现错误。'],
+  'demo-video-ts-vue3': ['响应式系统先追踪读取，再在写入时触发依赖。', '调度器把同一批更新合并到一个微任务队列。', 'SVG 图谱适合表达节点关系和局部高亮。', 'Vite 按需拆包可以把低频视图移出首屏。', '构建后仍要检查入口体积和真实交互路径。'],
+  'demo-video-hr-negotiation': ['技术选型先列出约束，再解释为什么舍弃其他方案。', '压测数据必须能说明环境、负载和统计口径。', '压力追问时先承认未知，再给出验证计划。', '复盘结果可以沉淀成下一轮学习卡。', '好的表达会把取舍和用户结果放在同一条叙事里。'],
+  'demo-video-k8s-scheduler': ['令牌桶控制平均速率，同时允许有限突发。', '多租户隔离要同时限制并发、队列和存储配额。', '滑动窗口适合观察短周期的请求峰值。', '网关拒绝时要返回可重试的明确原因。', '容量演练要覆盖租户之间的资源争抢。'],
+  'demo-video-mq-outbox': ['业务状态和 Outbox 事件必须在同一事务提交。', '中继器投递成功后仍然可能遇到确认丢失。', '消费端用唯一票据和终态更新保证幂等。', '顺序消息只在同一业务键范围内承诺顺序。', '死信回放要保留原始事件版本和重试原因。'],
+  'demo-video-eval-benchmark': ['评测集要把常见问题和边界问题分开留出。', '引用准确率需要逐条核对原文位置。', '拒答率应该在证据不足样本上单独统计。', '版本变更后要固定分母重跑相同样本。', '报告同时记录通过、失败和未执行原因。'],
+  'demo-video-web-perf-vitals': ['Range 请求让播放器可以从中间位置开始取数据。', '缓冲水位下降时应该降低并发而不是盲目重试。', 'SSE 断开后用游标续读，避免重复渲染事件。', 'Service Worker 只处理受控媒体鉴权请求。', '弱网验收要覆盖暂停、恢复和离线缓存边界。'],
+  'demo-video-netty-zero-copy': ['Reactor 线程只负责调度，阻塞工作要移出事件循环。', '池化 ByteBuf 减少频繁分配和复制。', '零拷贝的收益取决于数据路径和发送窗口。', '背压水位需要向上游传播而不是丢弃请求。', '压测时同时看吞吐、尾延迟和内存回收。'],
+  'demo-video-k8s-hpa': ['HPA 根据稳定指标扩缩容，不能只看瞬时 CPU。', '摘流要先停止接收新请求，再等待在途请求完成。', 'PreStop 钩子给连接排空留出时间窗口。', '发布期间要观察错误率和重试风暴。', '零 502 需要应用、网关和探针一起验证。'],
+  'demo-video-llm-tool-calling': ['安全护栏先判断目标和工具是否在允许范围。', '指代消解要保留当前视频和时间窗上下文。', '每个阶段写入 Trace，方便定位失败发生在哪里。', '流式输出断开时用 Last-Event-ID 继续读取。', '工具结果和模型建议要在界面上明确区分。'],
+  'demo-video-interview-system-design': ['容量估算先从播放峰值和读写比例开始。', '读写分离要说明复制延迟和故障切换边界。', '实时弹幕适合用分片写入和 SSE 推送。', '热点视频需要缓存、限流和降级共同保护。', '最后用可观测指标验证设计能否承受目标流量。'],
+};
+
+function buildCaptionTrack(videoId, durationMs) {
+  const script = CAPTION_SCRIPTS[videoId] || [];
+  const duration = Math.max(1, Number(durationMs) || 1);
+  return script.map((text, index) => ({
+    segment_id: `${videoId}-caption-${String(index + 1).padStart(2, '0')}`,
+    start_ms: Math.round((index / script.length) * duration),
+    end_ms: Math.round(((index + 1) / script.length) * duration),
+    text,
+    source_type: index % 3 === 0 ? 'MANUAL_NARRATION' : 'ASR',
+  }));
+}
+
 export const DEMO_INTERVIEW_SESSION = {
   media_id: 'demo-session-cache-01',
   filename: '高并发分布式缓存与存储二面-有声演示.mp3',
@@ -302,6 +338,13 @@ function normalizeDemoInterviewTimings() {
 }
 
 normalizeDemoInterviewTimings();
+DEMO_INTERVIEW_SESSION.captions = DEMO_INTERVIEW_SESSION.segments.map(segment => ({
+  segment_id: segment.segment_id,
+  start_ms: segment.start_ms,
+  end_ms: segment.end_ms,
+  text: segment.text,
+  source_type: 'ASR',
+}));
 
 const RAFT_CHAPTERS = [
   { id: 'v1-c1', title: '01 · 为什么主从异步复制会出现幽灵写', start_ms: 15_000, end_ms: 210_000, summary: '从网络分区切入，对比异步复制与法定人数提交。' },
@@ -1576,6 +1619,7 @@ function normalizeDemoVideoMedia() {
     video.media_kind = 'MP4';
     video.has_audio = true;
     video.license_attribution = license;
+    video.captions = buildCaptionTrack(video.video_id, duration);
     const chapters = Array.isArray(video.chapters) ? video.chapters : [];
     video.chapters = chapters.map((chapter, chapterIndex) => ({
       ...chapter,
@@ -2134,6 +2178,26 @@ export const DEMO_TRACES = [
     },
   },
 ];
+
+const s17Trace = DEMO_TRACES[0]?.detail;
+if (s17Trace?.dag?.nodes && !s17Trace.dag.nodes.some(node => node.status === 'NOT_EXECUTED')) {
+  const blockedNode = {
+    node_id: 'span-s17-not-executed',
+    parent_id: s17Trace.dag.nodes[0]?.node_id || null,
+    seq: s17Trace.dag.nodes.length + 1,
+    type: 'tool',
+    name: 'pf.optional.followup',
+    at_ms: Number(s17Trace.latency?.total_ms || 0),
+    duration_ms: 0,
+    status: 'NOT_EXECUTED',
+    reason_code: 'CIRCUIT_OPEN',
+    blocked_by: 'span-4',
+    bytes: 0,
+  };
+  s17Trace.dag.nodes.push(blockedNode);
+  s17Trace.dag.edges.push({from: blockedNode.blocked_by, to: blockedNode.node_id, relation: 'CIRCUIT_BLOCK'});
+  s17Trace.timeline = [...(s17Trace.timeline || []), blockedNode];
+}
 
 export const DEMO_ASSISTANT_THREADS = [
   {

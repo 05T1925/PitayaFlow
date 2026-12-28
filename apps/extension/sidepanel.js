@@ -13,6 +13,7 @@ import {
   parseVideoUrl,
 } from './lib/url-parser.js';
 import { connectSseStream, isOnline } from './lib/sse-client.js';
+import { createStreamLifecycle } from './lib/stream-lifecycle.js';
 import { buildLearningCardPayload, extractTimedCitations, formatCourseNoteSummary } from './lib/study-client.js';
 import { deleteNote, enqueueOfflineCard, flushOfflineCards, listNotes, normalizePageUrl, readVideoContext, saveNote, seekVideoInTab } from './lib/video-companion.js';
 
@@ -36,6 +37,7 @@ const state = {
   summaryItems: [],
   sseAbort: null,
   sseJobKey: '',
+  sseConfig: null,
   courseNotes: null,
   videoContext: null,
   frozenNoteTime: null,
@@ -83,6 +85,27 @@ const els = {
   studySummary: document.getElementById('study-summary'),
   studyCitations: document.getElementById('study-citations'),
 };
+
+const panelLifecycle = createStreamLifecycle({
+  onAbort: () => {
+    stopSseStream({preserve: true});
+    stopTaskPolling();
+  },
+  onResume: () => {
+    if (state.token) {
+      void refreshActiveTasks({silent: true});
+      if (state.sseConfig && !state.sseAbort) startTranscriptSse(...state.sseConfig);
+    }
+  },
+});
+const panelChannel = typeof BroadcastChannel !== 'undefined'
+  ? new BroadcastChannel('pitayaflow-extension-streams')
+  : null;
+const panelSourceId = Math.random().toString(36).slice(2);
+panelChannel?.addEventListener?.('message', event => {
+  if (event?.data?.source === panelSourceId || event?.data?.type !== 'extension-stream-resume') return;
+  setTimeout(() => panelLifecycle.start(), Math.round(Math.random() * 250));
+});
 
 function hasChromeStorage() {
   return Boolean(globalThis.chrome?.storage?.local);
@@ -355,7 +378,7 @@ function stopTaskPolling() {
 
 function scheduleTaskPolling() {
   stopTaskPolling();
-  if (!state.token || !isOnline()) return;
+  if (!state.token || !isOnline() || document.visibilityState === 'hidden') return;
   state.pollTimerId = setTimeout(() => {
     void refreshActiveTasks({ silent: true });
   }, state.recommendedPollMs);
@@ -461,12 +484,12 @@ async function refreshActiveTasks({ silent = false } = {}) {
   }
 }
 
-function stopSseStream() {
+function stopSseStream({preserve = false} = {}) {
   if (state.sseAbort) {
     state.sseAbort.abort();
     state.sseAbort = null;
   }
-  state.sseJobKey = '';
+  if (!preserve) { state.sseJobKey = ''; state.sseConfig = null; }
   els.sseBadge.textContent = 'SSE 空闲';
   els.sseBadge.className = 'pf-pill pf-pill-muted';
 }
@@ -493,6 +516,7 @@ function startTranscriptSse(mediaId, taskId, sourceUrl) {
   const controller = new AbortController();
   state.sseAbort = controller;
   state.sseJobKey = `${mediaId}:${taskId}`;
+  state.sseConfig = [mediaId, taskId, sourceUrl];
 
   void connectSseStream({
     buildUrl: cursor =>
@@ -1027,6 +1051,14 @@ async function init() {
     updateNetworkBadge();
     stopTaskPolling();
   });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      panelLifecycle.pause?.('hidden');
+    } else {
+      panelChannel?.postMessage?.({type: 'extension-stream-resume', source: panelSourceId});
+      panelLifecycle.start();
+    }
+  });
   window.addEventListener('pagehide', () => {
     stopSseStream();
     stopTaskPolling();
@@ -1046,6 +1078,7 @@ async function init() {
       }
     });
   }
+  panelLifecycle.start();
 
   if (state.token) {
     void refreshActiveTasks({ silent: true });

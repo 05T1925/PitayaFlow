@@ -1,5 +1,6 @@
 <script setup>
 import {computed, ref} from 'vue';
+import {isNotExecutedNode} from './trace-contract.js';
 
 const uid = `pf-dag-${Math.random().toString(36).slice(2, 8)}`;
 const arrowId = `${uid}-arrow`;
@@ -76,7 +77,7 @@ function formatMs(ms) {
 }
 
 function nodeSubText(node) {
-  if (node.status === 'skipped') return '已跳过 · 未执行';
+  if (isNotExecutedNode(node)) return `未启动 · ${node.reason_code || '未执行'}`;
   if (node.status === 'blocked') return `⊘ 已拦截 · ${formatMs(node.duration_ms)}`;
   if (node.status === 'error') return `✕ 异常 · ${formatMs(node.duration_ms)}`;
   if (node.cache_state === 'hit') return `⚡ 缓存命中 · ${formatMs(node.duration_ms)}`;
@@ -161,7 +162,7 @@ const renderedEdges = computed(() => {
         id: `${a.node_id}->${b.node_id}`,
         d: `M ${x1} ${y1} L ${x2} ${y2}`,
         isTool: b.type === 'tool',
-        isSkipped: b.status === 'skipped',
+        isSkipped: isNotExecutedNode(b),
         isDimmed: isNodeDimmed(a) || isNodeDimmed(b),
       });
     }
@@ -183,7 +184,7 @@ const renderedEdges = computed(() => {
         id: `${a.node_id}->${b.node_id}`,
         d: `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`,
         isTool: true,
-        isSkipped: b.status === 'skipped',
+        isSkipped: isNotExecutedNode(b),
         isDimmed: isNodeDimmed(a) || isNodeDimmed(b),
       });
     } else {
@@ -196,7 +197,7 @@ const renderedEdges = computed(() => {
         id: `${a.node_id}->${b.node_id}`,
         d: `M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`,
         isTool: false,
-        isSkipped: b.status === 'skipped',
+        isSkipped: isNotExecutedNode(b),
         isDimmed: isNodeDimmed(a) || isNodeDimmed(b),
       });
     }
@@ -329,7 +330,7 @@ function onWheel(e) {
           :class="{
             'is-selected': selectedNodeId === node.node_id,
             'is-error': node.status === 'error',
-            'is-skipped': node.status === 'skipped',
+            'is-skipped': isNotExecutedNode(node),
             'is-blocked': node.status === 'blocked',
             'is-cached': node.cache_state === 'hit',
             'is-dimmed': isNodeDimmed(node),

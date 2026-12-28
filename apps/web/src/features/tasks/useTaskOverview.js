@@ -101,7 +101,7 @@ export function createTaskOverviewController(options = {}) {
 
   function scheduleNext(customDelayMs = null) {
     clearTimer();
-    if (!started || offline.value) return;
+    if (!started || offline.value || doc?.visibilityState === 'hidden') return;
     const delayMs = customDelayMs ?? (doc?.visibilityState === 'hidden'
       ? Math.max((recommendedPollMs.value ?? DEFAULT_POLL_MS) * 2, 30_000)
       : recommendedPollMs.value ?? DEFAULT_POLL_MS);
@@ -213,7 +213,6 @@ export function createTaskOverviewController(options = {}) {
   function onVisibilityChange() {
     if (doc?.visibilityState === 'hidden') {
       clearTimer();
-      if (started) scheduleNext();
       return;
     }
     if (started) void refresh({ silent: true });
