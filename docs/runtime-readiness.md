@@ -28,9 +28,9 @@ curl -fsS http://127.0.0.1:18080/api/v1/auth/config
 PF_MQ_ENABLED=true PF_SPRING_AUTOCONFIGURE_EXCLUDE= docker compose --profile mq up -d --build
 ```
 
-### 一键灌入开源真实有声演示数据（可选，仅手动执行）
+### 一键灌入 20 部开源真实原声演示数据（可选，仅手动执行）
 
-服务启动并注册账号后，可手动执行零第三方依赖的幂等种子脚本，将 `apps/web/public/demo-media/` 中附带完整开源版权清单（`ATTRIBUTION.json`）的 12 部有声课程视频、144 条 UUID5 弹幕、楼中楼评论与 73 秒中文三人面试问答音频灌入本地实例（重复执行自动幂等跳过，绝不在应用启动时自动触发）：
+服务启动并注册账号后，可手动执行零第三方依赖的幂等种子脚本，依据单源清单 `apps/web/public/demo-media/catalog.json`（完整开源版权与 SHA-256 见 `ATTRIBUTION.json`）将 20 部 100% 音画真同步的公开技术演讲与开源实片、108 条英中双语字幕、118 条 UUID5 弹幕、180 条楼中楼评论与 73 秒三人面试对话音频灌入本地实例（可选 `--comment-accounts` 传入多社区账号池严格遵守每分钟防刷限流；重复执行自动幂等跳过，绝不在应用启动时自动触发）：
 
 ```bash
 python3 scripts/seed_multimodal_demo.py \
@@ -71,9 +71,9 @@ npm run test:extension
 cd services/backend && ./mvnw test
 ```
 
-## 3. 完整真库集成测试（MySQL 8.4.13 V1–V51 + Redis 7.4 + MinIO）
+## 3. 完整真库集成测试（MySQL 8.4.13 V1–V52 + Redis 7.4 + MinIO）
 
-> 注意：设置 `PF_VERIFY_REQUIRE=integration` 时会强制探测 MySQL、MinIO 与 Redis，任一不可达直接 `FAIL` 而非静默 `SKIP`；共覆盖 **37 类 / 173 项**真实基础设施集成测试（Java 21 全部 **666 项**测试含真实 Java 100 题助手评测、ArchUnit 9 条与 Checkstyle 0 违规；另可通过环境变量 `PF_CACHE_READ_THROUGH_ENABLED=false` 秒级降级版本化 Redis 读穿缓存直读数据库）。
+> 注意：设置 `PF_VERIFY_REQUIRE=integration` 时会强制探测 MySQL、MinIO 与 Redis，任一不可达直接 `FAIL` 而非静默 `SKIP`；共覆盖 **38 类 / 174 项**真实基础设施集成测试（Java 21 全部 **676 项**测试含真实 Java 100 题助手评测、ArchUnit 9 条与 Checkstyle 0 违规；另可通过环境变量 `PF_CACHE_READ_THROUGH_ENABLED=false` 秒级降级版本化 Redis 读穿缓存直读数据库）。
 
 使用根目录 `docker-compose.yml`（或 `deploy/s1-01/compose.yml`）启动隔离基础设施，随后执行强制集成校验：
 
