@@ -27,6 +27,7 @@ import javax.imageio.ImageIO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
@@ -48,7 +49,11 @@ public final class VideoVisualPipelineService {
     private static final int MAX_THUMBNAIL_BYTES = 2 * 1024 * 1024;
     private static final Logger log = LoggerFactory.getLogger(VideoVisualPipelineService.class);
 
-    public record CandidateFrame(int index, long timestampMs, Path imagePath) {}
+    public record CandidateFrame(int index, long timestampMs, Path imagePath, boolean dedupReusedVisual) {
+        public CandidateFrame(int index, long timestampMs, Path imagePath) {
+            this(index, timestampMs, imagePath, false);
+        }
+    }
 
     public record VisualUnit(
             int frameIndex,
@@ -69,7 +74,14 @@ public final class VideoVisualPipelineService {
             int totalFramesScanned,
             int deduplicatedFramesKept,
             int checkpointsReused,
-            int visualUnitsPersisted) {}
+            int visualUnitsPersisted,
+            long actualMaxStaticGapMs,
+            List<Map<String, Object>> unsampledGaps) {
+        public PipelineSummary(int totalFramesScanned, int deduplicatedFramesKept, int checkpointsReused,
+                int visualUnitsPersisted) {
+            this(totalFramesScanned, deduplicatedFramesKept, checkpointsReused, visualUnitsPersisted, 0L, List.of());
+        }
+    }
 
     public record KeyframeThumbnail(String etag, byte[] jpegBytes) {}
 
@@ -83,6 +95,7 @@ public final class VideoVisualPipelineService {
     private final VideoFrameExtractor frameExtractor;
     @Nullable
     private final PitayaMetrics metrics;
+    private final long maxStaticGapMs;
     @Nullable
     private final TransactionTemplate transaction;
     @Nullable
@@ -100,7 +113,8 @@ public final class VideoVisualPipelineService {
             @Nullable PitayaMetrics metrics,
             @Nullable TransactionTemplate transaction,
             @Nullable ArtifactCleanupService artifactCleanup,
-            @Nullable MediaProcessGuard processGuard) {
+            @Nullable MediaProcessGuard processGuard,
+            @Value("${pf.visual.max-static-gap-ms:30000}") long maxStaticGapMs) {
         this.db = db;
         this.ocrProvider = ocrProvider;
         this.checkpoints = checkpoints;
@@ -110,6 +124,22 @@ public final class VideoVisualPipelineService {
         this.transaction = transaction;
         this.artifactCleanup = artifactCleanup;
         this.processGuard = processGuard;
+        this.maxStaticGapMs = Math.max(1L, maxStaticGapMs);
+    }
+
+    /** Backwards-compatible 9-arg constructor (defaults maxStaticGapMs to 30s). */
+    public VideoVisualPipelineService(
+            JdbcTemplate db,
+            VisualOcrProvider ocrProvider,
+            @Nullable PipelineCheckpointStore checkpoints,
+            @Nullable ObjectStore objectStore,
+            @Nullable VideoFrameExtractor frameExtractor,
+            @Nullable PitayaMetrics metrics,
+            @Nullable TransactionTemplate transaction,
+            @Nullable ArtifactCleanupService artifactCleanup,
+            @Nullable MediaProcessGuard processGuard) {
+        this(db, ocrProvider, checkpoints, objectStore, frameExtractor, metrics, transaction, artifactCleanup,
+                processGuard, 30_000L);
     }
 
     /** Backwards-compatible 6-arg constructor. */
@@ -120,7 +150,7 @@ public final class VideoVisualPipelineService {
             @Nullable ObjectStore objectStore,
             @Nullable VideoFrameExtractor frameExtractor,
             @Nullable PitayaMetrics metrics) {
-        this(db, ocrProvider, checkpoints, objectStore, frameExtractor, metrics, null, null, null);
+        this(db, ocrProvider, checkpoints, objectStore, frameExtractor, metrics, null, null, null, 30_000L);
     }
 
     /** Backwards-compatible 3-arg constructor used by unit/integration tests without live FFmpeg/ObjectStore. */
@@ -128,7 +158,13 @@ public final class VideoVisualPipelineService {
             JdbcTemplate db,
             VisualOcrProvider ocrProvider,
             @Nullable PipelineCheckpointStore checkpoints) {
-        this(db, ocrProvider, checkpoints, null, null, null, null, null, null);
+        this(db, ocrProvider, checkpoints, null, null, null, null, null, null, 30_000L);
+    }
+
+    public VideoVisualPipelineService(
+            JdbcTemplate db, VisualOcrProvider ocrProvider, @Nullable PipelineCheckpointStore checkpoints,
+            long maxStaticGapMs) {
+        this(db, ocrProvider, checkpoints, null, null, null, null, null, null, maxStaticGapMs);
     }
 
     public Map<String, Object> extractAndIndexVideo(
@@ -177,6 +213,8 @@ public final class VideoVisualPipelineService {
                         ? Math.round((1.0 - (summary.deduplicatedFramesKept() * 1.0 / summary.totalFramesScanned())) * 1000.0) / 1000.0
                         : 0.0);
                 out.put("visual_units_persisted", summary.visualUnitsPersisted());
+                out.put("actual_max_static_gap_ms", summary.actualMaxStaticGapMs());
+                out.put("unsampled_gaps", summary.unsampledGaps());
                 return out;
             } finally {
                 cleanupDir(workDir);
@@ -361,10 +399,12 @@ public final class VideoVisualPipelineService {
             boolean persistKeyframeAnchorsWithoutOcr,
             boolean persistThumbnails) throws Exception {
         if (rawFrames == null || rawFrames.isEmpty()) {
-            return new PipelineSummary(0, 0, 0, 0);
+            GapStats gaps = gapStats(List.of(), videoDurationMs, maxStaticGapMs);
+            return new PipelineSummary(0, 0, 0, 0, gaps.actualMaxGapMs(), gaps.unsampledGaps());
         }
         if (!ocrProvider.isConfigured() && !persistKeyframeAnchorsWithoutOcr) {
-            return new PipelineSummary(rawFrames.size(), 0, 0, 0);
+            GapStats gaps = gapStats(rawFrames, videoDurationMs, maxStaticGapMs);
+            return new PipelineSummary(rawFrames.size(), 0, 0, 0, gaps.actualMaxGapMs(), gaps.unsampledGaps());
         }
         List<CandidateFrame> ordered = new ArrayList<>(rawFrames);
         ordered.sort(Comparator.comparingLong(CandidateFrame::timestampMs).thenComparingInt(CandidateFrame::index));
@@ -394,7 +434,9 @@ public final class VideoVisualPipelineService {
                     break;
                 }
             }
-            if (duplicate) {
+            long previousTimestamp = unique.isEmpty() ? 0L : unique.getLast().frame().timestampMs();
+            boolean gapAnchor = !unique.isEmpty() && frame.timestampMs() - previousTimestamp > maxStaticGapMs;
+            if (duplicate && !gapAnchor && !frame.dedupReusedVisual()) {
                 continue;
             }
             unique.add(new KeptFrame(frame, hash));
@@ -424,7 +466,14 @@ public final class VideoVisualPipelineService {
                     extracted = existing.unitsJson();
                     reused++;
                 } else {
-                    Optional<String> ocrText = ocrProvider.extractText(kept.frame().imagePath(), startMs);
+                    Optional<String> ocrText;
+                    try {
+                        ocrText = ocrProvider.extractText(kept.frame().imagePath(), startMs);
+                    } catch (RuntimeException ocrFailure) {
+                        log.warn("video_visual_ocr_failed video_id={} frame={} type={}",
+                                videoId, kept.frame().index(), ocrFailure.getClass().getSimpleName());
+                        ocrText = Optional.empty();
+                    }
                     extracted = ocrText.map(VideoVisualPipelineService::normalizeOcrText).orElse("");
                     if (checkpoints != null) {
                         checkpoints.saveCompleted(jobId, STAGE_VISUAL_OCR, kept.frame().index(), startMs, endMs, extracted);
@@ -435,6 +484,13 @@ public final class VideoVisualPipelineService {
                 extracted = String.format(Locale.ROOT,
                         "[画面切换关键帧 #%d @ %02d:%02d] 感知指纹 dHash=%016x（未配置外部 OCR 端点，已保留时间轴视觉锚点）",
                         i + 1, sec / 60, sec % 60, kept.dhash());
+            }
+            if (extracted.isBlank()) {
+                extracted = String.format(Locale.ROOT,
+                        "[视觉时间锚点 @ %dms] OCR 未返回文字，保留画面帧本身", startMs);
+            }
+            if (kept.frame().dedupReusedVisual()) {
+                extracted = extracted + " [dedup_reused_visual=true]";
             }
             if (!extracted.isBlank()) {
                 String unitKey = "ocr-" + kept.frame().index() + "-" + startMs;
@@ -527,6 +583,8 @@ public final class VideoVisualPipelineService {
                     }
                 }
             }
+            db.update("UPDATE pf_public_video SET evidence_revision=evidence_revision+1,updated_at=updated_at "
+                    + "WHERE id=? AND source_version=?", videoId, sourceVersion);
         };
 
         if (transaction != null) {
@@ -543,7 +601,37 @@ public final class VideoVisualPipelineService {
         }
         log.info("video_visual_pipeline_done video_id={} scanned={} kept={} reused={} persisted={} thumbs={}",
                 videoId, ordered.size(), unique.size(), reused, units.size(), uploadedKeys.size());
-        return new PipelineSummary(ordered.size(), unique.size(), reused, units.size());
+        GapStats gapStats = gapStats(ordered, videoDurationMs, maxStaticGapMs);
+        return new PipelineSummary(ordered.size(), unique.size(), reused, units.size(),
+                gapStats.actualMaxGapMs(), gapStats.unsampledGaps());
+    }
+
+    private record GapStats(long actualMaxGapMs, List<Map<String, Object>> unsampledGaps) {}
+
+    private static GapStats gapStats(List<CandidateFrame> frames, long durationMs, long maxGapMs) {
+        if (frames.isEmpty()) {
+            long gap = Math.max(0L, durationMs);
+            return new GapStats(gap, gap > maxGapMs
+                    ? List.of(Map.of("start_ms", 0L, "end_ms", durationMs, "gap_ms", gap)) : List.of());
+        }
+        long previous = 0L;
+        long largest = 0L;
+        List<Map<String, Object>> gaps = new ArrayList<>();
+        for (CandidateFrame frame : frames.stream()
+                .sorted(Comparator.comparingLong(CandidateFrame::timestampMs)).toList()) {
+            long gap = Math.max(0L, frame.timestampMs() - previous);
+            largest = Math.max(largest, gap);
+            if (gap > maxGapMs) {
+                gaps.add(Map.of("start_ms", previous, "end_ms", frame.timestampMs(), "gap_ms", gap));
+            }
+            previous = Math.max(previous, frame.timestampMs());
+        }
+        long tail = Math.max(0L, durationMs - previous);
+        largest = Math.max(largest, tail);
+        if (tail > maxGapMs) {
+            gaps.add(Map.of("start_ms", previous, "end_ms", durationMs, "gap_ms", tail));
+        }
+        return new GapStats(largest, List.copyOf(gaps));
     }
 
     private static void cleanupDir(Path dir) {

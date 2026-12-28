@@ -123,15 +123,15 @@ final class PublicVideoController {
             throw ApiError.bad("batch must contain 1..500 danmu events");
         }
         long sender = user(request);
-        List<Map<String,Object>> out = new java.util.ArrayList<>(inputs.size());
+        List<DanmuMicroBatchService.BatchEvent> events = new java.util.ArrayList<>(inputs.size());
         for (BatchDanmuInput input : inputs) {
             if (input == null) {
                 throw ApiError.bad("batch event is required");
             }
-            out.add(microBatch.enqueue(id, sender, input.sourceVersion(), input.playbackMs(), input.text(),
+            events.add(new DanmuMicroBatchService.BatchEvent(input.sourceVersion(), input.playbackMs(), input.text(),
                     input.clientEventId(), input.color(), input.mode()));
         }
-        return out;
+        return microBatch.enqueueBatch(id, sender, events);
     }
     /**
      * Legacy first screen (first 500 rows, no cursor). Deprecated by PF-S3-02 in favour of

@@ -215,7 +215,7 @@ final class S15RealStackStorageTest {
             assertEquals(2, context.units().size(), "Overlapping ASR and OCR must merge into one ASR+OCR unit");
             assertEquals("ASR+OCR", context.units().getFirst().sourceKind());
             assertTrue(context.units().getFirst().ocrText().contains("Outbox Batch Flush"));
-            assertEquals("KEYFRAME", context.units().get(1).sourceKind());
+            assertEquals("VISUAL_KEYFRAME", context.units().get(1).sourceKind());
             assertEquals("SUCCEEDED", context.coverage().get("asr_status"));
             assertEquals("SUCCEEDED", context.coverage().get("ocr_status"));
             assertEquals(1, ((Number) context.coverage().get("keyframe_count")).intValue());

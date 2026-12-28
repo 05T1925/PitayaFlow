@@ -60,6 +60,7 @@ public final class CommunityReadCache {
     @Nullable
     private final PitayaMetrics metrics;
     private final int ttlJitterPercent;
+    private final boolean readThroughEnabled;
     private final ConcurrentHashMap<String, CompletableFuture<Object>> inFlight = new ConcurrentHashMap<>();
     private final AtomicLong localPublicSearchGeneration = new AtomicLong();
 
@@ -68,11 +69,22 @@ public final class CommunityReadCache {
             @Nullable StringRedisTemplate redis,
             @Nullable ObjectMapper mapper,
             @Nullable PitayaMetrics metrics,
-            @Value("${pf.cache.ttl-jitter-percent:20}") int ttlJitterPercent) {
+            @Value("${pf.cache.ttl-jitter-percent:20}") int ttlJitterPercent,
+            @Value("${pf.cache.read-through-enabled:true}") boolean readThroughEnabled) {
         this.redis = redis;
         this.mapper = mapper;
         this.metrics = metrics;
         this.ttlJitterPercent = Math.clamp(ttlJitterPercent, 0, 50);
+        this.readThroughEnabled = readThroughEnabled;
+    }
+
+    /** Backwards-compatible 4-arg constructor with read-through cache enabled. */
+    public CommunityReadCache(
+            @Nullable StringRedisTemplate redis,
+            @Nullable ObjectMapper mapper,
+            @Nullable PitayaMetrics metrics,
+            int ttlJitterPercent) {
+        this(redis, mapper, metrics, ttlJitterPercent, true);
     }
 
     /** Backwards-compatible constructor preserving deterministic zero-jitter TTL for unit tests. */
@@ -80,7 +92,7 @@ public final class CommunityReadCache {
             @Nullable StringRedisTemplate redis,
             @Nullable ObjectMapper mapper,
             @Nullable PitayaMetrics metrics) {
-        this(redis, mapper, metrics, 0);
+        this(redis, mapper, metrics, 0, true);
     }
 
     public Map<String, Object> getOrLoadMap(String cacheName, String keySuffix, Duration ttl, Supplier<Map<String, Object>> loader) {
@@ -103,10 +115,11 @@ public final class CommunityReadCache {
             Duration ttl,
             Supplier<Map<String, Object>> loader,
             boolean cacheMissing) {
-        if (redis == null || mapper == null) {
+        if (!readThroughEnabled || redis == null || mapper == null) {
             return loader.get();
         }
-        String fullKey = PREFIX + cacheName + ":" + keySuffix;
+        String fullKey = keySuffix.startsWith("pf:")
+                ? keySuffix : PREFIX + cacheName + ":" + keySuffix;
         String cached = readRaw(cacheName, fullKey);
         if (cached != null && !cached.isBlank()) {
             if (cacheMissing && MISSING_SENTINEL.equals(cached)) {
@@ -149,10 +162,11 @@ public final class CommunityReadCache {
     @SuppressWarnings("unchecked")
     public List<Map<String, Object>> getOrLoadList(
             String cacheName, String keySuffix, Duration ttl, Supplier<List<Map<String, Object>>> loader) {
-        if (redis == null || mapper == null) {
+        if (!readThroughEnabled || redis == null || mapper == null) {
             return loader.get();
         }
-        String fullKey = PREFIX + cacheName + ":" + keySuffix;
+        String fullKey = keySuffix.startsWith("pf:")
+                ? keySuffix : PREFIX + cacheName + ":" + keySuffix;
         String cached = readRaw(cacheName, fullKey);
         if (cached != null && !cached.isBlank()) {
             try {
@@ -422,6 +436,21 @@ public final class CommunityReadCache {
                 PREFIX + "community_comments:" + videoId + ":latest",
                 PREFIX + "community_comments:" + videoId + ":hot");
         evictBatch("community_comments", keys);
+    }
+
+    public String commentKey(String videoId, long commentRevision, String sort) {
+        return "pf:comments:v2:" + videoId + ":cr" + commentRevision + ":" + sort;
+    }
+
+    public String danmuWindowKey(
+            String videoId, long sourceVersion, long danmuRevision, long afterMs, long afterId, int limit) {
+        return "pf:danmu:win:v1:" + videoId + ":v" + sourceVersion + ":r" + danmuRevision
+                + ":" + afterMs + ":" + afterId + ":" + limit;
+    }
+
+    public String danmuListKey(String videoId, long sourceVersion, long danmuRevision, int limit) {
+        return "pf:danmu:list:v1:" + videoId + ":v" + sourceVersion + ":r" + danmuRevision
+                + ":" + limit;
     }
 
     public void evictRelated(String videoId) {

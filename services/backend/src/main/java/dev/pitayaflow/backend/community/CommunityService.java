@@ -981,6 +981,11 @@ public final class CommunityService {
         }
     }
 
+    private void bumpCommentRevision(String videoId) {
+        db.update("UPDATE pf_public_video SET comment_revision=comment_revision+1, updated_at=updated_at WHERE id=?",
+                videoId);
+    }
+
     private long requirePublishedVideoOwner(String cleanVideoId) {
         List<Map<String, Object>> rows = db.queryForList(
                 "SELECT id, owner_id FROM pf_public_video WHERE id=? AND status='PUBLISHED'", cleanVideoId);
@@ -1446,7 +1451,9 @@ public final class CommunityService {
         String cleanVideoId = requireId(videoId);
         String sort = (rawSort != null && "hot".equalsIgnoreCase(rawSort.trim())) ? "hot" : "latest";
         if (readCache != null) {
-            Map<String, Object> base = readCache.getOrLoadMapAllowMissing("community_comments", cleanVideoId + ":" + sort,
+            long commentRevision = loadCommentRevision(cleanVideoId);
+            Map<String, Object> base = readCache.getOrLoadMapAllowMissing("community_comments",
+                    readCache.commentKey(cleanVideoId, commentRevision, sort),
                     Duration.ofSeconds(15),
                     () -> Objects.requireNonNull(transaction.execute(tx -> commentSnapshot(cleanVideoId, null, sort))));
             if (viewerId == null) {
@@ -1456,6 +1463,13 @@ public final class CommunityService {
         }
         return stripInternalCommentMeta(
                 Objects.requireNonNull(transaction.execute(tx -> commentSnapshot(cleanVideoId, viewerId, sort))));
+    }
+
+    private long loadCommentRevision(String videoId) {
+        List<Map<String, Object>> rows = db.queryForList(
+                "SELECT comment_revision FROM pf_public_video WHERE id=? AND status='PUBLISHED'", videoId);
+        if (rows.size() != 1) throw ApiError.missing();
+        return Math.max(1L, longOrZero(rows.getFirst().get("comment_revision")));
     }
 
     @SuppressWarnings("unchecked")
@@ -1766,6 +1780,7 @@ public final class CommunityService {
             }
             long count = countQuery("SELECT COUNT(*) FROM pf_video_comment_like WHERE comment_id=?", cleanCommentId);
             db.update("UPDATE pf_video_comment SET like_count=? WHERE id=?", count, cleanCommentId);
+            bumpCommentRevision(videoId);
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("comment_id", cleanCommentId);
             out.put("video_id", videoId);
@@ -1806,6 +1821,7 @@ public final class CommunityService {
             if (pinned) {
                 db.update("UPDATE pf_video_comment SET is_pinned=1 WHERE id=?", cleanCommentId);
             }
+            bumpCommentRevision(cleanVideoId);
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("video_id", cleanVideoId);
             out.put("comment_id", cleanCommentId);
@@ -1888,6 +1904,7 @@ public final class CommunityService {
                     "INSERT INTO pf_video_comment(id, video_id, author_id, parent_id, root_id, reply_to_user_id, body, like_count, status, source_version) "
                             + "VALUES(?, ?, ?, ?, ?, ?, ?, 0, 'ACTIVE', ?)",
                     commentId, cleanVideoId, authorId, parentId, rootId, effectiveReplyTo, body, sourceVersion);
+            bumpCommentRevision(cleanVideoId);
             syncCommentCountStat(cleanVideoId, sourceVersion);
 
             return new CommentRecord(commentId, cleanVideoId, videoOwnerId, authorId, parentId, rootId, effectiveReplyTo, body);
@@ -2007,6 +2024,7 @@ public final class CommunityService {
                     + "WHERE id=? AND source_version=?", videoId, sourceVersion) != 1) {
                 throw ApiError.conflict("feedback revision changed");
             }
+            bumpCommentRevision(videoId);
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("comment_id", cleanCommentId);
             out.put("video_id", videoId);
@@ -2069,6 +2087,9 @@ public final class CommunityService {
                     + "WHERE id=? AND source_version=?", videoId, version) != 1) {
                 throw ApiError.conflict("feedback revision changed");
             }
+            bumpCommentRevision(videoId);
+        } else if (changed == 1 && version == currentVideoVersion) {
+            bumpCommentRevision(videoId);
         }
 
         Map<String, Object> result = new LinkedHashMap<>();

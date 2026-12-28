@@ -5,6 +5,7 @@ import dev.pitayaflow.backend.ApiError;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,16 +19,26 @@ import org.springframework.web.bind.annotation.RestController;
 /** REST entry points for time-aligned context and four-mode structured reports. */
 @RestController
 @ConditionalOnProperty(name = "pf.role", havingValue = "api", matchIfMissing = true)
-@RequestMapping("/api/v1/videos")
+@RequestMapping({"/api/v1/videos", "/api/v1/public/videos"})
 public final class VideoMultimodalController {
     public record ModeReportRequest(@JsonAlias({"raw_mode", "rawMode"}) String mode, String goal) {}
+    public record AnalysisRequest(String goal, String mode) {}
 
     private final TemporalVideoContextService contextService;
     private final VideoModeReportService reportService;
+    private final VideoAgentLoopService agentLoop;
 
-    public VideoMultimodalController(TemporalVideoContextService contextService, VideoModeReportService reportService) {
+    @Autowired
+    public VideoMultimodalController(
+            TemporalVideoContextService contextService, VideoModeReportService reportService,
+            VideoAgentLoopService agentLoop) {
         this.contextService = contextService;
         this.reportService = reportService;
+        this.agentLoop = agentLoop;
+    }
+
+    public VideoMultimodalController(TemporalVideoContextService contextService, VideoModeReportService reportService) {
+        this(contextService, reportService, null);
     }
 
     @GetMapping("/{videoId}/context")
@@ -46,6 +57,32 @@ public final class VideoMultimodalController {
     @GetMapping("/{videoId}/mode-reports")
     public List<Map<String, Object>> list(@PathVariable String videoId, HttpServletRequest request) {
         return reportService.listReports(videoId, viewerId(request));
+    }
+
+    @PostMapping("/{videoId}/analysis")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String, Object> analyze(
+            @PathVariable String videoId, @RequestBody AnalysisRequest input, HttpServletRequest request) {
+        if (input == null || agentLoop == null) {
+            throw ApiError.bad("request body is required");
+        }
+        Long viewerId = viewerId(request);
+        if (viewerId == null) {
+            throw ApiError.unauthorized();
+        }
+        return agentLoop.analyze(videoId, viewerId, input.goal(), input.mode());
+    }
+
+    @GetMapping("/{videoId}/analysis/runs")
+    public List<Map<String, Object>> analysisRuns(@PathVariable String videoId, HttpServletRequest request) {
+        if (agentLoop == null) {
+            throw ApiError.serviceUnavailable("video analysis is unavailable");
+        }
+        Long viewerId = viewerId(request);
+        if (viewerId == null) {
+            throw ApiError.unauthorized();
+        }
+        return agentLoop.listRuns(videoId, viewerId);
     }
 
     private static Long viewerId(HttpServletRequest request) {

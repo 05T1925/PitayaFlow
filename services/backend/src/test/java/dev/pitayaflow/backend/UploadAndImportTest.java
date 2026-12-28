@@ -732,9 +732,10 @@ class UploadAndImportTest {
                 return 1;
             }
             if (sql.contains("SET status='MERGING'")) {
-                String uploadId = String.valueOf(args[1]);
-                long ownerId = ((Number) args[2]).longValue();
-                long expectedFence = ((Number) args[3]).longValue();
+                int offset = sql.contains("merge_lease_until") ? 1 : 0;
+                String uploadId = String.valueOf(args[1 + offset]);
+                long ownerId = ((Number) args[2 + offset]).longValue();
+                long expectedFence = ((Number) args[3 + offset]).longValue();
                 Map<String, Object> row = store.get(uploadId);
                 if (row == null || !Long.valueOf(ownerId).equals(row.get("owner_id"))
                         || !Long.valueOf(expectedFence).equals(row.get("fence_token"))
@@ -743,6 +744,19 @@ class UploadAndImportTest {
                 }
                 row.put("status", "MERGING");
                 row.put("fence_token", expectedFence + 1);
+                return 1;
+            }
+            if (sql.contains("SET merge_lease_until=DATE_ADD") && sql.contains("status='MERGING'")) {
+                String uploadId = String.valueOf(args[2]);
+                long ownerId = ((Number) args[3]).longValue();
+                Map<String, Object> row = store.get(uploadId);
+                if (row == null || !Long.valueOf(ownerId).equals(row.get("owner_id"))
+                        || !"MERGING".equals(row.get("status"))
+                        || !Boolean.TRUE.equals(row.get("merge_lease_expired"))) {
+                    return 0;
+                }
+                row.put("fence_token", ((Number) row.get("fence_token")).longValue() + 1);
+                row.put("merge_lease_expired", false);
                 return 1;
             }
             if (sql.contains("SET status='FAILED'")) {

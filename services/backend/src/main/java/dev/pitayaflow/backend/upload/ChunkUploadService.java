@@ -50,6 +50,7 @@ public final class ChunkUploadService {
 
     private static final Logger log = LoggerFactory.getLogger(ChunkUploadService.class);
     private static final int SESSION_TTL_HOURS = 24;
+    private static final long DEFAULT_MERGE_LEASE_SECONDS = 120L;
     private static final int MAX_FILENAME_LENGTH = 255;
     private static final int MAX_CONTENT_TYPE_LENGTH = 128;
     private static final Pattern SAFE_UPLOAD_ID = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
@@ -71,6 +72,8 @@ public final class ChunkUploadService {
     private final Path stagingRoot;
     private final long maxTotalSize;
     private final boolean remoteChunkStaging;
+    @Value("${pf.upload.merge-lease-seconds:120}")
+    private long mergeLeaseSeconds = DEFAULT_MERGE_LEASE_SECONDS;
 
     @Autowired
     public ChunkUploadService(
@@ -275,6 +278,7 @@ public final class ChunkUploadService {
             }
         }
         final boolean alreadyStagedRemotely = stagedBeforeLock;
+        final boolean[] verifyDuplicateOutsideLock = {false};
 
         Map<String, Object> result = transaction.execute(txStatus -> {
             SessionRow locked = loadOwnedSession(ownerId, safeId, true);
@@ -285,10 +289,8 @@ public final class ChunkUploadService {
             TreeSet<Integer> received = parseReceivedChunks(locked.receivedChunksJson());
             // Never replace acknowledged bytes, even on a retry with a stale connection.
             if (received.contains(index)) {
-                String existingDigest = stagedDigestForPart(safeId, index, expectedSize);
-                if (!chunkSha256.equals(existingDigest)) {
-                    throw ApiError.conflict("UPLOAD_DIGEST_MISMATCH");
-                }
+                // Release FOR UPDATE row lock before any filesystem/object-store digest verification.
+                verifyDuplicateOutsideLock[0] = true;
                 Map<String, Object> replay = sessionView(locked);
                 replay.put("chunk_index", index);
                 replay.put("chunk_size_bytes", payload.length);
@@ -326,6 +328,12 @@ public final class ChunkUploadService {
             view.put("chunk_sha256", chunkSha256);
             return view;
         });
+        if (verifyDuplicateOutsideLock[0]) {
+            String existingDigest = stagedDigestForPart(safeId, index, payload.length);
+            if (!existingDigest.equals(chunkSha256)) {
+                throw ApiError.conflict("UPLOAD_CHUNK_CONFLICT");
+            }
+        }
         if (metrics != null) {
             metrics.recordUploadChunkBytes(payload.length, remoteChunkStaging);
         }
@@ -347,6 +355,19 @@ public final class ChunkUploadService {
                 }
                 return new MergeClaim(locked, List.of(), locked.fenceToken());
             }
+            if ("MERGING".equals(locked.status())) {
+                requireWritable(locked);
+                int reclaimed = db.update(
+                        "UPDATE pf_upload_session SET merge_lease_until=DATE_ADD(NOW(3),INTERVAL ? SECOND),"
+                                + "fence_token=fence_token+1,updated_at=NOW(3) WHERE upload_id=? AND owner_id=? "
+                                + "AND status='MERGING' AND merge_lease_until<NOW(3)",
+                        mergeLeaseSeconds, safeId, ownerId);
+                if (reclaimed != 1) {
+                    throw ApiError.conflict("upload merge is leased by another worker");
+                }
+                return new MergeClaim(
+                        locked, List.copyOf(parseReceivedChunks(locked.receivedChunksJson())), locked.fenceToken() + 1);
+            }
             if (!"OPEN".equals(locked.status())) {
                 throw ApiError.conflict("upload session is not open");
             }
@@ -361,9 +382,10 @@ public final class ChunkUploadService {
                 }
             }
             int claimed = db.update(
-                    "UPDATE pf_upload_session SET status='MERGING', fence_token=fence_token+1, updated_at=NOW(3) "
+                    "UPDATE pf_upload_session SET status='MERGING', fence_token=fence_token+1,"
+                            + "merge_lease_until=DATE_ADD(NOW(3),INTERVAL ? SECOND), updated_at=NOW(3) "
                             + "WHERE upload_id=? AND owner_id=? AND fence_token=? AND status='OPEN' AND expires_at>NOW(3)",
-                    safeId, ownerId, expectedFenceToken);
+                    mergeLeaseSeconds, safeId, ownerId, expectedFenceToken);
             if (claimed != 1) {
                 throw ApiError.conflict("upload session changed concurrently");
             }
@@ -427,7 +449,7 @@ public final class ChunkUploadService {
                             merged.mergedSize(),
                             Objects.requireNonNull(inspected).kind(), inspected.durationMs());
                     int updated = db.update(
-                            "UPDATE pf_upload_session SET status='COMPLETED', content_sha256=?, media_id=?, updated_at=NOW(3) "
+                            "UPDATE pf_upload_session SET status='COMPLETED', content_sha256=?, media_id=?, merge_lease_until=NULL, updated_at=NOW(3) "
                                     + "WHERE upload_id=? AND owner_id=? AND fence_token=? AND status='MERGING' AND expires_at>NOW(3)",
                             merged.sha256(), finalMediaId, safeId, ownerId, claim.mergingFence());
                     if (updated != 1) {
@@ -438,7 +460,7 @@ public final class ChunkUploadService {
                     }
                 } else {
                     int updated = db.update(
-                            "UPDATE pf_upload_session SET status='COMPLETED', content_sha256=?, updated_at=NOW(3) "
+                            "UPDATE pf_upload_session SET status='COMPLETED', content_sha256=?, merge_lease_until=NULL, updated_at=NOW(3) "
                                     + "WHERE upload_id=? AND owner_id=? AND fence_token=? AND status='MERGING' AND expires_at>NOW(3)",
                             merged.sha256(), safeId, ownerId, claim.mergingFence());
                     if (updated != 1) {
@@ -481,15 +503,18 @@ public final class ChunkUploadService {
             }
             throw new IllegalStateException("failed to finalize chunk upload", ex);
         } finally {
-            if (remoteChunkStaging) {
+            if (remoteChunkStaging && canCleanupAfterMerge(ownerId, safeId, claim.mergingFence(), finalized)) {
                 cleanupRemoteChunkParts(safeId, claim.session().totalChunks());
             }
             if (objectStore != null) {
-                deleteSessionDirectory(safeId);
-            } else if (finalized) {
+                if (canCleanupAfterMerge(ownerId, safeId, claim.mergingFence(), finalized)) {
+                    deleteSessionDirectory(safeId);
+                }
+            } else if (finalized || canCleanupAfterMerge(ownerId, safeId, claim.mergingFence(), false)) {
                 cleanupChunkParts(safeId, claim.session().totalChunks());
             } else {
-                deleteQuietly(mergedFilePath(safeId), safeId);
+                log.debug("chunk_upload_stale_worker_cleanup_skipped upload_id={} fence={}",
+                        safeId, claim.mergingFence());
             }
         }
     }
@@ -526,13 +551,12 @@ public final class ChunkUploadService {
         return view;
     }
 
-    /** Reclaims expired OPEN sessions and stale crashed MERGING sessions along with staged temp files. */
+    /** Reclaims expired OPEN sessions along with staged temp files. Expired MERGING leases are reclaimed by a worker. */
     @Scheduled(fixedDelay = 300_000, initialDelay = 120_000)
     public int cleanupExpiredSessions() {
         List<Map<String, Object>> stale = db.queryForList(
-                "SELECT upload_id, status, total_chunks FROM pf_upload_session "
-                        + "WHERE (status='OPEN' AND expires_at < NOW(3)) "
-                        + "OR (status='MERGING' AND updated_at < DATE_SUB(NOW(3), INTERVAL 1 HOUR)) "
+                        "SELECT upload_id, status, total_chunks FROM pf_upload_session "
+                        + "WHERE status='OPEN' AND expires_at < NOW(3) "
                         + "ORDER BY expires_at ASC LIMIT 100");
         int cleaned = 0;
         for (Map<String, Object> row : stale) {
@@ -594,11 +618,25 @@ public final class ChunkUploadService {
     private void markSessionFailed(long ownerId, String safeId, long mergingFence) {
         try {
             transaction.execute(txStatus -> db.update(
-                    "UPDATE pf_upload_session SET status='FAILED', updated_at=NOW(3) "
+                    "UPDATE pf_upload_session SET status='FAILED', merge_lease_until=NULL, updated_at=NOW(3) "
                             + "WHERE upload_id=? AND owner_id=? AND fence_token=? AND status='MERGING'",
                     safeId, ownerId, mergingFence));
         } catch (RuntimeException ex) {
             log.warn("chunk_upload_mark_failed_error upload_id={} type={}", safeId, ex.getClass().getSimpleName());
+        }
+    }
+
+    private boolean canCleanupAfterMerge(long ownerId, String safeId, long mergingFence, boolean finalized) {
+        if (finalized) return true;
+        try {
+            List<Map<String, Object>> rows = db.queryForList(
+                    "SELECT fence_token,status FROM pf_upload_session WHERE upload_id=? AND owner_id=?", safeId, ownerId);
+            if (rows.size() != 1) return false;
+            long currentFence = ((Number) rows.getFirst().get("fence_token")).longValue();
+            String status = String.valueOf(rows.getFirst().get("status"));
+            return currentFence == mergingFence || "COMPLETED".equals(status) || "FAILED".equals(status);
+        } catch (RuntimeException ignored) {
+            return false;
         }
     }
 
