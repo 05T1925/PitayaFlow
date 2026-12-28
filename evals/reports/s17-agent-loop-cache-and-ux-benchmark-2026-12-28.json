@@ -1,0 +1,212 @@
+{
+  "schema": "pitayaflow.s17-benchmark.v1",
+  "generated_at_utc": "2026-12-27T23:55:03.736146+00:00",
+  "live_paid_llm_asr_called": false,
+  "stack": {
+    "mysql": "8.4.13 (Flyway V1-V51)",
+    "redis": "7.4-alpine",
+    "minio": "2025.7.23",
+    "ffmpeg": "ffmpeg version 9.1 Copyright (c) 2000-2026 the FFmpeg developers",
+    "java": "openjdk version \"21.0.13.1\" 2026-11-17 LTS"
+  },
+  "real_media_and_30s_static_whiteboard": [
+    {
+      "file": "static-whiteboard-90s.mp4",
+      "license": "CC0-1.0 (Local FFmpeg synthetic whiteboard test asset)",
+      "size_bytes": 678844,
+      "duration_ms": 90000,
+      "upload_ms": 257.07,
+      "range_206_first_64k_ms": 22.44,
+      "visual_index_ms": 298.86,
+      "visual_summary": {
+        "total_frames_scanned": null,
+        "deduplicated_frames_kept": null,
+        "visual_units_persisted": 3,
+        "actual_max_static_gap_ms": 30000,
+        "unsampled_gaps": []
+      }
+    },
+    {
+      "file": "w3c-sintel-full-trailer.mp4",
+      "license": "CC-BY 3.0 (Blender Foundation / W3C)",
+      "size_bytes": 4372373,
+      "duration_ms": 52208,
+      "upload_ms": 140.95,
+      "range_206_first_64k_ms": 12.18,
+      "visual_index_ms": 159.61,
+      "visual_summary": {
+        "total_frames_scanned": null,
+        "deduplicated_frames_kept": null,
+        "visual_units_persisted": 5,
+        "actual_max_static_gap_ms": 20041,
+        "unsampled_gaps": []
+      }
+    },
+    {
+      "file": "mdn-flower-sample.mp4",
+      "license": "CC0 1.0 (MDN Web Docs)",
+      "size_bytes": 1128375,
+      "duration_ms": 5055,
+      "upload_ms": 102.57,
+      "range_206_first_64k_ms": 13.29,
+      "visual_index_ms": 211.93,
+      "visual_summary": {
+        "total_frames_scanned": null,
+        "deduplicated_frames_kept": null,
+        "visual_units_persisted": 2,
+        "actual_max_static_gap_ms": 3003,
+        "unsampled_gaps": []
+      }
+    }
+  ],
+  "versioned_redis_read_through_cache": {
+    "danmu_window_20c_400req": {
+      "before_db_only": {
+        "total_requests": 400,
+        "concurrency": 20,
+        "errors": 0,
+        "statuses": {
+          "200": 400
+        },
+        "wall_seconds": 0.612,
+        "qps": 653.94,
+        "p50_ms": 26.69,
+        "p95_ms": 48.51,
+        "p99_ms": 74.12,
+        "avg_ms": 29.29
+      },
+      "after_versioned_redis": {
+        "total_requests": 400,
+        "concurrency": 20,
+        "errors": 0,
+        "statuses": {
+          "200": 400
+        },
+        "wall_seconds": 0.38,
+        "qps": 1051.82,
+        "p50_ms": 16.91,
+        "p95_ms": 28.9,
+        "p99_ms": 33.99,
+        "avg_ms": 18.31
+      },
+      "qps_speedup": 1.61,
+      "p95_reduction_pct": 40.42,
+      "zero_stale_after_write_verified": true
+    },
+    "comments_hot_20c_400req": {
+      "before_db_only": {
+        "total_requests": 400,
+        "concurrency": 20,
+        "errors": 0,
+        "statuses": {
+          "200": 400
+        },
+        "wall_seconds": 0.442,
+        "qps": 904.72,
+        "p50_ms": 21.26,
+        "p95_ms": 27.39,
+        "p99_ms": 34.07,
+        "avg_ms": 21.51
+      },
+      "after_versioned_redis": {
+        "total_requests": 400,
+        "concurrency": 20,
+        "errors": 0,
+        "statuses": {
+          "200": 400
+        },
+        "wall_seconds": 0.337,
+        "qps": 1186.82,
+        "p50_ms": 15.45,
+        "p95_ms": 24.84,
+        "p99_ms": 30.4,
+        "avg_ms": 16.21
+      },
+      "qps_speedup": 1.31,
+      "p95_reduction_pct": 9.31,
+      "zero_stale_after_write_verified": true
+    },
+    "danmu_batch_300_ingest_ms": 1267.82
+  },
+  "video_agent_loop": {
+    "auto_route_accuracy": "4/4 (100%)",
+    "invalid_explicit_mode_status": 400,
+    "requester_isolation_cross_user_leaks": 0,
+    "runs": [
+      {
+        "expected_mode": "STUDY",
+        "resolved_mode": "STUDY",
+        "route_reason": "根据目标关键词命中STUDY模式：复习、笔记、自测",
+        "total_rounds": 3,
+        "verified_claim_count": 3,
+        "total_claim_count": 5,
+        "latency_ms": 33.91
+      },
+      {
+        "expected_mode": "AUDIT",
+        "resolved_mode": "AUDIT",
+        "route_reason": "根据目标关键词命中AUDIT模式：核查",
+        "total_rounds": 3,
+        "verified_claim_count": 3,
+        "total_claim_count": 4,
+        "latency_ms": 22.68
+      },
+      {
+        "expected_mode": "CREATOR",
+        "resolved_mode": "CREATOR",
+        "route_reason": "根据目标关键词命中CREATOR模式：节奏、脚本、钩子",
+        "total_rounds": 3,
+        "verified_claim_count": 3,
+        "total_claim_count": 4,
+        "latency_ms": 16.61
+      },
+      {
+        "expected_mode": "GENERAL",
+        "resolved_mode": "GENERAL",
+        "route_reason": "目标未命中专用模式关键词，回退 GENERAL",
+        "total_rounds": 3,
+        "verified_claim_count": 3,
+        "total_claim_count": 4,
+        "latency_ms": 16.62
+      }
+    ],
+    "avg_latency_ms": 22.45
+  },
+  "companion_on_demand_history": {
+    "independent_query": {
+      "history_selection_mode": "NONE",
+      "skipped_history_turns": 6,
+      "latency_ms": 19.29
+    },
+    "relative_time_followup": {
+      "history_selection_mode": "EXACT_TURNS",
+      "skipped_history_turns": 4,
+      "intent": "DANMU_METRICS",
+      "time_window": "YESTERDAY",
+      "latency_ms": 17.64
+    }
+  },
+  "creator_feedback_budget_clustering": {
+    "selection_mode": "REPRESENTATIVE_CLUSTERED",
+    "snapshot_id": "f83b2f0c-a18b-49b6-b71f-a17b01bbc1d2",
+    "total_comments_selected": 4,
+    "total_danmu_selected": 6,
+    "selection_counts": {
+      "raw_comment_count": 241,
+      "raw_danmu_count": 301,
+      "eligible_comment_count": 241,
+      "eligible_danmu_count": 301,
+      "selected_comment_count": 4,
+      "selected_danmu_count": 6
+    },
+    "coverage": {
+      "visual_sampling": "SAMPLED",
+      "asr_transcript": "MANUAL_NARRATION_ONLY",
+      "visual_keyframe_count": 3,
+      "asr_segment_count": 0,
+      "manual_narration_count": 3
+    },
+    "cluster_count": 2,
+    "latency_ms": 44.04
+  }
+}
