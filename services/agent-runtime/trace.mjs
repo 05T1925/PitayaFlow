@@ -12,7 +12,7 @@
  *   name        tool name or stage name, control characters stripped, max 80 chars
  *   at_ms       milliseconds relative to the run start
  *   duration_ms only when the end of the span is known (tool result, explicit duration)
- *   status      ok | error
+ *   status      ok | error | interrupted | not_executed
  *   error_code  short code only, never a message body
  *   bytes       response size for model spans only
  */
@@ -125,14 +125,16 @@ export function toSpans(events, options = {}) {
         return
       }
       // A result without a known call still gets one span, so failures are not invisible.
-      const span = {seq: 0, type, name, at_ms: at ?? order, status: isErrorResult(data) ? 'error' : 'ok'}
+      const notExecuted = data?.status === 'NOT_EXECUTED' || data?.handler_executed === false
+      const span = {seq: 0, type, name, at_ms: at ?? order, status: notExecuted ? 'not_executed' : isErrorResult(data) ? 'error' : 'ok'}
       if (isErrorResult(data)) span.error_code = errorCode(data) ?? 'TOOL_ERROR'
       entries.push({order, at, span})
       return
     }
 
     if (type === 'tool') {
-      const span = {seq: 0, type, name, at_ms: at ?? order, status: 'ok'}
+      const notExecuted = data?.status === 'NOT_EXECUTED' || data?.handler_executed === false
+      const span = {seq: 0, type, name, at_ms: at ?? order, status: notExecuted ? 'not_executed' : 'ok'}
       entries.push({order, at, span})
       const key = callKey(data, name)
       const bucket = pending.get(key) ?? []
@@ -161,6 +163,16 @@ export function toSpans(events, options = {}) {
     }
     entries.push({order, at, span})
   })
+
+  // A started call without a matching result is an interrupted span, never a successful one.
+  for (const queue of pending.values()) {
+    for (const match of queue) {
+      if (match.entry.span.status === 'ok') {
+        match.entry.span.status = 'interrupted'
+        match.entry.span.error_code = 'TOOL_RESULT_MISSING'
+      }
+    }
+  }
 
   // Events without timestamps fall back to their original position so the ordering is stable
   // and the UI never has to guess. `Array.prototype.sort` is stable per spec (ES2019).

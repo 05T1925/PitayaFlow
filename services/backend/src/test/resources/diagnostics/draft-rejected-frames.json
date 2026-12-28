@@ -27,7 +27,7 @@
           "output_bytes": 0,
           "tool_calls": 1
         },
-        "draft": {},
+        "draft": null,
         "validation": {
           "usable": false,
           "reason": "invalid_draft_structure",
@@ -74,7 +74,7 @@
           "output_bytes": 331,
           "tool_calls": 1
         },
-        "draft": {},
+        "draft": null,
         "validation": {
           "usable": false,
           "reason": "invalid_draft_structure",
@@ -121,7 +121,7 @@
           "output_bytes": 65,
           "tool_calls": 1
         },
-        "draft": {},
+        "draft": null,
         "validation": {
           "usable": false,
           "reason": "invalid_draft_structure",
@@ -168,126 +168,7 @@
           "output_bytes": 2419,
           "tool_calls": 1
         },
-        "draft": {
-          "source_id": "practice-source",
-          "source_revision": 1,
-          "outline_revision": 1,
-          "questions": [
-            {
-              "id": "q-1",
-              "question_refs": [
-                {
-                  "segment_id": "seg-q1"
-                }
-              ],
-              "answer_refs": [
-                {
-                  "segment_id": "seg-a1"
-                }
-              ],
-              "covered_points": [],
-              "gaps": [
-                "故障处理细节待核查",
-                "结果证据尚未核对"
-              ],
-              "advice": "核对原话后准备文字稿",
-              "reason": "合成练习",
-              "material_background": [],
-              "revised_answer": "",
-              "practice_card": {
-                "practice_kind": "variant",
-                "not_repeat_of": "seg-q1",
-                "goal": "解释约束失效时的处理",
-                "evidence_gap": "故障处理细节待核查",
-                "next_step": "写下可核实的处理步骤",
-                "to_verify": [
-                  "方案可行性"
-                ],
-                "practice_targets": [
-                  0,
-                  1
-                ],
-                "follow_up": "如果唯一约束暂时不可用，如何防止重复提交？",
-                "follow_up_deeper": "如果唯一约束本身失效，先用哪条证据确认重复写入？",
-                "reference_answer": "先明确失效条件，再说明可验证的处理步骤。"
-              }
-            },
-            {
-              "id": "q-2",
-              "question_refs": [
-                {
-                  "segment_id": "seg-q2"
-                }
-              ],
-              "answer_refs": [
-                {
-                  "segment_id": "seg-a2"
-                }
-              ],
-              "covered_points": [],
-              "gaps": [
-                "诊断证据待核查"
-              ],
-              "advice": "整理排查步骤",
-              "reason": "合成练习",
-              "material_background": [],
-              "revised_answer": "",
-              "practice_card": {
-                "practice_kind": "failure",
-                "not_repeat_of": "seg-q2",
-                "goal": "准备锁竞争排查",
-                "evidence_gap": "诊断证据待核查",
-                "next_step": "写下诊断依据",
-                "to_verify": [],
-                "practice_targets": [
-                  0
-                ],
-                "follow_up": "锁竞争导致延迟时如何定位持有者？",
-                "follow_up_deeper": "如果找不到持有者，先核查哪个等待环节？",
-                "reference_answer": "先收集等待关系，再核查持有者。"
-              }
-            },
-            {
-              "id": "q-3",
-              "question_refs": [
-                {
-                  "segment_id": "seg-q3"
-                }
-              ],
-              "answer_refs": [
-                {
-                  "segment_id": "seg-a1"
-                }
-              ],
-              "covered_points": [],
-              "gaps": [
-                "故障处理细节待核查",
-                "结果证据尚未核对"
-              ],
-              "advice": "核对原话后准备文字稿",
-              "reason": "合成练习",
-              "material_background": [],
-              "revised_answer": "",
-              "practice_card": {
-                "practice_kind": "variant",
-                "not_repeat_of": "seg-q1",
-                "goal": "解释约束失效时的处理",
-                "evidence_gap": "故障处理细节待核查",
-                "next_step": "写下可核实的处理步骤",
-                "to_verify": [
-                  "方案可行性"
-                ],
-                "practice_targets": [
-                  0,
-                  1
-                ],
-                "follow_up": "如果唯一约束暂时不可用，如何防止重复提交？",
-                "follow_up_deeper": "如果唯一约束本身失效，先用哪条证据确认重复写入？",
-                "reference_answer": "先明确失效条件，再说明可验证的处理步骤。"
-              }
-            }
-          ]
-        },
+        "draft": null,
         "validation": {
           "usable": false,
           "reason": "invalid_draft_structure",
@@ -334,13 +215,7 @@
           "output_bytes": 171,
           "tool_calls": 1
         },
-        "draft": {
-          "source_id": "practice-source",
-          "source_revision": 1,
-          "outline_revision": 1,
-          "questions": [],
-          "unassigned_refs": []
-        },
+        "draft": null,
         "validation": {
           "usable": false,
           "reason": "EMPTY_QUESTIONS",
@@ -384,88 +259,7 @@
           "output_bytes": 1638,
           "tool_calls": 1
         },
-        "draft": {
-          "source_id": "practice-source",
-          "source_revision": 1,
-          "outline_revision": 1,
-          "questions": [
-            {
-              "id": "q-1",
-              "question_refs": [
-                {
-                  "segment_id": "seg-q1"
-                }
-              ],
-              "answer_refs": [
-                {
-                  "segment_id": "seg-a1"
-                }
-              ],
-              "covered_points": [],
-              "gaps": [
-                "故障处理细节待核查",
-                "结果证据尚未核对"
-              ],
-              "advice": "核对原话后准备文字稿",
-              "reason": "合成练习",
-              "material_background": [],
-              "revised_answer": "",
-              "practice_card": {
-                "practice_kind": "variant",
-                "not_repeat_of": "seg-q1",
-                "goal": "解释约束失效时的处理",
-                "evidence_gap": "故障处理细节待核查",
-                "next_step": "写下可核实的处理步骤",
-                "to_verify": [
-                  "方案可行性"
-                ],
-                "practice_targets": [
-                  0,
-                  1
-                ],
-                "follow_up": "如果唯一约束暂时不可用，如何防止重复提交？",
-                "follow_up_deeper": "如果唯一约束本身失效，先用哪条证据确认重复写入？",
-                "reference_answer": "先明确失效条件，再说明可验证的处理步骤。"
-              }
-            },
-            {
-              "id": "q-2",
-              "question_refs": [
-                {
-                  "segment_id": "seg-q2"
-                }
-              ],
-              "answer_refs": [
-                {
-                  "segment_id": "seg-a2"
-                }
-              ],
-              "covered_points": [],
-              "gaps": [
-                "诊断证据待核查"
-              ],
-              "advice": "整理排查步骤",
-              "reason": "合成练习",
-              "material_background": [],
-              "revised_answer": "",
-              "practice_card": {
-                "practice_kind": "failure",
-                "not_repeat_of": "seg-q2",
-                "goal": "准备锁竞争排查",
-                "evidence_gap": "诊断证据待核查",
-                "next_step": "写下诊断依据",
-                "to_verify": [],
-                "practice_targets": [
-                  0
-                ],
-                "follow_up": "锁竞争导致延迟时如何定位持有者？",
-                "follow_up_deeper": "如果找不到持有者，先核查哪个等待环节？",
-                "reference_answer": "先收集等待关系，再核查持有者。"
-              }
-            }
-          ],
-          "unassigned_refs": []
-        },
+        "draft": null,
         "validation": {
           "usable": false,
           "reason": "QUESTION_COUNT_MISMATCH",
@@ -509,131 +303,7 @@
           "output_bytes": 2461,
           "tool_calls": 1
         },
-        "draft": {
-          "source_id": "practice-source",
-          "source_revision": 1,
-          "outline_revision": 1,
-          "questions": [
-            {
-              "id": "q-1",
-              "question_refs": [
-                {
-                  "segment_id": "seg-q1"
-                }
-              ],
-              "answer_refs": [
-                {
-                  "segment_id": "seg-a1"
-                }
-              ],
-              "covered_points": [],
-              "gaps": [
-                "故障处理细节待核查",
-                "结果证据尚未核对"
-              ],
-              "advice": "核对原话后准备文字稿",
-              "reason": "合成练习",
-              "material_background": [
-                {
-                  "material_id": "m-1"
-                }
-              ],
-              "revised_answer": "",
-              "practice_card": {
-                "practice_kind": "variant",
-                "not_repeat_of": "seg-q1",
-                "goal": "解释约束失效时的处理",
-                "evidence_gap": "故障处理细节待核查",
-                "next_step": "写下可核实的处理步骤",
-                "to_verify": [
-                  "方案可行性"
-                ],
-                "practice_targets": [
-                  0,
-                  1
-                ],
-                "follow_up": "如果唯一约束暂时不可用，如何防止重复提交？",
-                "follow_up_deeper": "如果唯一约束本身失效，先用哪条证据确认重复写入？",
-                "reference_answer": "先明确失效条件，再说明可验证的处理步骤。"
-              }
-            },
-            {
-              "id": "q-2",
-              "question_refs": [
-                {
-                  "segment_id": "seg-q2"
-                }
-              ],
-              "answer_refs": [
-                {
-                  "segment_id": "seg-a2"
-                }
-              ],
-              "covered_points": [],
-              "gaps": [
-                "诊断证据待核查"
-              ],
-              "advice": "整理排查步骤",
-              "reason": "合成练习",
-              "material_background": [],
-              "revised_answer": "",
-              "practice_card": {
-                "practice_kind": "failure",
-                "not_repeat_of": "seg-q2",
-                "goal": "准备锁竞争排查",
-                "evidence_gap": "诊断证据待核查",
-                "next_step": "写下诊断依据",
-                "to_verify": [],
-                "practice_targets": [
-                  0
-                ],
-                "follow_up": "锁竞争导致延迟时如何定位持有者？",
-                "follow_up_deeper": "如果找不到持有者，先核查哪个等待环节？",
-                "reference_answer": "先收集等待关系，再核查持有者。"
-              }
-            },
-            {
-              "id": "q-3",
-              "question_refs": [
-                {
-                  "segment_id": "seg-q3"
-                }
-              ],
-              "answer_refs": [
-                {
-                  "segment_id": "seg-a1"
-                }
-              ],
-              "covered_points": [],
-              "gaps": [
-                "故障处理细节待核查",
-                "结果证据尚未核对"
-              ],
-              "advice": "核对原话后准备文字稿",
-              "reason": "合成练习",
-              "material_background": [],
-              "revised_answer": "",
-              "practice_card": {
-                "practice_kind": "variant",
-                "not_repeat_of": "seg-q1",
-                "goal": "解释约束失效时的处理",
-                "evidence_gap": "故障处理细节待核查",
-                "next_step": "写下可核实的处理步骤",
-                "to_verify": [
-                  "方案可行性"
-                ],
-                "practice_targets": [
-                  0,
-                  1
-                ],
-                "follow_up": "如果唯一约束暂时不可用，如何防止重复提交？",
-                "follow_up_deeper": "如果唯一约束本身失效，先用哪条证据确认重复写入？",
-                "reference_answer": "先明确失效条件，再说明可验证的处理步骤。"
-              }
-            }
-          ],
-          "unassigned_refs": []
-        },
+        "draft": null,
         "validation": {
           "usable": false,
           "reason": "invalid_draft_structure",
@@ -684,122 +354,7 @@
           "output_bytes": 2343,
           "tool_calls": 1
         },
-        "draft": {
-          "source_id": "practice-source",
-          "source_revision": 1,
-          "outline_revision": 1,
-          "questions": [
-            {
-              "id": "q-1",
-              "question_refs": [
-                {
-                  "segment_id": "seg-q1"
-                }
-              ],
-              "answer_refs": [
-                {
-                  "segment_id": "seg-a1"
-                }
-              ],
-              "covered_points": [],
-              "gaps": [
-                "故障处理细节待核查",
-                "结果证据尚未核对"
-              ],
-              "advice": "核对原话后准备文字稿",
-              "reason": "合成练习",
-              "material_background": [],
-              "revised_answer": "",
-              "practice_card": {
-                "practice_kind": "variant",
-                "not_repeat_of": "seg-q1",
-                "goal": "解释约束失效时的处理",
-                "evidence_gap": "故障处理细节待核查",
-                "next_step": "写下可核实的处理步骤",
-                "to_verify": [
-                  "方案可行性"
-                ],
-                "practice_targets": [
-                  0,
-                  1
-                ],
-                "follow_up": "如果唯一约束暂时不可用，如何防止重复提交？",
-                "follow_up_deeper": "如果唯一约束本身失效，先用哪条证据确认重复写入？",
-                "reference_answer": "先明确失效条件，再说明可验证的处理步骤。"
-              }
-            },
-            {
-              "id": "q-2",
-              "question_refs": [
-                {
-                  "segment_id": "seg-q2"
-                }
-              ],
-              "answer_refs": [
-                {
-                  "segment_id": "seg-a2"
-                }
-              ],
-              "covered_points": [],
-              "gaps": [
-                "诊断证据待核查"
-              ],
-              "advice": "整理排查步骤",
-              "reason": "合成练习",
-              "material_background": [],
-              "revised_answer": "",
-              "practice_card": {
-                "practice_kind": "failure",
-                "not_repeat_of": "seg-q2",
-                "evidence_gap": "诊断证据待核查",
-                "next_step": "写下诊断依据",
-                "to_verify": [],
-                "practice_targets": [
-                  0
-                ],
-                "follow_up": "锁竞争导致延迟时如何定位持有者？",
-                "follow_up_deeper": "如果找不到持有者，先核查哪个等待环节？",
-                "reference_answer": "先收集等待关系，再核查持有者。"
-              }
-            },
-            {
-              "id": "q-3",
-              "question_refs": [
-                {
-                  "segment_id": "seg-q3"
-                }
-              ],
-              "answer_refs": [
-                {
-                  "segment_id": "seg-a1"
-                }
-              ],
-              "covered_points": [],
-              "advice": "核对原话后准备文字稿",
-              "reason": "合成练习",
-              "material_background": [],
-              "revised_answer": "",
-              "practice_card": {
-                "practice_kind": "variant",
-                "not_repeat_of": "seg-q1",
-                "goal": "解释约束失效时的处理",
-                "evidence_gap": "故障处理细节待核查",
-                "next_step": "写下可核实的处理步骤",
-                "to_verify": [
-                  "方案可行性"
-                ],
-                "practice_targets": [
-                  0,
-                  1
-                ],
-                "follow_up": "如果唯一约束暂时不可用，如何防止重复提交？",
-                "follow_up_deeper": "如果唯一约束本身失效，先用哪条证据确认重复写入？",
-                "reference_answer": "先明确失效条件，再说明可验证的处理步骤。"
-              }
-            }
-          ],
-          "unassigned_refs": []
-        },
+        "draft": null,
         "validation": {
           "usable": false,
           "reason": "invalid_draft_structure",
@@ -855,127 +410,7 @@
           "output_bytes": 2440,
           "tool_calls": 0
         },
-        "draft": {
-          "source_id": "practice-source",
-          "source_revision": 1,
-          "outline_revision": 1,
-          "questions": [
-            {
-              "id": "q-1",
-              "question_refs": [
-                {
-                  "segment_id": "seg-q1"
-                }
-              ],
-              "answer_refs": [
-                {
-                  "segment_id": "seg-a1"
-                }
-              ],
-              "covered_points": [],
-              "gaps": [
-                "故障处理细节待核查",
-                "结果证据尚未核对"
-              ],
-              "advice": "核对原话后准备文字稿",
-              "reason": "合成练习",
-              "material_background": [],
-              "revised_answer": "",
-              "practice_card": {
-                "practice_kind": "variant",
-                "not_repeat_of": "seg-q1",
-                "goal": "解释约束失效时的处理",
-                "evidence_gap": "故障处理细节待核查",
-                "next_step": "写下可核实的处理步骤",
-                "to_verify": [
-                  "方案可行性"
-                ],
-                "practice_targets": [
-                  0,
-                  1
-                ],
-                "follow_up": "如果唯一约束暂时不可用，如何防止重复提交？",
-                "follow_up_deeper": "如果唯一约束本身失效，先用哪条证据确认重复写入？",
-                "reference_answer": "先明确失效条件，再说明可验证的处理步骤。"
-              }
-            },
-            {
-              "id": "q-2",
-              "question_refs": [
-                {
-                  "segment_id": "seg-q2"
-                }
-              ],
-              "answer_refs": [
-                {
-                  "segment_id": "seg-a2"
-                }
-              ],
-              "covered_points": [],
-              "gaps": [
-                "诊断证据待核查"
-              ],
-              "advice": "整理排查步骤",
-              "reason": "合成练习",
-              "material_background": [],
-              "revised_answer": "",
-              "practice_card": {
-                "practice_kind": "failure",
-                "not_repeat_of": "seg-q2",
-                "goal": "准备锁竞争排查",
-                "evidence_gap": "诊断证据待核查",
-                "next_step": "写下诊断依据",
-                "to_verify": [],
-                "practice_targets": [
-                  0
-                ],
-                "follow_up": "锁竞争导致延迟时如何定位持有者？",
-                "follow_up_deeper": "如果找不到持有者，先核查哪个等待环节？",
-                "reference_answer": "先收集等待关系，再核查持有者。"
-              }
-            },
-            {
-              "id": "q-3",
-              "question_refs": [
-                {
-                  "segment_id": "seg-q3"
-                }
-              ],
-              "answer_refs": [
-                {
-                  "segment_id": "seg-a1"
-                }
-              ],
-              "covered_points": [],
-              "gaps": [
-                "故障处理细节待核查",
-                "结果证据尚未核对"
-              ],
-              "advice": "核对原话后准备文字稿",
-              "reason": "合成练习",
-              "material_background": [],
-              "revised_answer": "",
-              "practice_card": {
-                "practice_kind": "variant",
-                "not_repeat_of": "seg-q1",
-                "goal": "解释约束失效时的处理",
-                "evidence_gap": "故障处理细节待核查",
-                "next_step": "写下可核实的处理步骤",
-                "to_verify": [
-                  "方案可行性"
-                ],
-                "practice_targets": [
-                  0,
-                  1
-                ],
-                "follow_up": "如果唯一约束暂时不可用，如何防止重复提交？",
-                "follow_up_deeper": "如果唯一约束本身失效，先用哪条证据确认重复写入？",
-                "reference_answer": "先明确失效条件，再说明可验证的处理步骤。"
-              }
-            }
-          ],
-          "unassigned_refs": []
-        },
+        "draft": null,
         "validation": {
           "usable": false,
           "reason": "EVIDENCE_NOT_READ",
@@ -1014,7 +449,7 @@
           "output_bytes": 0,
           "tool_calls": 1
         },
-        "draft": {},
+        "draft": null,
         "validation": {
           "usable": false,
           "reason": "invalid_draft_structure",
