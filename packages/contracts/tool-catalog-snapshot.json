@@ -4,7 +4,7 @@
     "registry": "packages/contracts/scenarios.json",
     "registrySha256": "1dcdcf78a65ba60bda905af383848eebb187c571e1ae6a3f750c887c42b9d610",
     "plugin": "packages/dsh-tools/pf-tools.mjs",
-    "pluginSha256": "06ec6acd35687dc35fbb240638fcd64654df0cf0a36f2bfb3b8cf60de73f07b6",
+    "pluginSha256": "0ca6d2135db3ae59831949ee5239034af75c670b258bb828b19f9db791e53415",
     "declarations": "packages/dsh-tools/tool-declarations.json",
     "declarationsSha256": "621cbfd2143489ecec56705b55d361ab94101a042505bba9fc8e26f6b6c3808a"
   },

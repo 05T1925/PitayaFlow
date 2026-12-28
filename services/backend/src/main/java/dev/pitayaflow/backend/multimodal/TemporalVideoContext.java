@@ -1,5 +1,7 @@
 package dev.pitayaflow.backend.multimodal;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.Map;
 
@@ -12,5 +14,22 @@ public record TemporalVideoContext(List<Unit> units, Map<String, Object> coverag
             String sourceKind,
             String text,
             String thumbnailUrl,
-            String ocrText) {}
+            String ocrText,
+            @JsonProperty("asr_segment_id") @JsonInclude(JsonInclude.Include.NON_NULL)
+            String asrSegmentId,
+            @JsonProperty("ocr_segment_id") @JsonInclude(JsonInclude.Include.NON_NULL)
+            String ocrSegmentId) {
+        public Unit(
+                String unitId,
+                long startMs,
+                long endMs,
+                String sourceKind,
+                String text,
+                String thumbnailUrl,
+                String ocrText) {
+            this(unitId, startMs, endMs, sourceKind, text, thumbnailUrl, ocrText,
+                    sourceKind != null && sourceKind.contains("ASR") ? unitId : null,
+                    "OCR".equals(sourceKind) ? unitId : null);
+        }
+    }
 }

@@ -54,6 +54,17 @@ function errorCode(data) {
   return code(data?.error?.code) ?? code(data?.message?.errorCode) ?? code(data?.message?.error_code) ?? code(data?.errorCode)
 }
 
+function isNotExecuted(data) {
+  return data?.handler_executed === false
+    || (typeof data?.status === 'string' && data.status.toUpperCase() === 'NOT_EXECUTED')
+}
+
+function notExecutedCode(data) {
+  const reason = label(data?.reason) ?? label(data?.blocked_reason) ?? label(data?.code) ?? 'NOT_EXECUTED'
+  const blockedBy = label(data?.blocked_by) ?? label(data?.blockedBy)
+  return code(blockedBy ? reason + ':' + blockedBy : reason)
+}
+
 /** Only the size of a model response is recorded; the response itself is discarded. */
 function modelBytes(data) {
   const direct = finite(data?.response_bytes) ?? finite(data?.responseBytes) ?? finite(data?.output_bytes) ??
@@ -114,8 +125,15 @@ export function toSpans(events, options = {}) {
       if (queueKey && pending.get(queueKey).length === 0) pending.delete(queueKey)
       if (match) {
         const duration = at !== null && match.at !== null ? Math.max(0, at - match.at) : null
-        if (duration !== null) match.entry.span.duration_ms = Math.round(duration)
-        if (isErrorResult(data)) {
+        const notExecuted = isNotExecuted(data)
+        if (notExecuted) {
+          match.entry.span.status = 'not_executed'
+          delete match.entry.span.duration_ms
+          match.entry.span.error_code = notExecutedCode(data)
+        } else if (duration !== null) {
+          match.entry.span.duration_ms = Math.round(duration)
+        }
+        if (!notExecuted && isErrorResult(data)) {
           match.entry.span.status = 'error'
           const detail = errorCode(data)
           if (detail) match.entry.span.error_code = detail
@@ -125,16 +143,18 @@ export function toSpans(events, options = {}) {
         return
       }
       // A result without a known call still gets one span, so failures are not invisible.
-      const notExecuted = data?.status === 'NOT_EXECUTED' || data?.handler_executed === false
+      const notExecuted = isNotExecuted(data)
       const span = {seq: 0, type, name, at_ms: at ?? order, status: notExecuted ? 'not_executed' : isErrorResult(data) ? 'error' : 'ok'}
-      if (isErrorResult(data)) span.error_code = errorCode(data) ?? 'TOOL_ERROR'
+      if (notExecuted) span.error_code = notExecutedCode(data)
+      if (!notExecuted && isErrorResult(data)) span.error_code = errorCode(data) ?? 'TOOL_ERROR'
       entries.push({order, at, span})
       return
     }
 
     if (type === 'tool') {
-      const notExecuted = data?.status === 'NOT_EXECUTED' || data?.handler_executed === false
+    const notExecuted = isNotExecuted(data)
       const span = {seq: 0, type, name, at_ms: at ?? order, status: notExecuted ? 'not_executed' : 'ok'}
+      if (notExecuted) span.error_code = notExecutedCode(data)
       entries.push({order, at, span})
       const key = callKey(data, name)
       const bucket = pending.get(key) ?? []

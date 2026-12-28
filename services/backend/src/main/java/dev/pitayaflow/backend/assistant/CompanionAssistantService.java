@@ -685,7 +685,7 @@ public final class CompanionAssistantService {
         boolean persistEnabled = !Boolean.FALSE.equals(request.persist());
         SessionContext loadedSession = resolveOrLoadSessionContext(ownerId, request.sessionId());
         String sessionId = loadedSession == null ? null : loadedSession.sessionId();
-        String sessionSummary = loadedSession == null ? null : loadedSession.summaryText();
+        String loadedSessionSummary = loadedSession == null ? null : loadedSession.summaryText();
         if (loadedSession != null) {
             if (cleanVid.isEmpty() && loadedSession.videoId() != null) {
                 cleanVid = loadedSession.videoId();
@@ -702,8 +702,11 @@ public final class CompanionAssistantService {
         if (safeHistory.isEmpty() && sessionId != null && db != null) {
             safeHistory = loadPersistedHistory(ownerId, sessionId);
         }
-        HistorySelectionPolicy.Selection historySelection = HistorySelectionPolicy.select(rawMessage, safeHistory);
+        HistorySelectionPolicy.Selection historySelection = HistorySelectionPolicy.select(rawMessage, safeHistory)
+                .withContext(loadedSessionSummary, safeHistory);
         safeHistory = historySelection.history();
+        String sessionSummary = historySelection.sessionSummary();
+        List<Map<String, String>> contextReferences = historySelection.contextReferences();
 
         // Stage 1: Run entry
         spans.add(spanV2(++seq, "turn", "run_start", 0L, 1L, "ok", null, null, null, null, null, null));
@@ -810,7 +813,7 @@ public final class CompanionAssistantService {
 
         // Stage 4: Multi-turn reference & time-window resolution
         long refStart = elapsedMs(runStartNanos);
-        String effectiveQuery = resolveReferentialQuery(rawMessage, safeHistory);
+        String effectiveQuery = resolveReferentialQuery(rawMessage, contextReferences);
         boolean resolvedReference = !effectiveQuery.equals(rawMessage);
         String timeWindow = detectTimeWindow(rawMessage);
         long refDur = Math.max(1L, elapsedMs(runStartNanos) - refStart);
@@ -892,7 +895,7 @@ public final class CompanionAssistantService {
                 retrievalMode = "PRIOR_TURN_REUSED";
                 spans.add(spanV2(++seq, "tool", "memory_recall", elapsedMs(runStartNanos), 0L, "skipped", null, null, intentSeq, "TOOL_DISPATCH", "BYPASS", 0));
                 long t0 = elapsedMs(runStartNanos);
-                if (sessionId != null && db != null) {
+                if (historySelection.mode() != HistorySelectionPolicy.Mode.NONE && sessionId != null && db != null) {
                     citations.addAll(loadLastAssistantCitations(ownerId, sessionId));
                 }
                 long dur = Math.max(1L, elapsedMs(runStartNanos) - t0);
@@ -2221,7 +2224,8 @@ public final class CompanionAssistantService {
             String body = mapper.writeValueAsString(payload);
             if (ledger != null) {
                 ledger.ensureBudget(ownerId, SCOPE, BUDGET_UNITS);
-                callId = ledger.prepareCall(ownerId, SCOPE, null, attemptId, 1, RESERVE_UNITS, sha256(body), route.provider(), route.model());
+                callId = ledger.prepareCall(ownerId, SCOPE, null, attemptId, 1, RESERVE_UNITS, sha256(body),
+                        route.provider(), route.model(), "TOKEN");
                 if (!ledger.markDispatching(callId, attemptId, 1, Duration.ofSeconds(Math.max(15, timeoutMs / 1000 + 5)))) {
                     ledger.releasePreparedOrFailedBeforeDispatch(callId, attemptId, 1, "DISPATCH_NOT_GRANTED");
                     return null;
