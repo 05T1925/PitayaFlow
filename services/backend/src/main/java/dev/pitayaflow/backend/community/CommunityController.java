@@ -223,8 +223,20 @@ public final class CommunityController {
     public Map<String, Object> comments(
             @PathVariable String videoId,
             @RequestParam(defaultValue = "latest") String sort,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(defaultValue = "20") int limit,
             HttpServletRequest req) {
-        return community.listComments(videoId, optionalUser(req), sort);
+        return community.listComments(videoId, optionalUser(req), sort, cursor, limit);
+    }
+
+    @GetMapping("/videos/{videoId}/comments/{rootId}/replies")
+    public Map<String, Object> replies(
+            @PathVariable String videoId,
+            @PathVariable String rootId,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(defaultValue = "10") int limit,
+            HttpServletRequest req) {
+        return community.listReplies(videoId, rootId, optionalUser(req), cursor, limit);
     }
 
     @PostMapping("/comments/{commentId}/like")

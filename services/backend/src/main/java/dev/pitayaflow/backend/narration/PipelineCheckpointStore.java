@@ -57,6 +57,27 @@ public final class PipelineCheckpointStore {
                 jobId, stage, chunkIndex, startMs, endMs, unitsJson);
     }
 
+    /** Progress polling needs only a covering index read, never the saved transcript payload. */
+    public int completedCount(String jobId, String stage) {
+        return db.queryForObject("SELECT COUNT(*) FROM pf_pipeline_checkpoint "
+                + "WHERE job_id=? AND stage=? AND status='COMPLETED'", Integer.class, jobId, stage);
+    }
+
+    /**
+     * Handles expired, cancelled and legacy jobs whose worker never reached its terminal transaction.
+     * A terminal job id can never be reclaimed. Read it before touching any checkpoint under a lock,
+     * so this pass never takes a checkpoint lock while waiting for an active worker's job row.
+     */
+    public void pruneTerminatedNarrations() {
+        var ids = db.queryForList("SELECT DISTINCT c.job_id FROM pf_pipeline_checkpoint c "
+                + "JOIN pf_job j ON j.id=c.job_id WHERE c.stage='VIDEO_ASR' "
+                + "AND j.operation='VIDEO_ASR' AND j.subject_kind='PUBLIC_VIDEO' "
+                + "AND j.status IN ('SUCCEEDED','CANCELLED','FAILED') LIMIT 64", String.class);
+        if (ids.isEmpty()) return;
+        String slots = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
+        db.update("DELETE FROM pf_pipeline_checkpoint WHERE stage='VIDEO_ASR' AND job_id IN (" + slots + ")", ids.toArray());
+    }
+
     public int clear(String jobId, String stage) {
         return db.update("DELETE FROM pf_pipeline_checkpoint WHERE job_id = ? AND stage = ?", jobId, stage);
     }

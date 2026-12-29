@@ -49,8 +49,8 @@ class ErrorEnvelopeLocalHandlersTest {
     @Test void m8LocalAnswersAreByteForByteUnchanged() throws Exception {
         when(narration.accept(anyLong(),eq("draft-gone"),anyLong(),any())).thenThrow(ApiError.conflict("video is not draft"));
         when(narration.accept(anyLong(),eq("too-long"),anyLong(),any())).thenThrow(ApiError.conflict("ASR_DURATION_LIMIT"));
-        when(videoQa.accept(anyLong(),eq("busy"),anyLong(),any(),any(),any())).thenThrow(new ApiError(HttpStatus.TOO_MANY_REQUESTS,"QA_BUSY"));
-        when(videoQa.accept(anyLong(),eq("moved"),anyLong(),any(),any(),any())).thenThrow(ApiError.conflict("video source version changed"));
+        when(videoQa.accept(anyLong(),eq("busy"),anyLong(),any(),any(),any(),isNull())).thenThrow(new ApiError(HttpStatus.TOO_MANY_REQUESTS,"QA_BUSY"));
+        when(videoQa.accept(anyLong(),eq("moved"),anyLong(),any(),any(),any(),isNull())).thenThrow(ApiError.conflict("video source version changed"));
         when(transcripts.accept(7L,"m-asr","idem-key-1")).thenThrow(new ApiError(HttpStatus.SERVICE_UNAVAILABLE,"ASR_UNCONFIGURED"));
         doThrow(new ApiError(HttpStatus.GONE,"GRANT_EXPIRED 已过期 3 秒")).when(reviews).ready(eq("a-expired"),any(),any(),any());
         when(videoQa.authorized(eq("a-budget"),any(),any(),any(),any(),any())).thenThrow(ApiError.conflict("QUERY_BUDGET_EXCEEDED at most 2 query calls per attempt"));

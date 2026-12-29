@@ -134,7 +134,7 @@ final class VideoQaDraft {
         if(danmu.isPresent()&&resolver.danmu(danmu.get()))throw new ForeignCitation("danmu");
         if(segmentId(id).isEmpty())return;
         Optional<Unit> unit=resolver.unit(id);
-        if(unit.isEmpty())return; // unknown: not foreign, simply not served (gate 1)
+        if(unit.isEmpty())return; // unknown units remain an uncited sentence; publication resolver preloads and rejects missing references
         if(!videoId.equals(unit.get().videoId()))throw new ForeignCitation("other_video");
         if(unit.get().sourceVersion()!=sourceVersion)throw new ForeignCitation("other_version");
         if("INTERACTION".equals(unit.get().sourceType()))throw new ForeignCitation("interaction");
@@ -150,6 +150,11 @@ final class VideoQaDraft {
             if(!served.contains(id))return null;
             Optional<Unit> unit=resolver.unit(id);
             if(unit.isEmpty()||!videoId.equals(unit.get().videoId())||unit.get().sourceVersion()!=sourceVersion)return null;
+            Unit row=unit.get();
+            boolean narration="NARRATION".equals(row.sourceType())
+                    &&Set.of("ASR","SYNTHETIC","SYNTHETIC_SCRIPT","MANUAL","PUBLISHER_ASR","COMMUNITY_SUB","AUTHOR_FILE","LOCAL_ASR").contains(row.origin());
+            boolean ocr="VISUAL".equals(row.sourceType())&&"OCR".equals(row.origin());
+            if((!narration&&!ocr)||row.text().isBlank())return null;
             if(!seen.add(id))continue;
             ObjectNode citation=out.addObject();
             citation.put("unit_id",id);
@@ -157,7 +162,7 @@ final class VideoQaDraft {
             citation.put("end_ms",unit.get().endMs());
             citation.put("source_type",unit.get().sourceType());
             // Same wire values as the segment view and LV-12 search.
-            citation.put("origin","ASR".equals(unit.get().origin())?"ASR":"SYNTHETIC_SCRIPT");
+            citation.put("origin",VideoSegmentOrigin.wire(row.origin()));
             citation.put("text",unit.get().text());
         }
         return out;

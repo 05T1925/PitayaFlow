@@ -36,7 +36,8 @@ public final class CommentWatchController {
             String action,
             @JsonAlias({"item_ids", "itemIds"}) List<String> itemIds,
             @JsonAlias({"reply_override", "replyOverride"}) @Nullable String replyOverride,
-            @JsonAlias({"reply_overrides", "replyOverrides"}) @Nullable Map<String, String> replyOverrides) {}
+            @JsonAlias({"reply_overrides", "replyOverrides"}) @Nullable Map<String, String> replyOverrides,
+            @JsonAlias({"review_revisions", "reviewRevisions"}) @Nullable Map<String, String> reviewRevisions) {}
 
     private final CommentWatchService watch;
 
@@ -78,8 +79,9 @@ public final class CommentWatchController {
             @PathVariable String videoId,
             @RequestParam(required = false) String lane,
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) String cursor,
             HttpServletRequest req) {
-        return watch.listItems(requireCreator(req), videoId, lane, status);
+        return watch.listItems(requireCreator(req), videoId, lane, status, cursor);
     }
 
     @PostMapping("/videos/{videoId}/items/{itemId}/regenerate-draft")
@@ -104,7 +106,7 @@ public final class CommentWatchController {
                 input.action(),
                 input.itemIds(),
                 input.replyOverride(),
-                input.replyOverrides());
+                input.replyOverrides(), input.reviewRevisions());
     }
 
     @PostMapping("/batches/{batchKey}/undo")
@@ -143,10 +145,11 @@ final class VideoFeedbackExportController {
     }
 
     @GetMapping("/api/v1/videos/{videoId}/watch/feedback-report/export.html")
-    ResponseEntity<String> export(@PathVariable String videoId, HttpServletRequest request) {
+    ResponseEntity<String> export(@PathVariable String videoId, @RequestParam(required = false) String reportId,
+            HttpServletRequest request) {
         Object value = request.getAttribute("pf_user_id");
         if (!(value instanceof Number creator)) throw ApiError.unauthorized();
-        String html = watch.feedbackReportHtml(creator.longValue(), videoId);
+        String html = watch.feedbackReportHtml(creator.longValue(), videoId, reportId);
         String safeId = videoId == null ? "video" : videoId.replaceAll("[^a-zA-Z0-9_-]", "");
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, "private, no-store")

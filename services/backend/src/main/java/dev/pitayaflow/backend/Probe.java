@@ -33,7 +33,9 @@ final class Probe {
         if (cancelled.getAsBoolean()) throw ApiError.conflict("probe cancelled");
         // Isolated host-fault injection: packet listing fills the pipe while a real ffprobe remains alive.
         java.util.List<String> command=new java.util.ArrayList<>(java.util.List.of(executable,"-v","error","-show_entries",
-            faultStreamPackets?"format=format_name,duration:stream=codec_type,index,start_time,duration,codec_name,width,height,r_frame_rate,avg_frame_rate,sample_rate,channels:packet=pts_time,size":"format=format_name,duration:stream=codec_type,index,start_time,duration,codec_name,width,height,r_frame_rate,avg_frame_rate,sample_rate,channels",
+            "format=format_name,duration:stream=codec_type,index,start_time,duration,codec_name,width,height,"
+                +"r_frame_rate,avg_frame_rate,sample_rate,channels:stream_disposition=attached_pic"
+                +(faultStreamPackets ? ":packet=pts_time,size" : ""),
             "-of","json"));
         if(faultStreamPackets)command.add("-show_packets");
         command.add(path.toString());
@@ -66,7 +68,8 @@ final class Probe {
             double audioStart=0,videoDuration=-1,audioDuration=-1;
             for (JsonNode stream : root.path("streams")) {
                 String codecType=stream.path("codec_type").asText("");
-                if ("video".equals(codecType) && width == 0) {
+                // An album cover on an audio-only file must not qualify as a playable video track.
+                if ("video".equals(codecType) && width == 0 && stream.path("disposition").path("attached_pic").asInt(0)==0) {
                     width=stream.path("width").asInt(0);
                     height=stream.path("height").asInt(0);
                     videoCodec=stream.path("codec_name").asText("");
@@ -106,8 +109,8 @@ final class Probe {
                 throw ApiError.bad("invalid duration");
             }
             if(audioCount>0 && (!Double.isFinite(audioStart)||audioStart<0||audioStart>=duration))throw ApiError.bad("audio timeline invalid");
-            long avDiffMs = Double.isFinite(videoDuration) && Double.isFinite(audioDuration)
-                    ? Math.round(Math.abs(videoDuration - audioDuration) * 1000.0) : 0L;
+            long avDiffMs = videoDuration > 0 && audioDuration > 0 && Double.isFinite(videoDuration) && Double.isFinite(audioDuration)
+                    ? Math.round(Math.abs(videoDuration - audioDuration) * 1000.0) : -1L;
             double parsedFps=parseRate(fps);
             return Map.ofEntries(
                     Map.entry("kind", kind), Map.entry("duration_seconds", duration), Map.entry("format", format),

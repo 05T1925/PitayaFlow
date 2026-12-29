@@ -69,7 +69,7 @@ class UploadAndImportTest {
 
     private static MediaService mediaValidator() throws Exception {
         var media = mock(MediaService.class);
-        when(media.inspectUpload(any(Path.class))).thenReturn(new MediaService.UploadMetadata("WAV", 1340));
+        when(media.inspectUpload(any(Path.class), org.mockito.ArgumentMatchers.eq(MediaService.MAX_CHUNKED_UPLOAD_BYTES))).thenReturn(new MediaService.UploadMetadata("WAV", 1340));
         return media;
     }
 
@@ -218,7 +218,14 @@ class UploadAndImportTest {
         MediaService media = new MediaService(db, objects, probe, tx, new ProbeTempFiles(tempDir.toString()));
         var service = new ChunkUploadService(db, tx, MAPPER, objects, media, tempDir);
         assertThrows(ApiError.class, () -> service.initSession(1, "too-big.wav", "audio/wav",
-                32L * 1024 * 1024 + 1, null, TEST_MANIFEST));
+                MediaService.MAX_CHUNKED_UPLOAD_BYTES + 1, null, TEST_MANIFEST));
+        assertEquals(160L * 1024 * 1024, service.maxTotalSize());
+        assertEquals(32L * 1024 * 1024, MediaService.MAX_UPLOAD_BYTES);
+        assertThrows(ApiError.class, () -> service.initSession(1, "oversize-part.wav", "audio/wav",
+                service.maxTotalSize(), (int) MediaService.MAX_UPLOAD_BYTES + 1, TEST_MANIFEST));
+        var larger = service.initSession(1, "large.wav", "audio/wav", MediaService.MAX_UPLOAD_BYTES + 1, null, TEST_MANIFEST);
+        assertEquals("OPEN", larger.get("status"));
+        service.abortSession(1, String.valueOf(larger.get("upload_id")));
         String first = (String) service.initSession(1, "v.wav", "audio/wav", 4, 4, manifest("abcd")).get("upload_id");
         service.uploadChunk(1, first, 0, "abcd".getBytes(StandardCharsets.UTF_8));
         assertEquals("unsupported media", assertThrows(ApiError.class, () -> service.completeSession(1, first, 2L)).getReason());

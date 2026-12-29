@@ -45,8 +45,9 @@ public final class FeedbackBudgetSelector {
         List<Map<String, Object>> eligibleDanmu = eligible(danmu, creatorId, "sender_id", "text_content", excluded);
         int rawChars = chars(eligibleComments, "body") + chars(eligibleDanmu, "text_content");
         String mode = rawChars <= directReadBudgetChars ? DIRECT_READ : REPRESENTATIVE_CLUSTERED;
+        int commentBudget = directReadBudgetChars - Math.min(directReadBudgetChars / 2, chars(eligibleDanmu, "text_content"));
         List<Map<String, Object>> selectedComments = mode.equals(DIRECT_READ)
-                ? eligibleComments : representative(eligibleComments, "body", directReadBudgetChars / 2);
+                ? eligibleComments : representativeThreads(eligibleComments, commentBudget);
         List<Map<String, Object>> selectedDanmu = mode.equals(DIRECT_READ)
                 ? eligibleDanmu : representative(eligibleDanmu, "text_content", directReadBudgetChars - chars(selectedComments, "body"));
         if (mode.equals(REPRESENTATIVE_CLUSTERED)) {
@@ -75,16 +76,31 @@ public final class FeedbackBudgetSelector {
                 excluded.merge("author_excluded", 1, Integer::sum);
                 continue;
             }
-            if ("DELETED".equalsIgnoreCase(status) || "HIDDEN".equalsIgnoreCase(status)
-                    || "REMOVED".equalsIgnoreCase(status)) {
+            if (!"ACTIVE".equalsIgnoreCase(status)) {
                 excluded.merge("hidden_or_deleted", 1, Integer::sum);
                 continue;
             }
             String text = String.valueOf(row.getOrDefault(textKey, ""));
-            if (text.isBlank()) continue;
+            if (row.get(textKey) == null || text.isBlank()) {
+                excluded.merge("empty", 1, Integer::sum);
+                continue;
+            }
             result.add(row);
         }
         return result;
+    }
+
+    /** Under pressure, retain a representative root before quoting any of its replies. */
+    private static List<Map<String, Object>> representativeThreads(List<Map<String, Object>> rows, int budget) {
+        var roots = rows.stream().filter(row -> row.get("parent_id") == null).toList();
+        var selected = new ArrayList<>(representative(roots, "body", budget));
+        int remaining = budget - chars(selected, "body");
+        if (remaining == 0 || selected.isEmpty()) return selected;
+        Set<Object> selectedIds = new LinkedHashSet<>();
+        for (var root : selected) selectedIds.add(root.get("id"));
+        var replies = rows.stream().filter(row -> row.get("parent_id") != null && selectedIds.contains(row.get("root_id"))).toList();
+        selected.addAll(representative(replies, "body", remaining));
+        return selected;
     }
 
     private static List<Map<String, Object>> representative(List<Map<String, Object>> rows, String textKey, int budget) {
@@ -99,8 +115,8 @@ public final class FeedbackBudgetSelector {
         for (Map<String, Object> row : sorted) {
             int size = String.valueOf(row.getOrDefault(textKey, "")).length();
             String bucket = bucket(row, textKey);
-            boolean novel = buckets.add(bucket);
-            if ((novel || selected.size() < 4) && used + size <= budget) {
+            if ((!buckets.contains(bucket) || selected.size() < 4) && used + size <= budget) {
+                buckets.add(bucket);
                 selected.add(row);
                 used += size;
             }

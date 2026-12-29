@@ -135,29 +135,52 @@ final class S12RealStackStorageTest {
                     MAPPER, db, null, memoryService, null, null, null, null,
                     traceStudio, attemptTraces, "", "", "deepseek-flash", 8_000L);
 
-            String sensitivePrompt = "这个视频弹幕有多少条，哪一段讨论最多？secret_sentinel_" + suffix;
-            Map<String, Object> turn1 = assistant.chat(
-                    viewerId,
-                    new CompanionAssistantService.ChatRequest(sensitivePrompt, videoId, 1L, null, 45_000L, List.of(), null, true));
-            assertEquals("DANMU_METRICS", turn1.get("intent"));
-            sessionId = String.valueOf(turn1.get("session_id"));
-            attemptId = String.valueOf(turn1.get("attempt_id"));
-            assertNotNull(sessionId);
-            assertNotNull(attemptId);
-            Map<String, Object> danmuMetrics = (Map<String, Object>) turn1.get("danmu_metrics");
-            assertNotNull(danmuMetrics);
-            assertEquals("AUDIENCE_OPINION_NOT_FACT", danmuMetrics.get("evidence_tier"));
-            assertEquals(3L, ((Number) danmuMetrics.get("total_danmu")).longValue());
-            assertEquals(3L, ((Number) danmuMetrics.get("peak_window_count")).longValue());
+            try {
+                String sensitivePrompt = "这个视频弹幕有多少条，哪一段讨论最多？secret_sentinel_" + suffix;
+                Map<String, Object> turn1 = assistant.chat(
+                        viewerId,
+                        new CompanionAssistantService.ChatRequest(sensitivePrompt, videoId, 1L, null, 45_000L, List.of(), null, true));
+                assertEquals("DANMU_METRICS", turn1.get("intent"));
+                sessionId = String.valueOf(turn1.get("session_id"));
+                attemptId = String.valueOf(turn1.get("attempt_id"));
+                assertNotNull(sessionId);
+                assertNotNull(attemptId);
+                Map<String, Object> danmuMetrics = (Map<String, Object>) turn1.get("danmu_metrics");
+                assertNotNull(danmuMetrics);
+                assertEquals("AUDIENCE_OPINION_NOT_FACT", danmuMetrics.get("evidence_tier"));
+                assertEquals(3L, ((Number) danmuMetrics.get("total_danmu")).longValue());
+                assertEquals(3L, ((Number) danmuMetrics.get("peak_window_count")).longValue());
 
-            // Verify second turn reuses prior verified turn cleanly on the same persisted session
-            Map<String, Object> turn2 = assistant.chat(
-                    viewerId,
-                    new CompanionAssistantService.ChatRequest("刚才查的弹幕一共几条？", videoId, 1L, null, 45_000L, List.of(), sessionId, true));
-            assertEquals("FOLLOWUP_REUSE", turn2.get("intent"));
-            assertEquals(Boolean.TRUE, turn2.get("followup_reused"));
-            assertEquals(sessionId, turn2.get("session_id"));
+                // Verify second turn reuses prior verified turn cleanly on the same persisted session
+                Map<String, Object> turn2 = assistant.chat(
+                        viewerId,
+                        new CompanionAssistantService.ChatRequest("刚才查的弹幕一共几条？", videoId, 1L, null, 45_000L, List.of(), sessionId, true));
+                assertEquals("FOLLOWUP_REUSE", turn2.get("intent"));
+                assertEquals(Boolean.TRUE, turn2.get("followup_reused"));
+                assertEquals(sessionId, turn2.get("session_id"));
 
+                // A reply that depended on private memory cannot be replayed as verified course evidence.
+                db.update("UPDATE pf_companion_message SET memory_refs_json='[{}]',content='prior-private-sentinel' "
+                        + "WHERE session_id=? AND turn_seq=4", sessionId);
+                Map<String, Object> privateTurn = assistant.chat(viewerId, new CompanionAssistantService.ChatRequest(
+                        "刚才查的弹幕一共几条？", videoId, 1L, null, 0L, List.of(), sessionId, false));
+                Map<String, Object> meta = (Map<String, Object>) privateTurn.get("meta");
+                assertEquals("PRIOR_EVIDENCE_UNAVAILABLE", meta.get("followup_reuse_rejected_reason"));
+                assertEquals("NONE", meta.get("history_selection_mode"));
+                assertEquals(false, privateTurn.get("followup_reused"));
+                assertFalse(privateTurn.toString().contains("prior-private-sentinel"));
+
+                Map<String, Object> changedSource = assistant.chat(viewerId, new CompanionAssistantService.ChatRequest(
+                        "刚才查到多少条？", videoId2, 1L, null, 0L,
+                        List.of(Map.of("role", "assistant", "content", "不可复用的甲视频统计")), sessionId, true));
+                assertEquals("CLARIFICATION_REQUIRED", changedSource.get("intent"));
+                assertEquals(false, changedSource.get("followup_reused"));
+                assertFalse(changedSource.toString().contains("甲视频统计"));
+
+            } finally {
+                // Join asynchronous trace writes before inspecting MinIO or deleting their owner.
+                assistant.shutdown();
+            }
             // Verify session list, getSession (4 persisted messages), and cross-user 404 isolation
             Map<String, Object> listed = assistant.listSessions(viewerId, null, null);
             assertTrue(((Number) listed.get("count")).intValue() >= 1);
@@ -180,6 +203,41 @@ final class S12RealStackStorageTest {
             byte[] rawJsonl = objectStore.getBytes("trace/" + attemptId + ".jsonl", 262_144);
             String jsonlText = new String(rawJsonl, StandardCharsets.UTF_8);
             assertFalse(jsonlText.contains("secret_sentinel_" + suffix), "MinIO trace JSONL must never persist raw prompt text");
+
+            // A recommendation from another video must not inherit the bound course's permission.
+            var linked = Map.of("source", "COURSE_SEGMENT", "video_id", videoId2, "source_version", 1L,
+                    "evidence_revision", 1L, "text", "linked-course");
+            db.update("UPDATE pf_companion_message SET citations_json=? WHERE session_id=? AND turn_seq=2",
+                    MAPPER.writeValueAsString(List.of(linked)), targetSession);
+            assertTrue(assistant.getSession(viewerId, targetSession).toString().contains("linked-course"));
+            db.update("UPDATE pf_public_video SET evidence_revision=evidence_revision+1 WHERE id=?", videoId2);
+            assertThrows(ApiError.class, () -> assistant.getSession(viewerId, targetSession));
+            db.update("UPDATE pf_companion_message SET citations_json='[]' WHERE session_id=? AND turn_seq=2", targetSession);
+            db.update("UPDATE pf_companion_session SET summary_text='revoked-summary' WHERE id=?", targetSession);
+            db.update("UPDATE pf_public_video SET status='WITHDRAWN' WHERE id=?", videoId);
+            assertEquals(HttpStatus.NOT_FOUND, assertThrows(ApiError.class,
+                    () -> assistant.getSession(viewerId, targetSession)).getStatusCode());
+            assertEquals(List.of(Map.of("session_id", targetSession, "source_available", false)),
+                    assistant.listSessions(viewerId, videoId, null).get("items"));
+            db.update("UPDATE pf_public_video SET status='PUBLISHED',source_version=2 WHERE id=?", videoId);
+            assertThrows(ApiError.class, () -> assistant.getSession(viewerId, targetSession));
+            db.update("UPDATE pf_public_video SET source_version=1,evidence_revision=evidence_revision+1 WHERE id=?", videoId);
+            assertThrows(ApiError.class, () -> assistant.getSession(viewerId, targetSession));
+
+            String mediaId = UUID.randomUUID().toString();
+            db.update("INSERT INTO pf_media(id,owner_id,object_key,filename,content_sha256,size_bytes,kind,status) "
+                            + "VALUES(?,?,?,'test.wav',?,123,'AUDIO','ACTIVE')",
+                    mediaId, viewerId, "private/" + mediaId, "a".repeat(64));
+            try {
+                db.update("UPDATE pf_companion_session SET video_id=NULL,media_id=? WHERE id=?", mediaId, targetSession);
+                assertEquals(mediaId, assistant.getSession(viewerId, targetSession).get("media_id"));
+                db.update("UPDATE pf_media SET status='DELETED' WHERE id=?", mediaId);
+                assertThrows(ApiError.class, () -> assistant.getSession(viewerId, targetSession));
+                db.update("UPDATE pf_media SET owner_id=?,status='ACTIVE' WHERE id=?", upId, mediaId);
+                assertThrows(ApiError.class, () -> assistant.getSession(viewerId, targetSession));
+            } finally {
+                db.update("DELETE FROM pf_media WHERE id=?", mediaId);
+            }
 
             // Delete session cleanly
             assistant.deleteSession(viewerId, sessionId);

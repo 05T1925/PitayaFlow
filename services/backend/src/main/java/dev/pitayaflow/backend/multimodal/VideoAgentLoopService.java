@@ -8,11 +8,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
@@ -65,8 +63,7 @@ public final class VideoAgentLoopService {
         Map<String, Object> video = loadPublishedVideo(videoId);
         long sourceVersion = number(video.get("source_version"));
         long evidenceRevision = Math.max(1L, number(video.get("evidence_revision")));
-        TemporalVideoContext context = contextService.assembleContext(
-                videoId, requesterId, sourceVersion, evidenceRevision);
+        TemporalVideoContext context = contextService.evidence(videoId, sourceVersion, evidenceRevision);
         if (context.units().isEmpty()) {
             throw ApiError.conflict("video evidence context is empty");
         }
@@ -81,24 +78,22 @@ public final class VideoAgentLoopService {
         int roundCount = 0;
         String status = "READY";
         Map<String, Object> finalCritic = Map.of();
-        Set<String> seenEvidenceIds = new HashSet<>();
+        List<TemporalVideoContext.Unit> ranked = VideoEvidenceSelection.rank(goal, context.units());
+        List<TemporalVideoContext.Unit> selected = List.of();
         try {
             for (int roundNo = 0; roundNo <= MAX_ROUND; roundNo++) {
                 Instant started = Instant.now();
-                Map<String, Object> plan = plan(goal, resolvedMode, context, missingWindows, roundNo);
-                List<TemporalVideoContext.Unit> selected = selectUnits(context.units(), missingWindows);
-                Map<String, Object> execution = execute(resolvedMode, goal, selected, context.units(), roundNo);
+                int previousSize = selected.size();
+                selected = VideoEvidenceSelection.expand(ranked, selected, missingWindows);
+                int newEvidence = selected.size() - previousSize;
+                if (newEvidence == 0) break;
+                Map<String, Object> plan = plan(goal, resolvedMode, selected, missingWindows, roundNo);
+                Map<String, Object> execution = execute(resolvedMode, goal, selected, roundNo);
                 List<Map<String, Object>> bindings = bindings(selected, roundNo);
-                Map<String, Object> critic = critic(goal, route, plan, execution, bindings, context, roundNo);
-                @SuppressWarnings("unchecked")
-                List<Map<String, Object>> nextMissing = (List<Map<String, Object>>) critic.get("missing_windows");
-                missingWindows = List.copyOf(nextMissing);
-                totalClaims = Math.max(totalClaims, intValue(critic.get("total_claim_count")));
-                verifiedClaims = Math.max(verifiedClaims, intValue(critic.get("verified_claim_count")));
-                int newEvidence = 0;
-                for (TemporalVideoContext.Unit unit : selected) {
-                    if (seenEvidenceIds.add(unit.unitId())) newEvidence++;
-                }
+                missingWindows = missingWindows(context);
+                Map<String, Object> critic = critic(goal, route, execution, selected, missingWindows, roundNo);
+                totalClaims = intValue(critic.get("total_claim_count"));
+                verifiedClaims = intValue(critic.get("verified_claim_count"));
                 critic.put("new_evidence_count", newEvidence);
                 finalCritic = critic;
                 long durationMs = Math.max(0L, Duration.between(started, Instant.now()).toMillis());
@@ -114,8 +109,8 @@ public final class VideoAgentLoopService {
                 persistRound(runId, roundNo, plan, execution, bindings, critic, missingWindows, durationMs);
                 roundCount = roundNo + 1;
                 boolean accepted = Boolean.TRUE.equals(critic.get("accepted"));
-                boolean noNewEvidence = roundNo > 0 && newEvidence == 0;
-                if (accepted || noNewEvidence || roundNo >= MAX_ROUND) {
+                boolean exhausted = selected.size() == ranked.size() || roundNo == MAX_ROUND;
+                if (accepted || exhausted) {
                     if (!accepted || verifiedClaims < totalClaims || !missingWindows.isEmpty()) {
                         status = "PARTIAL";
                     }
@@ -123,11 +118,22 @@ public final class VideoAgentLoopService {
                 }
             }
 
-            Map<String, Object> report = reportService.generateReport(
-                    videoId, requesterId, resolvedMode, goal, runId, video, context, finalCritic, status);
-            String reportId = String.valueOf(report.get("report_id"));
+            String finalStatus = status;
+            int finalVerified = verifiedClaims;
+            int finalTotal = totalClaims;
+            int finalRounds = roundCount;
             int unverified = Math.max(0, totalClaims - verifiedClaims);
-            updateRun(runId, reportId, status, roundCount, verifiedClaims, totalClaims, unverified);
+            Map<String, Object> verdict = finalCritic;
+            TemporalVideoContext snapshot = new TemporalVideoContext(selected, context.coverage());
+            Map<String, Object> report = transaction.execute(state -> {
+                Map<String, Object> saved = reportService.generateReport(
+                        videoId, requesterId, resolvedMode, goal, runId, video, snapshot, verdict, finalStatus);
+                updateRun(runId, String.valueOf(saved.get("report_id")), finalStatus, finalRounds,
+                        finalVerified, finalTotal, unverified);
+                return saved;
+            });
+            if (report == null) throw ApiError.serviceUnavailable("analysis report unavailable");
+            String reportId = String.valueOf(report.get("report_id"));
             Map<String, Object> response = new LinkedHashMap<>();
             response.put("run_id", runId);
             response.put("report_id", reportId);
@@ -165,7 +171,7 @@ public final class VideoAgentLoopService {
         if (page < 0) throw ApiError.bad("page must be non-negative");
         int boundedPageSize = pageSize <= 0 ? 20 : Math.min(50, pageSize);
         long offset = Math.multiplyExact((long) page, boundedPageSize);
-        loadPublishedVideo(videoId);
+        Map<String, Object> current = loadPublishedVideo(videoId);
         try {
             List<Map<String, Object>> runs = db.queryForList(
                     "SELECT run_id,video_id,requester_id,source_version,evidence_revision,goal,requested_mode,"
@@ -190,6 +196,10 @@ public final class VideoAgentLoopService {
                 roundsByRun.computeIfAbsent(String.valueOf(summary.get("run_id")), key -> new ArrayList<>()).add(summary);
             }
             for (Map<String, Object> run : runs) {
+                if (number(run.get("source_version")) != number(current.get("source_version"))
+                        || number(run.get("evidence_revision")) != number(current.get("evidence_revision"))) {
+                    run.put("status", "STALE");
+                }
                 run.put("rounds", roundsByRun.getOrDefault(String.valueOf(run.get("run_id")), List.of()));
             }
             return runs;
@@ -199,10 +209,10 @@ public final class VideoAgentLoopService {
     }
 
     private Map<String, Object> plan(
-            String goal, String mode, TemporalVideoContext context, List<Map<String, Object>> missing, int roundNo) {
+            String goal, String mode, List<TemporalVideoContext.Unit> selected, List<Map<String, Object>> missing, int roundNo) {
         List<Map<String, Object>> windows = new ArrayList<>();
         if (missing.isEmpty()) {
-            for (TemporalVideoContext.Unit unit : context.units()) {
+            for (TemporalVideoContext.Unit unit : selected) {
                 windows.add(Map.of("start_ms", unit.startMs(), "end_ms", unit.endMs()));
             }
         } else {
@@ -220,17 +230,15 @@ public final class VideoAgentLoopService {
     }
 
     private Map<String, Object> execute(
-            String mode, String goal, List<TemporalVideoContext.Unit> selected,
-            List<TemporalVideoContext.Unit> allUnits, int roundNo) {
+            String mode, String goal, List<TemporalVideoContext.Unit> selected, int roundNo) {
         List<Map<String, Object>> sections = new ArrayList<>();
         List<String> required = router.route(goal, mode).outline().stream()
                 .map(AnalysisModeRouter.OutlineSection::id).toList();
-        List<TemporalVideoContext.Unit> source = selected.isEmpty() ? allUnits : selected;
         for (int i = 0; i < required.size(); i++) {
-            TemporalVideoContext.Unit unit = source.get(i % source.size());
+            TemporalVideoContext.Unit unit = selected.get(Math.min(i, selected.size() - 1));
             Map<String, Object> section = new LinkedHashMap<>();
             section.put("section", required.get(i));
-            section.put("content", contentFor(mode, required.get(i), goal, unit));
+            section.put("content", unit.text());
             section.put("evidence", binding(unit));
             sections.add(section);
         }
@@ -242,38 +250,23 @@ public final class VideoAgentLoopService {
     }
 
     private Map<String, Object> critic(
-            String goal, AnalysisModeRouter.RouteDecision route, Map<String, Object> plan,
-            Map<String, Object> execution, List<Map<String, Object>> bindings,
-            TemporalVideoContext context, int roundNo) {
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> sections = (List<Map<String, Object>>) execution.get("sections");
-        int total = sections.size();
-        double goalCoverage = goalCoverage(goal, context);
-        List<EvidenceVerificationService.SourceSegment> asrAndOcrSegments = context.units().stream()
+            String goal, AnalysisModeRouter.RouteDecision route, Map<String, Object> execution,
+            List<TemporalVideoContext.Unit> selected, List<Map<String, Object>> missing, int roundNo) {
+        double goalCoverage = VideoEvidenceSelection.coverage(goal, selected);
+        List<EvidenceVerificationService.SourceSegment> segments = selected.stream()
                 .filter(unit -> EvidenceVerificationService.ALLOWED_SOURCE_TYPES.contains(unit.sourceKind()))
                 .map(unit -> new EvidenceVerificationService.SourceSegment(
                         unit.unitId(), unit.sourceKind(), unit.text(), unit.startMs(), unit.endMs()))
                 .toList();
-        Map<String, TemporalVideoContext.Unit> unitsById = new HashMap<>();
-        context.units().forEach(unit -> unitsById.put(unit.unitId(), unit));
-        List<EvidenceVerificationService.ClaimAssertion> executorClaims = new ArrayList<>();
-        for (Map<String, Object> section : sections) {
-            Object evidence = section.get("evidence");
-            String unitId = evidence instanceof Map<?, ?> map ? String.valueOf(map.get("unit_id")) : "";
-            TemporalVideoContext.Unit unit = unitsById.get(unitId);
-            String quote = unit == null ? "" : unit.text();
-            String assertion = section.get("content") == null ? "" : String.valueOf(section.get("content"));
-            executorClaims.add(new EvidenceVerificationService.ClaimAssertion(
-                    "round-" + roundNo + "-" + section.getOrDefault("section", "claim"),
-                    unitId, quote, assertion, null));
-        }
-        EvidenceVerificationService.VerificationReport verification = verifier.verifyClaims(asrAndOcrSegments, executorClaims);
+        List<EvidenceVerificationService.ClaimAssertion> claims = selected.stream()
+                .map(unit -> new EvidenceVerificationService.ClaimAssertion("round-" + roundNo + "-" + unit.unitId(),
+                        unit.unitId(), unit.text(), unit.text(), null)).toList();
+        EvidenceVerificationService.VerificationReport verification = verifier.verifyClaims(segments, claims);
         int verifiedCount = verification.supportedCount();
-        int claimDenominator = executorClaims.size();
+        int claimDenominator = claims.size();
         double effectiveBindingRate = claimDenominator == 0 ? 0.0
                 : Math.min(1.0, (double) verifiedCount / claimDenominator);
-        List<Map<String, Object>> missing = missingWindows(context);
-        boolean requiredComplete = sections.size() >= route.outline().size();
+        boolean requiredComplete = execution.get("sections") instanceof List<?> sections && sections.size() == route.outline().size();
         boolean accepted = requiredComplete && missing.isEmpty() && effectiveBindingRate >= 0.75
                 && (goal.isBlank() || goalCoverage >= 0.25);
         Map<String, Object> verdict = new LinkedHashMap<>();
@@ -282,7 +275,9 @@ public final class VideoAgentLoopService {
         verdict.put("required_sections_complete", requiredComplete);
         verdict.put("claim_binding_rate", effectiveBindingRate);
         verdict.put("verified_claim_count", verifiedCount);
-        verdict.put("asr_verified_count", verifiedCount);
+        verdict.put("verification_scope", "EXTRACTIVE_QUOTES");
+        verdict.put("asr_verified_count", supported(verification, "ASR"));
+        verdict.put("ocr_verified_count", supported(verification, "OCR"));
         verdict.put("manual_narration_verified_count", 0);
         verdict.put("total_claim_count", claimDenominator);
         verdict.put("missing_windows", missing);
@@ -296,21 +291,9 @@ public final class VideoAgentLoopService {
         return List.of();
     }
 
-    private static List<TemporalVideoContext.Unit> selectUnits(
-            List<TemporalVideoContext.Unit> units, List<Map<String, Object>> windows) {
-        if (windows.isEmpty()) return units;
-        List<TemporalVideoContext.Unit> selected = new ArrayList<>();
-        for (TemporalVideoContext.Unit unit : units) {
-            for (Map<String, Object> window : windows) {
-                long start = number(window.get("start_ms"));
-                long end = number(window.get("end_ms"));
-                if (unit.startMs() < end && start < unit.endMs()) {
-                    selected.add(unit);
-                    break;
-                }
-            }
-        }
-        return selected;
+    private static long supported(EvidenceVerificationService.VerificationReport result, String source) {
+        return result.verdicts().stream().filter(verdict -> source.equals(verdict.sourceType())
+                && EvidenceVerificationService.STATUS_SUPPORTED.equals(verdict.status())).count();
     }
 
     private static List<Map<String, Object>> bindings(List<TemporalVideoContext.Unit> units, int roundNo) {
@@ -318,7 +301,7 @@ public final class VideoAgentLoopService {
             Map<String, Object> out = binding(unit);
             out.put("round_no", roundNo);
             out.put("quote", unit.text());
-            out.put("claim", null);
+            out.put("claim", unit.text());
             return out;
         }).toList();
     }
@@ -332,17 +315,6 @@ public final class VideoAgentLoopService {
         if (unit.asrSegmentId() != null) out.put("asr_segment_id", unit.asrSegmentId());
         if (unit.ocrSegmentId() != null) out.put("ocr_segment_id", unit.ocrSegmentId());
         return out;
-    }
-
-    private static String contentFor(String mode, String section, String goal, TemporalVideoContext.Unit unit) {
-        String evidence = unit.text();
-        return switch (mode) {
-            case "STUDY" -> "" + section + "：围绕" + safeGoal(goal) + "，依据 " + evidence
-                    + "。自测题请回到 " + unit.startMs() + "ms-" + unit.endMs() + "ms 核对。";
-            case "AUDIT" -> "" + section + "：核对原文“" + evidence + "”，缺口需回到该时间窗复查。";
-            case "CREATOR" -> "" + section + "：在 " + unit.startMs() + "ms 以该片段“" + evidence + "”推进节奏。";
-            default -> "" + section + "：基于 " + unit.startMs() + "ms-" + unit.endMs() + "ms 的原文“" + evidence + "”。";
-        };
     }
 
     private void insertRun(
@@ -369,9 +341,10 @@ public final class VideoAgentLoopService {
 
     private void updateRun(
             String runId, String reportId, String status, int rounds, int verified, int total, int unverified) {
-        db.update("UPDATE pf_video_analysis_run SET report_id=?,status=?,total_rounds=?,verified_claim_count=?,"
-                        + "total_claim_count=?,unverified_claim_count=?,updated_at=CURRENT_TIMESTAMP(3) WHERE run_id=?",
+        int saved = db.update("UPDATE pf_video_analysis_run SET report_id=?,status=?,total_rounds=?,verified_claim_count=?,"
+                        + "total_claim_count=?,unverified_claim_count=?,updated_at=CURRENT_TIMESTAMP(3) WHERE run_id=? AND status='RUNNING'",
                 reportId, status, rounds, verified, total, unverified, runId);
+        if (saved != 1) throw ApiError.conflict("analysis run no longer active");
     }
 
     private void markFailed(String runId) {
@@ -385,7 +358,7 @@ public final class VideoAgentLoopService {
     private Map<String, Object> loadPublishedVideo(String videoId) {
         if (videoId == null || videoId.isBlank() || videoId.strip().length() > 36) throw ApiError.missing();
         List<Map<String, Object>> rows = db.queryForList(
-                "SELECT id,owner_id,source_version,evidence_revision,status FROM pf_public_video WHERE id=?", videoId.strip());
+                "SELECT id,owner_id,title,source_version,evidence_revision,status FROM pf_public_video WHERE id=?", videoId.strip());
         if (rows.size() != 1 || !"PUBLISHED".equals(rows.getFirst().get("status"))) throw ApiError.missing();
         return rows.getFirst();
     }
@@ -411,19 +384,6 @@ public final class VideoAgentLoopService {
             return "根据目标关键词命中" + route.mode().name() + "模式：" + String.join("、", route.matchedKeywords());
         }
         return "目标未命中专用模式关键词，回退 GENERAL";
-    }
-
-    private static double goalCoverage(String goal, TemporalVideoContext context) {
-        if (goal.isBlank()) return 1.0;
-        String text = context.units().stream().map(TemporalVideoContext.Unit::text).reduce("", (a, b) -> a + " " + b);
-        String[] words = goal.toLowerCase().split("\\s+");
-        int matched = 0;
-        for (String word : words) {
-            if (!word.isBlank() && text.toLowerCase().contains(word)) {
-                matched++;
-            }
-        }
-        return words.length == 0 ? 1.0 : (double) matched / words.length;
     }
 
     private String writeJson(Object value) {
@@ -460,7 +420,4 @@ public final class VideoAgentLoopService {
         return value instanceof Number number ? number.longValue() : 0L;
     }
 
-    private static String safeGoal(String goal) {
-        return goal.isBlank() ? "视频内容" : goal;
-    }
 }

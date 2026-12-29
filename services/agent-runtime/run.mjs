@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { validateDraft } from '../../packages/contracts/validate-draft.mjs'
+import { readToolInventory } from './tool-registration.mjs'
+import { scenarioForMode } from '../../packages/contracts/scenario.mjs'
 import { parseDraft } from './draft-parse.mjs'
 import { attemptFailure, createAttemptCleanup } from './cleanup.mjs'
 
@@ -26,23 +28,6 @@ const harness = new DeepSeekHarness({
   provider: 'pf-scripted', model: 'pf-scripted', initializeTimeoutMs: 30000, requestTimeoutMs: 30000,
   shutdownTimeoutMs: 1000, disposeEofGraceMs: 3000, disposeGraceMs: 3000,
 })
-/** PF-HARNESS-02 B: the same read-back the worker does, so a demo cannot pass on a broken registry. */
-function assertRegisteredTools(auditPath) {
-  let audit
-  try { audit = JSON.parse(readFileSync(auditPath, 'utf8')) } catch (error) {
-    const failure = /** @type {Error & {code?: string}} */ (new Error(`tool audit missing: ${error?.message ?? error}`))
-    failure.code = 'TOOL_REGISTRATION_MISMATCH'
-    throw failure
-  }
-  const declared = Array.isArray(audit.declared) ? audit.declared : []
-  const visible = Array.isArray(audit.visible) ? audit.visible : []
-  if (audit.registration_ok !== true || declared.length === 0 || declared.length !== visible.length ||
-      !declared.every(name => visible.includes(name))) {
-    const failure = /** @type {Error & {code?: string}} */ (new Error(`tool registration mismatch declared=${declared.join(',')} visible=${visible.join(',')}`))
-    failure.code = 'TOOL_REGISTRATION_MISMATCH'
-    throw failure
-  }
-}
 const cleanup = createAttemptCleanup({ home, close: () => harness.close(),
   removeHome: path => rmSync(path, { recursive: true, force: true }) })
 /** @type {{scenario: string, validation?: {usable: boolean, reason: string}, registered_tools?: string[], inherited_secret_marker?: boolean, inherited_provider_key?: boolean, cleanup?: unknown, delivery_usable?: boolean, [key: string]: unknown}} */
@@ -57,9 +42,10 @@ try {
   } else {
     // start() here is what loads the plugins; the registry must be checked before the first step.
     await harness.start()
-    assertRegisteredTools(resolve(home, 'inventory.json'))
+    const expectedTool = scenarioForMode('synthetic').tool
+    readToolInventory(resolve(home, 'inventory.json'), expectedTool)
     const run = await harness.run('Read the synthetic transcript and prepare a cited draft.')
-    const audit = JSON.parse(readFileSync(resolve(home, 'inventory.json'), 'utf8'))
+    const audit = readToolInventory(resolve(home, 'inventory.json'), expectedTool)
     // PF-PROMPT-01 C: the demo path uses the same single-pass parser as the worker.
     const parsed = parseDraft(run.finalResponse)
     const draft = parsed.draft

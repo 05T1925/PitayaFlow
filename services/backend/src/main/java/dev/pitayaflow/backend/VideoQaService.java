@@ -21,6 +21,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -50,12 +51,13 @@ import org.springframework.transaction.support.TransactionTemplate;
  *       any of those limits is applied. Job, policy snapshot, turn and outbox row are one transaction.</li>
  *   <li><b>Tool</b> ({@link #authorized}): without {@code query} the window is the QUESTION-mode top
  *       {@code top-hits} (default 5) of {@link VideoSearchService} plus {@code neighbours} (default 3)
- *       narration neighbours on each side, merged, in time order, paged at {@code char-budget} characters
+ *       text neighbours on each side, merged, in time order, paged at {@code char-budget} characters
  *       with a unit-id cursor ({@link TranscriptWindow}). All three are configuration. With
  *       {@code query} the same window is built for the model's own words, at most twice per attempt
- *       ({@code QUERY_BUDGET_EXCEEDED} after that). Only NARRATION units of this video and version are
+ *       ({@code QUERY_BUDGET_EXCEEDED} after that). Only narration and successful OCR units of this video and version are
  *       served; INTERACTION and danmu never are. Every served id joins the attempt's served set, in this
- *       JVM, exactly like the review's.</li>
+ *       JVM. A focused thread limits all reads to overlapping units of its selected time interval
+ *       and ranks them locally. No full-video fallback, even for a model-supplied query.</li>
  *   <li><b>Publication</b>: {@link VideoQaDraft} gates the draft; the turn and the job are written in
  *       one transaction that re-checks the video (PUBLISHED, same version), the job (epoch, token, lease)
  *       and the grant (READY). It locks the video row shared, then the turn, then the job, and never the
@@ -67,7 +69,13 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 final class VideoQaService {
     private static final Logger log=LoggerFactory.getLogger(VideoQaService.class);
-    static final String OPERATION="VIDEO_QA",RULE="video-qa-1",TOOL="read-video-units-1";
+    static final String OPERATION="VIDEO_QA",RULE="video-qa-2",TOOL="read-video-units-2";
+    private static final String TEXT_UNITS = " WHERE video_id=? AND source_version=? AND TRIM(text_content)<>'' "
+            + "AND ((source_type='NARRATION' AND origin IN ('ASR','MANUAL','SYNTHETIC','SYNTHETIC_SCRIPT','PUBLISHER_ASR','COMMUNITY_SUB','AUTHOR_FILE','LOCAL_ASR')) "
+            + "OR (source_type='VISUAL' AND origin='OCR'))";
+    // Include an earlier segment if it is still active, and instantaneous OCR at the left edge.
+    private static final String OVERLAP = " AND start_ms<? AND ((source_type='NARRATION' AND end_ms>?) OR start_ms>=?) ";
+    private static final String FOCUS_FIELDS = ",h.focus_start_ms,h.focus_end_ms";
     /** Window defaults (LV-02 WIN: w=3 covers 0.867 of the gold units); configurable like the char budget. */
     static final int DEFAULT_TOP_HITS=5,DEFAULT_NEIGHBOURS=3,MAX_TOP_HITS=20,MAX_NEIGHBOURS=10;
     static final int MAX_QUESTION_CHARS=200,MAX_QUERY_CHARS=100,MAX_TURNS=5,MAX_ACTIVE=2;
@@ -86,14 +94,12 @@ final class VideoQaService {
     @Nullable private final HybridRetrievalService hybridRetrieval;private final boolean hybridRetrievalEnabled;
     @Nullable private final DurableCallLedgerService ledger;
     private record Dispatch(String callId,String attemptId,long fence) {}
-    /** Unit ids each attempt was handed; package-private so a storage test can inspect it. */
-    final Map<String,Set<String>> attemptServed=new ConcurrentHashMap<>();
-    private final Map<String,Counters> counters=new ConcurrentHashMap<>();
+    /** Bounded windows and served ids live only until this JVM finishes the owning attempt. */
+    private final Map<String,ReadAttempt> attempts=new ConcurrentHashMap<>();
     private volatile int localPort;
     private volatile Path promptCapture;
 
-    private static final class Counters {int calls,queries,toolCallLimit;}
-    private record Input(String jobId,long owner,String videoId,long version,String contentSha,String threadId,int turnNo,String question) {}
+    private record Input(String jobId,long owner,String videoId,long version,long evidenceRevision,String contentSha,String threadId,int turnNo,String question,@Nullable VideoQaFocus focus) {}
     record Window(List<Map<String,Object>> units,List<String> hits) {}
 
     @Autowired VideoQaService(JdbcTemplate db,TransactionTemplate tx,ObjectMapper mapper,JobLease leases,AgentService bridge,PolicySnapshots policies,
@@ -170,6 +176,13 @@ final class VideoQaService {
     // ---------------------------------------------------------------- admission
 
     Map<String,Object> accept(long user,String videoId,long sourceVersion,String question,String threadId,String idem) {
+        return accept(user,videoId,sourceVersion,question,threadId,idem,null);
+    }
+
+    Map<String,Object> accept(long user,String videoId,long sourceVersion,String question,String threadId,String idem,
+                              @Nullable VideoQaFocus focus) {
+        // A follow-up inherits the thread's scope. A different interval requires a new question.
+        if(threadId!=null && focus!=null)throw ApiError.bad("SOURCE_RANGE_INVALID");
         if(idem==null||!idem.matches("[A-Za-z0-9_-]{8,100}"))throw ApiError.bad("invalid idempotency key");
         String text=question==null?"":question.strip();
         if(text.isEmpty()||text.codePointCount(0,text.length())>MAX_QUESTION_CHARS)throw ApiError.bad("question must be 1 to "+MAX_QUESTION_CHARS+" characters");
@@ -184,10 +197,15 @@ final class VideoQaService {
                 // Lock order: this user's row (serialises one user's admissions for QA_BUSY), the video row
                 // shared, then the thread row. No statistics row is touched (S3-03 R3).
                 db.queryForList("SELECT id FROM pf_user WHERE id=? FOR UPDATE",user);
-                var videos=db.queryForList("SELECT status,source_version,content_sha256 FROM pf_public_video WHERE id=? FOR SHARE",videoId);
+                var videos=db.queryForList("SELECT status,source_version,evidence_revision,content_sha256,duration_ms FROM pf_public_video WHERE id=? FOR SHARE",videoId);
                 if(videos.size()!=1||!"PUBLISHED".equals(videos.getFirst().get("status")))throw ApiError.missing();
                 if(number(videos.getFirst().get("source_version"))!=sourceVersion)throw ApiError.conflict("video source version changed");
-                String digest=sha(videos.getFirst().get("content_sha256")+"|"+sourceVersion+"|"+text+"|"+(threadId==null?"":threadId)+"|"+RULE+"|"+TOOL);
+                long evidenceRevision=number(videos.getFirst().get("evidence_revision"));
+                if(focus!=null && focus.endMs()>number(videos.getFirst().get("duration_ms"))) {
+                    throw ApiError.bad("SOURCE_RANGE_INVALID");
+                }
+                String suffix=focus==null?"":"|focus:"+focus.startMs()+"-"+focus.endMs();
+                String digest=sha(videos.getFirst().get("content_sha256")+"|"+sourceVersion+"|"+text+"|"+(threadId==null?"":threadId)+"|"+RULE+"|"+TOOL+"|"+evidenceRevision+suffix);
                 var prior=db.queryForList("SELECT j.id,j.request_digest,t.id AS turn_id,t.thread_id,t.turn_no FROM pf_job j JOIN pf_video_qa_turn t ON t.job_id=j.id "
                         +"WHERE j.owner_id=? AND j.operation='VIDEO_QA' AND j.media_id=? AND j.media_version=? AND j.idempotency_key=?",user,videoId,sourceVersion,idem);
                 if(!prior.isEmpty()) {
@@ -198,18 +216,24 @@ final class VideoQaService {
                 Integer active=db.queryForObject("SELECT COUNT(*) FROM pf_job WHERE owner_id=? AND operation='VIDEO_QA' AND status IN ('QUEUED','RUNNING')",Integer.class,user);
                 if(active!=null&&active>=MAX_ACTIVE)throw new ApiError(HttpStatus.TOO_MANY_REQUESTS,"QA_BUSY");
                 String thread=threadId;int turnNo;
+                VideoQaFocus scope=focus;
                 if(thread==null) {
                     thread=UUID.randomUUID().toString();turnNo=1;
-                    db.update("INSERT INTO pf_video_qa_thread(id,owner_id,video_id,source_version) VALUES(?,?,?,?)",thread,user,videoId,sourceVersion);
+                    db.update("INSERT INTO pf_video_qa_thread(id,owner_id,video_id,source_version,evidence_revision,focus_start_ms,focus_end_ms) "
+                            +"VALUES(?,?,?,?,?,?,?)",thread,user,videoId,sourceVersion,evidenceRevision,
+                            focus==null?null:focus.startMs(),focus==null?null:focus.endMs());
                 } else {
-                    var threads=db.queryForList("SELECT owner_id,video_id,source_version FROM pf_video_qa_thread WHERE id=? FOR UPDATE",thread);
+                    var threads=db.queryForList("SELECT owner_id,video_id,source_version,evidence_revision,focus_start_ms,focus_end_ms FROM pf_video_qa_thread WHERE id=? FOR UPDATE",thread);
                     if(threads.size()!=1||number(threads.getFirst().get("owner_id"))!=user||!videoId.equals(threads.getFirst().get("video_id")))throw ApiError.missing();
-                    if(number(threads.getFirst().get("source_version"))!=sourceVersion)throw ApiError.conflict("THREAD_STALE");
+                    if(number(threads.getFirst().get("source_version"))!=sourceVersion
+                            || !Long.valueOf(evidenceRevision).equals(threads.getFirst().get("evidence_revision")))throw ApiError.conflict("THREAD_STALE");
                     var turns=db.queryForList("SELECT j.status FROM pf_video_qa_turn t JOIN pf_job j ON j.id=t.job_id WHERE t.thread_id=?",thread);
                     if(turns.size()>=MAX_TURNS)throw ApiError.conflict("THREAD_FULL");
                     if(turns.stream().anyMatch(row->"QUEUED".equals(row.get("status"))||"RUNNING".equals(row.get("status"))))throw ApiError.conflict("TURN_IN_PROGRESS");
+                    scope=VideoQaFocus.stored(threads.getFirst());
                     turnNo=turns.size()+1;
                 }
+                requireEvidence(videoId,sourceVersion,scope);
                 if(queueAdmission!=null)queueAdmission.admitInCurrentTx(user,OPERATION);
                 String job=UUID.randomUUID().toString(),turn=UUID.randomUUID().toString();
                 db.update("INSERT INTO pf_job(id,owner_id,media_id,media_version,operation,idempotency_key,request_digest,status,deadline_at,subject_kind) "
@@ -225,6 +249,16 @@ final class VideoQaService {
         } catch(DuplicateKeyException race) {throw ApiError.conflict("concurrent idempotency request");}
         finally {if(!createdNew&&quotaGuard!=null)quotaGuard.refund(reservation);}
     }
+    private void requireEvidence(String videoId,long version,@Nullable VideoQaFocus focus) {
+        String sql="SELECT id FROM pf_video_segment"+TEXT_UNITS;
+        var ids=focus==null
+                ?db.queryForList(sql+" LIMIT 1",Long.class,videoId,version)
+                :db.queryForList(sql+OVERLAP+" LIMIT ?",Long.class,videoId,version,
+                        focus.endMs(),focus.startMs(),focus.startMs(),VideoQaFocus.MAX_UNITS+1);
+        if(ids.isEmpty())throw ApiError.conflict("QA_NO_TEXT_EVIDENCE");
+        if(ids.size()>VideoQaFocus.MAX_UNITS)throw ApiError.conflict("QA_FOCUS_TOO_DENSE");
+    }
+
     private static Map<String,Object> admitted(String job,String thread,String turn,int turnNo,String status) {
         var out=new LinkedHashMap<String,Object>();
         out.put("job_id",job);out.put("task_id",job);out.put("thread_id",thread);out.put("turn_id",turn);out.put("turn_no",turnNo);out.put("status",status);
@@ -256,6 +290,7 @@ final class VideoQaService {
             if(promptCapture!=null)spec.put("test_prompt_capture_file",promptCapture.toString());
             String expectedProvider=policies.liveMode(mode)?"deepseek-official":"pf-scripted";
             if(!expectedProvider.equals(policy.provider()))throw new IllegalStateException("EXECUTION_POLICY_INVALID");
+            attempts.put(attempt,new ReadAttempt(input,policy.execution().maxQueryCalls()));
             Dispatch dispatch=beginDispatch(input.owner(),mapper.writeValueAsString(spec));
             JsonNode outcome;
             try {
@@ -283,7 +318,7 @@ final class VideoQaService {
                 db.update("UPDATE pf_video_qa_turn SET status='FAILED' WHERE job_id=? AND status='PENDING'",jobId);
             }
         } finally {
-            attemptServed.remove(attempt);counters.remove(attempt);
+            attempts.remove(attempt);
             db.update("UPDATE pf_agent_grant SET state='CLOSED' WHERE attempt_id=? AND state IN ('ACTIVE','READY')",attempt);
         }
     }
@@ -316,21 +351,27 @@ final class VideoQaService {
         return "QA_FAILED";
     }
     private Input input(String jobId) {
-        var rows=db.queryForList("SELECT j.owner_id,j.media_id,j.media_version,v.content_sha256,t.thread_id,t.turn_no,t.question FROM pf_job j "
-                +"JOIN pf_public_video v ON v.id=j.media_id JOIN pf_video_qa_turn t ON t.job_id=j.id WHERE j.id=? AND j.operation='VIDEO_QA'",jobId);
+        var rows=db.queryForList("SELECT j.owner_id,j.media_id,j.media_version,h.evidence_revision,v.evidence_revision AS current_revision,v.content_sha256,t.thread_id,t.turn_no,t.question"+FOCUS_FIELDS+" FROM pf_job j "
+                +"JOIN pf_public_video v ON v.id=j.media_id JOIN pf_video_qa_turn t ON t.job_id=j.id "
+                +"JOIN pf_video_qa_thread h ON h.id=t.thread_id AND h.owner_id=j.owner_id AND h.video_id=v.id "
+                +"WHERE v.status='PUBLISHED' AND h.source_version=v.source_version AND v.source_version=j.media_version AND j.id=? AND j.operation='VIDEO_QA'",jobId);
         if(rows.size()!=1)throw new IllegalStateException("video qa input missing");
         var row=rows.getFirst();
-        return new Input(jobId,number(row.get("owner_id")),(String)row.get("media_id"),number(row.get("media_version")),(String)row.get("content_sha256"),
-                (String)row.get("thread_id"),((Number)row.get("turn_no")).intValue(),(String)row.get("question"));
+        if(row.get("evidence_revision")==null||number(row.get("evidence_revision"))!=number(row.get("current_revision"))) {
+            throw new IllegalStateException("VIDEO_VERSION_CHANGED");
+        }
+        return new Input(jobId,number(row.get("owner_id")),(String)row.get("media_id"),number(row.get("media_version")),number(row.get("evidence_revision")),(String)row.get("content_sha256"),
+                (String)row.get("thread_id"),((Number)row.get("turn_no")).intValue(),(String)row.get("question"),VideoQaFocus.stored(row));
     }
 
     private void publish(JobLease.Claim claim,Input input,String attempt,JsonNode modelDraft,Instant effectiveDeadline) {
-        Set<String> served=Set.copyOf(attemptServed.getOrDefault(attempt,Set.of()));
+        Set<String> served=Set.copyOf(attempts.get(attempt).served);
         String[] status=new String[1];int[] counts=new int[2];
         Boolean saved=tx.execute(state->{
             // Lock order: video row (shared), turn row, job row. Never the statistics row (S3-03 R3).
-            var video=db.queryForList("SELECT status,source_version FROM pf_public_video WHERE id=? FOR SHARE",input.videoId());
-            if(video.size()!=1||!"PUBLISHED".equals(video.getFirst().get("status"))||number(video.getFirst().get("source_version"))!=input.version()) {
+            var video=db.queryForList("SELECT status,source_version,evidence_revision FROM pf_public_video WHERE id=? FOR SHARE",input.videoId());
+            if(video.size()!=1||!"PUBLISHED".equals(video.getFirst().get("status"))||number(video.getFirst().get("source_version"))!=input.version()
+                    ||number(video.getFirst().get("evidence_revision"))!=input.evidenceRevision()) {
                 throw new IllegalStateException("VIDEO_VERSION_CHANGED");
             }
             var turn=db.queryForList("SELECT status FROM pf_video_qa_turn WHERE job_id=? FOR UPDATE",claim.taskId());
@@ -341,10 +382,11 @@ final class VideoQaService {
             if(!"RUNNING".equals(j.get("status"))||number(j.get("epoch"))!=claim.epoch()||!claim.token().equals(j.get("claim_token"))||
                     !yes(j.get("live"))||!yes(j.get("deadline_live"))||yes(j.get("cancel_requested"))||!"READY".equals(j.get("state"))||!yes(j.get("grant_live")))return false;
             if(PolicySnapshots.remainingMillis(effectiveDeadline,Instant.now())<=0)throw new IllegalStateException("EXECUTION_DEADLINE");
-            VideoQaDraft.Gated gated=draft.gate(modelDraft,input.videoId(),input.version(),served,resolver());
+            VideoQaDraft.Gated gated=draft.gate(modelDraft,input.videoId(),input.version(),served,resolver(input.focus(),served,modelDraft));
             ObjectNode answer=mapper.createObjectNode();
             answer.put("status",gated.status());answer.set("sentences",gated.sentences());answer.put("uncited_sentence_dropped",gated.dropped());
             answer.put("video_id",input.videoId());answer.put("source_version",input.version());answer.put("thread_id",input.threadId());
+            answer.put("evidence_revision",input.evidenceRevision());
             answer.put("turn_no",input.turnNo());answer.put("rule_version",RULE);answer.put("tool_version",TOOL);
             ArrayNode servedUnits=answer.putArray("served_units");
             for(String id:new TreeSet<>(served))servedUnits.add(id);
@@ -360,20 +402,55 @@ final class VideoQaService {
         log.info("video_qa_published task_id={} status={} sentences={} uncited_sentence_dropped={} served={}",claim.taskId(),status[0],counts[0],counts[1],served.size());
     }
     /** Citations are resolved against stored rows only; the model's text never decides what a unit is. */
-    private VideoQaDraft.Resolver resolver() {
+    private VideoQaDraft.Resolver resolver(@Nullable VideoQaFocus focus,Set<String> served, JsonNode modelDraft) {
+        return resolveReferences(db, focus, served, modelDraft);
+    }
+
+    static VideoQaDraft.Resolver resolveReferences(JdbcTemplate db, @Nullable VideoQaFocus focus, Set<String> served, JsonNode modelDraft) {
+        Set<Long> unitIds = new java.util.LinkedHashSet<>();
+        Set<Long> danmuIds = new java.util.LinkedHashSet<>();
+        modelDraft.path("sentences").forEach(sentence -> sentence.path("cites").forEach(cite -> {
+            String value = cite.asText();
+            VideoQaDraft.segmentId(value).ifPresent(unitIds::add);
+            VideoQaDraft.danmuId(value).ifPresent(danmuIds::add);
+        }));
+        Map<Long,Map<String,Object>> unitRows = new LinkedHashMap<>();
+        if (!unitIds.isEmpty()) {
+            String marks = String.join(",", java.util.Collections.nCopies(unitIds.size(), "?"));
+            List<Object> args = new ArrayList<>(unitIds);
+            for (Map<String,Object> row : db.queryForList("SELECT id,video_id,source_version,source_type,start_ms,end_ms,origin,text_content FROM pf_video_segment WHERE id IN (" + marks + ")", args.toArray())) {
+                unitRows.put(((Number) row.get("id")).longValue(), row);
+            }
+            if (!unitRows.keySet().containsAll(unitIds)) throw new VideoQaDraft.ForeignCitation("missing_unit");
+        }
+        Set<Long> existingDanmu = new java.util.HashSet<>();
+        if (!danmuIds.isEmpty()) {
+            String marks = String.join(",", java.util.Collections.nCopies(danmuIds.size(), "?"));
+            for (Map<String,Object> row : db.queryForList("SELECT id FROM pf_video_danmu WHERE id IN (" + marks + ")", danmuIds.toArray())) {
+                existingDanmu.add(((Number) row.get("id")).longValue());
+            }
+            if (!existingDanmu.containsAll(danmuIds)) throw new VideoQaDraft.ForeignCitation("missing_danmu");
+        }
         return new VideoQaDraft.Resolver() {
+            // Both draft gates resolve references in the same transaction. Keep foreign units
+            // visible to the rejection gate, even when their timestamp lies outside the focus.
+            private final Map<String,Optional<VideoQaDraft.Unit>> resolved=new LinkedHashMap<>();
             @Override public Optional<VideoQaDraft.Unit> unit(String unitId) {
+                return resolved.computeIfAbsent(unitId,this::lookup);
+            }
+            private Optional<VideoQaDraft.Unit> lookup(String unitId) {
                 Optional<Long> id=VideoQaDraft.segmentId(unitId);
                 if(id.isEmpty())return Optional.empty();
-                var rows=db.queryForList("SELECT video_id,source_version,source_type,start_ms,end_ms,origin,text_content FROM pf_video_segment WHERE id=?",id.get());
-                if(rows.size()!=1)return Optional.empty();
-                var row=rows.getFirst();
+                var row=unitRows.get(id.get());
+                if(row==null)return Optional.empty();
+                if(focus!=null && served.contains(unitId) && !focus.overlaps((String)row.get("source_type"),number(row.get("start_ms")),number(row.get("end_ms")))) {
+                    throw new IllegalStateException("VIDEO_VERSION_CHANGED");
+                }
                 return Optional.of(new VideoQaDraft.Unit(unitId,(String)row.get("video_id"),number(row.get("source_version")),(String)row.get("source_type"),
                         number(row.get("start_ms")),number(row.get("end_ms")),(String)row.get("origin"),(String)row.get("text_content")));
             }
             @Override public boolean danmu(long danmuId) {
-                Integer count=db.queryForObject("SELECT COUNT(*) FROM pf_video_danmu WHERE id=?",Integer.class,danmuId);
-                return count!=null&&count>0;
+                return existingDanmu.contains(danmuId);
             }
         };
     }
@@ -381,11 +458,13 @@ final class VideoQaService {
     // ---------------------------------------------------------------- the tool (internal bridge)
 
     /** The grant, the job and a PUBLISHED video at the job's version, in one statement; anything else is a 404. */
-    private Map<String,Object> requireGrant(String attempt,String token,String videoId,String ownerId) {
+    private ReadAttempt requireGrant(String attempt,String token,String videoId,String ownerId) {
         if(token==null||token.length()<40)throw ApiError.unauthorized();
         QuestionReviewService.requireActiveGrant(db.queryForList("SELECT state,TIMESTAMPDIFF(MICROSECOND,expires_at,NOW(3)) AS expired_micros FROM pf_agent_grant WHERE attempt_id=? AND token_sha256=?",attempt,sha(token)));
-        var rows=db.queryForList("SELECT j.id,j.owner_id,j.media_id,j.media_version,t.question,t.thread_id,t.turn_no FROM pf_agent_grant g JOIN pf_job j ON j.id=g.job_id "
-                +"JOIN pf_video_qa_turn t ON t.job_id=j.id JOIN pf_public_video v ON v.id=j.media_id WHERE g.attempt_id=? AND g.token_sha256=? AND g.state='ACTIVE' "
+        var rows=db.queryForList("SELECT j.id,j.owner_id,j.media_id,j.media_version,v.evidence_revision"+FOCUS_FIELDS+" FROM pf_agent_grant g JOIN pf_job j ON j.id=g.job_id "
+                +"JOIN pf_video_qa_turn t ON t.job_id=j.id JOIN pf_public_video v ON v.id=j.media_id "
+                +"JOIN pf_video_qa_thread h ON h.id=t.thread_id AND h.owner_id=j.owner_id AND h.video_id=v.id "
+                +"AND h.source_version=v.source_version AND h.evidence_revision=v.evidence_revision WHERE g.attempt_id=? AND g.token_sha256=? AND g.state='ACTIVE' "
                 +"AND g.expires_at>NOW(3) AND j.operation='VIDEO_QA' AND j.subject_kind='PUBLIC_VIDEO' AND j.epoch=g.epoch AND j.claim_token=g.claim_token "
                 +"AND j.status='RUNNING' AND j.lease_until>NOW(3) AND j.deadline_at>NOW(3) AND j.cancel_requested=FALSE AND v.status='PUBLISHED' AND v.source_version=j.media_version",
                 attempt,sha(token));
@@ -395,46 +474,83 @@ final class VideoQaService {
         }
         var row=rows.getFirst();
         if(!String.valueOf(row.get("owner_id")).equals(ownerId)||!videoId.equals(row.get("media_id")))throw ApiError.missing();
-        return row;
+        ReadAttempt state=attempts.get(attempt);
+        if(state==null || !state.input.jobId().equals(row.get("id"))
+                || state.input.owner()!=number(row.get("owner_id"))
+                || !state.input.videoId().equals(row.get("media_id"))
+                || state.input.version()!=number(row.get("media_version"))
+                || state.input.evidenceRevision()!=number(row.get("evidence_revision"))
+                || !Objects.equals(state.input.focus(),VideoQaFocus.stored(row)))throw ApiError.missing();
+        return state;
+    }
+
+    private record Pages(Window window,List<String> starts) {}
+    private record Read(Pages pages,int limit,int remainingQueries) {}
+
+    /** The execution policy and source are fixed by the worker. A cache hit still consumes a call. */
+    private final class ReadAttempt {
+        private final Input input;
+        private final int maxQueries;
+        private final Set<String> served=ConcurrentHashMap.newKeySet();
+        private final Map<String,Pages> windows=new LinkedHashMap<>();
+        private List<Map<String,Object>> focusedUnits;
+        private int calls,queries,toolCallLimit;
+
+        private ReadAttempt(Input input,int maxQueries) {
+            this.input=input;
+            this.maxQueries=maxQueries;
+        }
+
+        synchronized Read read(@Nullable String words) {
+            // Initialise once. Clamp even a failed first read so repeated failures cannot trigger
+            // an unlimited number of rankings. No cache or retry can refill either counter.
+            if(++calls>(toolCallLimit==0?3:toolCallLimit)) {
+                throw new ApiError(HttpStatus.TOO_MANY_REQUESTS,"TOOL_CALL_LIMIT call "+calls+" over "+toolCallLimit);
+            }
+            if(words!=null && ++queries>maxQueries) {
+                log.info("video_qa_query_budget_exceeded task_id={} queries={} limit={}",input.jobId(),queries,maxQueries);
+                throw ApiError.conflict("QUERY_BUDGET_EXCEEDED at most "+maxQueries+" query calls per attempt");
+            }
+            Pages initial=windows.computeIfAbsent(null,this::load);
+            toolCallLimit=Math.min(8,Math.max(3,initial.starts().size()+2));
+            Pages requested=words==null?initial:windows.computeIfAbsent(words,this::load);
+            return new Read(requested,toolCallLimit,Math.max(0,maxQueries-queries));
+        }
+
+        private Pages load(@Nullable String words) {
+            String query=words==null?input.question():words;
+            Window selected;
+            if(input.focus()!=null) {
+                if(focusedUnits==null)focusedUnits=textUnits(input.videoId(),input.version(),input.focus());
+                selected=VideoQaFocus.window(focusedUnits,query,words==null,topHits,neighbours);
+            } else {
+                List<Long> ranked=rankSegments(input.owner(),input.videoId(),input.version(),query);
+                selected=ranked.isEmpty()?new Window(List.of(),List.of()):
+                        window(textUnits(input.videoId(),input.version(),null),ranked,topHits,neighbours);
+            }
+            return new Pages(selected,pageStarts(selected.units()));
+        }
     }
 
     JsonNode authorized(String attempt,String token,String videoId,String ownerId,String cursor,String query) {
-        var row=requireGrant(attempt,token,videoId,ownerId);
-        String jobId=(String)row.get("id"),question=(String)row.get("question"),threadId=(String)row.get("thread_id");
-        long version=number(row.get("media_version"));int turnNo=((Number)row.get("turn_no")).intValue();
+        ReadAttempt state=requireGrant(attempt,token,videoId,ownerId);
+        Input input=state.input;
+        String question=input.question(),threadId=input.threadId();
+        long version=input.version();
+        int turnNo=input.turnNo();
         String words=null;
         if(query!=null) {
             words=query.strip();
             if(words.isEmpty()||words.codePointCount(0,words.length())>MAX_QUERY_CHARS)throw ApiError.bad("QUERY_INVALID query must be 1 to "+MAX_QUERY_CHARS+" characters");
         }
-        long owner=number(row.get("owner_id"));
-        var narration=narration(videoId,version);
-        Window questionWindow=window(narration,rankSegments(owner,videoId,version,question),topHits,neighbours);
-        int maxQueries=policies.videoQa(jobId).execution().maxQueryCalls();
-        Counters count=counters.computeIfAbsent(attempt,key->new Counters());
-        int remainingQueries;
-        synchronized(count) {
-            count.calls++;
-            if(count.toolCallLimit==0)count.toolCallLimit=Math.min(8,Math.max(3,pageStarts(questionWindow.units()).size()+2));
-            if(count.calls>count.toolCallLimit)throw new ApiError(HttpStatus.TOO_MANY_REQUESTS,"TOOL_CALL_LIMIT call "+count.calls+" over "+count.toolCallLimit);
-            if(words!=null) {
-                count.queries++;
-                if(count.queries>maxQueries) {
-                    log.info("video_qa_query_budget_exceeded task_id={} queries={} limit={}",jobId,count.queries,maxQueries);
-                    throw ApiError.conflict("QUERY_BUDGET_EXCEEDED at most "+maxQueries+" query calls per attempt");
-                }
-            }
-            remainingQueries=Math.max(0,maxQueries-count.queries);
-        }
-        Window window=words==null?questionWindow:window(narration,rankSegments(owner,videoId,version,words),topHits,neighbours);
+        Read read=state.read(words);
+        Window window=read.pages().window();
         TranscriptWindow.Page page;
         try {page=TranscriptWindow.page(window.units(),cursor,charBudget);}
         catch(IllegalArgumentException unknown) {throw ApiError.bad("unknown cursor");}
-        List<String> starts=pageStarts(window.units());
-        var served=attemptServed.computeIfAbsent(attempt,key->ConcurrentHashMap.newKeySet());
+        List<String> starts=read.pages().starts();
         var units=new ArrayList<Map<String,Object>>();
         for(var unit:page.segments()) {
-            served.add((String)unit.get("id"));
             var out=new LinkedHashMap<String,Object>();
             out.put("unit_id",unit.get("id"));out.put("start_ms",unit.get("start_ms"));out.put("end_ms",unit.get("end_ms"));
             out.put("source_type",unit.get("source_type"));out.put("origin",unit.get("origin"));out.put("text",unit.get("text"));
@@ -442,6 +558,11 @@ final class VideoQaService {
         }
         int pageNumber=cursor==null?1:Math.max(1,starts.indexOf(cursor)+1);
         Map<String,Object> reference=new LinkedHashMap<>();
+        reference.put("evidence_revision",input.evidenceRevision());
+        if(input.focus()!=null) {
+            reference.put("focus_start_ms",input.focus().startMs());
+            reference.put("focus_end_ms",input.focus().endMs());
+        }
         reference.put("query",words);reference.put("hits",window.hits());reference.put("units",units);
         var parts=new ArrayList<Map<String,Object>>();
         parts.add(part("system_prompt","video-qa-v1",Map.of("prompt","prompts/video-qa-v1.txt","protocol",RULE)));
@@ -456,8 +577,12 @@ final class VideoQaService {
         content.put("page",pageNumber);content.put("pages",Math.max(1,starts.size()));content.put("next_cursor",page.nextCursor());
         content.put("truncated",page.truncated());content.put("char_budget",page.charBudget());
         content.put("returned_units",page.returnedSegments());content.put("total_units",page.totalSegments());
-        content.put("tool_call_limit",count.toolCallLimit);content.put("query_calls_remaining",remainingQueries);
-        return mapper.valueToTree(content);
+        content.put("tool_call_limit",read.limit());content.put("query_calls_remaining",read.remainingQueries());
+        JsonNode result=mapper.valueToTree(content);
+        // Any ranking, page hit, or history read may outlive the authorization.
+        requireGrant(attempt,token,videoId,ownerId);
+        for(var unit:page.segments())state.served.add((String)unit.get("id"));
+        return result;
     }
     private static Map<String,Object> part(String slot,String revision,Object payload) {
         var part=new LinkedHashMap<String,Object>();part.put("slot",slot);part.put("revision",revision);part.put("payload",payload);
@@ -501,27 +626,33 @@ final class VideoQaService {
         catch(NumberFormatException ignored) {return null;}
     }
 
-    /** NARRATION units of one version in time order, shaped for {@link TranscriptWindow}. */
-    private List<Map<String,Object>> narration(String videoId,long version) {
-        return db.query("SELECT id,start_ms,end_ms,source_type,origin,text_content FROM pf_video_segment FORCE INDEX (idx_video_segment_source) "
-                +"WHERE video_id=? AND source_version=? AND source_type='NARRATION' ORDER BY start_ms,id",(rs,n)->{
+    /** Narration and OCR units of one version in time order, shaped for {@link TranscriptWindow}. */
+    private List<Map<String,Object>> textUnits(String videoId,long version,@Nullable VideoQaFocus focus) {
+        var args=new ArrayList<Object>(List.of(videoId,version));
+        if(focus!=null)args.addAll(List.of(focus.endMs(),focus.startMs(),focus.startMs()));
+        String sql="SELECT id,start_ms,end_ms,source_type,origin,text_content FROM pf_video_segment FORCE INDEX (idx_video_segment_source) "
+                +TEXT_UNITS+(focus==null?"":OVERLAP)+" ORDER BY start_ms,id"
+                +(focus==null?"":" LIMIT "+(VideoQaFocus.MAX_UNITS+1));
+        List<Map<String,Object>> rows=db.query(sql,(rs,n)->{
             Map<String,Object> unit=new LinkedHashMap<>();
             unit.put("id",VideoQaDraft.unitId(rs.getLong("id")));unit.put("start_ms",rs.getLong("start_ms"));unit.put("end_ms",rs.getLong("end_ms"));
             unit.put("source_type",rs.getString("source_type"));
             String orig = rs.getString("origin");
-            unit.put("origin",("ASR".equals(orig) || "OCR".equals(orig) || "KEYFRAME".equals(orig)) ? orig : "SYNTHETIC_SCRIPT");
+            unit.put("origin",VideoSegmentOrigin.wire(orig));
             unit.put("text",rs.getString("text_content"));
             return unit;
-        },videoId,version);
+        },args.toArray());
+        if(focus!=null && rows.size()>VideoQaFocus.MAX_UNITS)throw ApiError.conflict("QA_FOCUS_TOO_DENSE");
+        return rows;
     }
     /**
-     * The first {@code topHits} ranked ids that are narration of this version (repeats skipped), each widened by
-     * {@code neighbours} narration units on both sides, merged, in time order. Pure: the ranking comes from
+     * The first {@code topHits} ranked ids that are eligible text of this version (repeats skipped), each widened by
+     * {@code neighbours} text units on both sides, merged, in time order. Pure: the ranking comes from
      * {@link VideoSearchService#rankedSegmentIds}, so the window can be checked without a database.
      */
-    static Window window(List<Map<String,Object>> narration,List<Long> ranked,int topHits,int neighbours) {
+    static Window window(List<Map<String,Object>> textUnits,List<Long> ranked,int topHits,int neighbours) {
         Map<String,Integer> position=new LinkedHashMap<>();
-        for(int index=0;index<narration.size();index++)position.put((String)narration.get(index).get("id"),index);
+        for(int index=0;index<textUnits.size();index++)position.put((String)textUnits.get(index).get("id"),index);
         var hits=new ArrayList<String>();
         for(long id:ranked) {
             String unitId=VideoQaDraft.unitId(id);
@@ -531,10 +662,10 @@ final class VideoQaService {
         var chosen=new TreeSet<Integer>();
         for(String hit:hits) {
             int at=position.get(hit);
-            for(int index=Math.max(0,at-neighbours);index<=Math.min(narration.size()-1,at+neighbours);index++)chosen.add(index);
+            for(int index=Math.max(0,at-neighbours);index<=Math.min(textUnits.size()-1,at+neighbours);index++)chosen.add(index);
         }
         var units=new ArrayList<Map<String,Object>>();
-        for(int index:chosen)units.add(narration.get(index));
+        for(int index:chosen)units.add(textUnits.get(index));
         return new Window(units,hits);
     }
     /** First unit id of every page, so a cursor maps to its page number and the page count is exact. */
@@ -573,7 +704,7 @@ final class VideoQaService {
     // ---------------------------------------------------------------- reading and feedback
 
     Map<String,Object> thread(long user,String videoId,String threadId) {
-        var rows=db.queryForList("SELECT h.owner_id,h.video_id,h.source_version,v.status,v.source_version AS current_version FROM pf_video_qa_thread h "
+        var rows=db.queryForList("SELECT h.owner_id,h.video_id,h.source_version,h.evidence_revision,v.evidence_revision AS current_revision,v.status,v.source_version AS current_version"+FOCUS_FIELDS+" FROM pf_video_qa_thread h "
                 +"JOIN pf_public_video v ON v.id=h.video_id WHERE h.id=?",threadId);
         if(rows.size()!=1||number(rows.getFirst().get("owner_id"))!=user||!videoId.equals(rows.getFirst().get("video_id"))||
                 !"PUBLISHED".equals(rows.getFirst().get("status"))) {throw ApiError.missing();}
@@ -600,7 +731,14 @@ final class VideoQaService {
         }
         var out=new LinkedHashMap<String,Object>();
         out.put("thread_id",threadId);out.put("video_id",videoId);out.put("source_version",version);out.put("current_version",current);
-        out.put("read_only",current!=version);out.put("notice",current!=version?"视频已更新":null);out.put("turns",turns);
+        Object revision=rows.getFirst().get("evidence_revision");
+        boolean stale=revision==null||!revision.equals(rows.getFirst().get("current_revision"));
+        var focus=VideoQaFocus.stored(rows.getFirst());
+        if(focus!=null)out.put("focus",focus);
+        out.put("evidence_revision",revision);
+        out.put("current_evidence_revision",rows.getFirst().get("current_revision"));
+        out.put("read_only",current!=version||stale);
+        out.put("notice",current!=version?"视频已更新":stale?"视频证据已更新，请重新提问":null);out.put("turns",turns);
         return out;
     }
 
@@ -614,12 +752,16 @@ final class VideoQaService {
     Map<String,Object> feedback(long user,String videoId,String turnId,String verdict) {
         if(verdict==null||!VERDICTS.contains(verdict))throw ApiError.bad("verdict must be HELPFUL, WRONG_EVIDENCE or NOT_HELPFUL");
         tx.executeWithoutResult(state->{
-            var video=db.queryForList("SELECT status FROM pf_public_video WHERE id=? FOR SHARE",videoId);
+            var video=db.queryForList("SELECT status,source_version,evidence_revision FROM pf_public_video WHERE id=? FOR SHARE",videoId);
             if(video.size()!=1||!"PUBLISHED".equals(video.getFirst().get("status")))throw ApiError.missing();
             // A locking read: it sees what a withdraw committed while this transaction waited for the video row.
-            var rows=db.queryForList("SELECT t.status,h.owner_id,h.video_id FROM pf_video_qa_turn t JOIN pf_video_qa_thread h ON h.id=t.thread_id "
+            var rows=db.queryForList("SELECT t.status,h.owner_id,h.video_id,h.source_version,h.evidence_revision FROM pf_video_qa_turn t JOIN pf_video_qa_thread h ON h.id=t.thread_id "
                     +"WHERE t.id=? FOR SHARE",turnId);
             if(rows.size()!=1||number(rows.getFirst().get("owner_id"))!=user||!videoId.equals(rows.getFirst().get("video_id"))) {throw ApiError.missing();}
+            if(!video.getFirst().get("source_version").equals(rows.getFirst().get("source_version"))
+                    ||!video.getFirst().get("evidence_revision").equals(rows.getFirst().get("evidence_revision"))) {
+                throw ApiError.conflict("THREAD_STALE");
+            }
             String status=(String)rows.getFirst().get("status");
             if(!"ANSWERED".equals(status)&&!"NO_EVIDENCE".equals(status))throw ApiError.conflict("TURN_NOT_ANSWERED");
             // One row per (turn, user): a repeated PUT updates it. Feedback never touches the answer.

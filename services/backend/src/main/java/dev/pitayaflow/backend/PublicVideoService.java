@@ -28,23 +28,25 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
-/** A separate, explicitly attested public-video resource. Private interview media is never promoted. */
+/** Shared public MP4/MP3 publication lifecycle. Private interview media is never promoted. */
 @Service
-final class PublicVideoService {
+public final class PublicVideoService {
     private static final Logger log = LoggerFactory.getLogger(PublicVideoService.class);
     record Video(String id, long ownerId, String objectKey, String title, String sha256,
                  long size, long durationMs, long version, String status, String coverKey, Long coverVersion,
                  Integer videoWidth, Integer videoHeight, Double videoFps, String videoCodec, String audioCodec,
-                 Integer audioSampleRate, Integer audioChannels, Boolean hasAudio, Integer avDurationDiffMs) {
+                 Integer audioSampleRate, Integer audioChannels, Boolean hasAudio, Integer avDurationDiffMs,
+                 PublicMediaKind mediaKind) {
         Video(String id, long ownerId, String objectKey, String title, String sha256, long size, long durationMs,
                 long version, String status, String coverKey, Long coverVersion) {
             this(id, ownerId, objectKey, title, sha256, size, durationMs, version, status, coverKey, coverVersion,
-                    null, null, null, null, null, null, null, null, null);
+                    null, null, null, null, null, null, null, null, null, PublicMediaKind.MP4);
         }
         /** Stable field order; counters and cover are filled by the caller (no N+1 in list paths). */
         Map<String,Object> view(long playCount,long danmuCount,long danmuRevision) {
             var view=new LinkedHashMap<String,Object>();
             view.put("video_id",id);
+            view.put("media_kind", mediaKind.name());
             view.put("owner_id",ownerId);
             view.put("title",title);
             view.put("duration_ms",durationMs);
@@ -53,8 +55,9 @@ final class PublicVideoService {
             view.put("play_count",playCount);
             view.put("danmu_count",danmuCount);
             view.put("danmu_revision",danmuRevision);
-            view.put("cover_url",coverKey==null||coverVersion==null?null
-                    :"/api/v1/videos/"+id+"/cover?sourceVersion="+coverVersion);
+            boolean visibleCover = "PUBLISHED".equals(status) && mediaKind == PublicMediaKind.MP4
+                    && coverKey != null && !coverKey.isBlank() && coverVersion != null && coverVersion == version;
+            view.put("cover_url", visibleCover ? "/api/v1/videos/"+id+"/cover?sourceVersion="+coverVersion : null);
             var streams = new LinkedHashMap<String,Object>();
             streams.put("video_width", videoWidth); streams.put("video_height", videoHeight);
             streams.put("video_fps", videoFps); streams.put("video_codec", videoCodec);
@@ -62,6 +65,7 @@ final class PublicVideoService {
             streams.put("audio_channels", audioChannels); streams.put("has_audio", hasAudio);
             streams.put("av_duration_diff_ms", avDurationDiffMs);
             view.put("media_streams", streams);
+            view.put("has_audio", hasAudio);
             return view;
         }
     }
@@ -130,7 +134,8 @@ final class PublicVideoService {
                 nullableInt(rs, "video_width"), nullableInt(rs, "video_height"), nullableDouble(rs, "video_fps"),
                 nullableString(rs, "video_codec"), nullableString(rs, "audio_codec"),
                 nullableInt(rs, "audio_sample_rate"), nullableInt(rs, "audio_channels"),
-                nullableBoolean(rs, "has_audio"), nullableInt(rs, "av_duration_diff_ms"));
+                nullableBoolean(rs, "has_audio"), nullableInt(rs, "av_duration_diff_ms"),
+                PublicMediaKind.valueOf(rs.getString("media_kind")));
     }
     private static Integer nullableInt(java.sql.ResultSet rs, String column) { try { return rs.getObject(column, Integer.class); } catch (java.sql.SQLException ignored) { return null; } }
     private static Double nullableDouble(java.sql.ResultSet rs, String column) { try { return rs.getObject(column, Double.class); } catch (java.sql.SQLException ignored) { return null; } }
@@ -194,15 +199,32 @@ final class PublicVideoService {
         validate(title,rightsConfirmed,file);
         String id=UUID.randomUUID().toString(),key="public-video/"+id+"/1";
         Uploaded uploaded=storeFile(owner,id,key,file);
+        insertDraft(owner,title,id,key,uploaded,draftId->{});
+        return viewFor(owned(id,owner));
+    }
+    /** Caller owns the merged file. The session fence and draft must commit in the same transaction. */
+    public String uploadChunkedDraft(long owner, String title, boolean rightsConfirmed, String filename,
+                                    Path file, String expectedHash,
+                                    java.util.function.Consumer<String> completeSession) throws Exception {
+        validatePublication(title,rightsConfirmed);
+        String id=UUID.randomUUID().toString(), key="public-video/"+id+"/1";
+        Uploaded uploaded=storePath(owner,id,key,file,filename,MediaService.MAX_CHUNKED_UPLOAD_BYTES,expectedHash);
+        insertDraft(owner,title,id,key,uploaded,completeSession);
+        return id;
+    }
+    private void insertDraft(long owner,String title,String id,String key,Uploaded uploaded,
+                             java.util.function.Consumer<String> completeSession) {
         try {
             transaction.executeWithoutResult(tx->{
                 requireLiveIntent(key,uploaded.claimToken());
-                db.update("INSERT INTO pf_public_video(id,owner_id,object_key,title,content_sha256,size_bytes,duration_ms,source_version,status,rights_confirmed_at,video_width,video_height,video_fps,video_codec,audio_codec,audio_sample_rate,audio_channels,has_audio,av_duration_diff_ms) VALUES(?,?,?,?,?,?,?,1,'DRAFT',NOW(3),?,?,?,?,?,?,?,?,?)",
+                db.update("INSERT INTO pf_public_video(id,owner_id,object_key,title,content_sha256,size_bytes,duration_ms,source_version,status,rights_confirmed_at,video_width,video_height,video_fps,video_codec,audio_codec,audio_sample_rate,audio_channels,has_audio,av_duration_diff_ms,audio_stream_count,media_kind) VALUES(?,?,?,?,?,?,?,1,'DRAFT',NOW(3),?,?,?,?,?,?,?,?,?,?,?)",
                         id,owner,key,title.trim(),uploaded.sha256(),uploaded.size(),uploaded.durationMs(),
                         uploaded.videoWidth(),uploaded.videoHeight(),uploaded.videoFps(),uploaded.videoCodec(),uploaded.audioCodec(),
-                        uploaded.audioSampleRate(),uploaded.audioChannels(),uploaded.hasAudio(),uploaded.avDurationDiffMs());
+                        uploaded.audioSampleRate(),uploaded.audioChannels(),uploaded.hasAudio(),uploaded.avDurationDiffMs(),uploaded.audioStreamCount(),
+                        uploaded.mediaKind().name());
                 // PF-S3-02: the counters row exists from the start, so every later maintenance UPDATE hits one row.
                 db.update("INSERT INTO pf_video_stats(video_id) VALUES(?)",id);
+                completeSession.accept(id);
                 deleteIntent(key,uploaded.claimToken());
                 commitPendingWrite(uploaded.pendingWriteId(), id);
             });
@@ -211,7 +233,6 @@ final class PublicVideoService {
             reapOwnIntent(key,uploaded.claimToken());
             throw failure;
         }
-        return viewFor(owned(id,owner));
     }
     Map<String,Object> replace(String id,long owner,long expectedVersion,String title,boolean rightsConfirmed,MultipartFile file) throws Exception {
         validate(title,rightsConfirmed,file);
@@ -229,15 +250,15 @@ final class PublicVideoService {
                         "WITHDRAWN".equals(rows.getFirst().get("status"))) {throw ApiError.conflict("video source version changed");}
                 String old=(String)rows.getFirst().get("object_key");
                 String oldCover=(String)rows.getFirst().get("cover_key");
-                db.update("UPDATE pf_public_video SET object_key=?,title=?,content_sha256=?,size_bytes=?,duration_ms=?,video_width=?,video_height=?,video_fps=?,video_codec=?,audio_codec=?,audio_sample_rate=?,audio_channels=?,has_audio=?,av_duration_diff_ms=?,source_version=source_version+1,"
+                db.update("UPDATE pf_public_video SET object_key=?,title=?,content_sha256=?,size_bytes=?,duration_ms=?,video_width=?,video_height=?,video_fps=?,video_codec=?,audio_codec=?,audio_sample_rate=?,audio_channels=?,has_audio=?,av_duration_diff_ms=?,audio_stream_count=?,media_kind=?,source_version=source_version+1,"
                                 + "evidence_revision=evidence_revision+1,comment_revision=comment_revision+1,status='DRAFT',"
                                 + "rights_confirmed_at=NOW(3),cover_key=NULL,cover_version=NULL WHERE id=?",
                         key,title.trim(),uploaded.sha256(),uploaded.size(),uploaded.durationMs(),uploaded.videoWidth(),uploaded.videoHeight(),
                         uploaded.videoFps(),uploaded.videoCodec(),uploaded.audioCodec(),uploaded.audioSampleRate(),uploaded.audioChannels(),
-                        uploaded.hasAudio(),uploaded.avDurationDiffMs(),id);
+                        uploaded.hasAudio(),uploaded.avDurationDiffMs(),uploaded.audioStreamCount(),uploaded.mediaKind().name(),id);
                 try {
                     db.update("UPDATE pf_video_mode_report SET status='STALE',updated_at=CURRENT_TIMESTAMP(3) "
-                            + "WHERE video_id=? AND source_version=? AND status='READY'", id, expectedVersion);
+                            + "WHERE video_id=? AND source_version=? AND status IN ('READY','PARTIAL')", id, expectedVersion);
                 } catch (org.springframework.jdbc.BadSqlGrammarException unavailable) {
                     log.debug("mode_report_stale_update_skipped type={}", unavailable.getClass().getSimpleName());
                 }
@@ -284,50 +305,52 @@ final class PublicVideoService {
     }
     private record Uploaded(String sha256,long size,long durationMs,String claimToken,@Nullable String pendingWriteId,
             Integer videoWidth,Integer videoHeight,Double videoFps,String videoCodec,String audioCodec,
-            Integer audioSampleRate,Integer audioChannels,Boolean hasAudio,Integer avDurationDiffMs) {}
+            Integer audioSampleRate,Integer audioChannels,Boolean hasAudio,Integer avDurationDiffMs,Integer audioStreamCount,
+            PublicMediaKind mediaKind) {}
     private Uploaded storeFile(long owner,String videoId,String key,MultipartFile file) throws Exception {
         var temp=tempFiles.create();Exception primary=null;
         try {
             try(InputStream input=file.getInputStream()){Files.copy(input,temp,java.nio.file.StandardCopyOption.REPLACE_EXISTING);}
-            long size=Files.size(temp);
-            if(size<1||size>32*1024*1024)throw ApiError.bad("invalid video size");
-            var details=probe.inspect(temp,Duration.ofSeconds(12));
-            if(!"MP4".equals(details.get("kind")))throw ApiError.bad("MP4 required");
-            if(((Number) details.getOrDefault("width", 0)).intValue() <= 0
-                    || ((Number) details.getOrDefault("height", 0)).intValue() <= 0) {
-                throw ApiError.bad("unsupported media");
-            }
-            long duration=Math.round(((Number)details.get("duration_seconds")).doubleValue()*1000);
-            if(duration<1||duration>7_200_000)throw ApiError.bad("invalid video duration");
-            String sha=MediaService.sha256File(temp);
-            String token=UUID.randomUUID().toString();
-            db.update("INSERT INTO pf_object_intent(object_key,state,claim_token,lease_until) VALUES(?,'UPLOADING',?,DATE_ADD(NOW(3),INTERVAL 30 SECOND))",key,token);
-            String pendingWriteId = artifactCleanup == null ? null
-                    : artifactCleanup.registerPendingWrite(owner, "PUBLIC_VIDEO", videoId, "MINIO", key, 300);
-            AtomicBoolean leaseLost=new AtomicBoolean();
-            ScheduledFuture<?> heartbeat=heartbeats.scheduleWithFixedDelay(()->{
-                try {
-                    if(db.update("UPDATE pf_object_intent SET lease_until=DATE_ADD(NOW(3),INTERVAL 30 SECOND),updated_at=NOW(3) WHERE object_key=? AND claim_token=? AND state='UPLOADING' AND lease_until>NOW(3)",key,token)==0) {
-                        leaseLost.set(true);
-                    }
-                } catch(Exception error){leaseLost.set(true);}
-            },5,5,TimeUnit.SECONDS);
-            try {
-                objects.put(key,temp);
-                if(leaseLost.get())throw ApiError.conflict("public video upload qualification expired");
-                return new Uploaded(sha,size,duration,token,pendingWriteId,
-                        integer(details.get("video_width")), integer(details.get("video_height")),
-                        decimal(details.get("video_fps")), textOrNull(details.get("video_codec")),
-                        textOrNull(details.get("audio_codec")), integer(details.get("audio_sample_rate")),
-                        integer(details.get("audio_channels")), booleanOrNull(details.get("has_audio")),
-                        integer(details.get("av_duration_diff_ms")));
-            } catch(Exception failure){
-                primary=failure;
-                reapOwnIntent(key,token);
-                throw failure;
-            } finally {heartbeat.cancel(true);}
+            return storePath(owner,videoId,key,temp,file.getOriginalFilename(),MediaService.MAX_UPLOAD_BYTES,null);
         } catch(Exception failure){primary=failure;throw failure;}
         finally{tempFiles.cleanup(temp,primary);}
+    }
+    private Uploaded storePath(long owner,String videoId,String key,Path temp,@Nullable String filename,long limit,
+                               @Nullable String expectedHash) throws Exception {
+        long size=Files.size(temp);
+        if(size<1||size>limit)throw ApiError.bad("invalid video size");
+        var details=probe.inspect(temp,Duration.ofSeconds(12));
+        PublicMediaKind mediaKind = PublicMediaKind.inspect(filename, details);
+        long duration=Math.round(((Number)details.get("duration_seconds")).doubleValue()*1000);
+        if(duration<1||duration>MediaService.MAX_DURATION_MS)throw ApiError.bad("invalid video duration");
+        String sha=MediaService.sha256File(temp);
+        if(expectedHash!=null&&!expectedHash.equals(sha))throw ApiError.conflict("UPLOAD_DIGEST_MISMATCH");
+        String token=UUID.randomUUID().toString();
+        db.update("INSERT INTO pf_object_intent(object_key,state,claim_token,lease_until) VALUES(?,'UPLOADING',?,DATE_ADD(NOW(3),INTERVAL 30 SECOND))",key,token);
+        String pendingWriteId = artifactCleanup == null ? null
+                : artifactCleanup.registerPendingWrite(owner, "PUBLIC_VIDEO", videoId, "MINIO", key, 300);
+        AtomicBoolean leaseLost=new AtomicBoolean();
+        ScheduledFuture<?> heartbeat=heartbeats.scheduleWithFixedDelay(()->{
+            try {
+                if(db.update("UPDATE pf_object_intent SET lease_until=DATE_ADD(NOW(3),INTERVAL 30 SECOND),updated_at=NOW(3) WHERE object_key=? AND claim_token=? AND state='UPLOADING' AND lease_until>NOW(3)",key,token)==0) {
+                    leaseLost.set(true);
+                }
+            } catch(Exception error){leaseLost.set(true);}
+        },5,5,TimeUnit.SECONDS);
+        try {
+            objects.put(key,temp);
+            if(leaseLost.get())throw ApiError.conflict("public video upload qualification expired");
+            Integer diff=integer(details.get("av_duration_diff_ms"));
+            return new Uploaded(sha,size,duration,token,pendingWriteId,
+                    integer(details.get("video_width")), integer(details.get("video_height")),
+                    decimal(details.get("video_fps")), textOrNull(details.get("video_codec")),
+                    textOrNull(details.get("audio_codec")), integer(details.get("audio_sample_rate")),
+                    integer(details.get("audio_channels")), booleanOrNull(details.get("has_audio")),
+                    diff!=null&&diff>=0 ? diff : null,integer(details.get("audio_stream_count")), mediaKind);
+        } catch(Exception failure){
+            reapOwnIntent(key,token);
+            throw failure;
+        } finally {heartbeat.cancel(true);}
     }
     private static Integer integer(Object value) { return value instanceof Number number ? number.intValue() : null; }
     private static Double decimal(Object value) { return value instanceof Number number ? number.doubleValue() : null; }
@@ -383,22 +406,44 @@ final class PublicVideoService {
     }
     @PreDestroy void stopHeartbeats(){heartbeats.shutdownNow();}
     private static void validate(String title,boolean rightsConfirmed,MultipartFile file) {
+        validatePublication(title,rightsConfirmed);
+        if(file==null||file.isEmpty()||file.getSize()>MediaService.MAX_UPLOAD_BYTES)throw ApiError.bad("invalid video size");
+    }
+    public static void validatePublication(String title,boolean rightsConfirmed) {
         if(!rightsConfirmed)throw ApiError.bad("explicit publication rights required");
         if(title==null||title.isBlank()||title.strip().length()>120)throw ApiError.bad("invalid title");
-        if(file==null||file.isEmpty()||file.getSize()>32*1024*1024)throw ApiError.bad("invalid video size");
     }
     void publish(String id,long owner,long version) {
+        var draft=owned(id,owner);
+        if(draft.version()!=version)throw ApiError.conflict("video source version changed");
+        if(!"DRAFT".equals(draft.status()))throw ApiError.conflict("video is not draft");
+        // Admission relies on the probed source and attestation. No recognition work is scheduled.
+        if(!draft.objectKey().startsWith("public-video/"+id+"/") || draft.size()<1 || draft.durationMs()<1
+                || draft.durationMs()>MediaService.MAX_DURATION_MS || draft.title().isBlank()) {
+            throw ApiError.conflict("video source unavailable");
+        }
+        // Keep object storage I/O outside the lock. A concurrent replacement invalidates the check below.
+        long storedBytes;
+        try { storedBytes=objects.size(draft.objectKey()); }
+        catch(Exception unavailable) {
+            log.warn("video_source_check_failed video_id={} type={}",id,unavailable.getClass().getSimpleName());
+            throw ApiError.serviceUnavailable("VIDEO_SOURCE_CHECK_UNAVAILABLE");
+        }
+        if(storedBytes!=draft.size())throw ApiError.conflict("video source unavailable");
         transaction.executeWithoutResult(tx->{
-            var rows=db.queryForList("SELECT owner_id,source_version,status FROM pf_public_video WHERE id=? FOR UPDATE",id);
+            var rows=db.queryForList("SELECT owner_id,source_version,status,rights_confirmed_at,object_key "
+                    + "FROM pf_public_video WHERE id=? FOR UPDATE",id);
             if(rows.size()!=1||((Number)rows.getFirst().get("owner_id")).longValue()!=owner)throw ApiError.missing();
-            if(((Number)rows.getFirst().get("source_version")).longValue()!=version)throw ApiError.conflict("video source version changed");
+            if(((Number)rows.getFirst().get("source_version")).longValue()!=version
+                    || !draft.objectKey().equals(rows.getFirst().get("object_key")))throw ApiError.conflict("video source version changed");
             if(!"DRAFT".equals(rows.getFirst().get("status")))throw ApiError.conflict("video is not draft");
-            Integer count=db.queryForObject("SELECT COUNT(*) FROM pf_video_segment WHERE video_id=? AND source_version=?",Integer.class,id,version);
-            if(count==0)throw ApiError.bad("source segment required");
+            if(rows.getFirst().get("rights_confirmed_at")==null)throw ApiError.bad("explicit publication rights required");
             db.update("UPDATE pf_public_video SET status='PUBLISHED' WHERE id=?",id);
         });
         // Best-effort: a failed cover never blocks a successful publication.
-        generateCover(id,version);
+        if (draft.mediaKind() == PublicMediaKind.MP4) {
+            generateCover(id, version);
+        }
         if (readCache != null) {
             readCache.evictPublicSearch();
             readCache.evictFeedAndTrending();
@@ -462,7 +507,7 @@ final class PublicVideoService {
                     + "comment_revision=comment_revision+1 WHERE id=?",id);
             try {
                 db.update("UPDATE pf_video_mode_report SET status='STALE',updated_at=CURRENT_TIMESTAMP(3) "
-                        + "WHERE video_id=? AND source_version=? AND status='READY'", id, version);
+                        + "WHERE video_id=? AND source_version=? AND status IN ('READY','PARTIAL')", id, version);
             } catch (org.springframework.jdbc.BadSqlGrammarException unavailable) {
                 log.debug("mode_report_withdraw_stale_update_skipped type={}", unavailable.getClass().getSimpleName());
             }
@@ -531,7 +576,7 @@ final class PublicVideoService {
         }
         try {
             List<String> keys = db.queryForList(
-                    "SELECT thumbnail_object_key FROM pf_video_segment "
+                    "SELECT DISTINCT thumbnail_object_key FROM pf_video_segment "
                             + "WHERE video_id = ? AND source_version = ? AND source_type = 'VISUAL' AND thumbnail_object_key IS NOT NULL",
                     String.class, videoId, version);
             for (String kfKey : keys) {

@@ -62,6 +62,26 @@ class ProbeTest {
         Files.writeString(fake,"not an audio file");
         assertThrows(ApiError.class,()->probe.inspect(fake,Duration.ofSeconds(3)));
     }
+    @Test void mp3WithAnEmbeddedCoverIsPublicAudioOnly() throws Exception {
+        requireFfmpegToolchain();
+        Path sample = dir.resolve("illustrated.mp3");
+        var process = MediaProcessEnv.applyMinimal(new ProcessBuilder("ffmpeg", "-nostdin", "-v", "error",
+                "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
+                "-f", "lavfi", "-i", "color=c=blue:s=160x90:r=1:d=1",
+                "-c:a", "libmp3lame", "-c:v", "mjpeg", "-disposition:v:0", "attached_pic",
+                "-id3v2_version", "3", "-y", sample.toString())).start();
+        try {
+            assertTrue(process.waitFor(15, TimeUnit.SECONDS));
+            assertEquals(0, process.exitValue());
+            var tracks = probe.inspect(sample, Duration.ofSeconds(4));
+            assertEquals(0, tracks.get("width"));
+            assertEquals(PublicMediaKind.MP3, PublicMediaKind.inspect("illustrated.MP3", tracks));
+            assertThrows(ApiError.class, () -> PublicMediaKind.inspect("illustrated.mp4", tracks));
+        } finally {
+            if (process.isAlive()) process.destroyForcibly().waitFor(2, TimeUnit.SECONDS);
+        }
+    }
+
     @Test void cancelledProbeCannotReturnResult() throws Exception {
         requireFfmpegToolchain();
         Path wav=dir.resolve("tone.wav");

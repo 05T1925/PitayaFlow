@@ -103,7 +103,9 @@ final class JobService {
     }
     /** PF-LV-10: a PUBLIC_VIDEO job, shaped for the video page; the interview shape above is unchanged. */
     private Map<String,Object> videoView(String id,long owner) {
-        var rows=db.queryForList("SELECT j.id,j.media_id,j.media_version,j.operation,j.status,j.cancel_requested,j.epoch,j.result_json,j.failure_code FROM pf_job j JOIN pf_public_video v ON v.id=j.media_id WHERE j.id=? AND j.owner_id=? AND j.subject_kind='PUBLIC_VIDEO'",id,owner);
+        var rows=db.queryForList("SELECT j.id,j.media_id,j.media_version,j.operation,j.status,j.cancel_requested,j.epoch,j.result_json,j.failure_code, "
+                + "CASE WHEN v.source_version=j.media_version AND v.status='DRAFT' AND v.owner_id=j.owner_id "
+                + "THEN v.duration_ms END AS current_duration FROM pf_job j JOIN pf_public_video v ON v.id=j.media_id WHERE j.id=? AND j.owner_id=? AND j.subject_kind='PUBLIC_VIDEO'",id,owner);
         if (rows.size()!=1) throw ApiError.missing();
         var row=rows.getFirst();
         Map<String,Object> out=new java.util.LinkedHashMap<>();
@@ -112,6 +114,10 @@ final class JobService {
         out.put("status",row.get("status")); out.put("cancel_requested",row.get("cancel_requested")); out.put("epoch",row.get("epoch"));
         if (row.get("result_json")!=null) try { out.put("result",mapper.readTree((String)row.get("result_json"))); } catch (Exception e) { throw new IllegalStateException(e); }
         if (row.get("failure_code")!=null) out.put("failure_code",row.get("failure_code"));
+        if (narrations != null && PublicVideoNarration.OPERATION.equals(row.get("operation"))
+                && row.get("current_duration") instanceof Number duration) {
+            narrations.addProgress(out, id, duration.longValue());
+        }
         if (VideoQaService.OPERATION.equals(row.get("operation"))) {
             // PF-LV-13: where the answer lives; the turn rows go away with a withdrawn video.
             var turns=db.queryForList("SELECT id,thread_id,turn_no FROM pf_video_qa_turn WHERE job_id=?",id);

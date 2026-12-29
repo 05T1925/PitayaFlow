@@ -31,7 +31,6 @@ import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
@@ -206,7 +205,7 @@ public final class CommentWatchService implements CommentWatchIntake {
             String commentId,
             long commentAuthorId,
             String body) {
-        IntakeOutcome outcome = persistWatchItem(videoId, videoOwnerId, commentId, commentAuthorId, body);
+        IntakeOutcome outcome = persistWatchItem(videoId, videoOwnerId, commentId, commentAuthorId, body, 1L);
         if (outcome.needsAsyncDraft()) {
             db.update(
                     "INSERT INTO pf_comment_watch_retry("
@@ -226,7 +225,8 @@ public final class CommentWatchService implements CommentWatchIntake {
             long videoOwnerId,
             String commentId,
             long commentAuthorId,
-            String body) {
+            String body,
+            long revision) {
         if (commentAuthorId == videoOwnerId) {
             return new IntakeOutcome(false, null, false);
         }
@@ -271,9 +271,12 @@ public final class CommentWatchService implements CommentWatchIntake {
                 "INSERT INTO pf_comment_watch_item("
                         + "id, video_id, author_id, comment_id, lane, primary_reason, secondary_reason, "
                         + "priority_score, risk_reason, "
-                        + "guard_flags_json, draft_reply, draft_source, model_slot, status) "
-                        + "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
-                        + "ON DUPLICATE KEY UPDATE updated_at = updated_at",
+                        + "guard_flags_json, draft_reply, draft_source, model_slot, status, comment_revision, source_version) "
+                        + "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, c.source_version "
+                        + "FROM pf_video_comment c JOIN pf_public_video v ON v.id=c.video_id AND v.source_version=c.source_version "
+                        + "WHERE c.id=? AND c.video_id=? AND c.author_id=? AND c.status='ACTIVE' "
+                        + "AND v.owner_id=? AND v.status='PUBLISHED' "
+                        + "ON DUPLICATE KEY UPDATE updated_at = pf_comment_watch_item.updated_at",
                 itemId,
                 videoId,
                 videoOwnerId,
@@ -287,7 +290,7 @@ public final class CommentWatchService implements CommentWatchIntake {
                 draftReply,
                 draftSource,
                 modelSlot,
-                initialStatus);
+                initialStatus, revision, commentId, videoId, commentAuthorId, videoOwnerId);
         return new IntakeOutcome(true, decision, needsAsyncDraft);
     }
 
@@ -302,10 +305,10 @@ public final class CommentWatchService implements CommentWatchIntake {
         List<Map<String, Object>> due = db.queryForList(
                 "SELECT r.comment_id, r.video_id, r.attempts, "
                         + "c.author_id AS comment_author_id, c.body AS comment_body, c.status AS comment_status, "
-                        + "v.owner_id AS video_owner_id, v.status AS video_status "
+                        + "c.body_revision, v.owner_id AS video_owner_id, v.status AS video_status "
                         + "FROM pf_comment_watch_retry r "
                         + "LEFT JOIN pf_video_comment c ON c.id = r.comment_id AND c.video_id = r.video_id "
-                        + "LEFT JOIN pf_public_video v ON v.id = r.video_id "
+                        + "LEFT JOIN pf_public_video v ON v.id = r.video_id AND c.source_version=v.source_version "
                         + "WHERE r.resolved_at IS NULL AND r.attempts < ? "
                         + "AND r.next_retry_at <= NOW(3) "
                         + "AND (r.claim_until IS NULL OR r.claim_until < NOW(3)) "
@@ -345,9 +348,11 @@ public final class CommentWatchService implements CommentWatchIntake {
                 continue;
             }
             try {
-                IntakeOutcome outcome = persistWatchItem(videoId, videoOwnerId, commentId, commentAuthorId, body);
-                if (outcome.needsAsyncDraft() && outcome.decision() != null && draftGateway != null
-                        && isDraftEligible(commentId, videoId)) {
+                long revision = longOrZero(row.get("body_revision"));
+                IntakeOutcome outcome = persistWatchItem(videoId, videoOwnerId, commentId, commentAuthorId, body, revision);
+                long draftVersion = outcome.needsAsyncDraft()
+                        ? claimedDraftVersion(commentId, videoId, revision, claimToken) : 0;
+                if (draftVersion > 0 && outcome.decision() != null && draftGateway != null) {
                     CommentWatchDraftGateway.EndpointOverride override = resolveCreatorByokOverride(videoOwnerId);
                     DraftResult drafted = draftGateway.draftForNeedsReply(
                             videoOwnerId, loadVideoTitleOrNull(videoId),
@@ -358,10 +363,11 @@ public final class CommentWatchService implements CommentWatchIntake {
                     String nextDraft = drafted.draftReply().isBlank() ? null : drafted.draftReply();
                     db.update(
                             "UPDATE pf_comment_watch_item "
-                                    + "SET draft_reply = ?, draft_source = ?, model_slot = ?, updated_at = NOW(3) "
-                                    + "WHERE comment_id = ? AND video_id = ? "
-                                    + "AND status = 'PENDING' AND draft_source <> 'MANUAL_EDITED'",
-                            nextDraft, drafted.draftSource(), drafted.modelSlot(), commentId, videoId);
+                                    + "SET draft_reply = ?, draft_source = ?, model_slot = ?, draft_revision=draft_revision+1, updated_at = NOW(3) "
+                                    + "WHERE comment_id = ? AND video_id = ? AND draft_revision=? "
+                                    + "AND status = 'PENDING' AND draft_source <> 'MANUAL_EDITED' AND " + CLAIMED_DRAFT_SQL,
+                            nextDraft, drafted.draftSource(), drafted.modelSlot(), commentId, videoId,
+                            draftVersion, revision, claimToken);
                     int nextAttempts = attempts + 1;
                     if (drafted.isTransientFallback()) {
                         if (nextAttempts < MAX_INTAKE_RETRY_ATTEMPTS) {
@@ -446,17 +452,29 @@ public final class CommentWatchService implements CommentWatchIntake {
                 resolved.modelName());
     }
 
-    private boolean isDraftEligible(String commentId, String videoId) {
+    // Check both before spending a model call and after it. A takeover or manual regeneration
+    // invalidates the result, even if the source comment still has the same text.
+    private static final String CLAIMED_DRAFT_SQL = """
+            EXISTS (SELECT 1 FROM pf_video_comment c
+              JOIN pf_public_video v ON v.id=c.video_id AND v.source_version=c.source_version
+              JOIN pf_comment_watch_retry r ON r.comment_id=c.id AND r.video_id=v.id
+              WHERE c.id=pf_comment_watch_item.comment_id AND c.video_id=pf_comment_watch_item.video_id
+                AND c.status='ACTIVE' AND v.status='PUBLISHED' AND v.owner_id=pf_comment_watch_item.author_id
+                AND c.source_version=pf_comment_watch_item.source_version
+                AND c.body_revision=pf_comment_watch_item.comment_revision AND c.body_revision=?
+                AND r.claim_token=? AND r.claim_until>=NOW(3) AND r.resolved_at IS NULL)
+            """;
+
+    private long claimedDraftVersion(String commentId, String videoId, long revision, String claimToken) {
         List<Map<String, Object>> rows = db.queryForList(
-                "SELECT status, draft_source FROM pf_comment_watch_item WHERE comment_id = ? AND video_id = ?",
-                commentId, videoId);
-        if (rows.isEmpty()) {
-            return true;
-        }
-        Map<String, Object> item = rows.getFirst();
-        String status = item.get("status") == null ? "" : String.valueOf(item.get("status"));
-        String draftSource = item.get("draft_source") == null ? "" : String.valueOf(item.get("draft_source"));
-        return "PENDING".equals(status) && !CommentWatchDraftGateway.SOURCE_MANUAL_EDITED.equals(draftSource);
+                "SELECT draft_revision FROM pf_comment_watch_item WHERE comment_id=? AND video_id=? "
+                        + "AND status='PENDING' AND draft_source <> 'MANUAL_EDITED' AND " + CLAIMED_DRAFT_SQL,
+                commentId, videoId, revision, claimToken);
+        return rows.isEmpty() ? 0 : longOrZero(rows.getFirst().get("draft_revision"));
+    }
+
+    private static String reviewRevision(long source, long comment, long draft) {
+        return source + ":" + comment + ":" + draft;
     }
 
     /** Regenerate a single pending watch item's reply draft on demand for the owning creator. */
@@ -469,7 +487,7 @@ public final class CommentWatchService implements CommentWatchIntake {
 
         List<Map<String, Object>> rows = db.queryForList(
                 "SELECT i.id, i.comment_id, i.lane, i.primary_reason, i.secondary_reason, i.status, "
-                        + "c.body AS comment_body "
+                        + "i.draft_revision, c.body_revision, c.body AS comment_body "
                         + "FROM pf_comment_watch_item i "
                         + "JOIN pf_video_comment c ON c.id = i.comment_id AND c.video_id = i.video_id "
                         + "AND c.source_version = ? AND c.status = 'ACTIVE' "
@@ -488,21 +506,37 @@ public final class CommentWatchService implements CommentWatchIntake {
             throw ApiError.conflict("only pending watch items can regenerate draft");
         }
 
-        String primaryReason = row.get("primary_reason") == null ? null : String.valueOf(row.get("primary_reason"));
-        String secondaryReason = row.get("secondary_reason") == null ? null : String.valueOf(row.get("secondary_reason"));
-        String commentBody = row.get("comment_body") == null ? "" : String.valueOf(row.get("comment_body"));
-
-        DraftResult drafted = draftGateway != null
-                ? draftGateway.draftForNeedsReply(creatorId, videoTitle, commentBody, primaryReason, secondaryReason,
-                        resolveCreatorByokOverride(creatorId))
-                : CommentWatchDraftGateway.templateFallback(primaryReason, "GATEWAY_UNCONFIGURED");
+        String commentBody = String.valueOf(row.get("comment_body"));
+        long revision = longOrZero(row.get("body_revision"));
+        long draftRevision = longOrZero(row.get("draft_revision"));
+        WatchConfig config = loadConfig(creatorId, cleanVideoId);
+        RouteDecision decision = fastPath.classify(commentBody, config.praiseReplyPool(), false);
+        boolean blocked = CommentWatchFastPath.LANE_GUARD_BLOCKED.equals(decision.lane());
+        DraftResult drafted;
+        if (decision.skipLlm()) {
+            drafted = new DraftResult(decision.draftReply() == null ? "" : decision.draftReply(),
+                    decision.draftReply() == null ? CommentWatchDraftGateway.SOURCE_NONE
+                            : CommentWatchDraftGateway.SOURCE_TEMPLATE_FALLBACK, null, null);
+        } else {
+            drafted = draftGateway != null
+                    ? draftGateway.draftForNeedsReply(creatorId, videoTitle, commentBody, decision.primaryReason(),
+                            decision.secondaryReason(), resolveCreatorByokOverride(creatorId))
+                    : CommentWatchDraftGateway.templateFallback(decision.primaryReason(), "GATEWAY_UNCONFIGURED");
+        }
         String nextDraft = drafted.draftReply().isBlank() ? null : drafted.draftReply();
-
         int updated = db.update(
-                "UPDATE pf_comment_watch_item "
-                        + "SET draft_reply = ?, draft_source = ?, model_slot = ?, updated_at = CURRENT_TIMESTAMP(3) "
-                        + "WHERE id = ? AND video_id = ? AND author_id = ? AND status = 'PENDING'",
-                nextDraft, drafted.draftSource(), drafted.modelSlot(), cleanItemId, cleanVideoId, creatorId);
+                "UPDATE pf_comment_watch_item SET draft_reply = ?, draft_source = ?, model_slot = ?, "
+                        + "lane=?, primary_reason=?, secondary_reason=?, priority_score=?, risk_reason=?, guard_flags_json=?, "
+                        + "status=?, comment_revision=?, source_version=?, draft_revision=draft_revision+1, updated_at=NOW(3) "
+                        + "WHERE id=? AND video_id=? AND author_id=? AND status='PENDING' AND draft_revision=? "
+                        + "AND EXISTS (SELECT 1 FROM pf_video_comment c JOIN pf_public_video v ON v.id=c.video_id "
+                        + "AND v.source_version=c.source_version AND v.status='PUBLISHED' AND v.owner_id=? "
+                        + "WHERE c.id=pf_comment_watch_item.comment_id AND c.video_id=pf_comment_watch_item.video_id "
+                        + "AND c.status='ACTIVE' AND c.source_version=? AND c.body_revision=?)",
+                nextDraft, drafted.draftSource(), drafted.modelSlot(), decision.lane(), decision.primaryReason(),
+                decision.secondaryReason(), decision.priorityScore(), decision.riskReason(), writeJsonList(decision.guardFlags()),
+                blocked ? "BLOCKED" : "PENDING", revision, sourceVersion, cleanItemId, cleanVideoId, creatorId,
+                draftRevision, creatorId, sourceVersion, revision);
         if (updated != 1) {
             throw ApiError.conflict("watch item state changed concurrently");
         }
@@ -511,7 +545,17 @@ public final class CommentWatchService implements CommentWatchIntake {
         out.put("item_id", cleanItemId);
         out.put("video_id", cleanVideoId);
         out.put("comment_id", row.get("comment_id"));
-        out.put("lane", lane);
+        out.put("lane", decision.lane());
+        out.put("primary_reason", decision.primaryReason());
+        out.put("secondary_reason", decision.secondaryReason());
+        out.put("priority_score", decision.priorityScore());
+        out.put("risk_reason", decision.riskReason());
+        out.put("guard_flags", decision.guardFlags());
+        out.put("status", blocked ? "BLOCKED" : "PENDING");
+        out.put("comment_body", commentBody);
+        out.put("comment_revision", revision);
+        out.put("review_revision", reviewRevision(sourceVersion, revision, draftRevision + 1));
+        out.put("needs_review", false);
         out.put("draft_reply", nextDraft);
         out.put("draft_source", drafted.draftSource());
         out.put("model_slot", drafted.modelSlot());
@@ -631,6 +675,11 @@ public final class CommentWatchService implements CommentWatchIntake {
             String videoId,
             @Nullable String rawLane,
             @Nullable String rawStatus) {
+        return listItems(creatorId, videoId, rawLane, rawStatus, null);
+    }
+
+    public Map<String, Object> listItems(
+            long creatorId, String videoId, @Nullable String rawLane, @Nullable String rawStatus, @Nullable String cursor) {
         String cleanVideoId = requireId(videoId);
         long sourceVersion = longOrZero(requireOwnedVideo(creatorId, cleanVideoId).get("source_version"));
 
@@ -641,10 +690,13 @@ public final class CommentWatchService implements CommentWatchIntake {
                 "SELECT i.id, i.video_id, i.author_id, i.comment_id, i.lane, i.primary_reason, "
                         + "i.secondary_reason, i.priority_score, i.risk_reason, "
                         + "i.guard_flags_json, i.draft_reply, i.draft_source, i.model_slot, "
+                        + "i.comment_revision, i.source_version, i.draft_revision, c.body_revision, "
                         + "i.status, i.batch_key, i.undo_expires_at, i.published_comment_id, i.created_at, i.updated_at, "
                         + "c.body AS comment_body, c.author_id AS comment_author_id, u.username AS comment_author_name "
                         + "FROM pf_comment_watch_item i "
                         + "JOIN pf_video_comment c ON c.id = i.comment_id AND c.video_id = i.video_id AND c.status = 'ACTIVE' "
+                        + "JOIN pf_public_video v ON v.id=i.video_id AND v.owner_id=i.author_id "
+                        + "AND v.status='PUBLISHED' AND v.source_version=c.source_version "
                         + "LEFT JOIN pf_user u ON u.id = c.author_id "
                         + "WHERE i.author_id = ? AND i.video_id = ? AND c.source_version = ?");
         List<Object> args = new ArrayList<>();
@@ -658,12 +710,33 @@ public final class CommentWatchService implements CommentWatchIntake {
         if (status != null) {
             sql.append(" AND i.status = ?");
             args.add(status);
-            sql.append(" ORDER BY i.priority_score DESC, i.created_at DESC, i.id DESC LIMIT 200");
-        } else {
-            sql.append(" ORDER BY CASE WHEN i.status = 'PENDING' THEN 0 ELSE 1 END ASC, i.priority_score DESC, i.created_at DESC, i.id DESC LIMIT 200");
         }
-
+        if (cursor != null) {
+            // Approval and reclassification can move an item after it was displayed. Freeze both
+            // mutable sort keys in the cursor and resolve only its immutable creation time by owner.
+            String[] anchor = cursor.split(":", 6);
+            if (anchor.length != 6 || !anchor[0].equals(String.valueOf(sourceVersion))
+                    || !anchor[1].equals(Objects.toString(lane, "")) || !anchor[2].equals(Objects.toString(status, ""))
+                    || !anchor[3].matches("[01]") || !anchor[4].matches("0|[1-9][0-9]?|100")) {
+                throw ApiError.conflict("watch cursor expired");
+            }
+            String itemId = requireId(anchor[5]);
+            var bound = db.queryForList("SELECT i.created_at FROM pf_comment_watch_item i "
+                    + "JOIN pf_video_comment c ON c.id=i.comment_id AND c.video_id=i.video_id "
+                    + "WHERE i.id=? AND i.author_id=? AND i.video_id=? AND c.source_version=?",
+                    itemId, creatorId, cleanVideoId, sourceVersion);
+            if (bound.size() != 1) throw ApiError.conflict("watch cursor expired");
+            sql.append(" AND i.id<>? AND (i.status='PENDING',i.priority_score,i.created_at,i.id) < (?,?,?,?)");
+            args.add(itemId);
+            args.add(Integer.parseInt(anchor[3]));
+            args.add(Integer.parseInt(anchor[4]));
+            args.add(bound.getFirst().get("created_at"));
+            args.add(itemId);
+        }
+        sql.append(" ORDER BY (i.status='PENDING') DESC, i.priority_score DESC, i.created_at DESC, i.id DESC LIMIT 201");
         List<Map<String, Object>> rows = db.queryForList(sql.toString(), args.toArray());
+        boolean hasMore = rows.size() > 200;
+        if (hasMore) rows = rows.subList(0, 200);
         List<Map<String, Object>> items = new ArrayList<>(rows.size());
         for (Map<String, Object> row : rows) {
             Map<String, Object> item = new LinkedHashMap<>();
@@ -679,7 +752,13 @@ public final class CommentWatchService implements CommentWatchIntake {
             item.put("priority_score", row.get("priority_score") instanceof Number n ? n.intValue() : 50);
             item.put("risk_reason", row.get("risk_reason") == null ? "NONE" : row.get("risk_reason"));
             item.put("guard_flags", parseJsonStringList(row.get("guard_flags_json")));
-            item.put("draft_reply", row.get("draft_reply"));
+            long revision = longOrZero(row.get("body_revision"));
+            boolean stale = revision != longOrZero(row.get("comment_revision"))
+                    || sourceVersion != longOrZero(row.get("source_version"));
+            item.put("comment_revision", revision);
+            item.put("needs_review", stale);
+            item.put("review_revision", stale ? null : reviewRevision(sourceVersion, revision, longOrZero(row.get("draft_revision"))));
+            item.put("draft_reply", stale ? null : row.get("draft_reply"));
             item.put("draft_source", row.get("draft_source") == null
                     ? CommentWatchDraftGateway.SOURCE_NONE
                     : row.get("draft_source"));
@@ -697,20 +776,15 @@ public final class CommentWatchService implements CommentWatchIntake {
         result.put("source_version", sourceVersion);
         result.put("count", items.size());
         result.put("items", items);
+        String nextCursor = null;
+        if (hasMore) {
+            var last = rows.getLast();
+            nextCursor = String.join(":", String.valueOf(sourceVersion), Objects.toString(lane, ""),
+                    Objects.toString(status, ""), "PENDING".equals(last.get("status")) ? "1" : "0",
+                    String.valueOf(last.get("priority_score")), String.valueOf(last.get("id")));
+        }
+        result.put("next_cursor", nextCursor);
         return result;
-    }
-
-    /**
-     * Batch approve (publish replies) or batch ignore pending watch items, returning a unique
-     * {@code batch_key} with a 10-second cross-refresh undo window.
-     */
-    public Map<String, Object> executeBatch(
-            long creatorId,
-            String videoId,
-            String rawAction,
-            List<String> rawItemIds,
-            @Nullable String rawReplyOverride) {
-        return executeBatch(creatorId, videoId, rawAction, rawItemIds, rawReplyOverride, null);
     }
 
     /**
@@ -723,14 +797,17 @@ public final class CommentWatchService implements CommentWatchIntake {
             String rawAction,
             List<String> rawItemIds,
             @Nullable String rawReplyOverride,
-            @Nullable Map<String, String> rawReplyOverrides) {
+            @Nullable Map<String, String> rawReplyOverrides,
+            @Nullable Map<String, String> reviewRevisions) {
         String cleanVideoId = requireId(videoId);
         String action = normalizeBatchAction(rawAction);
         List<String> itemIds = validateBatchItemIds(rawItemIds);
         String replyOverride = validateOptionalReply(rawReplyOverride);
         Map<String, String> replyOverrides = validateReplyOverrides(rawReplyOverrides);
         Map<String, Object> result = transaction.execute(tx -> {
-            long sourceVersion = longOrZero(requireOwnedVideo(creatorId, cleanVideoId).get("source_version"));
+            // Publishing a public reply also advances the video's comment cache revision. Acquire
+            // that write lock first, before item/comment locks, to avoid a shared-lock upgrade race.
+            long sourceVersion = longOrZero(lockPublication(creatorId, cleanVideoId, "APPROVE".equals(action)).get("source_version"));
             String placeholders = String.join(",", itemIds.stream().map(ignored -> "?").toList());
             List<Object> selectArgs = new ArrayList<>();
             selectArgs.add(creatorId);
@@ -740,7 +817,7 @@ public final class CommentWatchService implements CommentWatchIntake {
             selectArgs.add(sourceVersion);
 
             List<Map<String, Object>> locked = db.queryForList(
-                    "SELECT id, comment_id, lane, draft_reply, status "
+                    "SELECT id, comment_id, lane, draft_reply, status, comment_revision, source_version, draft_revision "
                             + "FROM pf_comment_watch_item "
                             + "WHERE author_id = ? AND video_id = ? AND id IN (" + placeholders + ") "
                             + "AND comment_id IN (SELECT id FROM pf_video_comment WHERE video_id = ? "
@@ -758,8 +835,8 @@ public final class CommentWatchService implements CommentWatchIntake {
                     eligible.add(row);
                 }
             }
-            if (eligible.isEmpty()) {
-                throw ApiError.conflict("no pending watch items to process");
+            if (eligible.size() != itemIds.size()) {
+                throw ApiError.conflict("部分评论已被处理、删除或换源，请刷新后再审核。");
             }
 
             String batchKey = "batch-" + UUID.randomUUID();
@@ -779,13 +856,20 @@ public final class CommentWatchService implements CommentWatchIntake {
                         throw ApiError.bad("reply text is required to approve item " + itemId);
                     }
                     List<Map<String, Object>> targetComments = db.queryForList(
-                            "SELECT id, author_id, root_id FROM pf_video_comment "
+                            "SELECT id, author_id, root_id, body_revision FROM pf_video_comment "
                                     + "WHERE id = ? AND video_id = ? AND status = 'ACTIVE' AND source_version = ? FOR SHARE",
                             commentId, cleanVideoId, sourceVersion);
                     if (targetComments.size() != 1) {
                         throw ApiError.conflict("target comment is no longer active");
                     }
                     Map<String, Object> target = targetComments.getFirst();
+                    long revision = longOrZero(target.get("body_revision"));
+                    if (revision <= 0 || revision != longOrZero(item.get("comment_revision"))
+                            || sourceVersion != longOrZero(item.get("source_version"))
+                            || reviewRevisions == null || !reviewRevision(sourceVersion, revision, longOrZero(item.get("draft_revision")))
+                                    .equals(reviewRevisions.get(itemId))) {
+                        throw ApiError.conflict("原评论或草稿已更新，请根据新原文重新拟稿并审核。");
+                    }
                     String rootId = String.valueOf(target.get("root_id"));
                     Long replyToUserId = target.get("author_id") instanceof Number num ? num.longValue() : null;
                     if (replyToUserId != null && replyToUserId != creatorId && !notifiedUserIds.contains(replyToUserId)) {
@@ -797,7 +881,8 @@ public final class CommentWatchService implements CommentWatchIntake {
                                     + "id, video_id, author_id, parent_id, root_id, reply_to_user_id, body, like_count, status, source_version) "
                                     + "VALUES(?, ?, ?, ?, ?, ?, ?, 0, 'ACTIVE', ?)",
                             publishedCommentId, cleanVideoId, creatorId, commentId, rootId, replyToUserId, replyText, sourceVersion);
-                    boolean manuallyEdited = perItemReply != null || replyOverride != null;
+                    // Older clients sent every displayed draft as an override, even without an edit.
+                    boolean manuallyEdited = !replyText.equals(existingDraft);
                     if (manuallyEdited) {
                         db.update(
                                 "UPDATE pf_comment_watch_item "
@@ -818,16 +903,22 @@ public final class CommentWatchService implements CommentWatchIntake {
                     }
                     publishedCommentIds.add(publishedCommentId);
                 } else {
+                    // The active comment was verified against the locked publication above. Bind
+                    // legacy ignores for undo, leaving the unproven draft's comment revision untouched.
                     db.update(
                             "UPDATE pf_comment_watch_item "
-                                    + "SET status = 'IGNORED', batch_key = ?, "
+                                    + "SET status = 'IGNORED', batch_key = ?, source_version = ?, "
                                     + "undo_expires_at = DATE_ADD(NOW(3), INTERVAL 10 SECOND), "
                                     + "updated_at = CURRENT_TIMESTAMP(3) "
                                     + "WHERE id = ? AND author_id = ? AND status = 'PENDING'",
-                            batchKey, itemId, creatorId);
+                            batchKey, sourceVersion, itemId, creatorId);
                 }
             }
 
+            if (!publishedCommentIds.isEmpty()) {
+                db.update("UPDATE pf_public_video SET comment_revision=comment_revision+1, updated_at=updated_at WHERE id=?",
+                        cleanVideoId);
+            }
             List<Map<String, Object>> expiryRows = db.queryForList(
                     "SELECT MIN(undo_expires_at) AS undo_expires_at "
                             + "FROM pf_comment_watch_item WHERE batch_key = ? AND author_id = ?",
@@ -869,8 +960,14 @@ public final class CommentWatchService implements CommentWatchIntake {
         String batchKey = rawBatchKey.trim();
 
         Map<String, Object> result = transaction.execute(tx -> {
+            List<Map<String, Object>> batch = db.queryForList(
+                    "SELECT video_id FROM pf_comment_watch_item WHERE author_id=? AND batch_key=? LIMIT 1",
+                    creatorId, batchKey);
+            if (batch.isEmpty()) throw ApiError.missing();
+            String batchVideo = String.valueOf(batch.getFirst().get("video_id"));
+            long version = longOrZero(lockPublication(creatorId, batchVideo, true).get("source_version"));
             List<Map<String, Object>> rows = db.queryForList(
-                    "SELECT id, video_id, status, undo_expires_at, published_comment_id, "
+                    "SELECT id, video_id, source_version, status, undo_expires_at, published_comment_id, "
                             + "(undo_expires_at IS NOT NULL AND undo_expires_at >= NOW(3)) AS undo_within_window "
                             + "FROM pf_comment_watch_item "
                             + "WHERE batch_key = ? AND author_id = ? FOR UPDATE",
@@ -882,6 +979,9 @@ public final class CommentWatchService implements CommentWatchIntake {
             List<Map<String, Object>> undoable = new ArrayList<>();
             boolean withinDbWindow = true;
             for (Map<String, Object> row : rows) {
+                if (version != longOrZero(row.get("source_version")) || !batchVideo.equals(row.get("video_id"))) {
+                    throw ApiError.conflict("batch source changed");
+                }
                 String status = String.valueOf(row.get("status"));
                 if ("APPROVED".equals(status) || "IGNORED".equals(status)) {
                     undoable.add(row);
@@ -903,7 +1003,7 @@ public final class CommentWatchService implements CommentWatchIntake {
                 String itemId = String.valueOf(row.get("id"));
                 int restored = db.update(
                         "UPDATE pf_comment_watch_item "
-                                + "SET status = 'PENDING', undo_expires_at = NULL, published_comment_id = NULL, "
+                                + "SET status = 'PENDING', draft_revision=draft_revision+1, undo_expires_at = NULL, published_comment_id = NULL, "
                                 + "updated_at = CURRENT_TIMESTAMP(3) "
                                 + "WHERE id = ? AND author_id = ? AND batch_key = ? "
                                 + "AND status IN ('APPROVED', 'IGNORED') "
@@ -929,7 +1029,11 @@ public final class CommentWatchService implements CommentWatchIntake {
             out.put("retracted_comment_count", retractedComments);
             out.put("status", "PENDING");
             if (!undoable.isEmpty() && undoable.getFirst().get("video_id") != null) {
-                out.put("_video_id", String.valueOf(undoable.getFirst().get("video_id")));
+                String videoId = String.valueOf(undoable.getFirst().get("video_id"));
+                if (retractedComments > 0) {
+                    db.update("UPDATE pf_public_video SET comment_revision=comment_revision+1, updated_at=updated_at WHERE id=?", videoId);
+                }
+                out.put("_video_id", videoId);
             }
             return out;
         });
@@ -954,8 +1058,8 @@ public final class CommentWatchService implements CommentWatchIntake {
                             + "SELECT COUNT(*) FROM pf_video_comment WHERE video_id=? AND source_version=? AND status='ACTIVE') "
                             + "WHERE video_id=?",
                     videoId, currentVersion, videoId);
-        } catch (Exception ignored) {
-            // Best-effort projection for partial schema tests.
+        } catch (org.springframework.dao.DataAccessException unavailable) {
+            log.warn("comment_watch_stats_unavailable video_id={} type={}", videoId, unavailable.getClass().getSimpleName());
         }
         if (eventPublisher != null) {
             eventPublisher.publishEvent(new dev.pitayaflow.backend.CommentWatchBatchEvent(
@@ -985,12 +1089,12 @@ public final class CommentWatchService implements CommentWatchIntake {
                 "SELECT id, playback_ms, sender_id, text_content, created_at "
                         + "FROM pf_video_danmu "
                         + "WHERE video_id = ? AND source_version = ? "
-                        + "ORDER BY created_at DESC, id DESC",
+                        + "ORDER BY created_at DESC, id DESC FOR SHARE",
                 cleanVideoId, sourceVersion);
 
         // Current read is required even when the caller has already opened an older RR snapshot.
         List<Map<String, Object>> commentRows = db.queryForList(
-                "SELECT id, author_id, root_id, like_count, body, status, created_at "
+                "SELECT id, author_id, root_id, parent_id, like_count, body, status, created_at "
                         + "FROM pf_video_comment "
                         + "WHERE video_id = ? AND source_version = ? "
                         + "ORDER BY created_at DESC, id DESC FOR SHARE",
@@ -1000,7 +1104,7 @@ public final class CommentWatchService implements CommentWatchIntake {
                 .map(LinkedHashMap::new).collect(java.util.stream.Collectors.toCollection(ArrayList::new));
         List<Map<String, Object>> selectedDanmu = selection.danmu().stream()
                 .map(LinkedHashMap::new).collect(java.util.stream.Collectors.toCollection(ArrayList::new));
-        attachSelectedCommentReplyCounts(cleanVideoId, sourceVersion, selectedComments);
+        attachSelectedCommentReplyCounts(commentRows, selectedComments);
 
         List<Map<String, Object>> clusters = new ArrayList<>();
         buildDanmuQuestionClusters(selectedDanmu, durationMs, clusters);
@@ -1010,49 +1114,40 @@ public final class CommentWatchService implements CommentWatchIntake {
                 videoTitle, sourceVersion, selectedDanmu.size(), selectedComments.size(), clusters);
         String clustersJson = writeJsonObject(clusters);
         String reportId = UUID.randomUUID().toString();
-        Instant createdAt = clock.instant();
+        Instant createdAt = clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
         String snapshotId = UUID.randomUUID().toString();
-        int rawDanmuCount = safeCount("SELECT COUNT(*) FROM pf_video_danmu WHERE video_id=? AND source_version=?",
-                cleanVideoId, sourceVersion, danmuRows.size());
-        int rawCommentCount = safeCount("SELECT COUNT(*) FROM pf_video_comment WHERE video_id=? AND source_version=?",
-                cleanVideoId, sourceVersion, commentRows.size());
-        long danmuRevision = 0L;
-        try {
-            Long revision = db.queryForObject("SELECT danmu_revision FROM pf_video_stats WHERE video_id=?", Long.class, cleanVideoId);
-            if (revision != null) danmuRevision = revision;
-        } catch (DataAccessException unavailable) {
-            log.warn("feedback_snapshot_revision_unavailable video_id={} type={}", cleanVideoId,
-                    unavailable.getClass().getSimpleName());
-        }
+        int rawDanmuCount = danmuRows.size();
+        int rawCommentCount = commentRows.size();
+        List<Long> versions = db.queryForList(
+                "SELECT danmu_revision FROM pf_video_stats WHERE video_id=? FOR SHARE", Long.class, cleanVideoId);
+        long danmuRevision = versions.isEmpty() ? 0L : versions.getFirst();
         List<Map<String, Object>> anchors = db.queryForList(
                 "SELECT id,start_ms,end_ms,source_type,text_content,origin FROM pf_video_segment "
                         + "WHERE video_id=? AND source_version=? ORDER BY start_ms,id", cleanVideoId, sourceVersion);
         int deduplicatedCount = deduplicatedCount(danmuRows, commentRows);
-        String snapshotHash = sha256(clustersJson + "|" + writeJsonObject(anchors) + "|" + feedbackRevision + "|" + danmuRevision);
-        persistFeedbackSnapshot(snapshotId, cleanVideoId, sourceVersion, feedbackRevision, danmuRevision,
-                snapshotHash, rawDanmuCount, rawCommentCount,
-                Math.max(0, rawDanmuCount - selectedDanmu.size()) + Math.max(0, rawCommentCount - selectedComments.size()),
-                deduplicatedCount, clustersJson, anchors, selection);
-
         Map<String, Object> coverage = computeAnchorCoverage(anchors);
         String coverageJson = writeJsonObject(coverage);
-        try {
-            db.update(
-                    "INSERT INTO pf_creator_feedback_report("
-                            + "id, video_id, author_id, source_version, total_danmu, total_comments, "
-                            + "question_clusters_json, summary_markdown, audience_only, feedback_revision, snapshot_id, selection_mode, coverage_json) "
-                            + "VALUES(?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?)",
-                    reportId, cleanVideoId, creatorId, sourceVersion, rawDanmuCount, rawCommentCount,
-                    clustersJson, summaryMarkdown, feedbackRevision, snapshotId, selection.mode(), coverageJson);
-        } catch (DataAccessException legacySchema) {
-            db.update(
-                    "INSERT INTO pf_creator_feedback_report("
-                            + "id, video_id, author_id, source_version, total_danmu, total_comments, "
-                            + "question_clusters_json, summary_markdown, audience_only, feedback_revision) "
-                            + "VALUES(?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?)",
-                    reportId, cleanVideoId, creatorId, sourceVersion, rawDanmuCount, rawCommentCount,
-                    clustersJson, summaryMarkdown, feedbackRevision);
-        }
+        String countsJson = writeJsonObject(selection.counts());
+        String reasonsJson = writeJsonObject(selection.excludedReasons());
+        String anchorsJson = writeJsonObject(anchors);
+        String snapshotHash = sha256(String.join("|", cleanVideoId, String.valueOf(sourceVersion),
+                String.valueOf(feedbackRevision), String.valueOf(danmuRevision), clustersJson,
+                countsJson, reasonsJson, anchorsJson, coverageJson));
+        int excludedCount = rawDanmuCount - selectedDanmu.size() + rawCommentCount - selectedComments.size();
+        db.update("INSERT INTO pf_feedback_snapshot(snapshot_id,video_id,source_version,feedback_revision,"
+                        + "danmu_revision,snapshot_hash,raw_danmu_count,raw_comment_count,excluded_count,"
+                        + "deduplicated_count,clusters_json,video_anchors_json,status,selection_mode,selection_counts_json,"
+                        + "coverage_json,excluded_reasons_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                snapshotId, cleanVideoId, sourceVersion, feedbackRevision, danmuRevision, snapshotHash,
+                rawDanmuCount, rawCommentCount, excludedCount, deduplicatedCount, clustersJson, anchorsJson,
+                "READY", selection.mode(), countsJson, coverageJson, reasonsJson);
+        db.update(
+                "INSERT INTO pf_creator_feedback_report("
+                        + "id, video_id, author_id, source_version, total_danmu, total_comments, "
+                        + "question_clusters_json, summary_markdown, audience_only, feedback_revision, snapshot_id, "
+                        + "selection_mode, coverage_json, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?, ?)",
+                reportId, cleanVideoId, creatorId, sourceVersion, selectedDanmu.size(), selectedComments.size(),
+                clustersJson, summaryMarkdown, feedbackRevision, snapshotId, selection.mode(), coverageJson, Timestamp.from(createdAt));
 
         Map<String, Object> reportView = buildReportView(
                 reportId,
@@ -1065,10 +1160,10 @@ public final class CommentWatchService implements CommentWatchIntake {
                 summaryMarkdown,
                 createdAt.toString(),
                 feedbackRevision, snapshotId, snapshotHash, deduplicatedCount);
+        reportView.put("video_title", videoTitle);
         reportView.put("raw_danmu_count", rawDanmuCount);
         reportView.put("raw_comment_count", rawCommentCount);
-        reportView.put("excluded_count", Math.max(0, rawDanmuCount - selectedDanmu.size())
-                + Math.max(0, rawCommentCount - selectedComments.size()));
+        reportView.put("excluded_count", excludedCount);
         reportView.put("selection_mode", selection.mode());
         reportView.put("selection_counts", selection.counts());
         reportView.put("excluded_reasons", selection.excludedReasons());
@@ -1105,53 +1200,58 @@ public final class CommentWatchService implements CommentWatchIntake {
         return coverage;
     }
 
-    private void attachSelectedCommentReplyCounts(
-            String videoId, long sourceVersion, List<Map<String, Object>> selectedComments) {
-        List<String> roots = selectedComments.stream()
-                .map(row -> row.get("root_id") == null ? null : String.valueOf(row.get("root_id")))
-                .filter(Objects::nonNull)
-                .filter(root -> !root.isBlank())
-                .distinct()
-                .toList();
-        if (roots.isEmpty()) return;
-        String placeholders = String.join(",", roots.stream().map(root -> "?").toList());
-        List<Object> args = new ArrayList<>();
-        args.add(videoId);
-        args.add(sourceVersion);
-        args.addAll(roots);
-        List<Map<String, Object>> replies = db.queryForList(
-                "SELECT root_id, COUNT(*) AS reply_count FROM pf_video_comment WHERE video_id=? "
-                        + "AND source_version=? AND status='ACTIVE' AND root_id IN (" + placeholders + ") "
-                        + "GROUP BY root_id", args.toArray());
-        Map<String, Object> counts = new LinkedHashMap<>();
-        for (Map<String, Object> reply : replies) {
-            counts.put(String.valueOf(reply.get("root_id")), reply.get("reply_count"));
+    private static void attachSelectedCommentReplyCounts(
+            List<Map<String, Object>> rows, List<Map<String, Object>> selected) {
+        Map<Object, Integer> counts = new LinkedHashMap<>();
+        for (Map<String, Object> row : rows) {
+            if ("ACTIVE".equals(row.get("status")) && row.get("parent_id") != null) {
+                counts.merge(row.get("root_id"), 1, Integer::sum);
+            }
         }
-        for (Map<String, Object> comment : selectedComments) {
-            String root = comment.get("root_id") == null ? "" : String.valueOf(comment.get("root_id"));
-            if (!root.isBlank()) comment.put("reply_count", counts.getOrDefault(root, 0));
+        for (Map<String, Object> row : selected) {
+            row.put("reply_count", counts.getOrDefault(row.get("root_id"), 0));
         }
     }
 
     /** Retrieve the latest generated audience feedback report for an owned video. */
     public Map<String, Object> latestFeedbackReport(long creatorId, String videoId) {
         String cleanVideoId = requireId(videoId);
-        return Objects.requireNonNull(transaction.execute(tx -> readFeedbackReport(creatorId, cleanVideoId)));
+        return Objects.requireNonNull(transaction.execute(tx -> readFeedbackReport(creatorId, cleanVideoId, null)));
     }
 
     /** Returns a standalone, escaped creator report with a restrictive content-security policy. */
     @SuppressWarnings("unchecked")
     public String feedbackReportHtml(long creatorId, String videoId) {
-        Map<String, Object> video = requireOwnedVideo(creatorId, requireId(videoId));
-        Map<String, Object> report = latestFeedbackReport(creatorId, videoId);
+        return feedbackReportHtml(creatorId, videoId, null);
+    }
+
+    public String feedbackReportHtml(long creatorId, String videoId, @Nullable String reportId) {
+        String id = requireId(videoId);
+        Map<String, Object> report = Objects.requireNonNull(transaction.execute(tx ->
+                readFeedbackReport(creatorId, id, reportId == null ? null : requireId(reportId))));
+        if (!"READY".equals(report.get("status"))) throw ApiError.conflict("反馈快照已失效，请重新生成。");
+        String title = escapeHtml(String.valueOf(report.get("video_title")));
         StringBuilder html = new StringBuilder("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"UTF-8\">");
         html.append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
-                .append("<title>观众反馈报告 · ").append(escapeHtml(String.valueOf(video.get("title"))))
+                .append("<title>观众反馈报告 · ").append(title)
                 .append("</title><style>body{font-family:system-ui,sans-serif;max-width:920px;margin:24px auto;padding:0 16px;line-height:1.6}"
                         + ".cluster{border:1px solid #d9dde3;padding:14px;margin:12px 0}"
                         + ".meta{color:#5f6875;font-size:13px}</style></head><body>");
-        html.append("<h1>").append(escapeHtml(String.valueOf(video.get("title")))).append(" · 观众反馈报告</h1>")
+        html.append("<h1>").append(title).append(" · 观众反馈报告</h1>")
                 .append("<p class=\"meta\">").append(escapeHtml(String.valueOf(report.get("disclaimer")))).append("</p>");
+        html.append("<p class=\"meta\">生成于 ").append(escapeHtml(String.valueOf(report.get("created_at"))))
+                .append(" · 作品版本 ").append(report.get("source_version"))
+                .append(" · 报告 ").append(escapeHtml(String.valueOf(report.get("report_id"))))
+                .append(" · 快照 ").append(escapeHtml(String.valueOf(report.get("snapshot_id")))).append("</p>");
+        if (report.get("selection_counts") instanceof Map<?, ?> counts) {
+            html.append("<p>原始 / 过滤后 / 入选 · 弹幕 ")
+                    .append(intOrZero(counts.get("raw_danmu_count"))).append(" / ")
+                    .append(intOrZero(counts.get("eligible_danmu_count"))).append(" / ")
+                    .append(intOrZero(counts.get("selected_danmu_count"))).append(" · 评论 ")
+                    .append(intOrZero(counts.get("raw_comment_count"))).append(" / ")
+                    .append(intOrZero(counts.get("eligible_comment_count"))).append(" / ")
+                    .append(intOrZero(counts.get("selected_comment_count"))).append("</p>");
+        }
         Object rawClusters = report.get("question_clusters");
         if (rawClusters instanceof List<?> clusters) {
             for (Object rawCluster : clusters) {
@@ -1169,8 +1269,15 @@ public final class CommentWatchService implements CommentWatchIntake {
                 if (quotes instanceof List<?> quoteList) {
                     for (Object rawQuote : quoteList) {
                         if (rawQuote instanceof Map<?, ?> quote) {
-                            html.append("<blockquote>").append(escapeHtml(String.valueOf(quote.get("text"))))
-                                    .append("</blockquote>");
+                            html.append("<blockquote>");
+                            if (quote.get("timestamp_label") != null) {
+                                html.append(escapeHtml(String.valueOf(quote.get("timestamp_label")))).append(" · ");
+                            }
+                            html.append(escapeHtml(String.valueOf(quote.get("text"))));
+                            if (quote.get("reply_count") != null) {
+                                html.append(" · 楼内回复 ").append(intOrZero(quote.get("reply_count")));
+                            }
+                            html.append("</blockquote>");
                         }
                     }
                 }
@@ -1180,17 +1287,18 @@ public final class CommentWatchService implements CommentWatchIntake {
         return html.append("</body></html>").toString();
     }
 
-    private Map<String, Object> readFeedbackReport(long creatorId, String cleanVideoId) {
+    private Map<String, Object> readFeedbackReport(long creatorId, String cleanVideoId, @Nullable String reportId) {
         Map<String, Object> video = requireOwnedVideo(creatorId, cleanVideoId);
         long sourceVersion = longOrZero(video.get("source_version"));
         long feedbackRevision = longOrZero(video.get("feedback_revision"));
-        List<Map<String, Object>> rows = db.queryForList(
-                "SELECT id, video_id, author_id, source_version, total_danmu, total_comments, "
-                        + "question_clusters_json, summary_markdown, created_at "
-                        + "FROM pf_creator_feedback_report "
-                        + "WHERE author_id = ? AND video_id = ? AND source_version = ? AND audience_only = TRUE "
-                        + "AND feedback_revision = ? ORDER BY created_at DESC, id DESC LIMIT 1 FOR SHARE",
-                creatorId, cleanVideoId, sourceVersion, feedbackRevision);
+        String sql = "SELECT id, video_id, author_id, source_version, total_danmu, total_comments, snapshot_id, "
+                + "question_clusters_json, summary_markdown, created_at, coverage_json "
+                + "FROM pf_creator_feedback_report WHERE author_id=? AND video_id=? AND source_version=? "
+                + "AND audience_only=TRUE AND feedback_revision=? ";
+        List<Map<String, Object>> rows = reportId == null
+                ? db.queryForList(sql + "ORDER BY created_at DESC, id DESC LIMIT 1 FOR SHARE",
+                        creatorId, cleanVideoId, sourceVersion, feedbackRevision)
+                : db.queryForList(sql + "AND id=? FOR SHARE", creatorId, cleanVideoId, sourceVersion, feedbackRevision, reportId);
         if (rows.isEmpty()) {
             throw ApiError.missing();
         }
@@ -1206,7 +1314,7 @@ public final class CommentWatchService implements CommentWatchIntake {
                     intOrZero(row.get("total_danmu")),
                     intOrZero(row.get("total_comments")),
                     List.of(),
-                    String.valueOf(row.get("summary_markdown")),
+                    "",
                     formatTimestamp(row.get("created_at")),
                     feedbackRevision, null, null, 0);
             corrupt.put("status", "CORRUPT");
@@ -1224,47 +1332,61 @@ public final class CommentWatchService implements CommentWatchIntake {
                 String.valueOf(row.get("summary_markdown")),
                 formatTimestamp(row.get("created_at")),
                 feedbackRevision, null, null, 0);
-        attachLatestSnapshot(report, cleanVideoId, sourceVersion, feedbackRevision);
+        report.put("video_title", video.get("title"));
+        if (row.get("snapshot_id") == null) throw ApiError.missing();
+        List<Map<String, Object>> snapshots = db.queryForList(
+                "SELECT snapshot_id,snapshot_hash,raw_danmu_count,raw_comment_count,excluded_count,"
+                        + "deduplicated_count,video_anchors_json,status,selection_mode,selection_counts_json,"
+                        + "excluded_reasons_json,clusters_json FROM pf_feedback_snapshot "
+                        + "WHERE snapshot_id=? AND video_id=? AND source_version=? AND feedback_revision=? FOR SHARE",
+                row.get("snapshot_id"), cleanVideoId, sourceVersion, feedbackRevision);
+        if (snapshots.isEmpty()) throw ApiError.missing();
+        Map<String, Object> snapshot = snapshots.getFirst();
+        try {
+            if (!"READY".equals(snapshot.get("status"))
+                    || !Objects.equals(row.get("question_clusters_json"), snapshot.get("clusters_json"))) {
+                throw new IllegalArgumentException("snapshot mismatch");
+            }
+            Map<String, Integer> counts = mapper.readValue(String.valueOf(snapshot.get("selection_counts_json")),
+                    new TypeReference<Map<String, Integer>>() {});
+            if (!validCounts(counts, "danmu") || !validCounts(counts, "comment")
+                    || !Objects.equals(counts.get("raw_danmu_count"), intOrZero(snapshot.get("raw_danmu_count")))
+                    || !Objects.equals(counts.get("raw_comment_count"), intOrZero(snapshot.get("raw_comment_count")))
+                    || counts.get("raw_comment_count") + counts.get("raw_danmu_count")
+                        - counts.get("selected_comment_count") - counts.get("selected_danmu_count")
+                                != intOrZero(snapshot.get("excluded_count"))) {
+                throw new IllegalArgumentException("invalid feedback counts");
+            }
+            // V51/V52 stored raw totals on the report. Its own snapshot is authoritative.
+            report.put("total_danmu", counts.get("selected_danmu_count"));
+            report.put("total_comments", counts.get("selected_comment_count"));
+            report.put("selection_counts", counts);
+            for (String key : List.of("snapshot_id", "snapshot_hash", "raw_danmu_count", "raw_comment_count",
+                    "excluded_count", "deduplicated_count", "selection_mode")) {
+                report.put(key, snapshot.get(key));
+            }
+            report.put("excluded_reasons", snapshot.get("excluded_reasons_json") == null ? Map.of()
+                    : mapper.readValue(String.valueOf(snapshot.get("excluded_reasons_json")),
+                            new TypeReference<Map<String, Integer>>() {}));
+            report.put("coverage", mapper.readValue(String.valueOf(row.get("coverage_json")),
+                    new TypeReference<Map<String, Object>>() {}));
+            report.put("video_anchors", mapper.readValue(String.valueOf(snapshot.get("video_anchors_json")),
+                    new TypeReference<List<Map<String, Object>>>() {}));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException | IllegalArgumentException malformed) {
+            report.put("status", "CORRUPT");
+            report.put("question_clusters", List.of());
+            report.put("summary_markdown", "");
+            report.put("corruption_reason", "反馈快照与报告不一致，请重新生成。");
+        }
         return report;
     }
 
-    private void attachLatestSnapshot(Map<String, Object> report, String videoId, long sourceVersion, long feedbackRevision) {
-        try {
-            List<Map<String, Object>> snapshots = db.queryForList(
-                    "SELECT snapshot_id,snapshot_hash,raw_danmu_count,raw_comment_count,excluded_count,"
-                            + "deduplicated_count,video_anchors_json,status FROM pf_feedback_snapshot "
-                            + "WHERE video_id=? AND source_version=? AND feedback_revision=? "
-                            + "ORDER BY captured_at DESC LIMIT 1",
-                    videoId, sourceVersion, feedbackRevision);
-            if (!snapshots.isEmpty()) {
-                Map<String, Object> snapshot = snapshots.getFirst();
-                report.put("snapshot_id", snapshot.get("snapshot_id"));
-                report.put("snapshot_hash", snapshot.get("snapshot_hash"));
-                report.put("raw_danmu_count", snapshot.get("raw_danmu_count"));
-                report.put("raw_comment_count", snapshot.get("raw_comment_count"));
-                report.put("excluded_count", snapshot.get("excluded_count"));
-                report.put("deduplicated_count", snapshot.get("deduplicated_count"));
-                report.put("video_anchors_json", snapshot.get("video_anchors_json"));
-                if ("CORRUPT".equals(snapshot.get("status"))) report.put("status", "CORRUPT");
-                try {
-                    List<Map<String, Object>> selectionRows = db.queryForList(
-                            "SELECT selection_mode,selection_counts_json,coverage_json FROM pf_feedback_snapshot "
-                                    + "WHERE snapshot_id=? LIMIT 1", snapshot.get("snapshot_id"));
-                    if (!selectionRows.isEmpty()) {
-                        Map<String, Object> selection = selectionRows.getFirst();
-                        report.put("selection_mode", selection.get("selection_mode"));
-                        report.put("selection_counts_json", selection.get("selection_counts_json"));
-                        report.put("coverage_json", selection.get("coverage_json"));
-                    }
-                } catch (DataAccessException legacySchema) {
-                    log.debug("feedback_snapshot_selection_columns_unavailable type={}",
-                            legacySchema.getClass().getSimpleName());
-                }
-            }
-        } catch (DataAccessException unavailable) {
-            log.warn("feedback_snapshot_read_skipped video_id={} type={}", videoId,
-                    unavailable.getClass().getSimpleName());
-        }
+    private static boolean validCounts(@Nullable Map<String, Integer> counts, String type) {
+        if (counts == null) return false;
+        Integer raw = counts.get("raw_" + type + "_count");
+        Integer eligible = counts.get("eligible_" + type + "_count");
+        Integer selected = counts.get("selected_" + type + "_count");
+        return raw != null && eligible != null && selected != null && raw >= eligible && eligible >= selected && selected >= 0;
     }
 
     private record WatchConfig(boolean enabled, boolean autoClearChatter, List<String> praiseReplyPool) {}
@@ -1289,9 +1411,14 @@ public final class CommentWatchService implements CommentWatchIntake {
     }
 
     private Map<String, Object> requireOwnedVideo(long creatorId, String videoId) {
+        return lockPublication(creatorId, videoId, false);
+    }
+
+    private Map<String, Object> lockPublication(long creatorId, String videoId, boolean write) {
         List<Map<String, Object>> rows = db.queryForList(
                 "SELECT id, owner_id, title, source_version, feedback_revision, duration_ms, status "
-                        + "FROM pf_public_video WHERE id = ? AND owner_id = ? AND status = 'PUBLISHED' FOR SHARE",
+                        + "FROM pf_public_video WHERE id = ? AND owner_id = ? AND status = 'PUBLISHED' "
+                        + (write ? "FOR UPDATE" : "FOR SHARE"),
                 videoId, creatorId);
         if (rows.size() != 1) {
             throw ApiError.missing();
@@ -1361,6 +1488,7 @@ public final class CommentWatchService implements CommentWatchIntake {
                 Map<String, Object> quote = new LinkedHashMap<>();
                 quote.put("comment_id", row.get("id"));
                 quote.put("root_id", row.get("root_id"));
+                quote.put("parent_id", row.get("parent_id"));
                 quote.put("reply_count", row.getOrDefault("reply_count", 0));
                 quote.put("like_count", row.get("like_count"));
                 quote.put("sent_at", formatTimestamp(row.get("created_at")));
@@ -1511,53 +1639,6 @@ public final class CommentWatchService implements CommentWatchIntake {
             unique.add("C:" + String.valueOf(row.get("body")));
         }
         return Math.max(0, total - unique.size());
-    }
-
-    private int safeCount(String sql, Object first, Object second, int fallback) {
-        try {
-            Integer count = db.queryForObject(sql, Integer.class, first, second);
-            return count == null ? fallback : Math.max(0, count);
-        } catch (DataAccessException unavailable) {
-            return fallback;
-        }
-    }
-
-    private void persistFeedbackSnapshot(
-            String snapshotId,
-            String videoId,
-            long sourceVersion,
-            long feedbackRevision,
-            long danmuRevision,
-            String snapshotHash,
-            int rawDanmuCount,
-            int rawCommentCount,
-            int excludedCount,
-            int deduplicatedCount,
-            String clustersJson,
-            List<Map<String, Object>> anchors,
-            FeedbackBudgetSelector.Selection selection) {
-        try {
-            db.update("INSERT INTO pf_feedback_snapshot(snapshot_id,video_id,source_version,feedback_revision,"
-                            + "danmu_revision,snapshot_hash,raw_danmu_count,raw_comment_count,excluded_count,"
-                            + "deduplicated_count,clusters_json,video_anchors_json,status,selection_mode,selection_counts_json,coverage_json) "
-                            + "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    snapshotId, videoId, sourceVersion, feedbackRevision, danmuRevision, snapshotHash,
-                    rawDanmuCount, rawCommentCount, excludedCount, deduplicatedCount, clustersJson,
-                    writeJsonObject(anchors), "READY", selection.mode(), writeJsonObject(selection.counts()),
-                    writeJsonObject(Map.of("visual_sampling", "UNKNOWN", "asr_transcript", "UNKNOWN")));
-        } catch (DataAccessException unavailable) {
-            try {
-                db.update("INSERT INTO pf_feedback_snapshot(snapshot_id,video_id,source_version,feedback_revision,"
-                                + "danmu_revision,snapshot_hash,raw_danmu_count,raw_comment_count,excluded_count,"
-                                + "deduplicated_count,clusters_json,video_anchors_json,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                        snapshotId, videoId, sourceVersion, feedbackRevision, danmuRevision, snapshotHash,
-                        rawDanmuCount, rawCommentCount, excludedCount, deduplicatedCount, clustersJson,
-                        writeJsonObject(anchors), "READY");
-            } catch (DataAccessException legacyUnavailable) {
-                log.warn("feedback_snapshot_persist_skipped video_id={} type={}", videoId,
-                        legacyUnavailable.getClass().getSimpleName());
-            }
-        }
     }
 
     private static String sha256(String value) {

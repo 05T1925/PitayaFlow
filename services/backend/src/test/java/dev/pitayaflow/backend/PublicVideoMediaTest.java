@@ -139,6 +139,10 @@ class PublicVideoMediaTest {
         assertEquals(2000L,number(row,"duration_ms"));
 
         assertThrows(ApiError.class,()->videos.coverKey(id,2),"a stale source version must 404");
+        videos.withdraw(id, author, 1);
+        assertNull(videos.owned(id, author).view(0, 0, 0).get("cover_url"),
+                "the creator list must not advertise a withdrawn cover");
+        assertThrows(ApiError.class, () -> videos.coverKey(id, 1));
     }
 
     @Test void coverFollowsReplacementAndOldVersionDisappears() throws Exception {

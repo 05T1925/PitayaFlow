@@ -14,16 +14,17 @@ final class AudioExtract {
     private AudioExtract() {}
     private static final long MAX_WAV_BYTES = 160L * 1024 * 1024;
     static void toWav(String ffmpeg,Path source,Path wav,BooleanSupplier leaseLost) throws Exception {
-        toWavWindow(ffmpeg, source, wav, 0L, 0L, leaseLost);
+        toWavWindow(ffmpeg, source, wav, 0L, 0L, true, leaseLost);
     }
 
-    /** Extracts either full audio (durationMs <= 0) or a bounded [startMs, startMs + durationMs) window as 16 kHz mono WAV. */
+    /** Keep private channels. A single-channel course request downmixes before the WAV is written. */
     static void toWavWindow(
             String ffmpeg,
             Path source,
             Path wav,
             long startMs,
             long durationMs,
+            boolean preserveChannels,
             BooleanSupplier leaseLost) throws Exception {
         java.util.List<String> cmd = new java.util.ArrayList<>();
         cmd.add(ffmpeg);
@@ -41,7 +42,8 @@ final class AudioExtract {
             cmd.add("-t");
             cmd.add(String.format(java.util.Locale.ROOT, "%.3f", durationMs / 1000.0));
         }
-        cmd.addAll(java.util.List.of("-map", "0:a:0", "-vn", "-c:a", "pcm_s16le", "-ar", "16000", "-f", "wav", wav.toString()));
+        if (!preserveChannels) cmd.addAll(java.util.List.of("-ac", "1"));
+        cmd.addAll(java.util.List.of("-map_metadata", "-1", "-map", "0:a:0", "-vn", "-c:a", "pcm_s16le", "-ar", "16000", "-f", "wav", wav.toString()));
         Process process=MediaProcessEnv.applyMinimal(new ProcessBuilder(cmd)
                 .redirectErrorStream(true)).start();
         Thread drain=MediaProcessEnv.drainQuietly(process.getInputStream());

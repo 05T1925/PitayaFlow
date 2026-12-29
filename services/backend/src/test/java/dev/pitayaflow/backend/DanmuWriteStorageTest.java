@@ -478,22 +478,27 @@ class DanmuWriteStorageTest {
         long plays=db.queryForObject("SELECT play_total FROM pf_video_stats WHERE video_id=?",Long.class,id);
         db.update("UPDATE pf_video_stats SET danmu_count=7 WHERE video_id=?",id);
         long[] corrupted=stats(id);
-        var heal=send(id,senders.get(65),1,1_900,"合成计数自愈",uuid());
+        var next=send(id,senders.get(65),1,1_900,"合成计数增量",uuid());
+        long[] incremented=stats(id);
+        learning.reconcileDanmuCount(id);
         long[] healed=stats(id);
         long createdCount=outcomes.stream().filter(Outcome::created).count();
         System.out.println("PF_S303_CONCURRENT_COUNT writers="+writers+" waves="+waves+" sends="+outcomes.size()+" created="+createdCount
                 +" other="+outcomes.stream().filter(outcome->!outcome.created()).toList()
                 +" rows="+stored+" count="+after[0]+" revision_delta="+(after[1]-before[1])+" play_total="+plays
-                +" corrupted="+corrupted[0]+" heal="+heal+" healed_count="+healed[0]+" rows_after_heal="+rows(id)
+                +" corrupted="+corrupted[0]+" next="+next+" inc_count="+incremented[0]
+                +" healed_count="+healed[0]+" rows_after_heal="+rows(id)
                 +" revision_delta_after_heal="+(healed[1]-before[1]));
         assertEquals(writers*waves,createdCount,"every send is accepted (2.1 s between one sender's sends)");
         assertEquals(100,stored);
         assertEquals(stored,after[0],"danmu_count equals the rows under concurrency");
         assertEquals(100,after[1]-before[1],"danmu_revision moved exactly once per accepted send");
         assertEquals(writers,plays,"interleaved counted plays are all kept");
-        assertEquals(201,heal.status());
-        assertEquals(rows(id),healed[0],"the next send writes the true count");
-        assertEquals(101,healed[1]-before[1]);
+        assertEquals(201,next.status());
+        assertEquals(corrupted[0]+1,incremented[0],"hot-path send increments atomically without scanning pf_video_danmu");
+        assertEquals(101,incremented[1]-before[1]);
+        assertEquals(rows(id),healed[0],"explicit reconciliation restores the true count");
+        assertEquals(102,healed[1]-before[1]);
         assertFalse(healed[0]==corrupted[0]);
     }
 }

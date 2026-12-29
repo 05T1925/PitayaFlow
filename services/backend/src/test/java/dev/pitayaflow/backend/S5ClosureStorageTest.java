@@ -555,8 +555,8 @@ class S5ClosureStorageTest {
                     commentId, videoId, viewer, commentId);
             db.update(
                     "INSERT INTO pf_comment_watch_item("
-                            + "id, video_id, author_id, comment_id, lane, primary_reason, draft_reply, draft_source, status) "
-                            + "VALUES(?, ?, ?, ?, 'PRAISE_FAST', 'PURE_PRAISE_OR_BOOKMARK', '谢谢支持！', 'TEMPLATE_FALLBACK', 'PENDING')",
+                            + "id, video_id, author_id, comment_id, lane, primary_reason, draft_reply, draft_source, status, source_version, comment_revision) "
+                            + "VALUES(?, ?, ?, ?, 'PRAISE_FAST', 'PURE_PRAISE_OR_BOOKMARK', '谢谢支持！', 'TEMPLATE_FALLBACK', 'PENDING', 1, 1)",
                     itemId, videoId, creator, commentId);
 
             // Skewed JVM clock (2020) must have zero effect: MySQL NOW(3) governs executeBatch & undoBatch.
@@ -564,7 +564,7 @@ class S5ClosureStorageTest {
             CommentWatchService watch = new CommentWatchService(
                     db, tx, MAPPER, new CommentWatchFastPath(new CommentWatchGuard()), skewed);
 
-            Map<String, Object> batch = watch.executeBatch(creator, videoId, "APPROVE", List.of(itemId), null);
+            Map<String, Object> batch = watch.executeBatch(creator, videoId, "APPROVE", List.of(itemId), null, null, Map.of(itemId, "1:1:1"));
             String batchKey = String.valueOf(batch.get("batch_key"));
             assertFalse(String.valueOf(batch.get("undo_expires_at")).startsWith("2020-"),
                     "undo_expires_at must come from MySQL NOW(3), got: " + batch.get("undo_expires_at"));
@@ -575,7 +575,7 @@ class S5ClosureStorageTest {
             assertEquals(1, undone.get("retracted_comment_count"));
 
             // Approve again, expire undo_expires_at in DB, and confirm undoBatch refuses with 409 CONFLICT.
-            Map<String, Object> batch2 = watch.executeBatch(creator, videoId, "APPROVE", List.of(itemId), null);
+            Map<String, Object> batch2 = watch.executeBatch(creator, videoId, "APPROVE", List.of(itemId), null, null, Map.of(itemId, "1:1:2"));
             String batchKey2 = String.valueOf(batch2.get("batch_key"));
             db.update("UPDATE pf_comment_watch_item SET undo_expires_at = DATE_SUB(NOW(3), INTERVAL 1 SECOND) WHERE id=?", itemId);
             ApiError expired = assertThrows(ApiError.class, () -> watch.undoBatch(creator, batchKey2));

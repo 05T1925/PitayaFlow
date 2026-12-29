@@ -333,10 +333,15 @@ class CommunityServiceTest {
                 "请问这里分布式锁怎么续期？", "ACTIVE", Instant.parse("2026-12-24T10:00:00Z"));
         Map<String, Object> rowChild = commentRow(childId, "vid-1", 22L, "learner22", rootId, rootId, 21L, "learner21",
                 "Redisson WatchDog 自动续期", "ACTIVE", Instant.parse("2026-12-24T10:01:00Z"));
-        Map<String, Object> rowDeletedChild = commentRow("c-del", "vid-1", 23L, "learner23", rootId, rootId, 21L, "learner21",
-                "已删回复", "DELETED", Instant.parse("2026-12-24T10:02:00Z"));
-        when(db.queryForList(contains("FROM pf_video_comment c"), eq("vid-1"), eq(1L), eq(500)))
-                .thenReturn(List.of(rowRoot, rowChild, rowDeletedChild));
+        when(db.queryForList(contains("SELECT id, owner_id, source_version, comment_revision"), eq("vid-1")))
+                .thenReturn(List.of(Map.of("id", "vid-1", "source_version", 1L, "owner_id", 10L)));
+        when(db.queryForList(contains("FROM pf_video_comment c"), eq("vid-1"), eq(1L), eq(21)))
+                .thenReturn(List.of(rowRoot));
+        rowChild.put("reply_count", 1);
+        when(db.queryForList(contains("WITH ranked"), eq("vid-1"), eq(1L), eq(rootId), eq(2)))
+                .thenReturn(List.of(rowChild));
+        when(db.queryForObject(contains("FROM pf_video_comment WHERE video_id=? AND source_version=?"),
+                eq(Long.class), eq("vid-1"), eq(1L))).thenReturn(2L);
 
         Map<String, Object> tree = service.listComments("vid-1");
         assertEquals(1, tree.get("count"));
@@ -531,7 +536,7 @@ class CommunityServiceTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void feedReturnsViewerReactionAndFollowStateAndCommentsComputeCanDeleteWithLatest500Order() throws Exception {
+    void feedReturnsViewerReactionAndFollowStateAndCommentsComputeCanDeleteWithLatestPageOrder() throws Exception {
         JdbcTemplate db = mock(JdbcTemplate.class);
         CommunityService service = new CommunityService(db, passThroughTransaction());
         DanmuRoomBroadcaster broadcaster = new DanmuRoomBroadcaster(8, 60_000L, 10, 50, SseEmitter::new);
@@ -563,8 +568,8 @@ class CommunityServiceTest {
         assertEquals(false, anonItems.get(0).get("viewer_liked"));
         assertEquals(false, anonItems.get(0).get("viewer_following"));
 
-        // Comments returned DESC (latest 500) from DB are re-ordered cleanly and compute can_delete.
-        when(db.queryForList(contains("SELECT id, owner_id, source_version FROM pf_public_video WHERE id=? AND status='PUBLISHED'"), eq("vid-hot")))
+        // Apply viewer-specific permissions to a page of roots and its reply previews.
+        when(db.queryForList(contains("SELECT id, owner_id, source_version, comment_revision"), eq("vid-hot")))
                 .thenReturn(List.of(Map.of("id", "vid-hot", "source_version", 1L, "owner_id", 10L)));
         Map<String, Object> newerRoot = commentRow("r-new", "vid-hot", 31L, "u31", null, "r-new", null, null,
                 "最新顶层评论", "ACTIVE", Instant.parse("2026-12-24T12:00:00Z"));
@@ -572,8 +577,11 @@ class CommunityServiceTest {
                 "较早顶层评论", "ACTIVE", Instant.parse("2026-12-24T10:00:00Z"));
         Map<String, Object> childReply = commentRow("c-reply", "vid-hot", 22L, "u22", "r-old", "r-old", 21L, "u21",
                 "子回复内容", "ACTIVE", Instant.parse("2026-12-24T11:00:00Z"));
-        when(db.queryForList(contains("ORDER BY c.created_at DESC, c.id DESC LIMIT ?"), eq("vid-hot"), eq(1L), eq(500)))
-                .thenReturn(List.of(newerRoot, childReply, olderRoot));
+        when(db.queryForList(contains("c.created_at DESC, c.id DESC LIMIT ?"), eq("vid-hot"), eq(1L), eq(21)))
+                .thenReturn(List.of(newerRoot, olderRoot));
+        childReply.put("reply_count", 1);
+        when(db.queryForList(contains("WITH ranked"), eq("vid-hot"), eq(1L), eq("r-new"), eq("r-old"), eq(2)))
+                .thenReturn(List.of(childReply));
 
         // Viewer 22 is child reply author only.
         Map<String, Object> treeAs22 = service.listComments("vid-hot", 22L);

@@ -288,7 +288,7 @@ const steps = {
       const result = run(python, ['-X', 'utf8', '-m', 'unittest', 'discover', '-s', directory, '-p', 'test_*.py'])
       if (result.status !== 0) return result
     }
-    for (const scriptTest of ['scripts/test_mr3_eval.py', 'scripts/test_public_export_preflight.py']) {
+    for (const scriptTest of ['scripts/test_mr3_eval.py', 'scripts/test_public_export_preflight.py', 'scripts/test_seed_media_corpus.py']) {
       if (existsSync(path.join(root, scriptTest))) {
         const result = run(python, ['-X', 'utf8', '-m', 'unittest', scriptTest])
         if (result.status !== 0) return result
@@ -300,7 +300,7 @@ const steps = {
   integration: async () => {
     const reason = await integrationSkipReason()
     if (reason) return skip(reason)
-    const result = run(maven, ['-q', 'test', '-Dtest=PolicySnapshotStorageTest,PublicVideoMediaTest,PublicVideoReapTest,S3VideoStorageTest,DanmuReadModelStorageTest,DanmuWriteStorageTest,S1R2StorageTest,MediaPageStorageTest,S102StorageTest,LearningCardStorageTest,LearningFlywheelStorageTest,AttemptTraceStorageTest,VideoNarrationStorageTest,JobSubjectStorageTest,VideoSearchStorageTest,VideoQaStorageTest,CommunitySourceStorageTest,QueueAdmissionStorageTest,S5ClosureStorageTest,ByokAndVectorLoopStorageTest,CourseNotesAndCardsStorageTest,DurableLedgerStorageTest,ReviewIncrementalReuseStorageTest,OutboxFaultAndFairnessStorageTest,ReviewPublishSeamTest,ReviewStageClockTest,RedisSecurityAndQuotaStorageTest,MultiUserAuthAndGatewayStorageTest,S9RealStackStorageTest,S10RealStackStorageTest,S11RealStackStorageTest,S12RealStackStorageTest,S13RealStackStorageTest,S14RealStackStorageTest,S15RealStackStorageTest,S16RealStackStorageTest,S17RealStackStorageTest,S18RealStackStorageTest', '-DfailIfNoTests=false'], {
+    const result = run(maven, ['-q', 'test', '-Dtest=PolicySnapshotStorageTest,PublicVideoMediaTest,PublicVideoReapTest,S3VideoStorageTest,DanmuReadModelStorageTest,DanmuWriteStorageTest,S1R2StorageTest,MediaPageStorageTest,S102StorageTest,LearningCardStorageTest,LearningFlywheelStorageTest,AttemptTraceStorageTest,VideoNarrationStorageTest,JobSubjectStorageTest,VideoSearchStorageTest,VideoQaStorageTest,CommunitySourceStorageTest,QueueAdmissionStorageTest,S5ClosureStorageTest,ByokAndVectorLoopStorageTest,CourseNotesAndCardsStorageTest,DurableLedgerStorageTest,ReviewIncrementalReuseStorageTest,OutboxFaultAndFairnessStorageTest,ReviewPublishSeamTest,ReviewStageClockTest,RedisSecurityAndQuotaStorageTest,MultiUserAuthAndGatewayStorageTest,S9RealStackStorageTest,S10RealStackStorageTest,S11RealStackStorageTest,S12RealStackStorageTest,S13RealStackStorageTest,S14RealStackStorageTest,S15RealStackStorageTest,S16RealStackStorageTest,S17RealStackStorageTest,S18RealStackStorageTest,S19PublishingStorageTest,S19PlaybackStorageTest,S20LongCourseStorageTest,S21LongCaptionRealStackTest', '-DfailIfNoTests=false'], {
       cwd: javaRoot,
       env: {...process.env, PF_S3_INTEGRATION: '1', PF_S1_R2_INTEGRATION: '1', PF_S5_INTEGRATION: '1', PF_MEDIA_INTEGRATION: '1', PF_TRACE_INTEGRATION: '1'}
     })

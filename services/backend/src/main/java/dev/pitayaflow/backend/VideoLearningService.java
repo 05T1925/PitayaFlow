@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
@@ -19,6 +21,7 @@ import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 /** Version-bound synthetic evidence and timeline comments; neither reads interview transcripts. */
 @Service
@@ -34,6 +37,7 @@ final class VideoLearningService {
      * COMMITTED it would read a snapshot and could store a danmu on a version that was just replaced.
      */
     private final TransactionTemplate sendTransaction;
+    private final DanmuAdmission danmuAdmission = new DanmuAdmission();
     @Nullable
     private final DanmuRoomBroadcaster broadcaster;
     @Nullable
@@ -49,6 +53,7 @@ final class VideoLearningService {
         var manager=java.util.Objects.requireNonNull(transaction.getTransactionManager());
         this.snapshot=new TransactionTemplate(manager);
         this.snapshot.setReadOnly(true);
+        this.snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
         this.sendTransaction=new TransactionTemplate(manager);
         this.sendTransaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     }
@@ -60,36 +65,39 @@ final class VideoLearningService {
             @Nullable DanmuRoomBroadcaster broadcaster) {
         this(db,videos,transaction,broadcaster,null);
     }
-    /**
-     * PF-LV-10: {@code origin} and {@code timePrecision} come from V18. Handwritten rows (stored origin
-     * SYNTHETIC) are exposed as MANUAL_NARRATION; transcribed rows read ASR. The view only appends
-     * {@code time_precision} (AUTHORED or UTTERANCE) alongside the provenance correction.
-     */
     record Segment(long id,long startMs,long endMs,String sourceType,String text,String origin,String timePrecision) {
         Map<String,Object> view(String videoId,long version) {return Map.of("segment_id",id,"video_id",videoId,
                 "source_version",version,"start_ms",startMs,"end_ms",endMs,"source_type",sourceType,
-                "origin","ASR".equalsIgnoreCase(origin)?"ASR":"SYNTHETIC_SCRIPT","time_precision",timePrecision,"text",text);}
+                "origin",VideoSegmentOrigin.wire(origin),"time_precision",timePrecision,"text",text);}
     }
     private Segment segment(java.sql.ResultSet rs) throws java.sql.SQLException {
         return new Segment(rs.getLong("id"),rs.getLong("start_ms"),rs.getLong("end_ms"),rs.getString("source_type"),rs.getString("text_content"),
                 rs.getString("origin"),rs.getString("time_precision"));
     }
     Map<String,Object> addSegment(String id,long owner,long version,long start,long end,String sourceType,String text,boolean synthetic) {
-        if(!synthetic)throw ApiError.bad("only explicitly synthetic source text is accepted");
+        if(!synthetic)throw ApiError.bad("explicit origin required");
+        return addAuthoredSegment(id,owner,version,start,end,sourceType,text,"SYNTHETIC");
+    }
+    Map<String,Object> addAuthoredSegment(String id,long owner,long version,long start,long end,String sourceType,
+                                          String text,String origin) {
+        if(!"MANUAL".equals(origin)&&!"SYNTHETIC".equals(origin))throw ApiError.bad("explicit origin required");
         if(sourceType==null||!List.of("NARRATION","VISUAL","INTERACTION").contains(sourceType))throw ApiError.bad("invalid source type");
         if(text==null||text.isBlank()||text.strip().length()>600)throw ApiError.bad("invalid source text");
         return transaction.execute(tx->{
-            var rows=db.queryForList("SELECT owner_id,source_version,status,duration_ms FROM pf_public_video WHERE id=? FOR UPDATE",id);
+            var rows=db.queryForList("SELECT owner_id,source_version,status,duration_ms,media_kind FROM pf_public_video WHERE id=? FOR UPDATE",id);
             if(rows.size()!=1||((Number)rows.getFirst().get("owner_id")).longValue()!=owner)throw ApiError.missing();
             var row=rows.getFirst();
             if(((Number)row.get("source_version")).longValue()!=version)throw ApiError.conflict("video source version changed");
             if(!"DRAFT".equals(row.get("status")))throw ApiError.conflict("video is not draft");
+            if ("MP3".equals(row.get("media_kind")) && "VISUAL".equals(sourceType)) {
+                throw ApiError.bad("invalid source type");
+            }
             if(start<0||end<=start||end>((Number)row.get("duration_ms")).longValue())throw ApiError.bad("invalid source range");
-            db.update("INSERT INTO pf_video_segment(video_id,source_version,start_ms,end_ms,source_type,text_content) VALUES(?,?,?,?,?,?)",
-                    id,version,start,end,sourceType,text.strip());
-            db.update("UPDATE pf_public_video SET evidence_revision=evidence_revision+1,updated_at=updated_at WHERE id=?", id);
+            db.update("INSERT INTO pf_video_segment(video_id,source_version,start_ms,end_ms,source_type,text_content,origin) VALUES(?,?,?,?,?,?,?)",
+                    id,version,start,end,sourceType,text.strip(),origin);
+            reviseEvidence(id, owner);
             Long key=db.queryForObject("SELECT LAST_INSERT_ID()",Long.class);
-            return new Segment(key,start,end,sourceType,text.strip(),"SYNTHETIC","AUTHORED").view(id,version);
+            return new Segment(key,start,end,sourceType,text.strip(),origin,"AUTHORED").view(id,version);
         });
     }
     List<Map<String,Object>> segments(String id,long version) {
@@ -99,24 +107,57 @@ final class VideoLearningService {
                 (rs,n)->segment(rs).view(id,version),id,version);
     }
     private static final int CAPTIONS_MAX = 20_000;
+    private static final int CAPTION_IMPORT_MAX_BYTES = 2 * 1024 * 1024;
+    private static final Set<String> IMPORT_ORIGINS = Set.of("PUBLISHER_ASR", "COMMUNITY_SUB", "AUTHOR_FILE", "LOCAL_ASR");
     List<Map<String,Object>> captions(String id, @Nullable Long atMs, @Nullable Long fromMs, @Nullable Long toMs, int limit) {
-        if (limit < 1 || limit > 500) throw ApiError.bad("invalid danmu cursor");
+        if (limit < 1 || limit > 500) throw ApiError.bad("invalid caption cursor");
         return queryCaptions(id, atMs, fromMs, toMs, limit);
+    }
+    Map<String,Object> captionsPage(String id, @Nullable Long atMs, @Nullable Long fromMs, @Nullable Long toMs,
+            @Nullable Long afterStartMs, @Nullable Long afterId, int limit) {
+        if (limit < 1 || limit > 500) throw ApiError.bad("invalid caption cursor");
+        if ((afterStartMs == null) != (afterId == null) || (afterStartMs != null && (afterStartMs < 0 || afterId < 0))) {
+            throw ApiError.bad("afterStartMs and afterId must be provided together");
+        }
+        var video = videos.visible(id);
+        long version = video.version();
+        List<Map<String,Object>> rows = queryCaptionRows(id, version, atMs, fromMs, toMs, afterStartMs, afterId, limit + 1);
+        boolean more = rows.size() > limit;
+        List<Map<String,Object>> items = more ? List.copyOf(rows.subList(0, limit)) : rows;
+        Map<String,Object> out = new LinkedHashMap<>();
+        out.put("items", items); out.put("has_more", more);
+        Map<String,Object> cursor = new LinkedHashMap<>();
+        if (!items.isEmpty()) {
+            Map<String,Object> last = items.getLast();
+            cursor.put("afterStartMs", last.get("start_ms")); cursor.put("afterId", last.get("segment_id"));
+        } else if (afterStartMs != null) {
+            cursor.put("afterStartMs", afterStartMs); cursor.put("afterId", afterId);
+        }
+        out.put("next_cursor", cursor.isEmpty() ? null : cursor);
+        return out;
     }
     private List<Map<String,Object>> queryCaptions(String id, @Nullable Long atMs, @Nullable Long fromMs, @Nullable Long toMs, int limit) {
         var video = videos.visible(id);
         long version = video.version();
+        return queryCaptionRows(id, version, atMs, fromMs, toMs, null, null, limit);
+    }
+    private List<Map<String,Object>> queryCaptionRows(String id, long version, @Nullable Long atMs, @Nullable Long fromMs,
+            @Nullable Long toMs, @Nullable Long afterStartMs, @Nullable Long afterId, int limit) {
         long from = fromMs == null ? 0L : Math.max(0L, fromMs);
         long to = toMs == null ? Long.MAX_VALUE : Math.max(from, toMs);
         StringBuilder sql = new StringBuilder(
                 "SELECT id,start_ms,end_ms,source_type,origin,time_precision,text_content FROM pf_video_segment "
                         + "WHERE video_id=? AND source_version=? AND source_type='NARRATION' "
-                        + "AND COALESCE(origin,'') NOT IN ('KEYFRAME','OCR_FAILED') "
+                        + "AND origin IN ('ASR','MANUAL','SYNTHETIC','SYNTHETIC_SCRIPT','PUBLISHER_ASR','COMMUNITY_SUB','AUTHOR_FILE','LOCAL_ASR') "
                         + "AND start_ms < ? AND end_ms > ?");
         List<Object> args = new ArrayList<>(List.of(id, version, to, from));
         if (atMs != null) {
             sql.append(" AND start_ms<=? AND end_ms>?");
             args.add(atMs); args.add(atMs);
+        }
+        if (afterStartMs != null) {
+            sql.append(" AND (start_ms>? OR (start_ms=? AND id>?))");
+            args.add(afterStartMs); args.add(afterStartMs); args.add(afterId);
         }
         sql.append(" ORDER BY start_ms,id LIMIT ?");
         args.add(limit);
@@ -131,23 +172,107 @@ final class VideoLearningService {
         }).toList();
     }
     String captionsVtt(String id) {
-        return formatCaptions(queryCaptions(id, null, null, null, CAPTIONS_MAX), true);
+        return captionString(id, true);
     }
     String captionsSrt(String id) {
-        return formatCaptions(queryCaptions(id, null, null, null, CAPTIONS_MAX), false);
+        return captionString(id, false);
     }
-    private static String formatCaptions(List<Map<String,Object>> captions, boolean vtt) {
-        StringBuilder out = new StringBuilder();
-        if (vtt) out.append("WEBVTT\n\n");
-        int index = 1;
-        for (Map<String,Object> row : captions) {
-            long start = ((Number) row.get("start_ms")).longValue();
-            long end = ((Number) row.get("end_ms")).longValue();
-            out.append(index++).append('\n');
-            out.append(captionTime(start, vtt)).append(" --> " ).append(captionTime(end, vtt)).append('\n');
-            out.append(String.valueOf(row.getOrDefault("text", ""))).append("\n\n");
+    private String captionString(String id, boolean vtt) {
+        var output = new java.io.ByteArrayOutputStream();
+        try { captionsStream(id, vtt).writeTo(output); }
+        catch (IOException error) { throw new UncheckedIOException(error); }
+        return output.toString(java.nio.charset.StandardCharsets.UTF_8);
+    }
+    StreamingResponseBody captionsStream(String id, boolean vtt) {
+        var video = videos.visible(id);
+        long version = video.version();
+        requireCaptionExportLimit(id, version);
+        return output -> snapshot.executeWithoutResult(state -> {
+            var current = videos.visible(id);
+            if (current.version() != version) throw ApiError.conflict("video source version changed");
+            requireCaptionExportLimit(id, version);
+            try {
+                writeCaptionPages(new java.io.OutputStreamWriter(output, java.nio.charset.StandardCharsets.UTF_8), id, version, vtt);
+            } catch (IOException error) { throw new UncheckedIOException(error); }
+        });
+    }
+    private void requireCaptionExportLimit(String id, long version) {
+        Integer count = db.queryForObject("SELECT COUNT(*) FROM pf_video_segment WHERE video_id=? AND source_version=? AND source_type='NARRATION' AND origin IN ('ASR','MANUAL','SYNTHETIC','SYNTHETIC_SCRIPT','PUBLISHER_ASR','COMMUNITY_SUB','AUTHOR_FILE','LOCAL_ASR')", Integer.class, id, version);
+        if (count != null && count > CAPTIONS_MAX) throw ApiError.bad("caption export exceeds 20000 cues");
+    }
+    private void writeCaptionPages(java.io.Writer output, String id, long version, boolean vtt) throws IOException {
+        if (vtt) { output.write("WEBVTT"); output.write('\n'); output.write('\n'); }
+        long afterMs = -1, afterId = -1; int index = 1;
+        while (true) {
+            List<Map<String,Object>> rows = queryCaptionRows(id, version, null, null, null, afterMs < 0 ? null : afterMs, afterId < 0 ? null : afterId, 500);
+            if (rows.isEmpty()) break;
+            for (Map<String,Object> row : rows) {
+                long start = ((Number) row.get("start_ms")).longValue(); long end = ((Number) row.get("end_ms")).longValue();
+                output.write(Integer.toString(index++)); output.write('\n');
+                output.write(captionTime(start, vtt)); output.write(" --> "); output.write(captionTime(end, vtt)); output.write('\n');
+                output.write(String.valueOf(row.getOrDefault("text", ""))); output.write('\n'); output.write('\n');
+                afterMs = start; afterId = ((Number) row.get("segment_id")).longValue();
+            }
+            if (rows.size() < 500) break;
         }
-        return out.toString();
+        output.flush();
+    }
+
+    Map<String,Object> importCaptions(String id, long owner, long version, String origin, String lang, String format, String content) {
+        if (format == null || !"vtt".equalsIgnoreCase(format)) throw ApiError.bad("format must be vtt");
+        if (origin == null || !IMPORT_ORIGINS.contains(origin) || origin.length() > 16) throw ApiError.bad("invalid caption origin");
+        if (lang == null || !lang.matches("[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{1,8})*") || lang.length() > 16) throw ApiError.bad("invalid caption language");
+        if (content == null || content.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > CAPTION_IMPORT_MAX_BYTES) {
+            throw ApiError.bad("caption content exceeds 2 MiB");
+        }
+        WebVttParser.Result parsed = WebVttParser.parse(content);
+        return java.util.Objects.requireNonNull(transaction.execute(tx -> {
+            var rows = db.queryForList("SELECT owner_id,source_version,status,duration_ms FROM pf_public_video WHERE id=? FOR UPDATE", id);
+            if (rows.size() != 1 || ((Number) rows.getFirst().get("owner_id")).longValue() != owner) throw ApiError.missing();
+            var video = rows.getFirst();
+            if (((Number) video.get("source_version")).longValue() != version) throw ApiError.missing();
+            if (!"DRAFT".equals(video.get("status"))) throw ApiError.conflict("video is not draft");
+            long duration = ((Number) video.get("duration_ms")).longValue();
+            List<Object[]> values = new ArrayList<>(); int rejected = parsed.rejected(); int split = 0;
+            int cueIndex = 0;
+            for (WebVttParser.Cue cue : parsed.cues()) {
+                if (cue.endMs() > duration) { rejected++; continue; }
+                List<String> pieces = PublicVideoNarration.split(cue.text());
+                long span = cue.endMs() - cue.startMs();
+                if (span < pieces.size()) { rejected++; continue; }
+                split += pieces.size() - 1;
+                for (int i = 0; i < pieces.size(); i++) {
+                    long start = cue.startMs() + span * i / pieces.size(); long end = cue.startMs() + span * (i + 1) / pieces.size();
+                    values.add(new Object[] {id, version, start, end, "NARRATION", pieces.get(i), origin, "IMPORTED_CUE", origin.toLowerCase(java.util.Locale.ROOT) + "-" + cueIndex + "-" + i, TranscriptService.hash(pieces.get(i)), lang});
+                }
+                cueIndex++;
+            }
+            if (values.isEmpty()) throw new CaptionImportRejected(Math.max(1, rejected));
+            if (values.size() > CAPTIONS_MAX) throw ApiError.bad("CAPTION_CUE_LIMIT");
+            Integer replaced = db.queryForObject("SELECT COUNT(*) FROM pf_video_segment WHERE video_id=? AND source_version=? AND source_type='NARRATION' AND origin=?", Integer.class, id, version, origin);
+            db.update("DELETE FROM pf_video_segment WHERE video_id=? AND source_version=? AND source_type='NARRATION' AND origin=?", id, version, origin);
+            for (int from = 0; from < values.size(); from += 200) {
+                db.batchUpdate("INSERT INTO pf_video_segment(video_id,source_version,start_ms,end_ms,source_type,text_content,origin,time_precision,unit_key,text_sha256,caption_lang) VALUES(?,?,?,?,?,?,?,?,?,?,?)", values.subList(from, Math.min(from + 200, values.size())));
+            }
+            reviseEvidence(id, owner);
+            Map<String,Object> out = new LinkedHashMap<>(); out.put("video_id", id); out.put("source_version", version); out.put("origin", origin); out.put("lang", lang);
+            out.put("imported", values.size()); out.put("replaced", replaced == null ? 0 : replaced); out.put("split", split); out.put("rejected", rejected);
+            return out;
+        }));
+    }
+    /** Shared by authored segments and subtitle imports; cache eviction happens only after commit. */
+    private void reviseEvidence(String id, long owner) {
+        if (db.update("UPDATE pf_public_video SET evidence_revision=evidence_revision+1,updated_at=updated_at WHERE id=?", id) != 1) {
+            throw new IllegalStateException("video disappeared during evidence revision");
+        }
+        if (readCache == null || !org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) return;
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    @Override public void afterCommit() {
+                        readCache.evictPublicSearch(); readCache.evictFeedAndTrending();
+                        readCache.evictUserSpace(owner); readCache.evictRelated(id);
+                    }
+                });
     }
     private static String captionTime(long millis, boolean vtt) {
         long safe = Math.max(0L, millis); long hours=safe/3_600_000L; long minutes=(safe/60_000L)%60;
@@ -210,6 +335,10 @@ final class VideoLearningService {
         if(id==null||id.length()>36)throw ApiError.missing();
         var send=new DanmuSend(id,sender,version,playbackMs,text.strip(),clientEventId.toLowerCase(Locale.ROOT),
                 normalizeColor(rawColor),normalizeMode(rawMode));
+        return danmuAdmission.submit(id, () -> sendAdmitted(send));
+    }
+
+    private Map<String,Object> sendAdmitted(DanmuSend send) {
         var replayed=replay(send);
         if(replayed!=null)return replayed;
         try {
@@ -240,9 +369,8 @@ final class VideoLearningService {
     }
     /**
      * The send transaction. Lock order (R3): rate row, then stats row, then the video row with a shared
-     * lock taken by the conditional insert. Nothing reads before the stats row is locked, and the recount
-     * is a locking read, so sends to one video stay serialized on the narrow stats row and the count heals
-     * from the rows themselves (R2). Publication-side writes (publish, withdraw, replace, cover) only lock
+     * lock taken by the conditional insert. Sends to one video stay serialized on the narrow stats row;
+     * every successful mutation applies its delta exactly once. Publication-side writes only lock
      * the video row; they wait for at most the one send holding the shared lock, not for the queue.
      * Counted plays (PublicVideoService.recordPlay) also take the stats row before the video row (its
      * foreign-key check); a path that locks the video row first and the stats row second deadlocks with
@@ -270,18 +398,31 @@ final class VideoLearningService {
                 send.videoId(),send.version(),send.playbackMs());
         if(inserted!=1)throw refusal(send);
         Long key=db.queryForObject("SELECT LAST_INSERT_ID()",Long.class);
-        // PF-S3-02: same transaction, exactly one row; the revision only moves forward. A missing row rolls the send back.
-        if(db.update("UPDATE pf_video_stats SET danmu_count=(SELECT COUNT(*) FROM pf_video_danmu WHERE video_id=? AND source_version=?),"
-                + "danmu_revision=danmu_revision+1 WHERE video_id=?",send.videoId(),send.version(),send.videoId())!=1) {
+        if (db.update("UPDATE pf_video_stats SET danmu_count=danmu_count+1,danmu_revision=danmu_revision+1 WHERE video_id=?", send.videoId()) != 1) {
             throw new IllegalStateException("video stats row missing");
         }
         try {
             db.update("INSERT INTO pf_video_daily_stats(video_id, stat_date, danmu_count) VALUES(?, CURRENT_DATE(), 1) "
                     + "ON DUPLICATE KEY UPDATE danmu_count = danmu_count + 1", send.videoId());
         } catch (Exception ignored) {
-            // Best-effort daily telemetry (tolerant of unit stubs without V48 table).
+            // Daily telemetry is optional on older test fixtures; the authoritative narrow counter already committed.
         }
         return send.view(key);
+    }
+    /**
+     * V16 counts all retained rows across replacements. Only timeline and evidence queries filter by
+     * source version. Explicit maintenance holds the same statistics lock as direct sends and deletes.
+     */
+    void reconcileDanmuCount(String videoId) {
+        sendTransaction.executeWithoutResult(state -> {
+            if (db.queryForList("SELECT danmu_revision FROM pf_video_stats WHERE video_id=? FOR UPDATE", videoId).isEmpty()) {
+                throw new IllegalStateException("video stats row missing");
+            }
+            if(db.update("UPDATE pf_video_stats SET danmu_count=(SELECT COUNT(*) FROM pf_video_danmu WHERE video_id=?),"
+                    + "danmu_revision=danmu_revision+1 WHERE video_id=?",videoId,videoId)!=1) {
+                throw new IllegalStateException("video stats row missing");
+            }
+        });
     }
     /** The conditional insert wrote nothing; the video row is share-locked by now, so one plain read says why. */
     private ApiError refusal(DanmuSend send) {
@@ -399,7 +540,7 @@ final class VideoLearningService {
     Map<String,Object> deleteDanmu(String id,long actorId,long danmuId) {
         if(danmuId<=0)throw ApiError.missing();
         Map<String,Object> result=java.util.Objects.requireNonNull(transaction.execute(tx->{
-            var rows=db.queryForList("SELECT d.id,d.video_id,d.source_version,d.sender_id,v.owner_id,v.source_version AS current_version "
+            var rows=db.queryForList("SELECT d.id,d.video_id,d.source_version,d.sender_id,v.owner_id "
                     + "FROM pf_video_danmu d JOIN pf_public_video v ON v.id=d.video_id WHERE d.id=? AND d.video_id=?",danmuId,id);
             if(rows.size()!=1)throw ApiError.missing();
             var row=rows.getFirst();
@@ -407,14 +548,16 @@ final class VideoLearningService {
             long ownerId=((Number)row.get("owner_id")).longValue();
             if(actorId!=senderId&&actorId!=ownerId)throw ApiError.forbidden("only danmu sender or video owner can delete");
             long ver=((Number)row.get("source_version")).longValue();
-            long curVer=((Number)row.get("current_version")).longValue();
-            db.queryForList("SELECT danmu_revision FROM pf_video_stats WHERE video_id=? FOR UPDATE",id);
+            if(db.queryForList("SELECT danmu_revision FROM pf_video_stats WHERE video_id=? FOR UPDATE",id).isEmpty()) {
+                throw new IllegalStateException("video stats row missing");
+            }
             int deleted=db.update("DELETE FROM pf_video_danmu WHERE id=? AND video_id=?",danmuId,id);
             if(deleted!=1)throw ApiError.missing();
             db.update("UPDATE pf_public_video SET feedback_revision=feedback_revision+1, updated_at=updated_at "
-                    + "WHERE id=? AND source_version=?", id, curVer);
-            db.update("UPDATE pf_video_stats SET danmu_count=(SELECT COUNT(*) FROM pf_video_danmu WHERE video_id=? AND source_version=?),"
-                    + "danmu_revision=danmu_revision+1 WHERE video_id=?",id,curVer,id);
+                    + "WHERE id=? AND source_version=?", id, ver);
+            if (db.update("UPDATE pf_video_stats SET danmu_count=GREATEST(danmu_count,1)-1,danmu_revision=danmu_revision+1 WHERE video_id=?", id) != 1) {
+                throw new IllegalStateException("video stats row missing");
+            }
             Map<String,Object> out=new LinkedHashMap<>();
             out.put("video_id",id);
             out.put("danmu_id",danmuId);
@@ -459,7 +602,7 @@ final class VideoLearningService {
         boolean how=question.matches("(?s).*(怎么|如何|怎样|方法|步骤|流程).*");
         Segment best=null;
         for(var segment:candidates){
-            if("INTERACTION".equals(segment.sourceType()))continue; // audience opinions are never video facts
+            if(!VideoSegmentOrigin.canQuote(segment.sourceType(),segment.origin()))continue; // audience opinions are never video facts
             String evidence=normalize(segment.text());
             boolean topicMatch=query.length()>=3&&evidence.contains(query);
             boolean answersWhy=!why||segment.text().matches("(?s).*(因为|由于|原因是|缘由是|为了|所以|因此|导致|造成|使得|目的在于|目的是).*");
@@ -471,7 +614,7 @@ final class VideoLearningService {
         if(current.version()!=version)throw ApiError.missing();
         if(best==null)return Map.of("status","UNANSWERABLE","message","无法回答／待核查","video_id",id,"source_version",version);
         return Map.of("status","SUPPORTED","answer",best.text(),"evidence",best.view(id,version),
-                "video_id",id,"source_version",version,"method","DETERMINISTIC_SYNTHETIC_TEXT");
+                "video_id",id,"source_version",version,"method","DETERMINISTIC_SOURCE_TEXT");
     }
     private record Quote(long playbackMs,String sentAt,String text) {
         Map<String,Object> view(){return Map.of("playback_ms",playbackMs,"sent_at",sentAt,"text",text);}

@@ -2,12 +2,14 @@ package dev.pitayaflow.backend;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -38,7 +40,8 @@ final class S12BackendUpgradeTest {
     void companionChatQueriesRealDanmuMetricsAndRecordsTraceAttemptId() {
         JdbcTemplate db = mock(JdbcTemplate.class);
         TraceStudioService traceStudio = mock(TraceStudioService.class);
-        when(db.queryForList(contains("FROM pf_public_video"), eq("v-100"))).thenReturn(List.of(Map.of("source_version", 1L)));
+        when(db.queryForList(contains("FROM pf_public_video"), eq("v-100"))).thenReturn(
+                List.of(Map.of("id", "v-100", "source_version", 1L, "evidence_revision", 2L)));
         when(db.queryForObject(contains("COUNT(*) FROM pf_video_danmu"), eq(Integer.class), eq("v-100"), eq(1L))).thenReturn(42);
         when(db.queryForList(contains("FLOOR(playback_ms / 30000)"), eq("v-100"), eq(1L)))
                 .thenReturn(List.of(Map.of("window_start_ms", 120_000L, "cnt", 15)));
@@ -60,6 +63,24 @@ final class S12BackendUpgradeTest {
         assertEquals(42, dm.get("total_danmu"));
         assertEquals("AUDIENCE_OPINION_NOT_FACT", dm.get("evidence_tier"));
         verify(traceStudio).recordMetrics(any(TraceStudioService.AttemptMetricsInput.class));
+    }
+
+    @Test
+    void changedEvidenceBeforeCommitNeverLabelsAnOldAnswerWithTheNewRevision() {
+        JdbcTemplate db = mock(JdbcTemplate.class);
+        var reads = new java.util.concurrent.atomic.AtomicInteger();
+        when(db.queryForList(contains("FROM pf_public_video"), eq("v-100"))).thenAnswer(invocation ->
+                List.of(Map.of("id", "v-100", "source_version", 1L, "evidence_revision", reads.incrementAndGet() < 3 ? 2L : 3L)));
+        CompanionAssistantService companion = new CompanionAssistantService(
+                MAPPER, db, null, null, null, null, null, null, "", "", "", 5000);
+        try {
+            assertThrows(ApiError.class, () -> companion.chat(7L, new CompanionAssistantService.ChatRequest(
+                    "这个视频弹幕有多少条？", "v-100", 1L, null, 0L, List.of(), null, true)));
+            assertEquals(3, reads.get());
+            verify(db, never()).update(contains("INSERT INTO pf_companion_session"), any(Object[].class));
+        } finally {
+            companion.shutdown();
+        }
     }
 
     @Test

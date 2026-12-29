@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.pitayaflow.backend.ApiError;
 import dev.pitayaflow.backend.AttemptTraceService;
 import dev.pitayaflow.backend.UtcTimestamps;
+import dev.pitayaflow.backend.assistant.CompanionEvidence.Video;
 import dev.pitayaflow.backend.credentials.OutboundHttpGateway;
 import dev.pitayaflow.backend.credentials.OutboundUrlGuard;
 import dev.pitayaflow.backend.credentials.UserCredentialService;
@@ -216,7 +217,24 @@ public final class CompanionAssistantService {
         }
     }
 
-    public record Citation(String id, long startMs, long endMs, String text, String source) {}
+    private record Citation(String id, long startMs, long endMs, String text, String source,
+            Map<String, Object> binding) {
+        static Citation course(String id, long startMs, long endMs, String text, Video video) {
+            Map<String, Object> binding = new LinkedHashMap<>();
+            video.describe(binding);
+            return new Citation(id, startMs, endMs, text, "COURSE_SEGMENT", binding);
+        }
+
+        Map<String, Object> view() {
+            Map<String, Object> result = new LinkedHashMap<>(binding);
+            result.put("id", id);
+            result.put("start_ms", startMs);
+            result.put("end_ms", endMs);
+            result.put("text", text);
+            result.put("source", source);
+            return result;
+        }
+    }
 
     public CompanionAssistantService(
             ObjectMapper mapper,
@@ -331,6 +349,20 @@ public final class CompanionAssistantService {
         }
     }
 
+    // The list, history, and chat must evaluate the same binding. A null legacy evidence
+    // revision cannot prove that the current published text was used to produce the answer.
+    private static final String SESSION_SOURCE_VISIBLE = """
+            (s.video_id IS NULL OR EXISTS (
+                SELECT 1 FROM pf_public_video v WHERE v.id=s.video_id AND v.status='PUBLISHED'
+                AND v.source_version=s.source_version AND v.evidence_revision=s.evidence_revision))
+            AND (s.media_id IS NULL OR EXISTS (
+                SELECT 1 FROM pf_media m WHERE m.id=s.media_id AND m.owner_id=s.owner_id AND m.status='ACTIVE'))
+            """;
+    private static final String SESSION_COLUMNS = """
+            s.id,s.title,s.video_id,s.source_version,s.evidence_revision,s.media_id,
+            s.message_count,s.last_attempt_id,s.created_at,s.updated_at
+            """;
+
     /** List the caller's recent persisted companion assistant sessions (owner-isolated). */
     public Map<String, Object> listSessions(long ownerId, @Nullable String videoId, @Nullable String mediaId) {
         if (ownerId <= 0) {
@@ -341,29 +373,30 @@ public final class CompanionAssistantService {
         }
         String cleanVid = clean(videoId);
         String cleanMid = clean(mediaId);
-        List<Map<String, Object>> rows;
+        List<Object> args = new ArrayList<>();
+        args.add(ownerId);
+        StringBuilder sql = new StringBuilder("SELECT ").append(SESSION_COLUMNS)
+                .append(", CASE WHEN ").append(SESSION_SOURCE_VISIBLE).append(" THEN 1 ELSE 0 END AS source_available ")
+                .append("FROM pf_companion_session s WHERE s.owner_id=? ");
         if (!cleanVid.isEmpty()) {
-            rows = db.queryForList(
-                    "SELECT id, title, video_id, source_version, media_id, message_count, last_attempt_id, created_at, updated_at "
-                            + "FROM pf_companion_session WHERE owner_id=? AND video_id=? "
-                            + "ORDER BY updated_at DESC, id DESC LIMIT ?",
-                    ownerId, cleanVid, MAX_SESSIONS_LIST);
-        } else if (!cleanMid.isEmpty()) {
-            rows = db.queryForList(
-                    "SELECT id, title, video_id, source_version, media_id, message_count, last_attempt_id, created_at, updated_at "
-                            + "FROM pf_companion_session WHERE owner_id=? AND media_id=? "
-                            + "ORDER BY updated_at DESC, id DESC LIMIT ?",
-                    ownerId, cleanMid, MAX_SESSIONS_LIST);
-        } else {
-            rows = db.queryForList(
-                    "SELECT id, title, video_id, source_version, media_id, message_count, last_attempt_id, created_at, updated_at "
-                            + "FROM pf_companion_session WHERE owner_id=? "
-                            + "ORDER BY updated_at DESC, id DESC LIMIT ?",
-                    ownerId, MAX_SESSIONS_LIST);
+            sql.append("AND s.video_id=? ");
+            args.add(cleanVid);
         }
+        if (!cleanMid.isEmpty()) {
+            sql.append("AND s.media_id=? ");
+            args.add(cleanMid);
+        }
+        sql.append("ORDER BY s.updated_at DESC, s.id DESC LIMIT ?");
+        args.add(MAX_SESSIONS_LIST);
+        List<Map<String, Object>> rows = db.queryForList(sql.toString(), args.toArray());
         List<Map<String, Object>> items = new ArrayList<>(rows.size());
         for (Map<String, Object> r : rows) {
-            items.add(toSessionView(r));
+            if (r.get("source_available") instanceof Number n && n.intValue() == 1) {
+                items.add(toSessionView(r));
+            } else {
+                // The owner can still delete a revoked thread. Do not expose prompt-derived titles.
+                items.add(Map.of("session_id", r.get("id"), "source_available", false));
+            }
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("count", items.size());
@@ -380,45 +413,23 @@ public final class CompanionAssistantService {
         if (sid.isEmpty() || sid.length() > 36 || db == null) {
             throw ApiError.missing();
         }
-        List<Map<String, Object>> rows;
-        try {
-            rows = db.queryForList(
-                    "SELECT id, title, video_id, source_version, media_id, message_count, last_attempt_id, "
-                            + "summary_text, summary_through_seq, created_at, updated_at "
-                            + "FROM pf_companion_session WHERE id=? AND owner_id=?",
-                    sid, ownerId);
-        } catch (org.springframework.dao.DataAccessException legacySchema) {
-            rows = db.queryForList(
-                    "SELECT id, title, video_id, source_version, media_id, message_count, last_attempt_id, created_at, updated_at "
-                            + "FROM pf_companion_session WHERE id=? AND owner_id=?",
-                    sid, ownerId);
-        }
-        if (rows.size() != 1) {
-            throw ApiError.missing();
-        }
-        // S14: Fetch latest MAX_SESSION_MESSAGES ordered by monotonic turn_seq DESC then reverse so
-        // conversations exceeding 40 turns never truncate the newest messages or scramble same-ms rows.
-        List<Map<String, Object>> msgRows;
-        try {
-            msgRows = new ArrayList<>(db.queryForList(
-                    "SELECT id, role, turn_seq, content, intent, generation_mode, retrieval_mode, attempt_id, "
-                            + "citations_json, memory_refs_json, tool_calls_json, created_at "
-                            + "FROM pf_companion_message WHERE session_id=? AND owner_id=? "
-                            + "ORDER BY turn_seq DESC, created_at DESC, id DESC LIMIT ?",
-                    sid, ownerId, MAX_SESSION_MESSAGES));
-        } catch (org.springframework.dao.DataAccessException legacySchema) {
-            msgRows = new ArrayList<>(db.queryForList(
-                    "SELECT id, role, content, intent, generation_mode, retrieval_mode, attempt_id, "
-                            + "citations_json, tool_calls_json, created_at "
-                            + "FROM pf_companion_message WHERE session_id=? AND owner_id=? "
-                            + "ORDER BY created_at DESC, id DESC LIMIT ?",
-                    sid, ownerId, MAX_SESSION_MESSAGES));
-        }
-        Collections.reverse(msgRows);
-        List<Map<String, Object>> messages = new ArrayList<>(msgRows.size());
-        for (Map<String, Object> m : msgRows) {
+        // A single snapshot protects summary, citations, and content from a check/read race.
+        List<Map<String, Object>> rows = new ArrayList<>(db.queryForList(
+                "SELECT " + SESSION_COLUMNS + ",s.summary_text,s.summary_through_seq,"
+                        + "p.id AS message_id,p.role,p.turn_seq,p.content,p.intent,p.generation_mode,p.retrieval_mode,"
+                        + "p.attempt_id,p.citations_json,p.memory_refs_json,p.tool_calls_json,p.created_at AS message_created "
+                        + "FROM pf_companion_session s LEFT JOIN pf_companion_message p "
+                        + "ON p.session_id=s.id AND p.owner_id=s.owner_id WHERE s.id=? AND s.owner_id=? AND "
+                        + SESSION_SOURCE_VISIBLE + " ORDER BY p.turn_seq DESC,p.created_at DESC,p.id DESC LIMIT ?",
+                sid, ownerId, MAX_SESSION_MESSAGES));
+        if (rows.isEmpty()) throw ApiError.missing();
+        Collections.reverse(rows);
+        List<Map<String, Object>> messages = new ArrayList<>(rows.size());
+        List<Map<String, Object>> references = new ArrayList<>();
+        for (Map<String, Object> m : rows) {
+            if (m.get("message_id") == null) continue;
             Map<String, Object> mv = new LinkedHashMap<>();
-            mv.put("id", m.get("id"));
+            mv.put("id", m.get("message_id"));
             mv.put("role", m.get("role"));
             if (m.get("turn_seq") instanceof Number n) mv.put("turn_seq", n.intValue());
             mv.put("content", m.get("content"));
@@ -426,13 +437,18 @@ public final class CompanionAssistantService {
             mv.put("generation_mode", m.get("generation_mode"));
             mv.put("retrieval_mode", m.get("retrieval_mode"));
             mv.put("attempt_id", m.get("attempt_id"));
-            mv.put("citations", parseJsonList(m.get("citations_json")));
+            List<Map<String, Object>> refs = parseJsonList(m.get("citations_json"));
+            references.addAll(refs);
+            mv.put("citations", refs);
             mv.put("memory_refs", parseJsonList(m.get("memory_refs_json")));
             mv.put("tool_calls", parseJsonList(m.get("tool_calls_json")));
-            mv.put("created_at", UtcTimestamps.format(m.get("created_at")));
+            mv.put("created_at", UtcTimestamps.format(m.get("message_created")));
             messages.add(mv);
         }
-        Map<String, Object> out = new LinkedHashMap<>(toSessionView(rows.getFirst()));
+        Map<String, Object> session = rows.getFirst();
+        Video bound = session.get("video_id") instanceof String id ? CompanionEvidence.binding(id, session) : null;
+        CompanionEvidence.requireCurrent(db, ownerId, bound, (String) session.get("media_id"), references);
+        Map<String, Object> out = new LinkedHashMap<>(toSessionView(session));
         if (rows.getFirst().get("summary_text") != null) {
             out.put("summary_text", rows.getFirst().get("summary_text"));
             out.put("summary_through_seq", rows.getFirst().get("summary_through_seq"));
@@ -684,24 +700,30 @@ public final class CompanionAssistantService {
         Long resolvedSourceVersion = request.sourceVersion();
         boolean persistEnabled = !Boolean.FALSE.equals(request.persist());
         SessionContext loadedSession = resolveOrLoadSessionContext(ownerId, request.sessionId());
+        boolean sessionMismatch = db != null && !clean(request.sessionId()).isEmpty()
+                && (loadedSession == null || !loadedSession.matches(cleanVid, cleanMid, resolvedSourceVersion));
+        if (sessionMismatch) loadedSession = null;
         String sessionId = loadedSession == null ? null : loadedSession.sessionId();
         String loadedSessionSummary = loadedSession == null ? null : loadedSession.summaryText();
         if (loadedSession != null) {
             if (cleanVid.isEmpty() && loadedSession.videoId() != null) {
                 cleanVid = loadedSession.videoId();
-                if (resolvedSourceVersion == null) {
-                    resolvedSourceVersion = loadedSession.sourceVersion();
-                }
             }
+            if (resolvedSourceVersion == null) resolvedSourceVersion = loadedSession.sourceVersion();
             if (cleanMid.isEmpty() && loadedSession.mediaId() != null) {
                 cleanMid = loadedSession.mediaId();
             }
         }
 
-        List<Map<String, String>> safeHistory = sanitizeHistory(request.history());
-        if (safeHistory.isEmpty() && sessionId != null && db != null) {
-            safeHistory = loadPersistedHistory(ownerId, sessionId);
-        }
+        Video video = loadedSession == null ? CompanionEvidence.freeze(db, cleanVid, resolvedSourceVersion)
+                : loadedSession.video();
+        if (video != null) resolvedSourceVersion = video.version();
+        if (!cleanVid.isEmpty() && video == null) persistEnabled = false;
+
+        // A session-bound request cannot replace server history with a client copy from another video.
+        List<Map<String, String>> safeHistory = sessionMismatch ? List.of() : sessionId != null
+                ? loadPersistedHistory(ownerId, sessionId) : sanitizeHistory(request.history());
+        boolean ambiguousFollowup = sessionMismatch && META_REUSE_INTENT.matcher(rawMessage).find();
         HistorySelectionPolicy.Selection historySelection = HistorySelectionPolicy.select(rawMessage, safeHistory)
                 .withContext(loadedSessionSummary, safeHistory);
         safeHistory = historySelection.history();
@@ -775,7 +797,7 @@ public final class CompanionAssistantService {
             Map<String, Integer> breakdown = estimateContextTokens(rawMessage, List.of(), List.of(), List.of(), null);
             if (!commitAllowed(cancelled, null)) return cancelledOutput(attemptId, cancelled.get() ? "CANCELLED" : "INTERRUPTED");
             String persistedSessionId = persistEnabled
-                    ? persistConversationBestEffort(ownerId, sessionId, cleanVid, resolvedSourceVersion, cleanMid,
+                    ? persistConversationBestEffort(ownerId, sessionId, video, cleanMid,
                             rawMessage, faqAnswer, "FAQ_FAST", "FAQ_FAST_PATH", "FAQ_DETERMINISTIC", attemptId, List.of(), List.of(), toolCalls, () -> cancelled.get())
                     : sessionId;
             recordCompanionTraceBestEffort(attemptId, ownerId, spans, totalMs, breakdown, null, () -> cancelled.get());
@@ -835,10 +857,12 @@ public final class CompanionAssistantService {
                 routeStart, routeDur, "ok", null, null, refSeq, "SEQUENCE", null, null));
 
         // Stage 5b: Structured clarification when essential parameters (e.g. bound video for danmu query) are absent
-        if (preparation.needsClarification() || "CLARIFICATION_REQUIRED".equals(intent)) {
+        if (ambiguousFollowup || preparation.needsClarification() || "CLARIFICATION_REQUIRED".equals(intent)) {
             List<Map<String, Object>> options = preparation.clarificationOptions().isEmpty()
                     ? buildClarificationOptions(rawMessage) : preparation.clarificationOptions();
-            String clarifyReply = "当前未绑定具体公开课程，无法直接统计指定视频的弹幕高能区。请先选择下面一项继续，或从「发现广场」进入课程播放页提问：";
+            String clarifyReply = ambiguousFollowup
+                    ? "会话来源或证据版本已变化。请明确要查询的内容，或回到原视频重新提问。"
+                    : "当前未绑定具体公开课程，无法直接统计指定视频的弹幕高能区。请先选择下面一项继续，或从「发现广场」进入课程播放页提问：";
             spans.add(spanV2(++seq, "gate", "clarify_prompt", elapsedMs(runStartNanos), 1L, "ok", null, null, intentSeq, "SEQUENCE", null, options.size()));
             spans.add(spanV2(++seq, "turn", "run_end", elapsedMs(runStartNanos), 1L, "ok", null, null, null, "SEQUENCE", null, null));
             long totalMs = Math.max(1L, elapsedMs(runStartNanos));
@@ -884,27 +908,41 @@ public final class CompanionAssistantService {
         String retrievalMode = "NONE";
         boolean followupReused = false;
         String followupReuseRejectedReason = null;
-        long effectiveVideoVersion = resolvedSourceVersion == null ? 1L : resolvedSourceVersion;
         String retrievalQuery = clipRetrievalQuery(effectiveQuery);
 
         // Stage 6 & 7: Controlled read-only multi-tool orchestration
         if ("FOLLOWUP_REUSE".equals(intent)) {
             FollowupReuseCheck reuseCheck = verifyFollowupReuse(cleanVid, resolvedSourceVersion);
+            if (reuseCheck.accepted() && db != null) {
+                if (historySelection.mode() == HistorySelectionPolicy.Mode.NONE || loadedSession == null) {
+                    reuseCheck = new FollowupReuseCheck(false, "NO_VERIFIED_SESSION");
+                } else {
+                    reuseCheck = previousEvidence(ownerId, loadedSession, cleanVid, resolvedSourceVersion, rawMessage, citations);
+                }
+            }
             if (reuseCheck.accepted()) {
                 followupReused = true;
                 retrievalMode = "PRIOR_TURN_REUSED";
                 spans.add(spanV2(++seq, "tool", "memory_recall", elapsedMs(runStartNanos), 0L, "skipped", null, null, intentSeq, "TOOL_DISPATCH", "BYPASS", 0));
                 long t0 = elapsedMs(runStartNanos);
-                if (historySelection.mode() != HistorySelectionPolicy.Mode.NONE && sessionId != null && db != null) {
-                    citations.addAll(loadLastAssistantCitations(ownerId, sessionId));
-                }
                 long dur = Math.max(1L, elapsedMs(runStartNanos) - t0);
                 toolCalls.add(toolCall("reuse_verified_turn", "ok", dur,
                         "复用上一轮已校验上下文与 " + citations.size() + " 条引用"));
                 spans.add(spanV2(++seq, "tool", "reuse_verified_turn", t0, dur, "ok", null, null, intentSeq, "TOOL_DISPATCH", "HIT", citations.size()));
             } else {
                 followupReuseRejectedReason = reuseCheck.reason();
-                intent = !cleanVid.isEmpty() ? "COURSE_QA" : (!cleanMid.isEmpty() ? "INTERVIEW_COACH" : "GENERAL");
+                // Re-query only from the new prompt. The prior turn may have changed during preparation.
+                historySelection = new HistorySelectionPolicy.Selection(HistorySelectionPolicy.Mode.NONE,
+                        List.of(), historySelection.skippedHistoryTurns() + safeHistory.size());
+                safeHistory = List.of();
+                sessionSummary = null;
+                resolvedReference = false;
+                effectiveQuery = rawMessage;
+                retrievalQuery = clipRetrievalQuery(rawMessage);
+                if (!"NO_VERIFIED_SESSION".equals(followupReuseRejectedReason)) {
+                    intent = !cleanVid.isEmpty() && DANMU_INTENT.matcher(rawMessage).find() ? "DANMU_METRICS"
+                            : !cleanVid.isEmpty() ? "COURSE_QA" : !cleanMid.isEmpty() ? "INTERVIEW_COACH" : "GENERAL";
+                }
                 toolCalls.add(toolCall("reuse_verified_turn", "rejected", 1L, followupReuseRejectedReason));
                 spans.add(spanV2(++seq, "tool", "reuse_verified_turn", elapsedMs(runStartNanos), 1L,
                         "blocked", "FOLLOWUP_REUSE_REJECTED", null, intentSeq, "TOOL_DISPATCH", "MISS", 0));
@@ -970,10 +1008,8 @@ public final class CompanionAssistantService {
         }
         if (!followupReused && "NONE".equals(retrievalMode) && "DANMU_METRICS".equals(intent) && !cleanVid.isEmpty() && db != null) {
             long t0 = elapsedMs(runStartNanos);
-            Optional<Long> verifiedVersion = resolvePublishedVideoVersionStrict(cleanVid, resolvedSourceVersion);
-            if (verifiedVersion.isPresent()) {
-                effectiveVideoVersion = verifiedVersion.get();
-                danmuMetrics = queryDanmuMetrics(cleanVid, effectiveVideoVersion, timeWindow);
+            if (video != null) {
+                danmuMetrics = queryDanmuMetrics(cleanVid, video.version(), timeWindow);
             } else {
                 danmuMetrics = Map.of(
                         "video_id", cleanVid,
@@ -988,13 +1024,13 @@ public final class CompanionAssistantService {
                             + (timeWindow != null ? " · " + timeWindow : "") + "）"));
             spans.add(spanV2(++seq, "tool", "query_danmu_metrics", t0, dur, "ok", null, null, intentSeq, "TOOL_DISPATCH", null,
                     danmuMetrics.get("total_danmu") instanceof Number n ? n.intValue() : 0));
-            if (retrieval != null && verifiedVersion.isPresent()) {
+            if (retrieval != null && video != null) {
                 long r0 = elapsedMs(runStartNanos);
                 RetrievalPort.HybridSearchResult hybrid = retrieval.searchHybrid(new RetrievalPort.HybridSearchRequest(
-                        ownerId, cleanVid, effectiveVideoVersion, retrievalQuery, 2, true, List.of(), MAX_MEMORY_BYTES, null));
+                        ownerId, cleanVid, video.version(), retrievalQuery, 2, true, List.of(), MAX_MEMORY_BYTES, null));
                 memories = hybrid.guardedMemories();
                 for (RetrievalPort.RankedHit hit : hybrid.videoHits()) {
-                    citations.add(new Citation(hit.documentId(), hit.startMs(), hit.endMs(), hit.text(), "COURSE_SEGMENT"));
+                    citations.add(Citation.course(hit.documentId(), hit.startMs(), hit.endMs(), hit.text(), video));
                 }
                 long rDur = Math.max(1L, elapsedMs(runStartNanos) - r0);
                 spans.add(spanV2(++seq, "tool", "hybrid_course_retrieve", r0, rDur, "ok", null, null, intentSeq, "TOOL_DISPATCH", null, citations.size()));
@@ -1020,13 +1056,13 @@ public final class CompanionAssistantService {
         }
         if (!followupReused && "NONE".equals(retrievalMode) && !cleanVid.isEmpty() && retrieval != null) {
             long t0 = elapsedMs(runStartNanos);
-            effectiveVideoVersion = resolvePublishedVideoVersion(cleanVid, resolvedSourceVersion);
+            if (video == null) throw ApiError.missing();
             RetrievalPort.HybridSearchResult hybrid = retrieval.searchHybrid(new RetrievalPort.HybridSearchRequest(
-                    ownerId, cleanVid, effectiveVideoVersion, retrievalQuery, 4, true, List.of(), MAX_MEMORY_BYTES, null));
+                    ownerId, cleanVid, video.version(), retrievalQuery, 4, true, List.of(), MAX_MEMORY_BYTES, null));
             retrievalMode = hybrid.retrievalMode();
             memories = hybrid.guardedMemories();
             for (RetrievalPort.RankedHit hit : hybrid.videoHits()) {
-                citations.add(new Citation(hit.documentId(), hit.startMs(), hit.endMs(), hit.text(), "COURSE_SEGMENT"));
+                citations.add(Citation.course(hit.documentId(), hit.startMs(), hit.endMs(), hit.text(), video));
             }
             long dur = Math.max(1L, elapsedMs(runStartNanos) - t0);
             toolCalls.add(toolCall("hybrid_course_retrieve", "ok", dur,
@@ -1059,6 +1095,9 @@ public final class CompanionAssistantService {
             }
             spans.add(spanV2(++seq, "tool", "memory_recall", t0, dur, memories.isEmpty() ? "skipped" : "ok", null, null, intentSeq, "TOOL_DISPATCH", null, memories.size()));
         }
+
+        List<Map<String, Object>> citationViews = citations.stream().map(Citation::view).toList();
+        CompanionEvidence.requireCurrent(db, ownerId, video, cleanMid, citationViews);
 
         // Stage 8: Context budget accounting
         Map<String, Integer> contextBreakdown = estimateContextTokens(rawMessage, safeHistory, citations, memories, danmuMetrics);
@@ -1130,20 +1169,6 @@ public final class CompanionAssistantService {
             return cancelledOutput(attemptId, cancelled.get() ? "CANCELLED" : "INTERRUPTED");
         }
 
-        List<Map<String, Object>> citationViews = new ArrayList<>(citations.size());
-        for (Citation c : citations) {
-            Map<String, Object> view = new LinkedHashMap<>();
-            view.put("id", c.id());
-            if (!cleanVid.isEmpty() && "COURSE_SEGMENT".equals(c.source())) {
-                view.put("video_id", cleanVid);
-            }
-            view.put("start_ms", c.startMs());
-            view.put("end_ms", c.endMs());
-            view.put("text", c.text());
-            view.put("source", c.source());
-            citationViews.add(view);
-        }
-
         List<Map<String, Object>> memoryRefs = new ArrayList<>(memories.size());
         for (PersonalMemoryService.RecalledMemory m : memories) {
             Map<String, Object> ref = new LinkedHashMap<>();
@@ -1155,11 +1180,11 @@ public final class CompanionAssistantService {
         }
 
         String persistedSessionId = persistEnabled
-                ? persistConversationBestEffort(ownerId, sessionId, cleanVid,
-                        !cleanVid.isEmpty() ? Long.valueOf(effectiveVideoVersion) : resolvedSourceVersion, cleanMid,
+                ? persistConversationBestEffort(ownerId, sessionId, video, cleanMid,
                         rawMessage, reply, intent, generationMode, retrievalMode, attemptId, citationViews, memoryRefs, toolCalls,
                         () -> cancelled.get() || Thread.currentThread().isInterrupted())
                 : sessionId;
+        if (!persistEnabled) CompanionEvidence.requireCurrent(db, ownerId, video, cleanMid, citationViews);
         if (!commitAllowed(cancelled, modelOutcome)) {
             return cancelledOutput(attemptId, cancelled.get() ? "CANCELLED" : "INTERRUPTED");
         }
@@ -1169,6 +1194,7 @@ public final class CompanionAssistantService {
 
         List<String> memoryNotes = memories.stream().limit(3).map(PersonalMemoryService.RecalledMemory::content).toList();
         Map<String, Object> out = new LinkedHashMap<>();
+        if (video != null) video.describe(out);
         out.put("reply", reply);
         out.put("generation_mode", generationMode);
         if (fallbackReason != null) {
@@ -1472,8 +1498,8 @@ public final class CompanionAssistantService {
             long s = m.get("start_ms") instanceof Number n ? n.longValue() : 0L;
             long e = m.get("end_ms") instanceof Number n ? n.longValue() : s;
             String txt = String.valueOf(m.getOrDefault("snippet", ""));
-            if (!txt.isBlank()) {
-                citations.add(new Citation(sid, s, e, txt, "COURSE_SEGMENT"));
+            if (!txt.isBlank() && m.get("video_id") instanceof String linkedVideo) {
+                citations.add(Citation.course(sid, s, e, txt, CompanionEvidence.binding(linkedVideo, m)));
             }
         }
         Map<String, Object> out = new LinkedHashMap<>();
@@ -1525,7 +1551,14 @@ public final class CompanionAssistantService {
             @Nullable Long sourceVersion,
             @Nullable String mediaId,
             @Nullable String summaryText,
-            int summaryThroughSeq) {}
+            int nextTurnSeq,
+            @Nullable Video video) {
+        boolean matches(String video, String media, @Nullable Long version) {
+            if (version != null && !version.equals(sourceVersion)) return false;
+            if (video.isEmpty() && media.isEmpty()) return true;
+            return video.equals(clean(videoId)) && media.equals(clean(mediaId));
+        }
+    }
 
     @Nullable
     private SessionContext resolveOrLoadSessionContext(long ownerId, @Nullable String requestedSessionId) {
@@ -1534,17 +1567,10 @@ public final class CompanionAssistantService {
             return null;
         }
         try {
-            List<Map<String, Object>> rows;
-            try {
-                rows = db.queryForList(
-                        "SELECT id, video_id, source_version, media_id, summary_text, summary_through_seq "
-                                + "FROM pf_companion_session WHERE id=? AND owner_id=? LIMIT 1",
-                        sid, ownerId);
-            } catch (org.springframework.dao.DataAccessException legacySchema) {
-                rows = db.queryForList(
-                        "SELECT id, video_id, source_version, media_id FROM pf_companion_session WHERE id=? AND owner_id=? LIMIT 1",
-                        sid, ownerId);
-            }
+            List<Map<String, Object>> rows = db.queryForList(
+                    "SELECT s.id,s.video_id,s.source_version,s.media_id,s.summary_text,s.next_turn_seq,s.evidence_revision "
+                            + "FROM pf_companion_session s WHERE s.id=? AND s.owner_id=? AND " + SESSION_SOURCE_VISIBLE,
+                    sid, ownerId);
             if (rows.size() == 1) {
                 Map<String, Object> r = rows.getFirst();
                 return new SessionContext(
@@ -1553,7 +1579,8 @@ public final class CompanionAssistantService {
                         r.get("source_version") instanceof Number n ? n.longValue() : null,
                         r.get("media_id") == null ? null : String.valueOf(r.get("media_id")),
                         r.get("summary_text") == null ? null : String.valueOf(r.get("summary_text")),
-                        r.get("summary_through_seq") instanceof Number n ? n.intValue() : 0);
+                        r.get("next_turn_seq") instanceof Number n ? n.intValue() : 0,
+                        r.get("video_id") instanceof String id ? CompanionEvidence.binding(id, r) : null);
             }
         } catch (Exception ignored) {
             return null;
@@ -1561,32 +1588,51 @@ public final class CompanionAssistantService {
         return null;
     }
 
-    private List<Citation> loadLastAssistantCitations(long ownerId, String sessionId) {
-        try {
-            List<Map<String, Object>> rows = db.queryForList(
-                    "SELECT citations_json FROM pf_companion_message "
-                            + "WHERE session_id=? AND owner_id=? AND role='assistant' AND citations_json IS NOT NULL "
-                            + "ORDER BY created_at DESC, id DESC LIMIT 1",
-                    sessionId, ownerId);
-            if (rows.isEmpty() || rows.getFirst().get("citations_json") == null) {
-                return List.of();
-            }
-            List<Map<String, Object>> parsed = mapper.readValue(String.valueOf(rows.getFirst().get("citations_json")), LIST_OF_MAP);
-            List<Citation> out = new ArrayList<>(parsed.size());
-            for (Map<String, Object> item : parsed) {
-                String id = item.get("id") == null ? "ref" : String.valueOf(item.get("id"));
-                long s = item.get("start_ms") instanceof Number n ? n.longValue() : 0L;
-                long e = item.get("end_ms") instanceof Number n ? n.longValue() : s;
-                String text = item.get("text") == null ? "" : String.valueOf(item.get("text"));
-                String source = item.get("source") == null ? "COURSE_SEGMENT" : String.valueOf(item.get("source"));
-                if (!text.isBlank()) {
-                    out.add(new Citation(id, s, e, text, source));
-                }
-            }
-            return out;
-        } catch (Exception ignored) {
-            return List.of();
+    /** Only the immediately preceding deterministic result can be repeated. Never trust a saved
+     * quote by itself: look it up under the same live source, revision and session owner. */
+    private FollowupReuseCheck previousEvidence(long ownerId, SessionContext session, String videoId,
+            @Nullable Long version, String question, List<Citation> citations) {
+        FollowupReuseCheck unavailable = new FollowupReuseCheck(false, "PRIOR_EVIDENCE_UNAVAILABLE");
+        if (videoId.isBlank() || version == null || session.video() == null) return unavailable;
+        List<Map<String, Object>> rows = db.queryForList(
+                "SELECT m.intent,m.citations_json FROM pf_companion_message m "
+                        + "JOIN pf_companion_session s ON s.id=m.session_id AND s.owner_id=m.owner_id "
+                        + "JOIN pf_public_video v ON v.id=s.video_id AND v.source_version=s.source_version "
+                        + "AND v.status='PUBLISHED' AND v.evidence_revision=s.evidence_revision "
+                        + "WHERE m.session_id=? AND m.owner_id=? AND s.video_id=? AND s.source_version=? "
+                        + "AND m.role='assistant' AND m.turn_seq=s.next_turn_seq-1 AND m.memory_refs_json='[]' "
+                        + "AND m.generation_mode='EVIDENCE_GROUNDED_FALLBACK' AND s.next_turn_seq=?",
+                session.sessionId(), ownerId, videoId, version, session.nextTurnSeq());
+        if (rows.size() != 1) return unavailable;
+        Map<String, Object> prior = rows.getFirst();
+        boolean metrics = "DANMU_METRICS".equals(prior.get("intent"));
+        if (!metrics && (!"COURSE_QA".equals(prior.get("intent"))
+                || DANMU_INTENT.matcher(question).find() || question.contains("几条"))) {
+            return unavailable;
         }
+        if (metrics && (question.contains("播放量") || question.contains("点赞") || question.contains("评论"))) {
+            return unavailable;
+        }
+        List<Map<String, Object>> refs = parseJsonList(prior.get("citations_json"));
+        if (refs.isEmpty() && (!metrics || !"[]".equals(prior.get("citations_json")))) return unavailable;
+        if (refs.size() > 4) return unavailable;
+        List<Citation> resolved = new ArrayList<>();
+        for (Map<String, Object> ref : refs) {
+            String id = String.valueOf(ref.get("id"));
+            if (!id.matches("[1-9][0-9]{0,17}") || !videoId.equals(ref.get("video_id"))
+                    || !"COURSE_SEGMENT".equals(ref.get("source"))) return unavailable;
+            List<Map<String, Object>> units = db.queryForList(
+                    "SELECT start_ms,end_ms,text_content FROM pf_video_segment WHERE id=? AND video_id=? AND source_version=? "
+                            + "AND ((source_type='NARRATION' AND origin IN ('ASR','MANUAL','SYNTHETIC','SYNTHETIC_SCRIPT')) "
+                            + "OR (source_type='VISUAL' AND origin='OCR'))", Long.parseLong(id), videoId, version);
+            if (units.size() != 1 || !units.getFirst().get("text_content").equals(ref.get("text"))
+                    || !(ref.get("start_ms") instanceof Number start) || !(ref.get("end_ms") instanceof Number end)
+                    || start.longValue() != ((Number) units.getFirst().get("start_ms")).longValue()
+                    || end.longValue() != ((Number) units.getFirst().get("end_ms")).longValue()) return unavailable;
+            resolved.add(Citation.course(id, start.longValue(), end.longValue(), String.valueOf(ref.get("text")), session.video()));
+        }
+        citations.addAll(resolved);
+        return new FollowupReuseCheck(true, "VERIFIED");
     }
 
     private Map<String, Object> queryDanmuMetrics(String videoId, long sourceVersion, @Nullable String timeWindow) {
@@ -1648,22 +1694,6 @@ public final class CompanionAssistantService {
         return out;
     }
 
-    private Optional<Long> resolvePublishedVideoVersionStrict(String videoId, @Nullable Long requested) {
-        if (db == null) {
-            return Optional.of(requested != null && requested > 0L ? requested : 1L);
-        }
-        List<Map<String, Object>> rows = db.queryForList(
-                "SELECT source_version FROM pf_public_video WHERE id = ? AND status = 'PUBLISHED'", videoId);
-        if (rows.size() != 1 || !(rows.getFirst().get("source_version") instanceof Number n)) {
-            return Optional.empty();
-        }
-        long current = Math.max(1L, n.longValue());
-        if (requested != null && requested > 0L && requested != current) {
-            return Optional.empty();
-        }
-        return Optional.of(current);
-    }
-
     private record FollowupReuseCheck(boolean accepted, String reason) {}
 
     private FollowupReuseCheck verifyFollowupReuse(String videoId, @Nullable Long expectedVersion) {
@@ -1696,18 +1726,11 @@ public final class CompanionAssistantService {
 
     private List<Map<String, String>> loadPersistedHistory(long ownerId, String sessionId) {
         try {
-            List<Map<String, Object>> rows;
-            try {
-                rows = db.queryForList(
-                        "SELECT role, content FROM pf_companion_message WHERE session_id=? AND owner_id=? "
-                                + "ORDER BY turn_seq DESC, created_at DESC, id DESC LIMIT 6",
-                        sessionId, ownerId);
-            } catch (org.springframework.dao.DataAccessException legacySchema) {
-                rows = db.queryForList(
-                        "SELECT role, content FROM pf_companion_message WHERE session_id=? AND owner_id=? "
-                                + "ORDER BY created_at DESC, id DESC LIMIT 6",
-                        sessionId, ownerId);
-            }
+            List<Map<String, Object>> rows = db.queryForList(
+                    "SELECT role, " + CompanionSummary.SAFE_CONTENT
+                            + " FROM pf_companion_message WHERE session_id=? AND owner_id=? "
+                            + "ORDER BY turn_seq DESC, created_at DESC, id DESC LIMIT 6",
+                    sessionId, ownerId);
             List<Map<String, String>> out = new ArrayList<>(rows.size());
             for (int i = rows.size() - 1; i >= 0; i--) {
                 Map<String, Object> r = rows.get(i);
@@ -1727,27 +1750,7 @@ public final class CompanionAssistantService {
     private String persistConversationBestEffort(
             long ownerId,
             @Nullable String existingSessionId,
-            String videoId,
-            @Nullable Long sourceVersion,
-            String mediaId,
-            String userMessage,
-            String assistantReply,
-            String intent,
-            String generationMode,
-            String retrievalMode,
-            String attemptId,
-            List<Map<String, Object>> citations,
-            List<Map<String, Object>> memoryRefs,
-            List<Map<String, Object>> toolCalls) {
-        return persistConversationBestEffort(ownerId, existingSessionId, videoId, sourceVersion, mediaId, userMessage,
-                assistantReply, intent, generationMode, retrievalMode, attemptId, citations, memoryRefs, toolCalls, () -> false);
-    }
-
-    private String persistConversationBestEffort(
-            long ownerId,
-            @Nullable String existingSessionId,
-            String videoId,
-            @Nullable Long sourceVersion,
+            @Nullable Video video,
             String mediaId,
             String userMessage,
             String assistantReply,
@@ -1764,15 +1767,15 @@ public final class CompanionAssistantService {
         }
         if (transaction != null) {
             try {
-                return transaction.execute(status -> persistConversationInCurrentTransaction(ownerId, existingSessionId, videoId,
-                        sourceVersion, mediaId, userMessage, assistantReply, intent, generationMode, retrievalMode, attemptId,
+                return transaction.execute(status -> persistConversationInCurrentTransaction(ownerId, existingSessionId, video,
+                        mediaId, userMessage, assistantReply, intent, generationMode, retrievalMode, attemptId,
                         citations, memoryRefs, toolCalls, cancelled));
             } catch (CommitCancelledException cancelledCommit) {
                 return existingSessionId;
             }
         }
         try {
-            return persistConversationInCurrentTransaction(ownerId, existingSessionId, videoId, sourceVersion, mediaId,
+            return persistConversationInCurrentTransaction(ownerId, existingSessionId, video, mediaId,
                     userMessage, assistantReply, intent, generationMode, retrievalMode, attemptId, citations, memoryRefs,
                     toolCalls, cancelled);
         } catch (CommitCancelledException cancelledCommit) {
@@ -1783,8 +1786,7 @@ public final class CompanionAssistantService {
     private String persistConversationInCurrentTransaction(
             long ownerId,
             @Nullable String existingSessionId,
-            String videoId,
-            @Nullable Long sourceVersion,
+            @Nullable Video video,
             String mediaId,
             String userMessage,
             String assistantReply,
@@ -1799,6 +1801,9 @@ public final class CompanionAssistantService {
         if (db == null) {
             return existingSessionId;
         }
+        // Lock the exact pre-retrieval versions until commit. Authorization failures must
+        // propagate instead of being treated as an optional history-write failure.
+        CompanionEvidence.requireCurrent(db, ownerId, video, mediaId, citations);
         try {
             requireCommitAllowed(cancelled);
             String sid = existingSessionId;
@@ -1808,13 +1813,10 @@ public final class CompanionAssistantService {
                 sid = UUID.randomUUID().toString();
                 String title = userMessage.length() > 48 ? userMessage.substring(0, 48) + "…" : userMessage;
                 db.update(
-                        "INSERT INTO pf_companion_session(id, owner_id, title, video_id, source_version, media_id, message_count, last_attempt_id) "
-                                + "VALUES(?,?,?,?,?,?,2,?)",
-                        sid, ownerId, title,
-                        videoId.isEmpty() ? null : videoId,
-                        sourceVersion,
-                        mediaId.isEmpty() ? null : mediaId,
-                        attemptId);
+                        "INSERT INTO pf_companion_session(id, owner_id, title, video_id, source_version, media_id, "
+                                + "message_count, last_attempt_id, evidence_revision) VALUES(?,?,?,?,?,?,2,?,?)",
+                        sid, ownerId, title, video == null ? null : video.id(), video == null ? null : video.version(),
+                        mediaId.isEmpty() ? null : mediaId, attemptId, video == null ? null : video.revision());
                 try {
                     db.update("UPDATE pf_companion_session SET next_turn_seq=3 WHERE id=? AND owner_id=?", sid, ownerId);
                 } catch (org.springframework.dao.DataAccessException ignored) {
@@ -1912,56 +1914,29 @@ public final class CompanionAssistantService {
             Integer summaryThrough = db.queryForObject(
                     "SELECT COALESCE(summary_through_seq, 0) FROM pf_companion_session WHERE id=? AND owner_id=? FOR UPDATE",
                     Integer.class, sessionId, ownerId);
-            int expectedSeq = Math.max(0, summaryThrough == null ? 0 : summaryThrough) + 1;
-            if (expectedSeq > evenThrough) return;
-            List<Map<String, Object>> older = db.queryForList(
-                    "SELECT role, turn_seq, content FROM pf_companion_message "
-                            + "WHERE session_id=? AND owner_id=? AND turn_seq >= ? AND turn_seq <= ? "
-                            + "ORDER BY turn_seq ASC LIMIT 24",
-                    sessionId, ownerId, expectedSeq, evenThrough);
-            if (older.size() < 2) return;
-            StringBuilder summary = new StringBuilder("早期对话摘要（第 1–").append(evenThrough / 2).append(" 轮）：");
-            int pairs = 0;
-            String stopReason = null;
-            for (int i = 0; i < older.size() && pairs < 6; i += 2) {
-                Map<String, Object> user = older.get(i);
-                int userSeq = user.get("turn_seq") instanceof Number n ? n.intValue() : 0;
-                String userRole = clean(String.valueOf(user.get("role"))).toLowerCase(Locale.ROOT);
-                if (userSeq != expectedSeq || !"user".equals(userRole) || i + 1 >= older.size()) {
-                    stopReason = userSeq <= 0 ? "INVALID_SEQUENCE" : "INCOMPLETE_PAIR";
-                    break;
-                }
-                Map<String, Object> assistant = older.get(i + 1);
-                int assistantSeq = assistant.get("turn_seq") instanceof Number n ? n.intValue() : 0;
-                String assistantRole = clean(String.valueOf(assistant.get("role"))).toLowerCase(Locale.ROOT);
-                if (assistantSeq != expectedSeq + 1 || !"assistant".equals(assistantRole)) {
-                    stopReason = assistantSeq <= 0 ? "INVALID_SEQUENCE" : "ROLE_OR_SEQUENCE_MISMATCH";
-                    break;
-                }
-                String q = clean(String.valueOf(user.get("content")));
-                String a = clean(String.valueOf(assistant.get("content")));
-                if (q.isEmpty() || a.isEmpty()) {
-                    stopReason = "EMPTY_PAIR";
-                    break;
-                }
-                String qClip = q.length() > 36 ? q.substring(0, 36) + "…" : q;
-                String aClip = a.length() > 48 ? a.substring(0, 48) + "…" : a;
-                summary.append("[").append(++pairs).append("] 问「").append(qClip).append("」→ 答「").append(aClip).append("」；");
-                expectedSeq += 2;
-            }
-            if (pairs == 0) return;
-            String text = summary.length() > 900 ? summary.substring(0, 900) : summary.toString();
+            int previous = summaryThrough == null ? 0 : summaryThrough;
+            if (previous >= evenThrough) return;
+            String projection = "SELECT role, turn_seq, " + CompanionSummary.SAFE_CONTENT
+                    + " FROM pf_companion_message WHERE session_id=? AND owner_id=? ";
+            List<Map<String, Object>> next = db.queryForList(projection
+                    + "AND turn_seq > ? AND turn_seq <= ? ORDER BY turn_seq LIMIT 24",
+                    sessionId, ownerId, previous, evenThrough);
+            List<CompanionSummary.Pair> complete = CompanionSummary.contiguous(next, previous);
+            if (complete.isEmpty()) return;
+            int through = previous + complete.size() * 2;
+            List<Map<String, Object>> excerpts = db.queryForList(projection
+                    + "AND turn_seq BETWEEN 1 AND ? AND (turn_seq <= 4 OR turn_seq > ?) ORDER BY turn_seq LIMIT 15",
+                    sessionId, ownerId, through, through - 10);
+            Optional<CompanionSummary.Checkpoint> checkpoint = CompanionSummary.summarize(excerpts, through);
+            if (checkpoint.isEmpty()) return;
             requireCommitAllowed(cancelled);
-            db.update("UPDATE pf_companion_session SET summary_text=?, summary_through_seq=? WHERE id=? AND owner_id=?",
-                    text, expectedSeq - 1, sessionId, ownerId);
-            if (stopReason != null) {
-                log.warn("companion_summary_compaction_stopped session_id={} reason={} through_seq={}",
-                        sessionId, stopReason, expectedSeq - 1);
-            }
+            db.update("UPDATE pf_companion_session SET summary_text=?, summary_through_seq=? "
+                            + "WHERE id=? AND owner_id=? AND summary_through_seq=?",
+                    checkpoint.get().text(), checkpoint.get().through(), sessionId, ownerId, previous);
         } catch (CommitCancelledException cancelledCommit) {
             throw cancelledCommit;
-        } catch (Exception ignored) {
-            // Optional compaction metadata.
+        } catch (org.springframework.dao.DataAccessException unavailable) {
+            log.warn("companion_summary_compaction_skipped type={}", unavailable.getClass().getSimpleName());
         }
     }
 
@@ -2069,24 +2044,9 @@ public final class CompanionAssistantService {
         return Math.max(1, (int) Math.ceil(text.getBytes(StandardCharsets.UTF_8).length / 4.0));
     }
 
-    private long resolvePublishedVideoVersion(String videoId, @Nullable Long requested) {
-        if (requested != null && requested > 0L) {
-            return requested;
-        }
-        if (db == null) {
-            return 1L;
-        }
-        List<Map<String, Object>> rows = db.queryForList(
-                "SELECT source_version FROM pf_public_video WHERE id = ? AND status = 'PUBLISHED'", videoId);
-        if (rows.size() == 1 && rows.getFirst().get("source_version") instanceof Number n) {
-            return Math.max(1L, n.longValue());
-        }
-        return 1L;
-    }
-
     private List<Citation> searchPrivateInterviewSegments(long ownerId, String mediaId, String query, long playedMs) {
         List<Map<String, Object>> rows = db.queryForList(
-                "SELECT seg.segment_id, seg.start_ms, seg.end_ms, seg.text_content "
+                "SELECT seg.segment_id, seg.start_ms, seg.end_ms, seg.text_content,m.content_version,s.current_revision "
                         + "FROM pf_media m "
                         + "JOIN pf_transcript_source s ON s.media_id = m.id AND s.media_version = m.content_version "
                         + "JOIN pf_transcript_segment seg ON seg.source_id = s.id AND seg.revision = s.current_revision "
@@ -2122,7 +2082,9 @@ public final class CompanionAssistantService {
                 score += 2.0 / (1.0 + Math.abs(start - playedMs) / 10_000.0);
             }
             if (score > 0.0) {
-                scored.add(new Scored(new Citation(id, start, end, text, "INTERVIEW_TRANSCRIPT"), score));
+                scored.add(new Scored(new Citation(id, start, end, text, "INTERVIEW_TRANSCRIPT",
+                        Map.of("media_id", mediaId, "media_version", row.get("content_version"),
+                                "transcript_revision", row.get("current_revision"))), score));
             }
         }
         return scored.stream()
@@ -2455,7 +2417,7 @@ public final class CompanionAssistantService {
                 if ("assistant".equalsIgnoreCase(history.get(i).get("role"))) {
                     String prev = clean(history.get(i).get("content"));
                     if (!prev.isEmpty()) {
-                        return "已复用上一轮已核验结论（零重复查询）：" + (prev.length() > 180 ? prev.substring(0, 180) + "…" : prev);
+                        return "上一轮记录如下，统计值以当时为准。" + (prev.length() > 180 ? prev.substring(0, 180) + "…" : prev);
                     }
                 }
             }
@@ -2471,6 +2433,7 @@ public final class CompanionAssistantService {
             return sb.toString();
         }
         if ("DANMU_METRICS".equals(intent) && danmuMetrics != null) {
+            if (Boolean.FALSE.equals(danmuMetrics.get("video_accessible"))) return "该视频已更新或暂不可见，无法统计弹幕。";
             int total = danmuMetrics.get("total_danmu") instanceof Number n ? n.intValue() : 0;
             String windowHint = danmuMetrics.get("time_window") == null ? "当前版本" : String.valueOf(danmuMetrics.get("time_window"));
             StringBuilder sb = new StringBuilder("该视频（").append(windowHint).append("）累计保存弹幕 ")
@@ -2550,6 +2513,8 @@ public final class CompanionAssistantService {
         v.put("title", r.get("title"));
         v.put("video_id", r.get("video_id"));
         v.put("source_version", r.get("source_version"));
+        v.put("evidence_revision", r.get("evidence_revision"));
+        v.put("source_available", true);
         v.put("media_id", r.get("media_id"));
         v.put("message_count", r.get("message_count") instanceof Number n ? n.intValue() : 0);
         v.put("last_attempt_id", r.get("last_attempt_id"));

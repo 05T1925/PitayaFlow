@@ -65,6 +65,7 @@ final class DeepgramAsr {
         this.client=OutboundHttpGateway.newClient(Duration.ofSeconds(5));
         this.outbound=new OutboundHttpGateway(new OutboundUrlGuard(localFixture),this.client);
     }
+    boolean multichannel() { return multichannel; }
     boolean configured() { return !endpoint.isBlank() && !key.isBlank() && !model.isBlank(); }
     String configVersion() {
         try {

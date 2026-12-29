@@ -1,5 +1,6 @@
 package dev.pitayaflow.backend;
 
+import jakarta.servlet.http.HttpServletResponse;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -19,8 +20,10 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import org.springframework.web.util.DisconnectedClientHelper;
 
 /**
  * PF-LV-M1 B2 (C4): one error body for every endpoint, {@code {status, code, message}}.
@@ -56,6 +59,14 @@ final class ErrorEnvelopeAdvice {
         return envelope(error.getStatusCode().value(),error.getReason(),error.getHeaders(),error);
     }
 
+    @ExceptionHandler(CaptionImportRejected.class)
+    ResponseEntity<Map<String,Object>> captionImportRefused(CaptionImportRejected error) {
+        Map<String,Object> result = body(400, codes.resolve(400, error.getReason()));
+        result.put("imported", 0); result.put("replaced", 0); result.put("split", 0);
+        result.put("rejected", error.rejected());
+        return ResponseEntity.badRequest().contentType(MediaType.APPLICATION_JSON).body(result);
+    }
+
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     ResponseEntity<Map<String,Object>> tooLarge(MaxUploadSizeExceededException error) {
         return envelope(HttpStatus.PAYLOAD_TOO_LARGE.value(),"MEDIA_TOO_LARGE",HttpHeaders.EMPTY,error);
@@ -76,7 +87,14 @@ final class ErrorEnvelopeAdvice {
     }
 
     @ExceptionHandler(Exception.class)
-    ResponseEntity<Map<String,Object>> internal(Exception error) {
+    @org.springframework.lang.Nullable
+    ResponseEntity<Map<String,Object>> internal(Exception error, HttpServletResponse response) {
+        // A seek closes the previous range stream. Never append an error body to media or SSE.
+        if (error instanceof AsyncRequestNotUsableException
+                || (response.isCommitted() && DisconnectedClientHelper.isClientDisconnectedException(error))) {
+            log.debug("response_stream_disconnected type={}", error.getClass().getSimpleName());
+            return null;
+        }
         String topFrame = java.util.Arrays.stream(error.getStackTrace())
                 .filter(f -> f.getClassName().startsWith("dev.pitayaflow."))
                 .findFirst()
@@ -84,6 +102,7 @@ final class ErrorEnvelopeAdvice {
                 .orElseGet(() -> error.getStackTrace().length > 0 ? error.getStackTrace()[0].toString() : "unknown");
         log.error("unhandled_request_exception type={} at={} summary={}",
                 error.getClass().getSimpleName(), topFrame, LogRedactor.redact(error.getMessage(), 160));
+        if (response.isCommitted()) return null;
         return envelope(HttpStatus.INTERNAL_SERVER_ERROR.value(), "INTERNAL_ERROR", HttpHeaders.EMPTY, error);
     }
 

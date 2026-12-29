@@ -9,6 +9,7 @@ import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
 import io.minio.RemoveObjectArgs;
+import io.minio.StatObjectArgs;
 import io.minio.messages.Item;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -61,6 +62,9 @@ public final class ObjectStore {
             }
             return data;
         }
+    }
+    long size(String key) throws Exception {
+        return minio.statObject(StatObjectArgs.builder().bucket(bucket).object(key).build()).size();
     }
     public InputStream openStream(String key) throws Exception {
         return minioStream.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build());

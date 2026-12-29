@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -104,6 +105,28 @@ class VideoQaGateTest {
         assertEquals("NARRATION",first.path("source_type").asText());
         assertEquals("SYNTHETIC_SCRIPT",first.path("origin").asText());
         assertEquals(2,sentence.path("citations").size());
+    }
+
+    @Test void visualCitationRequiresSuccessfulOcrAndCannotInheritModelOrigin() {
+        JsonNode answer = json("""
+                {"status":"ANSWERED","sentences":[{"text":"板书标注 MDC","origin":"ASR","cites":["u20"]}]}
+                """);
+        for (String origin : List.of("OCR", "KEYFRAME", "OCR_FAILED", "OCR_EMPTY", "ASR", "UNKNOWN")) {
+            VideoQaDraft.Resolver resolver = new VideoQaDraft.Resolver() {
+                @Override public Optional<VideoQaDraft.Unit> unit(String id) {
+                    return Optional.of(new VideoQaDraft.Unit(id, VIDEO, 2, "VISUAL", 50L, 60L, origin, "MDC"));
+                }
+                @Override public boolean danmu(long id) {return false;}
+            };
+            VideoQaDraft.Gated result = CONTRACT.gate(answer, VIDEO, 2, Set.of("u20"), resolver);
+            if ("OCR".equals(origin)) {
+                assertEquals("ANSWERED", result.status());
+                assertEquals("OCR", result.sentences().at("/0/citations/0/origin").asText());
+                assertEquals(50L, result.sentences().at("/0/citations/0/start_ms").asLong());
+            } else {
+                assertEquals("NO_EVIDENCE", result.status(), origin);
+            }
+        }
     }
 
     @Test void gate5MalformedDraftIsInvalidStructure() {

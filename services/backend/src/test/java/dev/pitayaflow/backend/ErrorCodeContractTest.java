@@ -39,7 +39,7 @@ class ErrorCodeContractTest {
         Map.entry("VideoLearningService.java|\"limit must be between 1 and \"+WINDOW_MAX","FALLBACK"),
         Map.entry("VideoQaService.java|\"question must be 1 to \"+MAX_QUESTION_CHARS+\" characters\"","FALLBACK"),
         Map.entry("VideoQaService.java|\"QUERY_INVALID query must be 1 to \"+MAX_QUERY_CHARS+\" characters\"","LEADING"),
-        Map.entry("VideoQaService.java|\"TOOL_CALL_LIMIT call \"+count.calls+\" over \"+count.toolCallLimit","LEADING"),
+        Map.entry("VideoQaService.java|\"TOOL_CALL_LIMIT call \"+calls+\" over \"+toolCallLimit","LEADING"),
         Map.entry("VideoQaService.java|\"QUERY_BUDGET_EXCEEDED at most \"+maxQueries+\" query calls per attempt\"","LEADING"),
         Map.entry("VideoSearchService.java|\"search query must be 1 to \"+MAX_QUERY_CHARS+\" characters\"","FALLBACK"));
 

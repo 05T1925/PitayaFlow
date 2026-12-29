@@ -1,6 +1,5 @@
 package dev.pitayaflow.backend;
 
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.pitayaflow.backend.evidence.AnalysisModeRouter;
 import dev.pitayaflow.backend.narration.PipelineCheckpointStore;
@@ -61,7 +60,6 @@ final class PublicVideoNarration {
     @Nullable private final SegmentedNarrationPlanner segmentedPlanner;
     @Nullable private final PipelineCheckpointStore checkpointStore;
     private final boolean segmentedCourseEnabled;
-    private static final TypeReference<List<SegmentedNarrationPlanner.TimedUtterance>> UTTERANCE_LIST_TYPE = new TypeReference<>() {};
     private record Dispatch(String callId,String attemptId,long fence) {}
     private final Semaphore slots=new Semaphore(2);
 
@@ -113,7 +111,7 @@ final class PublicVideoNarration {
 
     /**
      * Owner-only admission. Anyone else, or an unknown video, gets 404. Not DRAFT or a stale version is 409;
-     * over {@link DeepgramAsr#MAX_ASR_MILLIS} is 409 ASR_DURATION_LIMIT and no job is created; an unconfigured
+     * over {@link #maxAllowedCourseDurationMs()} is 409 ASR_DURATION_LIMIT and no job is created; an unconfigured
      * adapter is 409 ASR_UNCONFIGURED. The same idempotency key returns its job; an active job of the same
      * (video, version) is returned for any key, like transcript admission.
      */
@@ -126,12 +124,14 @@ final class PublicVideoNarration {
             Map<String,Object> response=tx.execute(status->{
                 if(queueAdmission!=null)queueAdmission.lockLane(OPERATION);
                 // Lock the video row so a replace/publish/withdraw cannot cross admission.
-                var rows=db.queryForList("SELECT owner_id,source_version,status,duration_ms,content_sha256 FROM pf_public_video WHERE id=? FOR UPDATE",videoId);
+                var rows=db.queryForList("SELECT owner_id,source_version,status,duration_ms,content_sha256,has_audio,audio_stream_count FROM pf_public_video WHERE id=? FOR UPDATE",videoId);
                 if(rows.size()!=1||((Number)rows.getFirst().get("owner_id")).longValue()!=owner)throw ApiError.missing();
                 var row=rows.getFirst();
                 if(((Number)row.get("source_version")).longValue()!=sourceVersion)throw ApiError.conflict("video source version changed");
                 if(!"DRAFT".equals(row.get("status")))throw ApiError.conflict("video is not draft");
                 if(((Number)row.get("duration_ms")).longValue()>maxAllowedCourseDurationMs())throw ApiError.conflict("ASR_DURATION_LIMIT");
+                if(row.get("has_audio")!=null&&!truthy(row.get("has_audio")))throw ApiError.conflict("ASR_NO_AUDIO");
+                if(row.get("audio_stream_count") instanceof Number count && count.intValue()>1)throw ApiError.conflict("ASR_MULTI_TRACK_UNSUPPORTED");
                 if(!asr.configured())throw ApiError.conflict("ASR_UNCONFIGURED");
                 try{asr.validateConfig();}catch(DeepgramAsr.Failure failure){throw ApiError.conflict(failure.code);}
                 String digest=digest((String)row.get("content_sha256"),sourceVersion);
@@ -178,6 +178,7 @@ final class PublicVideoNarration {
 
     /** One attempt under {@code claim}; package-private so a test can drive two workers' claims in order. */
     void execute(JobLease.Claim claim) {
+        long startedNanos = System.nanoTime();
         Path source=null,wav=null;String videoId=null;
         try {
             var jobs=db.queryForList("SELECT media_id,request_digest FROM pf_job WHERE id=? AND operation='VIDEO_ASR' AND subject_kind='PUBLIC_VIDEO'",claim.taskId());
@@ -189,24 +190,28 @@ final class PublicVideoNarration {
             long duration=((Number)videos.getFirst().get("duration_ms")).longValue();
             if(duration<=0||duration>maxAllowedCourseDurationMs())throw new DeepgramAsr.Failure("ASR_DURATION_LIMIT");
             source=temps.create();
-            objects.copyTo(claim.objectKey(),source,160L*1024*1024);
+            objects.copyTo(claim.objectKey(),source,MediaService.MAX_CHUNKED_UPLOAD_BYTES);
             if(!TranscriptService.hash(source).equals(claim.contentHash()))throw new DeepgramAsr.Failure("MEDIA_HASH_CHANGED");
             var details=probe.inspect(source,Duration.ofSeconds(12),()->!leases.renew(claim,SUBJECT));
             if(((Number)details.get("audio_stream_count")).intValue()!=1)throw new DeepgramAsr.Failure("ASR_MULTI_TRACK_UNSUPPORTED");
-            long audioOffset=((Number)details.get("audio_start_ms")).longValue();
+            // An audio-only MP3 starts at the player origin. Its encoder priming timestamps
+            // are already accounted for by FFmpeg, unlike delayed audio in an MP4.
+            long audioOffset = "MP3".equals(details.get("kind")) ? 0L
+                    : ((Number) details.get("audio_start_ms")).longValue();
             if(audioOffset<0||audioOffset>=duration)throw new DeepgramAsr.Failure("ASR_TIMELINE_INVALID");
             long ownerId=db.queryForObject("SELECT owner_id FROM pf_job WHERE id=?",Long.class,claim.taskId());
             List<Unit> units;
             DeepgramAsr.Result result;
             if (segmentedCourseEnabled && segmentedPlanner != null && duration > SegmentedNarrationPlanner.DEFAULT_WINDOW_MS) {
-                var segmentedOutcome = transcribeSegmentedWithCheckpoints(claim, ownerId, source, audioOffset, duration);
+                var segmentedOutcome = transcribeSegmentedWithCheckpoints(
+                        claim, videoId, ownerId, source, audioOffset, duration, startedNanos);
                 units = segmentedOutcome.units();
                 result = segmentedOutcome.metaResult();
             } else {
                 wav=temps.create();
-                AudioExtract.toWav(ffmpeg,source,wav,()->!leases.renew(claim,SUBJECT));
-                Duration budget=claim.remaining().minusSeconds(20);
-                if(budget.isNegative()||budget.isZero())throw new DeepgramAsr.Failure("ASR_TIMEOUT");
+                AudioExtract.toWavWindow(ffmpeg, source, wav, 0, 0, asr.multichannel(),
+                        () -> !leases.renew(claim, SUBJECT));
+                Duration budget = remainingBudget(claim, startedNanos, 20);
                 Dispatch dispatch=beginDispatch(ownerId,asr.configVersion());
                 try {
                     result=asr.transcribe(wav,budget,()->!leases.renew(claim,SUBJECT),duration-audioOffset,true);
@@ -222,9 +227,6 @@ final class PublicVideoNarration {
             if(outcome==Outcome.LEASE_LOST) {
                 leases.fail(claim,"NARRATION_NOT_PUBLISHED",SUBJECT);
             } else if(outcome==Outcome.COMMITTED) {
-                if (checkpointStore != null) {
-                    checkpointStore.clear(claim.taskId(), OPERATION);
-                }
                 if (!units.isEmpty()) {
                     autoIndexNarrationUnits(videoId,claim.mediaVersion());
                 }
@@ -246,72 +248,133 @@ final class PublicVideoNarration {
     }
     private record SegmentedOutcome(List<Unit> units, DeepgramAsr.Result metaResult) {}
 
+    private record WindowResult(int schema, String provider, String model,
+            List<SegmentedNarrationPlanner.TimedUtterance> utterances) {}
+
+    /** Each checkpoint belongs to one lease-fenced task, not to a video title or a later user retry. */
     private SegmentedOutcome transcribeSegmentedWithCheckpoints(
-            JobLease.Claim claim, long ownerId, Path source, long audioOffset, long durationMs) throws Exception {
-        SegmentedNarrationPlanner.NarrationPlan plan =
-                segmentedPlanner.plan(SegmentedNarrationPlanner.Track.PUBLIC_COURSE, durationMs);
+            JobLease.Claim claim, String videoId, long ownerId, Path source,
+            long audioOffset, long durationMs, long startedNanos) throws Exception {
+        var plan = segmentedPlanner.plan(SegmentedNarrationPlanner.Track.PUBLIC_COURSE, durationMs);
         Map<Integer, PipelineCheckpointStore.ChunkCheckpoint> completed =
                 checkpointStore == null ? Map.of() : checkpointStore.loadCompleted(claim.taskId(), OPERATION);
-        List<SegmentedNarrationPlanner.TimedUtterance> allUtterances = new ArrayList<>();
-        DeepgramAsr.Result lastResult = null;
-        for (SegmentedNarrationPlanner.TranscriptionWindow window : plan.windows()) {
-            PipelineCheckpointStore.ChunkCheckpoint cached = completed.get(window.index());
-            if (cached != null && cached.unitsJson() != null) {
-                List<SegmentedNarrationPlanner.TimedUtterance> restored =
-                        mapper.readValue(cached.unitsJson(), UTTERANCE_LIST_TYPE);
-                allUtterances.addAll(restored);
-                continue;
-            }
-            Path windowWav = temps.create();
-            try {
-                long spanMs = Math.max(1000L, window.endMs() - window.startMs());
-                AudioExtract.toWavWindow(ffmpeg, source, windowWav, window.startMs(), spanMs,
-                        () -> !leases.renew(claim, SUBJECT));
-                Duration budget = claim.remaining().minusSeconds(15);
-                if (budget.isNegative() || budget.isZero()) {
-                    throw new DeepgramAsr.Failure("ASR_TIMEOUT");
-                }
-                Dispatch dispatch = beginDispatch(ownerId, asr.configVersion());
-                DeepgramAsr.Result chunkResult;
-                try {
-                    chunkResult = asr.transcribe(windowWav, budget, () -> !leases.renew(claim, SUBJECT), spanMs, true);
-                    settle(dispatch);
-                } catch (Exception error) {
-                    markUnknown(dispatch, error instanceof DeepgramAsr.Failure failure ? failure.code : "ASR_NETWORK");
-                    throw error;
-                }
-                lastResult = chunkResult;
-                List<SegmentedNarrationPlanner.TimedUtterance> windowUtterances = new ArrayList<>();
-                for (DeepgramAsr.Segment seg : chunkResult.segments()) {
-                    String text = seg.text() == null ? "" : seg.text().strip();
-                    if (text.isEmpty()) {
-                        continue;
-                    }
-                    long absStart = Math.min(durationMs, Math.max(0L, audioOffset + window.startMs() + seg.startMs()));
-                    long absEnd = Math.min(durationMs, Math.max(absStart + 1L, audioOffset + window.startMs() + seg.endMs()));
-                    windowUtterances.add(new SegmentedNarrationPlanner.TimedUtterance(
-                            window.index(), absStart, absEnd, text));
-                }
-                allUtterances.addAll(windowUtterances);
+        List<SegmentedNarrationPlanner.TimedUtterance> all = new ArrayList<>();
+        DeepgramAsr.Result meta = null;
+        for (var window : plan.windows()) {
+            if (!leases.renew(claim, SUBJECT)) throw new DeepgramAsr.Failure("ASR_CANCELLED");
+            var cached = completed.get(window.index());
+            WindowResult result;
+            if (cached != null) {
+                result = restoreWindow(cached, window, audioOffset);
+            } else {
+                result = transcribeWindow(claim, ownerId, source, audioOffset, window, startedNanos);
                 if (checkpointStore != null) {
-                    checkpointStore.saveCompleted(
-                            claim.taskId(), OPERATION, window.index(), window.startMs(), window.endMs(),
-                            mapper.writeValueAsString(windowUtterances));
+                    saveWindow(claim, videoId, window, mapper.writeValueAsString(result));
                 }
-            } finally {
-                temps.cleanup(windowWav, null);
+            }
+            all.addAll(result.utterances());
+            // Discard each supplier's raw JSON before opening the next WAV.
+            meta = new DeepgramAsr.Result(List.of(), "{}", result.provider(), result.model(), "segmented");
+        }
+        List<Unit> finalUnits = new ArrayList<>();
+        for (var seg : segmentedPlanner.mergeWindowSegments(plan.windows(), all)) {
+            appendUnits(finalUnits, seg.unitKey(), seg.startMs(), seg.endMs(), seg.text());
+        }
+        if (meta == null) throw new DeepgramAsr.Failure("ASR_DURATION_LIMIT");
+        return new SegmentedOutcome(finalUnits, meta);
+    }
+
+    private WindowResult transcribeWindow(JobLease.Claim claim, long ownerId, Path source, long audioOffset,
+            SegmentedNarrationPlanner.TranscriptionWindow window, long startedNanos) throws Exception {
+        // Input -ss already seeks on the media clock. Only the first audible window
+        // needs the delay between the window start and the first audio sample.
+        long firstSampleMs = Math.max(audioOffset, window.startMs());
+        if (firstSampleMs >= window.endMs()) return new WindowResult(1, "", "", List.of());
+        Path wav = temps.create();
+        try {
+            AudioExtract.toWavWindow(ffmpeg, source, wav, window.startMs(), window.endMs() - window.startMs(),
+                    asr.multichannel(), () -> !leases.renew(claim, SUBJECT));
+            if (!leases.renew(claim, SUBJECT)) throw new DeepgramAsr.Failure("ASR_CANCELLED");
+            Duration budget = remainingBudget(claim, startedNanos, 15);
+            Dispatch dispatch = beginDispatch(ownerId, asr.configVersion());
+            DeepgramAsr.Result result;
+            try {
+                result = asr.transcribe(wav, budget, () -> !leases.renew(claim, SUBJECT),
+                        window.endMs() - firstSampleMs, true);
+                settle(dispatch);
+            } catch (Exception error) {
+                markUnknown(dispatch, error instanceof DeepgramAsr.Failure failure ? failure.code : "ASR_NETWORK");
+                throw error;
+            }
+            List<SegmentedNarrationPlanner.TimedUtterance> utterances = new ArrayList<>();
+            for (DeepgramAsr.Segment seg : result.segments()) {
+                long start = firstSampleMs + seg.startMs();
+                long end = Math.min(window.endMs(), firstSampleMs + seg.endMs());
+                if (start < firstSampleMs || start >= end) throw new DeepgramAsr.Failure("ASR_TIME_INVALID");
+                utterances.add(new SegmentedNarrationPlanner.TimedUtterance(window.index(), start, end, seg.text()));
+            }
+            return new WindowResult(1, result.provider(), result.model(), utterances);
+        } finally {
+            temps.cleanup(wav, null);
+        }
+    }
+
+    private static Duration remainingBudget(JobLease.Claim claim, long startedNanos, int reserveSeconds)
+            throws DeepgramAsr.Failure {
+        Duration left = claim.remaining().minusNanos(System.nanoTime() - startedNanos).minusSeconds(reserveSeconds);
+        if (left.isNegative() || left.isZero()) throw new DeepgramAsr.Failure("ASR_TIMEOUT");
+        return left;
+    }
+
+    private WindowResult restoreWindow(PipelineCheckpointStore.ChunkCheckpoint cached,
+            SegmentedNarrationPlanner.TranscriptionWindow window, long audioOffset) throws DeepgramAsr.Failure {
+        // Legacy checkpoints lack the corrected timestamp convention. Do not silently re-bill an
+        // already dispatched window or bind an old time range to the current course.
+        if (cached.startMs() != window.startMs() || cached.endMs() != window.endMs() || cached.unitsJson() == null) {
+            throw new DeepgramAsr.Failure("ASR_CONFIG_CHANGED");
+        }
+        WindowResult saved;
+        try {
+            saved = mapper.readValue(cached.unitsJson(), WindowResult.class);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
+            throw new DeepgramAsr.Failure("ASR_CONFIG_CHANGED");
+        }
+        if (saved == null || saved.schema() != 1 || saved.utterances() == null
+                || saved.provider() == null || saved.model() == null
+                || (audioOffset < window.endMs() && (saved.provider().isBlank() || saved.model().isBlank()))) {
+            throw new DeepgramAsr.Failure("ASR_CONFIG_CHANGED");
+        }
+        for (var unit : saved.utterances()) {
+            if (unit == null || unit.windowIndex() != window.index()
+                    || unit.startMs() < Math.max(audioOffset, window.startMs())
+                    || unit.startMs() >= unit.endMs() || unit.endMs() > window.endMs()
+                    || unit.text() == null || unit.text().isBlank() || unit.text().length() > 10_000) {
+                throw new DeepgramAsr.Failure("ASR_CONFIG_CHANGED");
             }
         }
-        List<SegmentedNarrationPlanner.MergedSegment> merged =
-                segmentedPlanner.mergeWindowSegments(plan.windows(), allUtterances);
-        List<Unit> finalUnits = new ArrayList<>(merged.size());
-        for (SegmentedNarrationPlanner.MergedSegment seg : merged) {
-            finalUnits.add(new Unit(seg.unitKey(), seg.startMs(), seg.endMs(), seg.text()));
+        return saved;
+    }
+
+    private void saveWindow(JobLease.Claim claim, String videoId, SegmentedNarrationPlanner.TranscriptionWindow window,
+            String json) throws DeepgramAsr.Failure {
+        // Same lock order as final publication. A stale provider response must not overwrite
+        // the replacement worker's saved progress, including after cancellation or withdrawal.
+        boolean saved = Boolean.TRUE.equals(tx.execute(status -> {
+            if (subjectChange(lockVideo(videoId), claim) != null || !ownsLiveClaim(lockJob(claim), claim)) return false;
+            checkpointStore.saveCompleted(claim.taskId(), OPERATION, window.index(), window.startMs(), window.endMs(), json);
+            return true;
+        }));
+        if (!saved) throw new DeepgramAsr.Failure("ASR_CANCELLED");
+    }
+
+    void addProgress(Map<String, Object> view, String taskId, long durationMs) {
+        if (!segmentedCourseEnabled || checkpointStore == null || durationMs <= SegmentedNarrationPlanner.DEFAULT_WINDOW_MS
+                || durationMs > maxAllowedCourseDurationMs() || !"RUNNING".equals(view.get("status"))) return;
+        int total = segmentedPlanner.plan(SegmentedNarrationPlanner.Track.PUBLIC_COURSE, durationMs).windows().size();
+        int completed = checkpointStore.completedCount(taskId, OPERATION);
+        if (completed <= total) {
+            view.put("window_progress", Map.of("total", total, "completed", completed));
         }
-        DeepgramAsr.Result meta = lastResult != null
-                ? lastResult
-                : new DeepgramAsr.Result(List.of(), "{}", "deepgram", asr.configVersion(), "segmented");
-        return new SegmentedOutcome(finalUnits, meta);
     }
 
     @Nullable private Dispatch beginDispatch(long ownerId,String model){
@@ -359,6 +422,7 @@ final class PublicVideoNarration {
             // The subject-joined publish re-checks DRAFT, version, epoch, token and lease in one statement;
             // zero rows rolls the units and the coverage back with it.
             if(!leases.publish(claim,json,SUBJECT))throw new IllegalStateException("claim changed during narration publication");
+            if (checkpointStore != null) checkpointStore.clear(claim.taskId(), OPERATION);
             return Outcome.COMMITTED;
         });
     }
@@ -449,6 +513,7 @@ final class PublicVideoNarration {
                 code,claim.taskId(),claim.epoch(),claim.token())!=1) {
             throw new IllegalStateException("claim changed while settling a narration job");
         }
+        if (checkpointStore != null) checkpointStore.clear(claim.taskId(), OPERATION);
     }
     private void cover(String videoId,long version,long duration,String status,String failureCode,String jobId) {
         db.update("INSERT INTO pf_video_unit(video_id,source_version,modality,unit_key,start_ms,end_ms,status,failure_code,job_id) VALUES(?,?,?,?,0,?,?,?,?) AS fresh "
@@ -459,7 +524,7 @@ final class PublicVideoNarration {
 
     /** Owner-only coverage of one current, not withdrawn version, plus its latest narration job. */
     Map<String,Object> units(String videoId,long owner,long sourceVersion) {
-        var rows=db.queryForList("SELECT owner_id,source_version,status FROM pf_public_video WHERE id=?",videoId);
+        var rows=db.queryForList("SELECT owner_id,source_version,status,audio_stream_count FROM pf_public_video WHERE id=?",videoId);
         if(rows.size()!=1||((Number)rows.getFirst().get("owner_id")).longValue()!=owner)throw ApiError.missing();
         if(((Number)rows.getFirst().get("source_version")).longValue()!=sourceVersion||"WITHDRAWN".equals(rows.getFirst().get("status")))throw ApiError.missing();
         List<Map<String,Object>> units=db.query("SELECT modality,unit_key,start_ms,end_ms,status,failure_code,job_id,updated_at FROM pf_video_unit WHERE video_id=? AND source_version=? ORDER BY modality,unit_key",
@@ -475,6 +540,9 @@ final class PublicVideoNarration {
                 owner,videoId,sourceVersion);
         var out=new LinkedHashMap<String,Object>();
         out.put("video_id",videoId);out.put("source_version",sourceVersion);out.put("units",units);
+        out.put("asr_max_duration_ms",maxAllowedCourseDurationMs());
+        out.put("asr_configured",asr.configured());
+        out.put("audio_stream_count",rows.getFirst().get("audio_stream_count"));
         if(latest.isEmpty())out.put("latest_job",null);
         else {
             var job=new LinkedHashMap<String,Object>();
@@ -500,16 +568,23 @@ final class PublicVideoNarration {
             end=Math.min(end,durationMs);
             String text=segment.text()==null?"":segment.text().strip();
             if(text.isEmpty())throw new DeepgramAsr.Failure("ASR_TEXT_INVALID");
-            List<String> pieces=split(text);
-            if(pieces.size()==1){units.add(new Unit("asr:"+segment.id(),start,end,text));continue;}
-            long span=end-start;int count=pieces.size();
-            if(span<count)throw new DeepgramAsr.Failure("ASR_TIME_INVALID");
-            for(int index=0;index<count;index++) {
-                units.add(new Unit("asr:"+segment.id()+"#"+(index+1),start+span*index/count,start+span*(index+1)/count,pieces.get(index)));
-            }
+            appendUnits(units, "asr:" + segment.id(), start, end, text);
         }
         return units;
     }
+
+    private static void appendUnits(List<Unit> units, String key, long start, long end, String text)
+            throws DeepgramAsr.Failure {
+        List<String> pieces = split(text);
+        int count = pieces.size();
+        long span = end - start;
+        if (span < count) throw new DeepgramAsr.Failure("ASR_TIME_INVALID");
+        for (int index = 0; index < count; index++) {
+            String partKey = count == 1 ? key : key + "#" + (index + 1);
+            units.add(new Unit(partKey, start + span * index / count, start + span * (index + 1) / count, pieces.get(index)));
+        }
+    }
+
     static List<String> split(String text) {
         if(text.length()<=MAX_UNIT_CHARS)return List.of(text);
         List<String> pieces=new ArrayList<>();StringBuilder sentence=new StringBuilder();
