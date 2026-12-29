@@ -228,3 +228,13 @@ test('actual media duration survives reactive source remapping after an estimate
   video.value.title='更新展示标题';await settle();
   expect(document.querySelector('[data-workbench-scrubber]').max).toBe('2680000');
 });
+
+test('external publisher long streams omit crossorigin to prevent CORS blocking while same-origin previews keep it',async()=>{
+  mount(DualPaneWorkbench,{demoMode:true,selectedVideo:mapLongVideo(item())});await settle();
+  const externalVideo=document.querySelector('video');
+  expect(externalVideo.hasAttribute('crossorigin')).toBe(false);
+  app.unmount();
+  mount(DualPaneWorkbench,{demoMode:true,selectedVideo:{video_id:'local-short',source_version:1,title:'同源短片',media_kind:'MP4',duration_ms:20000,playback_url:'/demo-media/fosdem-zgc-onramp.mp4'}});await settle();
+  const localVideo=document.querySelector('video');
+  expect(localVideo.getAttribute('crossorigin')).toBe('anonymous');
+});

@@ -25,7 +25,7 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 
 /** Version-bound synthetic evidence and timeline comments; neither reads interview transcripts. */
 @Service
-final class VideoLearningService {
+public final class VideoLearningService {
     private final JdbcTemplate db;
     private final PublicVideoService videos;
     private final TransactionTemplate transaction;
@@ -440,6 +440,7 @@ final class VideoLearningService {
         out.put("color",rs.getString("color") == null ? "#FFFFFF" : rs.getString("color"));
         out.put("mode",rs.getString("mode") == null ? "scroll" : rs.getString("mode"));
         out.put("sender_id",rs.getLong("sender_id"));out.put("sent_at",rs.getTimestamp("created_at").toInstant().toString());
+        out.put("event_id", "v" + version + ":" + out.get("playback_ms") + ":" + out.get("danmu_id"));
         return out;
     }
     /**
@@ -472,7 +473,7 @@ final class VideoLearningService {
      * or limit is a 400 (never silently clamped); a version other than the current published one is a
      * 409. The revision and the rows come from one read-only snapshot.
      */
-    Map<String,Object> window(String id,long version,long afterMs,long afterId,int limit) {
+    public Map<String,Object> window(String id,long version,long afterMs,long afterId,int limit) {
         if(limit<1||limit>WINDOW_MAX)throw ApiError.bad("limit must be between 1 and "+WINDOW_MAX);
         if(afterMs<0||afterId<0)throw ApiError.bad("invalid danmu cursor");
         var video = videos.visible(id);
@@ -484,6 +485,10 @@ final class VideoLearningService {
                     () -> queryDanmuWindow(id, version, afterMs, afterId, limit));
         }
         return queryDanmuWindow(id, version, afterMs, afterId, limit);
+    }
+
+    public long currentPublishedVersion(String id) {
+        return videos.visible(id).version();
     }
 
     private Map<String,Object> queryDanmuWindow(

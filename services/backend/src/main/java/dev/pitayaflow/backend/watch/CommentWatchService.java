@@ -1166,6 +1166,7 @@ public final class CommentWatchService implements CommentWatchIntake {
         reportView.put("excluded_count", excludedCount);
         reportView.put("selection_mode", selection.mode());
         reportView.put("selection_counts", selection.counts());
+        applyFeedbackCountViews(reportView, selection.counts());
         reportView.put("excluded_reasons", selection.excludedReasons());
         reportView.put("coverage", coverage);
         reportView.put("video_anchors", anchors);
@@ -1252,6 +1253,9 @@ public final class CommentWatchService implements CommentWatchIntake {
                     .append(intOrZero(counts.get("eligible_comment_count"))).append(" / ")
                     .append(intOrZero(counts.get("selected_comment_count"))).append("</p>");
         }
+        appendCountMap(html, "raw_counts", report.get("raw_counts"));
+        appendCountMap(html, "filtered_counts", report.get("filtered_counts"));
+        appendCountMap(html, "selected_counts", report.get("selected_counts"));
         Object rawClusters = report.get("question_clusters");
         if (rawClusters instanceof List<?> clusters) {
             for (Object rawCluster : clusters) {
@@ -1285,6 +1289,14 @@ public final class CommentWatchService implements CommentWatchIntake {
             }
         }
         return html.append("</body></html>").toString();
+    }
+
+    private static void appendCountMap(StringBuilder html, String label, Object raw) {
+        if (raw instanceof Map<?, ?> counts) {
+            html.append("<p class=\"meta\">").append(label).append(": 弹幕 ")
+                    .append(intOrZero(counts.get("danmu"))).append("，评论 ")
+                    .append(intOrZero(counts.get("comment"))).append("</p>");
+        }
     }
 
     private Map<String, Object> readFeedbackReport(long creatorId, String cleanVideoId, @Nullable String reportId) {
@@ -1361,6 +1373,7 @@ public final class CommentWatchService implements CommentWatchIntake {
             report.put("total_danmu", counts.get("selected_danmu_count"));
             report.put("total_comments", counts.get("selected_comment_count"));
             report.put("selection_counts", counts);
+            applyFeedbackCountViews(report, counts);
             for (String key : List.of("snapshot_id", "snapshot_hash", "raw_danmu_count", "raw_comment_count",
                     "excluded_count", "deduplicated_count", "selection_mode")) {
                 report.put(key, snapshot.get(key));
@@ -1387,6 +1400,21 @@ public final class CommentWatchService implements CommentWatchIntake {
         Integer eligible = counts.get("eligible_" + type + "_count");
         Integer selected = counts.get("selected_" + type + "_count");
         return raw != null && eligible != null && selected != null && raw >= eligible && eligible >= selected && selected >= 0;
+    }
+
+    /** Adds the stable three-layer count contract while preserving the historical flat fields. */
+    public static void applyFeedbackCountViews(Map<String, Object> report, Map<String, Integer> counts) {
+        Map<String, Integer> raw = new LinkedHashMap<>();
+        Map<String, Integer> filtered = new LinkedHashMap<>();
+        Map<String, Integer> selected = new LinkedHashMap<>();
+        for (String type : List.of("danmu", "comment")) {
+            raw.put(type, counts.getOrDefault("raw_" + type + "_count", 0));
+            filtered.put(type, counts.getOrDefault("eligible_" + type + "_count", 0));
+            selected.put(type, counts.getOrDefault("selected_" + type + "_count", 0));
+        }
+        report.put("raw_counts", raw);
+        report.put("filtered_counts", filtered);
+        report.put("selected_counts", selected);
     }
 
     private record WatchConfig(boolean enabled, boolean autoClearChatter, List<String> praiseReplyPool) {}

@@ -14,7 +14,7 @@ export async function fixture() {
   for(const id of ['lc-fixture','lc-invalid','lc-no-duration']) await writeFile(resolve(root,'evals/media-corpus/interactions/'+id+'.json'),JSON.stringify({...interactions,id}));
   await writeFile(resolve(root,'.local/media-corpus/captions/lc-fixture.en.vtt'),'WEBVTT\n\n1\n00:00:00.000 --> 00:00:03.500\nAn original caption\n');
   await writeFile(resolve(root,'.local/media-corpus/captions/lc-fixture.zh.whisper.vtt'),'WEBVTT\n\n00:00:00.000 --> 00:00:03.500\n本机识别原话\n');
-  await writeFile(resolve(root,'.local/media-corpus/derived/frame.jpg'),Buffer.alloc(4000));
+  await writeFile(resolve(root,'.local/media-corpus/derived/frame.jpg'),globalThis.Buffer.alloc(4000));
   await writeFile(resolve(root,'.local/media-corpus/build.json'),JSON.stringify({items:{'lc-fixture':{probe_raw:{streams:{duration_s:2700}},derived:{storyboard:{interval_s:10,tile:[160,90],columns:10,pages:[{path:'.local/media-corpus/derived/frame.jpg',frames:1,start_s:0}]}}}}}));
   return {root,output:resolve(root,'output'),validate:(_root,id)=>id==='lc-invalid'?['字幕锚点错误']:[],log:()=>{}};
 }

@@ -195,6 +195,28 @@ public final class CommunityReadCache {
         });
     }
 
+    /** Versioned scalar read-through used by long comment threads. Redis failures fall back to the loader. */
+    public long getOrLoadLong(String cacheName, String keySuffix, Duration ttl, Supplier<Long> loader) {
+        if (!readThroughEnabled || redis == null) {
+            return loader.get();
+        }
+        String fullKey = keySuffix.startsWith("pf:") ? keySuffix : PREFIX + cacheName + ":" + keySuffix;
+        String cached = readRaw(cacheName, fullKey);
+        if (cached != null && !cached.isBlank()) {
+            try {
+                return Long.parseLong(cached);
+            } catch (NumberFormatException ex) {
+                log.debug("cache_scalar_parse_skipped key={}", cacheName);
+            }
+        }
+        Object value = runSingleFlight(cacheName, fullKey, () -> {
+            long fresh = loader.get();
+            writeRaw(cacheName, fullKey, Long.toString(fresh), applyJitter(ttl));
+            return fresh;
+        });
+        return ((Number) value).longValue();
+    }
+
     private Object runSingleFlight(String cacheName, String fullKey, Supplier<Object> leaderAction) {
         CompletableFuture<Object> created = new CompletableFuture<>();
         CompletableFuture<Object> existing = inFlight.putIfAbsent(fullKey, created);
@@ -440,6 +462,18 @@ public final class CommunityReadCache {
 
     public String commentKey(String videoId, long commentRevision, String sort) {
         return "pf:comments:v2:" + videoId + ":cr" + commentRevision + ":" + sort;
+    }
+
+    public String commentRootCountKey(String videoId, long commentRevision) {
+        return "pf:comments:v2:" + videoId + ":cr" + commentRevision + ":root-count";
+    }
+
+    public String commentRootCountKey(String videoId, long sourceVersion, long commentRevision) {
+        return "pf:comments:v2:" + videoId + ":v" + sourceVersion + ":cr" + commentRevision + ":root-count";
+    }
+
+    public String commentActiveCountKey(String videoId, long sourceVersion, long commentRevision) {
+        return "pf:comments:v2:" + videoId + ":v" + sourceVersion + ":cr" + commentRevision + ":active-count";
     }
 
     public String danmuWindowKey(
