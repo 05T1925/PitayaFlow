@@ -1,0 +1,1271 @@
+{
+ "schema": "pitayaflow.media-corpus-report.v1",
+ "generated_at": "2026-12-29T19:11:04+0800",
+ "task": "PF-S21-01",
+ "manifest": "evals/media-corpus/corpus.json",
+ "summary": {
+  "items_total": 26,
+  "items_ready": 26,
+  "total_duration_s": 43954.4,
+  "total_duration_h": 12.21,
+  "median_duration_min": 27.9,
+  "videos_ready": 22,
+  "audio_ready": 4,
+  "with_audio_track": 26,
+  "max_av_duration_diff_ms": 4295,
+  "caption_cues_total": 8361,
+  "caption_cues_beyond_media": 0,
+  "out_bytes_total": 2367543395,
+  "raw_bytes_total": 2945463408,
+  "max_out_bytes": 155061051,
+  "static_image_like_videos": []
+ },
+ "items": [
+  {
+   "id": "lc-zgc-onramp",
+   "kind": "video",
+   "category": "backend-arch",
+   "license": "CC BY 2.0",
+   "source_page": "https://archive.fosdem.org/2025/schedule/event/fosdem-2025-6497-zgc-paving-the-gc-on-ramp/",
+   "spoken_lang": "en",
+   "raw_bytes": 56105365,
+   "raw_sha256": "56fc04df08611a6fd2081b80de575a033963e2bc10936545bee55135c9d1f53e",
+   "duration_s": 1260.4,
+   "out_bytes": 50863006,
+   "out_sha256": "80b8dc1cd3146febcefe8cf38ffcb4c06dd0f5b4291adf5216c21bbbd5382cae",
+   "video": {
+    "codec": "h264",
+    "width": 1280,
+    "height": 720,
+    "fps": 30.0
+   },
+   "audio": {
+    "codec": "aac",
+    "sample_rate": 48000,
+    "channels": 1
+   },
+   "av_duration_diff_ms": 26,
+   "loudness": {
+    "mean_volume_db": -23.4,
+    "max_volume_db": -5.2,
+    "silence_total_s": 10.0,
+    "silence_spans_ge_2s": 2
+   },
+   "motion": {
+    "scene_changes": 11,
+    "scene_changes_per_min": 0.52,
+    "sample_fps": 0.5,
+    "threshold": 0.08
+   },
+   "captions": [
+    {
+     "lang": "en",
+     "origin": "PUBLISHER_MACHINE_TRANSCRIPT",
+     "cues": 426,
+     "speech_ms_ratio": 0.958,
+     "last_cue_vs_duration_ms": 4400,
+     "cues_beyond_media": 0
+    }
+   ],
+   "transcode_seconds": 192.5,
+   "transcode_realtime_factor": 6.5,
+   "storyboard_frames": 64
+  },
+  {
+   "id": "lc-mysql84-booking",
+   "kind": "video",
+   "category": "backend-arch",
+   "license": "CC BY 2.0",
+   "source_page": "https://archive.fosdem.org/2025/schedule/event/fosdem-2025-4711-upgrading-to-mysql-8-4-at-booking-com/",
+   "spoken_lang": "en",
+   "raw_bytes": 187436033,
+   "raw_sha256": "9f90e6aefbc0d6a5460f69e5780c7510ea6a096d917342d97c4b4169a8bebfc7",
+   "duration_s": 1943.767,
+   "out_bytes": 107922053,
+   "out_sha256": "4acbdbcd1e1585c2b1a6db89e05351f3de8f41d69337ca27b2560279ffabe199",
+   "video": {
+    "codec": "h264",
+    "width": 1280,
+    "height": 720,
+    "fps": 30.0
+   },
+   "audio": {
+    "codec": "aac",
+    "sample_rate": 48000,
+    "channels": 1
+   },
+   "av_duration_diff_ms": 18,
+   "loudness": {
+    "mean_volume_db": -23.1,
+    "max_volume_db": -5.9,
+    "silence_total_s": 10.1,
+    "silence_spans_ge_2s": 2
+   },
+   "motion": {
+    "scene_changes": 22,
+    "scene_changes_per_min": 0.68,
+    "sample_fps": 0.5,
+    "threshold": 0.08
+   },
+   "captions": [
+    {
+     "lang": "en",
+     "origin": "PUBLISHER_MACHINE_TRANSCRIPT",
+     "cues": 333,
+     "speech_ms_ratio": 0.955,
+     "last_cue_vs_duration_ms": 11847,
+     "cues_beyond_media": 0
+    }
+   ],
+   "transcode_seconds": 294.2,
+   "transcode_realtime_factor": 6.6,
+   "storyboard_frames": 98
+  },
+  {
+   "id": "lc-postgres-20y",
+   "kind": "video",
+   "category": "backend-arch",
+   "license": "CC BY 2.0",
+   "source_page": "https://archive.fosdem.org/2025/schedule/event/fosdem-2025-4615-postgresql-performance-20-years-of-improvements/",
+   "spoken_lang": "en",
+   "raw_bytes": 137989144,
+   "raw_sha256": "f7a1d6dae286e064fa31c1472f8f4d12af0a14db1f396c11223f8eb4ab267ed3",
+   "duration_s": 2965.067,
+   "out_bytes": 127219535,
+   "out_sha256": "844ba22f857f5951ed30edd589402182588ee97c69f20b00c5c083aedcb2e8e1",
+   "video": {
+    "codec": "h264",
+    "width": 1280,
+    "height": 720,
+    "fps": 30.0
+   },
+   "audio": {
+    "codec": "aac",
+    "sample_rate": 48000,
+    "channels": 1
+   },
+   "av_duration_diff_ms": 23,
+   "loudness": {
+    "mean_volume_db": -25.5,
+    "max_volume_db": -3.1,
+    "silence_total_s": 10.0,
+    "silence_spans_ge_2s": 2
+   },
+   "motion": {
+    "scene_changes": 8,
+    "scene_changes_per_min": 0.16,
+    "sample_fps": 0.5,
+    "threshold": 0.08
+   },
+   "captions": [
+    {
+     "lang": "en",
+     "origin": "PUBLISHER_MACHINE_TRANSCRIPT",
+     "cues": 851,
+     "speech_ms_ratio": 0.984,
+     "last_cue_vs_duration_ms": 7067,
+     "cues_beyond_media": 0
+    }
+   ],
+   "transcode_seconds": 447.5,
+   "transcode_realtime_factor": 6.6,
+   "storyboard_frames": 149
+  },
+  {
+   "id": "lc-go-swiss-maps",
+   "kind": "video",
+   "category": "backend-arch",
+   "license": "CC BY 2.0",
+   "source_page": "https://archive.fosdem.org/2025/schedule/event/fosdem-2025-6049-swiss-maps-in-go/",
+   "spoken_lang": "en",
+   "raw_bytes": 89129048,
+   "raw_sha256": "7cd01a889d087d17797e6befcf435f45b1babd5e93198f835e8a03737d0c9e0e",
+   "duration_s": 1615.033,
+   "out_bytes": 69217618,
+   "out_sha256": "5495bcc3b368a48c1eb31a27ee82a1ecc2f6817361e79eaf14245112bfafb1b1",
+   "video": {
+    "codec": "h264",
+    "width": 1280,
+    "height": 720,
+    "fps": 30.0
+   },
+   "audio": {
+    "codec": "aac",
+    "sample_rate": 48000,
+    "channels": 1
+   },
+   "av_duration_diff_ms": 23,
+   "loudness": {
+    "mean_volume_db": -23.8,
+    "max_volume_db": -5.4,
+    "silence_total_s": 16.5,
+    "silence_spans_ge_2s": 4
+   },
+   "motion": {
+    "scene_changes": 37,
+    "scene_changes_per_min": 1.37,
+    "sample_fps": 0.5,
+    "threshold": 0.08
+   },
+   "captions": [
+    {
+     "lang": "en",
+     "origin": "PUBLISHER_MACHINE_TRANSCRIPT",
+     "cues": 196,
+     "speech_ms_ratio": 0.96,
+     "last_cue_vs_duration_ms": 5093,
+     "cues_beyond_media": 0
+    }
+   ],
+   "transcode_seconds": 245.2,
+   "transcode_realtime_factor": 6.6,
+   "storyboard_frames": 81
+  },
+  {
+   "id": "lc-ydb-distributed",
+   "kind": "video",
+   "category": "system-design",
+   "license": "CC BY 2.0",
+   "source_page": "https://archive.fosdem.org/2025/schedule/event/fosdem-2025-5374-designing-ydb-constructing-a-distributed-cloud-native-dbms-for-oltp-and-olap-from-the-ground-up/",
+   "spoken_lang": "en",
+   "raw_bytes": 60747312,
+   "raw_sha256": "01b82c151a301f0e921a2e2a965853d9e7243d82ce50fb5a2702293ebfb3c805",
+   "duration_s": 1308.4,
+   "out_bytes": 55362686,
+   "out_sha256": "83b4f1e7bbb9167718b3ae0dba688977c00bdb62a101b168d3d3a546cf828d6a",
+   "video": {
+    "codec": "h264",
+    "width": 1280,
+    "height": 720,
+    "fps": 30.0
+   },
+   "audio": {
+    "codec": "aac",
+    "sample_rate": 48000,
+    "channels": 1
+   },
+   "av_duration_diff_ms": 8,
+   "loudness": {
+    "mean_volume_db": -27.5,
+    "max_volume_db": -4.5,
+    "silence_total_s": 10.0,
+    "silence_spans_ge_2s": 2
+   },
+   "motion": {
+    "scene_changes": 32,
+    "scene_changes_per_min": 1.47,
+    "sample_fps": 0.5,
+    "threshold": 0.08
+   },
+   "captions": [
+    {
+     "lang": "en",
+     "origin": "PUBLISHER_MACHINE_TRANSCRIPT",
+     "cues": 218,
+     "speech_ms_ratio": 0.841,
+     "last_cue_vs_duration_ms": 5400,
+     "cues_beyond_media": 0
+    }
+   ],
+   "transcode_seconds": 196.0,
+   "transcode_realtime_factor": 6.7,
+   "storyboard_frames": 66
+  },
+  {
+   "id": "lc-yugabyte-pg",
+   "kind": "video",
+   "category": "system-design",
+   "license": "CC BY 2.0",
+   "source_page": "https://archive.fosdem.org/2025/schedule/event/fosdem-2025-5036-reusing-postgresql-codebase-in-a-distributed-sql-architecture-yugabytedb-/",
+   "spoken_lang": "en",
+   "raw_bytes": 113750440,
+   "raw_sha256": "71d0d986837a2acee15777fbc5aa7db9a864e38dece6ef3b72f739b848c14676",
+   "duration_s": 1655.9,
+   "out_bytes": 87158629,
+   "out_sha256": "1e221035aa8d3322fd6c489bb9250cbf19da1171257747942ae378d2ad127976",
+   "video": {
+    "codec": "h264",
+    "width": 1280,
+    "height": 720,
+    "fps": 30.0
+   },
+   "audio": {
+    "codec": "aac",
+    "sample_rate": 48000,
+    "channels": 1
+   },
+   "av_duration_diff_ms": 26,
+   "loudness": {
+    "mean_volume_db": -23.0,
+    "max_volume_db": -4.5,
+    "silence_total_s": 12.9,
+    "silence_spans_ge_2s": 3
+   },
+   "motion": {
+    "scene_changes": 19,
+    "scene_changes_per_min": 0.69,
+    "sample_fps": 0.5,
+    "threshold": 0.08
+   },
+   "captions": [
+    {
+     "lang": "en",
+     "origin": "PUBLISHER_MACHINE_TRANSCRIPT",
+     "cues": 361,
+     "speech_ms_ratio": 0.992,
+     "last_cue_vs_duration_ms": 740,
+     "cues_beyond_media": 0
+    }
+   ],
+   "transcode_seconds": 251.0,
+   "transcode_realtime_factor": 6.6,
+   "storyboard_frames": 83
+  },
+  {
+   "id": "lc-vitess-k8s",
+   "kind": "video",
+   "category": "system-design",
+   "license": "CC BY 2.0",
+   "source_page": "https://archive.fosdem.org/2025/schedule/event/fosdem-2025-4759-migrating-massive-aurora-and-mysql-databases-to-vitess-kubernetes-clusters-with-near-zero-downtime/",
+   "spoken_lang": "en",
+   "raw_bytes": 84765642,
+   "raw_sha256": "397af16486305d7b3a6504fbbb530d12d8382776c97afac434d6f47e698bfb54",
+   "duration_s": 1672.667,
+   "out_bytes": 75372025,
+   "out_sha256": "439ed3073baac30412835a192f848d5aa57004745df573d7a8326fa231667cac",
+   "video": {
+    "codec": "h264",
+    "width": 1280,
+    "height": 720,
+    "fps": 30.0
+   },
+   "audio": {
+    "codec": "aac",
+    "sample_rate": 48000,
+    "channels": 1
+   },
+   "av_duration_diff_ms": 10,
+   "loudness": {
+    "mean_volume_db": -25.7,
+    "max_volume_db": -2.1,
+    "silence_total_s": 10.0,
+    "silence_spans_ge_2s": 2
+   },
+   "motion": {
+    "scene_changes": 7,
+    "scene_changes_per_min": 0.25,
+    "sample_fps": 0.5,
+    "threshold": 0.08
+   },
+   "captions": [
+    {
+     "lang": "en",
+     "origin": "PUBLISHER_MACHINE_TRANSCRIPT",
+     "cues": 237,
+     "speech_ms_ratio": 0.968,
+     "last_cue_vs_duration_ms": 5307,
+     "cues_beyond_media": 0
+    }
+   ],
+   "transcode_seconds": 198.3,
+   "transcode_realtime_factor": 8.4,
+   "storyboard_frames": 84
+  },
+  {
+   "id": "lc-spegel-p2p",
+   "kind": "video",
+   "category": "system-design",
+   "license": "CC BY 2.0",
+   "source_page": "https://archive.fosdem.org/2025/schedule/event/fosdem-2025-4934-cache-me-if-you-can-p2p-image-sharing-in-kubernetes-with-spegel/",
+   "spoken_lang": "en",
+   "raw_bytes": 116103200,
+   "raw_sha256": "1973671234f8505db6b8ceeca429556f5b0f0f22a30621c19f56373bf397f48d",
+   "duration_s": 1810.067,
+   "out_bytes": 89037377,
+   "out_sha256": "4d1521c636e1351e258c0e3e2f96794b0c76292e41180ea4951ee69a9eef1d4c",
+   "video": {
+    "codec": "h264",
+    "width": 1280,
+    "height": 720,
+    "fps": 30.0
+   },
+   "audio": {
+    "codec": "aac",
+    "sample_rate": 48000,
+    "channels": 1
+   },
+   "av_duration_diff_ms": 16,
+   "loudness": {
+    "mean_volume_db": -26.3,
+    "max_volume_db": -0.3,
+    "silence_total_s": 10.0,
+    "silence_spans_ge_2s": 2
+   },
+   "motion": {
+    "scene_changes": 40,
+    "scene_changes_per_min": 1.33,
+    "sample_fps": 0.5,
+    "threshold": 0.08
+   },
+   "captions": [
+    {
+     "lang": "en",
+     "origin": "PUBLISHER_MACHINE_TRANSCRIPT",
+     "cues": 536,
+     "speech_ms_ratio": 0.972,
+     "last_cue_vs_duration_ms": 67,
+     "cues_beyond_media": 0
+    }
+   ],
+   "transcode_seconds": 277.6,
+   "transcode_realtime_factor": 6.5,
+   "storyboard_frames": 91
+  },
+  {
+   "id": "lc-firefox-llm-review",
+   "kind": "video",
+   "category": "ai-engineering",
+   "license": "CC BY 2.0",
+   "source_page": "https://archive.fosdem.org/2025/schedule/event/fosdem-2025-6422-using-llms-to-support-firefox-developers-with-code-review/",
+   "spoken_lang": "en",
+   "raw_bytes": 124418539,
+   "raw_sha256": "4f6dea40884b68664a385d296f2fb7a0810d9f478dc8748bd7bf86fa93854b81",
+   "duration_s": 3033.067,
+   "out_bytes": 118467281,
+   "out_sha256": "57ae2f888649ec4794099c3ffe718052597370e155bafea125244920a19cb1fb",
+   "video": {
+    "codec": "h264",
+    "width": 1280,
+    "height": 720,
+    "fps": 30.0
+   },
+   "audio": {
+    "codec": "aac",
+    "sample_rate": 48000,
+    "channels": 1
+   },
+   "av_duration_diff_ms": 25,
+   "loudness": {
+    "mean_volume_db": -26.8,
+    "max_volume_db": -1.0,
+    "silence_total_s": 290.3,
+    "silence_spans_ge_2s": 47
+   },
+   "motion": {
+    "scene_changes": 51,
+    "scene_changes_per_min": 1.01,
+    "sample_fps": 0.5,
+    "threshold": 0.08
+   },
+   "captions": [
+    {
+     "lang": "en",
+     "origin": "PUBLISHER_MACHINE_TRANSCRIPT",
+     "cues": 380,
+     "speech_ms_ratio": 0.908,
+     "last_cue_vs_duration_ms": 8747,
+     "cues_beyond_media": 0
+    }
+   ],
+   "transcode_seconds": 476.9,
+   "transcode_realtime_factor": 6.4,
+   "storyboard_frames": 152
+  },
+  {
+   "id": "lc-mysql-vector-ai",
+   "kind": "video",
+   "category": "ai-engineering",
+   "license": "CC BY 2.0",
+   "source_page": "https://archive.fosdem.org/2025/schedule/event/fosdem-2025-6100-mysql-vector-and-ai/",
+   "spoken_lang": "en",
+   "raw_bytes": 114452561,
+   "raw_sha256": "08642b6fd5f0477af0d5bf91f4be23b02b3dccd42968c5e07c59900b57e4de31",
+   "duration_s": 2024.4,
+   "out_bytes": 93726739,
+   "out_sha256": "972b22eaebfa7cb9e7ff303d6e96e3992e838df2bac0ce2705fa26f5999def47",
+   "video": {
+    "codec": "h264",
+    "width": 1280,
+    "height": 720,
+    "fps": 30.0
+   },
+   "audio": {
+    "codec": "aac",
+    "sample_rate": 48000,
+    "channels": 1
+   },
+   "av_duration_diff_ms": 19,
+   "loudness": {
+    "mean_volume_db": -27.2,
+    "max_volume_db": -3.8,
+    "silence_total_s": 10.0,
+    "silence_spans_ge_2s": 2
+   },
+   "motion": {
+    "scene_changes": 23,
+    "scene_changes_per_min": 0.68,
+    "sample_fps": 0.5,
+    "threshold": 0.08
+   },
+   "captions": [
+    {
+     "lang": "en",
+     "origin": "PUBLISHER_MACHINE_TRANSCRIPT",
+     "cues": 545,
+     "speech_ms_ratio": 0.988,
+     "last_cue_vs_duration_ms": 8000,
+     "cues_beyond_media": 0
+    }
+   ],
+   "transcode_seconds": 309.3,
+   "transcode_realtime_factor": 6.5,
+   "storyboard_frames": 102
+  },
+  {
+   "id": "lc-local-ai-stack",
+   "kind": "video",
+   "category": "ai-engineering",
+   "license": "CC BY 2.0",
+   "source_page": "https://archive.fosdem.org/2025/schedule/event/fosdem-2025-5059-building-local-ai-with-a-full-stack-approach/",
+   "spoken_lang": "en",
+   "raw_bytes": 145007963,
+   "raw_sha256": "073953f76c2b3615b785a36a604d9fb180adc147baacad33a65258a7d0b8ef53",
+   "duration_s": 1737.267,
+   "out_bytes": 99095552,
+   "out_sha256": "c5255c8f2e24911385515ece09f80d4658979ed9576e2ab91529aeca89111807",
+   "video": {
+    "codec": "h264",
+    "width": 1280,
+    "height": 720,
+    "fps": 30.0
+   },
+   "audio": {
+    "codec": "aac",
+    "sample_rate": 48000,
+    "channels": 1
+   },
+   "av_duration_diff_ms": 6,
+   "loudness": {
+    "mean_volume_db": -29.5,
+    "max_volume_db": -1.7,
+    "silence_total_s": 84.4,
+    "silence_spans_ge_2s": 23
+   },
+   "motion": {
+    "scene_changes": 58,
+    "scene_changes_per_min": 2.0,
+    "sample_fps": 0.5,
+    "threshold": 0.08
+   },
+   "captions": [
+    {
+     "lang": "en",
+     "origin": "PUBLISHER_MACHINE_TRANSCRIPT",
+     "cues": 363,
+     "speech_ms_ratio": 0.961,
+     "last_cue_vs_duration_ms": 12267,
+     "cues_beyond_media": 0
+    }
+   ],
+   "transcode_seconds": 393.1,
+   "transcode_realtime_factor": 4.4,
+   "storyboard_frames": 87
+  },
+  {
+   "id": "lc-databases-ai",
+   "kind": "video",
+   "category": "ai-engineering",
+   "license": "CC BY 2.0",
+   "source_page": "https://archive.fosdem.org/2025/schedule/event/fosdem-2025-4748-databases-in-the-ai-trenches/",
+   "spoken_lang": "en",
+   "raw_bytes": 197529281,
+   "raw_sha256": "9295cdef6b9bc47c6fa6ed98c87a80cc54cb5cea0572450b0ca5a8bdd14b0f4a",
+   "duration_s": 3736.3,
+   "out_bytes": 155061051,
+   "out_sha256": "0eae5038d359b81382146471f4dc7d9b9996cd9d6d3dcf2d0d49363703ea9fc9",
+   "video": {
+    "codec": "h264",
+    "width": 1280,
+    "height": 720,
+    "fps": 30.0
+   },
+   "audio": {
+    "codec": "aac",
+    "sample_rate": 48000,
+    "channels": 1
+   },
+   "av_duration_diff_ms": 3,
+   "loudness": {
+    "mean_volume_db": -27.4,
+    "max_volume_db": -1.1,
+    "silence_total_s": 93.3,
+    "silence_spans_ge_2s": 28
+   },
+   "motion": {
+    "scene_changes": 26,
+    "scene_changes_per_min": 0.42,
+    "sample_fps": 0.5,
+    "threshold": 0.08
+   },
+   "captions": [
+    {
+     "lang": "en",
+     "origin": "PUBLISHER_MACHINE_TRANSCRIPT",
+     "cues": 1266,
+     "speech_ms_ratio": 0.987,
+     "last_cue_vs_duration_ms": 300,
+     "cues_beyond_media": 0
+    }
+   ],
+   "transcode_seconds": 839.4,
+   "transcode_realtime_factor": 4.5,
+   "storyboard_frames": 187
+  },
+  {
+   "id": "lc-browsers-load-web",
+   "kind": "video",
+   "category": "frontend-eng",
+   "license": "CC BY 2.0",
+   "source_page": "https://archive.fosdem.org/2025/schedule/event/fosdem-2025-4852-how-browsers-really-load-web-pages/",
+   "spoken_lang": "en",
+   "raw_bytes": 142359597,
+   "raw_sha256": "00fda0517b3c4caf8eb7254f34cb7f3895c0c7ad883a36f0c743d6e0544d56e8",
+   "duration_s": 2161.133,
+   "out_bytes": 112465791,
+   "out_sha256": "35f7c5d05d8be4a1e051524ebec4523105c8a9ef85d385978e5fc02ad1a516f4",
+   "video": {
+    "codec": "h264",
+    "width": 1280,
+    "height": 720,
+    "fps": 30.0
+   },
+   "audio": {
+    "codec": "aac",
+    "sample_rate": 48000,
+    "channels": 1
+   },
+   "av_duration_diff_ms": 33,
+   "loudness": {
+    "mean_volume_db": -23.9,
+    "max_volume_db": -5.9,
+    "silence_total_s": 16.3,
+    "silence_spans_ge_2s": 5
+   },
+   "motion": {
+    "scene_changes": 54,
+    "scene_changes_per_min": 1.5,
+    "sample_fps": 0.5,
+    "threshold": 0.08
+   },
+   "captions": [
+    {
+     "lang": "en",
+     "origin": "PUBLISHER_MACHINE_TRANSCRIPT",
+     "cues": 474,
+     "speech_ms_ratio": 0.963,
+     "last_cue_vs_duration_ms": 15813,
+     "cues_beyond_media": 0
+    }
+   ],
+   "transcode_seconds": 487.2,
+   "transcode_realtime_factor": 4.4,
+   "storyboard_frames": 109
+  },
+  {
+   "id": "lc-loaf-api",
+   "kind": "video",
+   "category": "frontend-eng",
+   "license": "CC BY 2.0",
+   "source_page": "https://archive.fosdem.org/2025/schedule/event/fosdem-2025-6376-making-sense-of-the-long-animation-frames-loaf-api/",
+   "spoken_lang": "en",
+   "raw_bytes": 157749298,
+   "raw_sha256": "8881f2c2ec7a719ce499b0f961da3efe6a2585b97d4f4f820e619e35ca102489",
+   "duration_s": 2187.3,
+   "out_bytes": 105829667,
+   "out_sha256": "4fa6deca705abde9257c8dca1001963ca59b92297e0e6ca8869188bec94feba1",
+   "video": {
+    "codec": "h264",
+    "width": 1280,
+    "height": 720,
+    "fps": 30.0
+   },
+   "audio": {
+    "codec": "aac",
+    "sample_rate": 48000,
+    "channels": 1
+   },
+   "av_duration_diff_ms": 14,
+   "loudness": {
+    "mean_volume_db": -27.5,
+    "max_volume_db": -3.6,
+    "silence_total_s": 10.0,
+    "silence_spans_ge_2s": 2
+   },
+   "motion": {
+    "scene_changes": 60,
+    "scene_changes_per_min": 1.65,
+    "sample_fps": 0.5,
+    "threshold": 0.08
+   },
+   "captions": [
+    {
+     "lang": "en",
+     "origin": "PUBLISHER_MACHINE_TRANSCRIPT",
+     "cues": 385,
+     "speech_ms_ratio": 0.992,
+     "last_cue_vs_duration_ms": 5140,
+     "cues_beyond_media": 0
+    }
+   ],
+   "transcode_seconds": 490.7,
+   "transcode_realtime_factor": 4.5,
+   "storyboard_frames": 110
+  },
+  {
+   "id": "lc-chromium-speed",
+   "kind": "video",
+   "category": "frontend-eng",
+   "license": "CC BY 2.0",
+   "source_page": "https://archive.fosdem.org/2025/schedule/event/fosdem-2025-5253-chromium-on-android-how-we-doubled-speedometer-developed-the-loadline-benchmark/",
+   "spoken_lang": "en",
+   "raw_bytes": 152250515,
+   "raw_sha256": "ea3eac4bf6aced53084fba55350abb7c8c92312a64bef07ead1b98f2fbf81ee2",
+   "duration_s": 2433.3,
+   "out_bytes": 116820059,
+   "out_sha256": "80de7a7778ea0f9a9c0525c2af2cb447db7d66b56a5f5d25018277130a310fc8",
+   "video": {
+    "codec": "h264",
+    "width": 1280,
+    "height": 720,
+    "fps": 30.0
+   },
+   "audio": {
+    "codec": "aac",
+    "sample_rate": 48000,
+    "channels": 1
+   },
+   "av_duration_diff_ms": 10,
+   "loudness": {
+    "mean_volume_db": -26.8,
+    "max_volume_db": -0.9,
+    "silence_total_s": 10.1,
+    "silence_spans_ge_2s": 2
+   },
+   "motion": {
+    "scene_changes": 39,
+    "scene_changes_per_min": 0.96,
+    "sample_fps": 0.5,
+    "threshold": 0.08
+   },
+   "captions": [
+    {
+     "lang": "en",
+     "origin": "PUBLISHER_MACHINE_TRANSCRIPT",
+     "cues": 357,
+     "speech_ms_ratio": 0.947,
+     "last_cue_vs_duration_ms": 9580,
+     "cues_beyond_media": 0
+    }
+   ],
+   "transcode_seconds": 548.0,
+   "transcode_realtime_factor": 4.4,
+   "storyboard_frames": 122
+  },
+  {
+   "id": "lc-bpftrace-linux",
+   "kind": "video",
+   "category": "algorithms",
+   "license": "CC BY 2.0",
+   "source_page": "https://archive.fosdem.org/2025/schedule/event/fosdem-2025-4967-bpftrace-a-path-to-the-ultimate-linux-tracing-tool/",
+   "spoken_lang": "en",
+   "raw_bytes": 173008098,
+   "raw_sha256": "6b1e7a5214d895c9eeac81899d4038bb93f12c56f5fd526eed082a8c2b4e13b9",
+   "duration_s": 1130.233,
+   "out_bytes": 103173253,
+   "out_sha256": "27b0194ae5671a5e1b3d94660b7ee1e510b93bce9a46cce07cea9571a946c86f",
+   "video": {
+    "codec": "h264",
+    "width": 1280,
+    "height": 720,
+    "fps": 30.0
+   },
+   "audio": {
+    "codec": "aac",
+    "sample_rate": 48000,
+    "channels": 1
+   },
+   "av_duration_diff_ms": 29,
+   "loudness": {
+    "mean_volume_db": -22.9,
+    "max_volume_db": -9.8,
+    "silence_total_s": 10.8,
+    "silence_spans_ge_2s": 2
+   },
+   "motion": {
+    "scene_changes": 12,
+    "scene_changes_per_min": 0.64,
+    "sample_fps": 0.5,
+    "threshold": 0.08
+   },
+   "captions": [
+    {
+     "lang": "en",
+     "origin": "PUBLISHER_MACHINE_TRANSCRIPT",
+     "cues": 175,
+     "speech_ms_ratio": 0.945,
+     "last_cue_vs_duration_ms": 7993,
+     "cues_beyond_media": 0
+    }
+   ],
+   "transcode_seconds": 253.4,
+   "transcode_realtime_factor": 4.5,
+   "storyboard_frames": 57
+  },
+  {
+   "id": "lc-mp4-muxer",
+   "kind": "video",
+   "category": "algorithms",
+   "license": "CC BY 2.0",
+   "source_page": "https://archive.fosdem.org/2025/schedule/event/fosdem-2025-6795-writing-an-mp4-muxer-for-fun-and-profit/",
+   "spoken_lang": "en",
+   "raw_bytes": 65566935,
+   "raw_sha256": "a15f058f68630f98efcb67a32994fa74c5e6cd8f0bdfa2bd2b612ebdb86cb1fe",
+   "duration_s": 1036.3,
+   "out_bytes": 62609000,
+   "out_sha256": "6603671570577fc98018205370c687b478a14b7ca12c7b0ecd154922df2d4a55",
+   "video": {
+    "codec": "h264",
+    "width": 1280,
+    "height": 720,
+    "fps": 30.0
+   },
+   "audio": {
+    "codec": "aac",
+    "sample_rate": 48000,
+    "channels": 1
+   },
+   "av_duration_diff_ms": 27,
+   "loudness": {
+    "mean_volume_db": -23.6,
+    "max_volume_db": -3.9,
+    "silence_total_s": 19.3,
+    "silence_spans_ge_2s": 2
+   },
+   "motion": {
+    "scene_changes": 44,
+    "scene_changes_per_min": 2.55,
+    "sample_fps": 0.5,
+    "threshold": 0.08
+   },
+   "captions": [
+    {
+     "lang": "en",
+     "origin": "PUBLISHER_MACHINE_TRANSCRIPT",
+     "cues": 403,
+     "speech_ms_ratio": 0.963,
+     "last_cue_vs_duration_ms": 17300,
+     "cues_beyond_media": 0
+    }
+   ],
+   "transcode_seconds": 227.5,
+   "transcode_realtime_factor": 4.6,
+   "storyboard_frames": 52
+  },
+  {
+   "id": "lc-memory-allocator",
+   "kind": "video",
+   "category": "algorithms",
+   "license": "CC BY 2.0",
+   "source_page": "https://archive.fosdem.org/2025/schedule/event/fosdem-2025-4479-a-memory-allocator-with-only-0-006-fixed-overhead-written-from-scratch/",
+   "spoken_lang": "en",
+   "raw_bytes": 444706516,
+   "raw_sha256": "3e235bc5224da5eb7af6f0f31335479f5b32d8c30233b52b6ad6649002ae4e0a",
+   "duration_s": 2826.067,
+   "out_bytes": 143053772,
+   "out_sha256": "2465c48e97b2d0922ef889e128bc5fb15196ae12a55d5b7b179266cf30392f5c",
+   "video": {
+    "codec": "h264",
+    "width": 1280,
+    "height": 720,
+    "fps": 30.0
+   },
+   "audio": {
+    "codec": "aac",
+    "sample_rate": 48000,
+    "channels": 1
+   },
+   "av_duration_diff_ms": 13,
+   "loudness": {
+    "mean_volume_db": -28.0,
+    "max_volume_db": -1.8,
+    "silence_total_s": 110.1,
+    "silence_spans_ge_2s": 32
+   },
+   "motion": {
+    "scene_changes": 3,
+    "scene_changes_per_min": 0.06,
+    "sample_fps": 0.5,
+    "threshold": 0.08
+   },
+   "captions": [
+    {
+     "lang": "en",
+     "origin": "PUBLISHER_MACHINE_TRANSCRIPT",
+     "cues": 318,
+     "speech_ms_ratio": 0.991,
+     "last_cue_vs_duration_ms": 9027,
+     "cues_beyond_media": 0
+    }
+   ],
+   "transcode_seconds": 381.7,
+   "transcode_realtime_factor": 7.4,
+   "storyboard_frames": 142
+  },
+  {
+   "id": "lc-sintel",
+   "kind": "video",
+   "category": "animation",
+   "license": "CC BY 3.0",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Sintel_movie_4K.webm",
+   "spoken_lang": "en",
+   "raw_bytes": 70387310,
+   "raw_sha256": "819afed267a0b20b48d3c04bccc642e5d7378ea8f07ec8f5955a608dd6a028d1",
+   "duration_s": 888.033,
+   "out_bytes": 123532736,
+   "out_sha256": "ef3ac4b04a7f1f79c14d6c5d3cdf06ee4074bc4f436c43864c92959d9728a556",
+   "video": {
+    "codec": "h264",
+    "width": 854,
+    "height": 364,
+    "fps": 30.0
+   },
+   "audio": {
+    "codec": "aac",
+    "sample_rate": 48000,
+    "channels": 2
+   },
+   "av_duration_diff_ms": 67,
+   "loudness": {
+    "mean_volume_db": -21.7,
+    "max_volume_db": 0.0,
+    "silence_total_s": 11.2,
+    "silence_spans_ge_2s": 3
+   },
+   "motion": {
+    "scene_changes": 172,
+    "scene_changes_per_min": 11.62,
+    "sample_fps": 0.5,
+    "threshold": 0.08
+   },
+   "captions": [
+    {
+     "lang": "zh-hans",
+     "origin": "COMMUNITY_SUBTITLE",
+     "cues": 26,
+     "speech_ms_ratio": 0.087,
+     "last_cue_vs_duration_ms": 258233,
+     "cues_beyond_media": 0
+    },
+    {
+     "lang": "en",
+     "origin": "COMMUNITY_SUBTITLE",
+     "cues": 26,
+     "speech_ms_ratio": 0.087,
+     "last_cue_vs_duration_ms": 258233,
+     "cues_beyond_media": 0
+    }
+   ],
+   "transcode_seconds": 151.5,
+   "transcode_realtime_factor": 5.9,
+   "storyboard_frames": 45
+  },
+  {
+   "id": "lc-tears-of-steel",
+   "kind": "video",
+   "category": "animation",
+   "license": "CC BY 3.0",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Tears_of_Steel_in_4k_-_Official_Blender_Foundation_release.webm",
+   "spoken_lang": "en",
+   "raw_bytes": 91416943,
+   "raw_sha256": "b8d09d8e9973dbd83d3626eb599ef9dfbaf6cc5ada8c4cf17cbf1b10f058fe59",
+   "duration_s": 734.066,
+   "out_bytes": 143789491,
+   "out_sha256": "3a59e695650982cce558f227d563bc8391ecdc9d6eec3c41c3dc267bbeb0abc9",
+   "video": {
+    "codec": "h264",
+    "width": 854,
+    "height": 382,
+    "fps": 24.0
+   },
+   "audio": {
+    "codec": "aac",
+    "sample_rate": 48000,
+    "channels": 2
+   },
+   "av_duration_diff_ms": 107,
+   "loudness": {
+    "mean_volume_db": -15.3,
+    "max_volume_db": 0.0,
+    "silence_total_s": 0,
+    "silence_spans_ge_2s": 0
+   },
+   "motion": {
+    "scene_changes": 191,
+    "scene_changes_per_min": 15.61,
+    "sample_fps": 0.5,
+    "threshold": 0.08
+   },
+   "captions": [
+    {
+     "lang": "en",
+     "origin": "COMMUNITY_SUBTITLE",
+     "cues": 76,
+     "speech_ms_ratio": 0.184,
+     "last_cue_vs_duration_ms": 167066,
+     "cues_beyond_media": 0
+    }
+   ],
+   "transcode_seconds": 88.6,
+   "transcode_realtime_factor": 8.3,
+   "storyboard_frames": 37
+  },
+  {
+   "id": "lc-elephants-dream",
+   "kind": "video",
+   "category": "animation",
+   "license": "CC BY 2.5",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Elephants_Dream_%282006%29.webm",
+   "spoken_lang": "en",
+   "raw_bytes": 58116846,
+   "raw_sha256": "f12e2e99c86ccfbc30ba459859e302d573628c02aaa4287100eb0d3d67f1d9d5",
+   "duration_s": 658.087,
+   "out_bytes": 123089612,
+   "out_sha256": "f466af6b044cb745912a8f26d05e742e6d5eccbd9e76dbe90b65bd90c0c905d2",
+   "video": {
+    "codec": "h264",
+    "width": 854,
+    "height": 480,
+    "fps": 24.0
+   },
+   "audio": {
+    "codec": "aac",
+    "sample_rate": 48000,
+    "channels": 2
+   },
+   "av_duration_diff_ms": 4295,
+   "loudness": {
+    "mean_volume_db": -21.1,
+    "max_volume_db": 0.0,
+    "silence_total_s": 9.5,
+    "silence_spans_ge_2s": 3
+   },
+   "motion": {
+    "scene_changes": 132,
+    "scene_changes_per_min": 12.03,
+    "sample_fps": 0.5,
+    "threshold": 0.08
+   },
+   "captions": [
+    {
+     "lang": "en",
+     "origin": "COMMUNITY_SUBTITLE",
+     "cues": 85,
+     "speech_ms_ratio": 0.283,
+     "last_cue_vs_duration_ms": 118227,
+     "cues_beyond_media": 0
+    }
+   ],
+   "transcode_seconds": 92.5,
+   "transcode_realtime_factor": 7.1,
+   "storyboard_frames": 33
+  },
+  {
+   "id": "lc-big-buck-bunny",
+   "kind": "video",
+   "category": "animation",
+   "license": "CC BY 3.0",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Big_Buck_Bunny_4K.webm",
+   "spoken_lang": null,
+   "raw_bytes": 96645673,
+   "raw_sha256": "6d6c5ab5862cadec8c61cdba8044526bff3350b715657c7c3a9e575c491769d0",
+   "duration_s": 634.567,
+   "out_bytes": 132624722,
+   "out_sha256": "3db2a0160b196bdf86f088e2aadfdb4f1ed4cb3773e9f94125ad2e96de1ad384",
+   "video": {
+    "codec": "h264",
+    "width": 854,
+    "height": 480,
+    "fps": 30.0
+   },
+   "audio": {
+    "codec": "aac",
+    "sample_rate": 48000,
+    "channels": 2
+   },
+   "av_duration_diff_ms": 380,
+   "loudness": {
+    "mean_volume_db": -24.6,
+    "max_volume_db": 0.0,
+    "silence_total_s": 20.9,
+    "silence_spans_ge_2s": 6
+   },
+   "motion": {
+    "scene_changes": 138,
+    "scene_changes_per_min": 13.05,
+    "sample_fps": 0.5,
+    "threshold": 0.08
+   },
+   "captions": [],
+   "transcode_seconds": 126.2,
+   "transcode_realtime_factor": 5.0,
+   "storyboard_frames": 32
+  },
+  {
+   "id": "lc-fsfe-sfp028",
+   "kind": "audio",
+   "category": "podcast",
+   "license": "CC BY-SA 4.0",
+   "source_page": "https://fsfe.org/news/podcast/2025/episode-28.en.html",
+   "spoken_lang": "en",
+   "raw_bytes": 38084150,
+   "raw_sha256": "55de8dc6bdfbb85d156f63790556184ecb7608d8bfc47333f6e5c907d1e65b80",
+   "duration_s": 1713.329,
+   "out_bytes": 27414404,
+   "out_sha256": "a1a1750894c095b1391ecab2e638c9683c05f8f29781132f5d825cd767f72042",
+   "video": null,
+   "audio": {
+    "codec": "mp3",
+    "sample_rate": 44100,
+    "channels": 1
+   },
+   "av_duration_diff_ms": null,
+   "loudness": {
+    "mean_volume_db": -16.9,
+    "max_volume_db": 0.0,
+    "silence_total_s": 2.0,
+    "silence_spans_ge_2s": 1
+   },
+   "motion": null,
+   "captions": [
+    {
+     "lang": "en",
+     "origin": "PUBLISHER_TRANSCRIPT",
+     "cues": 161,
+     "speech_ms_ratio": 0.983,
+     "last_cue_vs_duration_ms": 13049,
+     "cues_beyond_media": 0
+    }
+   ],
+   "transcode_seconds": 76.8,
+   "transcode_realtime_factor": 22.3,
+   "storyboard_frames": 0
+  },
+  {
+   "id": "lc-fsfe-sfp029",
+   "kind": "audio",
+   "category": "podcast",
+   "license": "CC BY-SA 4.0",
+   "source_page": "https://fsfe.org/news/podcast/2025/episode-29.en.html",
+   "spoken_lang": "en",
+   "raw_bytes": 12640535,
+   "raw_sha256": "d2bb6fc2ce332f3fccbed225aa05a1dcf763da237b061f43f30feb5302b54755",
+   "duration_s": 902.813,
+   "out_bytes": 14445967,
+   "out_sha256": "0dc161b2f0e3683f81acf0311fd1fcd1d476cc084eac8be633a8f96ae5f34e17",
+   "video": null,
+   "audio": {
+    "codec": "mp3",
+    "sample_rate": 44100,
+    "channels": 1
+   },
+   "av_duration_diff_ms": null,
+   "loudness": {
+    "mean_volume_db": -16.5,
+    "max_volume_db": 0.0,
+    "silence_total_s": 0,
+    "silence_spans_ge_2s": 0
+   },
+   "motion": null,
+   "captions": [
+    {
+     "lang": "en",
+     "origin": "PUBLISHER_TRANSCRIPT",
+     "cues": 163,
+     "speech_ms_ratio": 0.971,
+     "last_cue_vs_duration_ms": 14653,
+     "cues_beyond_media": 0
+    }
+   ],
+   "transcode_seconds": 15.1,
+   "transcode_realtime_factor": 59.7,
+   "storyboard_frames": 0
+  },
+  {
+   "id": "lc-calltoarms-03",
+   "kind": "audio",
+   "category": "study-life",
+   "license": "Public Domain",
+   "source_page": "https://archive.org/details/call_to_arms_jl_librivox",
+   "spoken_lang": "zh",
+   "raw_bytes": 5293239,
+   "raw_sha256": "bcb16fea94b305403f51be0731f18b8621f3089d35e6cb07ab8abbea9f39bb5b",
+   "duration_s": 661.549,
+   "out_bytes": 10585696,
+   "out_sha256": "cd9ee84de904ec27523bed91739c1b8a161df0bed89e54dd5df731c0e2b72e7a",
+   "video": null,
+   "audio": {
+    "codec": "mp3",
+    "sample_rate": 22050,
+    "channels": 1
+   },
+   "av_duration_diff_ms": null,
+   "loudness": {
+    "mean_volume_db": -27.4,
+    "max_volume_db": -0.1,
+    "silence_total_s": 8.6,
+    "silence_spans_ge_2s": 2
+   },
+   "motion": null,
+   "captions": [],
+   "transcode_seconds": 4.2,
+   "transcode_realtime_factor": 157.8,
+   "storyboard_frames": 0
+  },
+  {
+   "id": "lc-calltoarms-09",
+   "kind": "audio",
+   "category": "study-life",
+   "license": "Public Domain",
+   "source_page": "https://archive.org/details/call_to_arms_jl_librivox",
+   "spoken_lang": "zh",
+   "raw_bytes": 9803225,
+   "raw_sha256": "3fae53d670e1f1d9713455200c867eeed7534bd1dd69792f71cc9c9ff90a3408",
+   "duration_s": 1225.297,
+   "out_bytes": 19605673,
+   "out_sha256": "e1a5e8d60b6cbc42fb33e1d4916bc65df145723499ebe889aad4cd28749b61be",
+   "video": null,
+   "audio": {
+    "codec": "mp3",
+    "sample_rate": 22050,
+    "channels": 1
+   },
+   "av_duration_diff_ms": null,
+   "loudness": {
+    "mean_volume_db": -29.2,
+    "max_volume_db": -2.3,
+    "silence_total_s": 13.9,
+    "silence_spans_ge_2s": 4
+   },
+   "motion": null,
+   "captions": [],
+   "transcode_seconds": 7.3,
+   "transcode_realtime_factor": 166.9,
+   "storyboard_frames": 0
+  }
+ ],
+ "honesty": [
+  "只统计本机实际下载、转码与探测成功的文件",
+  "字幕 origin 区分出版方机器转写、社区字幕与本机识别",
+  "画面变化率只能说明不是静止图片，不证明口型同步或语义正确"
+ ]
+}

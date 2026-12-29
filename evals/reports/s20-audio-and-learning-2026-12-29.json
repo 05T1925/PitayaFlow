@@ -1,0 +1,497 @@
+{
+  "task": "PF-S20-01 r1",
+  "date": "2026-12-29",
+  "base": "11269a913ddae7ef143bd22f241fda6fc9808d48",
+  "code": "21c38b5d2828f52df0b5e6c035d6fcb3cfd32bd4",
+  "deployment": "Windows, local loopback only. No private interviews, production, or paid inference.",
+  "gates": {
+    "quick": {
+      "passed": 13,
+      "failed": 0,
+      "skipped": [
+        "live"
+      ]
+    },
+    "full": {
+      "passed": 15,
+      "failed": 0,
+      "skipped": [
+        "live"
+      ]
+    },
+    "web": {
+      "files": 89,
+      "passed": 538
+    },
+    "runtime": 132,
+    "integration": {
+      "classes": 41,
+      "tests": 211,
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "suites": {
+        "PolicySnapshotStorageTest": {
+          "tests": 5,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "PublicVideoMediaTest": {
+          "tests": 6,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "PublicVideoReapTest": {
+          "tests": 1,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "S3VideoStorageTest": {
+          "tests": 2,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "DanmuReadModelStorageTest": {
+          "tests": 9,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "DanmuWriteStorageTest": {
+          "tests": 8,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "S1R2StorageTest": {
+          "tests": 13,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "MediaPageStorageTest": {
+          "tests": 2,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "S102StorageTest": {
+          "tests": 10,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "LearningCardStorageTest": {
+          "tests": 2,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "LearningFlywheelStorageTest": {
+          "tests": 1,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "AttemptTraceStorageTest": {
+          "tests": 3,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "VideoNarrationStorageTest": {
+          "tests": 13,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "JobSubjectStorageTest": {
+          "tests": 11,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "VideoSearchStorageTest": {
+          "tests": 9,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "VideoQaStorageTest": {
+          "tests": 23,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "CommunitySourceStorageTest": {
+          "tests": 9,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "QueueAdmissionStorageTest": {
+          "tests": 2,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "S5ClosureStorageTest": {
+          "tests": 7,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "ByokAndVectorLoopStorageTest": {
+          "tests": 6,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "CourseNotesAndCardsStorageTest": {
+          "tests": 11,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "DurableLedgerStorageTest": {
+          "tests": 3,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "ReviewIncrementalReuseStorageTest": {
+          "tests": 8,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "OutboxFaultAndFairnessStorageTest": {
+          "tests": 5,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "ReviewPublishSeamTest": {
+          "tests": 1,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "ReviewStageClockTest": {
+          "tests": 3,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "RedisSecurityAndQuotaStorageTest": {
+          "tests": 1,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "MultiUserAuthAndGatewayStorageTest": {
+          "tests": 4,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "S9RealStackStorageTest": {
+          "tests": 1,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "S10RealStackStorageTest": {
+          "tests": 1,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "S11RealStackStorageTest": {
+          "tests": 1,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "S12RealStackStorageTest": {
+          "tests": 1,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "S13RealStackStorageTest": {
+          "tests": 1,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "S14RealStackStorageTest": {
+          "tests": 1,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "S15RealStackStorageTest": {
+          "tests": 1,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "S16RealStackStorageTest": {
+          "tests": 1,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "S17RealStackStorageTest": {
+          "tests": 1,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "S18RealStackStorageTest": {
+          "tests": 1,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "S19PublishingStorageTest": {
+          "tests": 14,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "S19PlaybackStorageTest": {
+          "tests": 3,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        },
+        "S20LongCourseStorageTest": {
+          "tests": 6,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 0
+        }
+      }
+    }
+  },
+  "demo": {
+    "inventory": "interview-prep/07-audio-and-learning/media.json",
+    "mediaFiles": 80,
+    "bytes": 10453119,
+    "publicVideos": 26,
+    "publicRecordings": 1,
+    "privateSyntheticDemo": 1,
+    "HTTP": {
+      "commentsIncludingReplies": 194,
+      "danmu": 137,
+      "narration": 108,
+      "repeatSeedAdded": 0,
+      "repeatMs": 2434
+    },
+    "maxStartGapMs": 41.667,
+    "maxDurationGapMs": 41.667
+  },
+  "checks": {
+    "range": "20-159 inclusive, byte comparison",
+    "draftOwner": 206,
+    "draftOther": 404,
+    "publishedOther": 206,
+    "withdrawnOther": 404,
+    "privateMediaListUnchanged": true,
+    "chromeWidths": [
+      1440,
+      390
+    ],
+    "timedLinkS": 3,
+    "newMessageCountAfterReload": [
+      1,
+      1
+    ]
+  },
+  "realTalk": {
+    "source": "https://video.fosdem.org/2025/ua2118/fosdem-2025-6497-zgc-paving-the-gc-on-ramp.mp4",
+    "sourceSize": 483153207,
+    "sourceDurationS": 1260.414,
+    "sourceSHA256": "09289eab179f34274c5153bb654fc3982d0a9e86c6582ebe0a4cdfe42e1722a5",
+    "extractedDirectly": [
+      {
+        "targetGapMs": 30000,
+        "frames": 46,
+        "firstMs": 21,
+        "lastMs": 1255435,
+        "maxGapMs": 30000,
+        "elapsedMs": 20039
+      },
+      {
+        "targetGapMs": 15000,
+        "frames": 48,
+        "firstMs": 21,
+        "lastMs": 1208414,
+        "maxGapMs": 52021,
+        "elapsedMs": 21135
+      }
+    ],
+    "uploadTimer": "click to draft preview ready, excludes transcoding, different encodings",
+    "direct": {
+      "bytes": 14368828,
+      "width": 848,
+      "height": 476,
+      "fps": 5,
+      "elapsedMs": 902,
+      "sha256": "9915e8cc027b5f8a9bb58fe3d89e04bb2c735e3e9ac88a78657a11d183424631"
+    },
+    "chunked": {
+      "bytes": 139370068,
+      "width": 1280,
+      "height": 720,
+      "fps": 15,
+      "chunks": 27,
+      "put200": [
+        27,
+        27
+      ],
+      "elapsedMs": [
+        13633,
+        11729
+      ],
+      "sha256": "a1acc76a7f9e9d8c5fc61326141b5fa28670c7a367add7302e96239142fa2609"
+    },
+    "seekS": 1225,
+    "observedS": [
+      1226.008879,
+      1226.004696,
+      1226.005836
+    ],
+    "paidAsrOrOCR": false
+  },
+  "browser": {
+    "path": "interview-prep/07-audio-and-learning/browser-metrics.json",
+    "rows": 132,
+    "matchedFiles": 23,
+    "extraVideos": 3,
+    "abortedMedia": 1,
+    "invalid": 0,
+    "notes": "Nearest rank over 30 matched visits per variant per mode. MP3 measured separately. No general speedup claim.",
+    "new": {
+      "baseline": {
+        "count": 30,
+        "frameMs": {
+          "p50": 281.8,
+          "p95": 376.8
+        },
+        "serverJS": {
+          "p50": 252813,
+          "p95": 252813
+        },
+        "nonMedia": {
+          "p50": 494337,
+          "p95": 514267
+        }
+      },
+      "candidate": {
+        "count": 30,
+        "frameMs": {
+          "p50": 284.2,
+          "p95": 406.6
+        },
+        "serverJS": {
+          "p50": 223786,
+          "p95": 223786
+        },
+        "nonMedia": {
+          "p50": 380827,
+          "p95": 385781
+        }
+      },
+      "differenceMs": {
+        "p50": -1,
+        "p95": 131.4
+      }
+    },
+    "reload": {
+      "baseline": {
+        "count": 30,
+        "frameMs": {
+          "p50": 118.2,
+          "p95": 191.1
+        },
+        "serverJS": {
+          "p50": 0,
+          "p95": 0
+        },
+        "nonMedia": {
+          "p50": 0,
+          "p95": 0
+        }
+      },
+      "candidate": {
+        "count": 30,
+        "frameMs": {
+          "p50": 117.2,
+          "p95": 335.8
+        },
+        "serverJS": {
+          "p50": 0,
+          "p95": 0
+        },
+        "nonMedia": {
+          "p50": 0,
+          "p95": 0
+        }
+      },
+      "differenceMs": {
+        "p50": -0.3,
+        "p95": 219.4
+      }
+    }
+  },
+  "longCourse": {
+    "paired": "interview-prep/07-audio-and-learning/long-metrics.json",
+    "fixture": "7200 s, 1 fps, synthetic audio plus loopback ASR",
+    "finalGate": {
+      "maxGapMs": 150000,
+      "frames": 48,
+      "thumbnails": 1,
+      "windowStartsMs": [
+        2186,
+        1195250,
+        2395250,
+        3595250,
+        4795250,
+        5995250
+      ],
+      "asrMs": 1868,
+      "visualMs": 280
+    }
+  },
+  "qa": {
+    "paired": "interview-prep/07-audio-and-learning/qa-read-pairs.json",
+    "toolReadsPerPairSide": 3,
+    "measuredPairs": 20,
+    "oracle": "target minute supplied by user on focused path",
+    "minuteHits": [
+      5,
+      120
+    ],
+    "minutes": 120,
+    "scriptedModel": {
+      "executions": 30,
+      "outOfScopeCitations": 0,
+      "answerable": 25,
+      "matched": 13,
+      "noAnswer": 5,
+      "correctlyAbstained": 0
+    }
+  },
+  "limitations": [
+    "No paid transcription, OCR or LLM quality evidence",
+    "Local response bodies and timing include driver and scheduling overhead",
+    "Ordinary SSE connection aborts can still be logged as I/O failures"
+  ]
+}

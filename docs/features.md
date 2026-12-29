@@ -1,6 +1,6 @@
 # 产品功能说明
 
-> 架构与边界见 [architecture.md](architecture.md)，快速启动与验证见 [runtime-readiness.md](runtime-readiness.md)，S18 20 部真实原声视频、双 P0 安全、流探针字幕 API 与热点压测基准见 `evals/reports/s18-authentic-media-security-and-perf-benchmark-2026-12-28.json`（S11–S17 历史基准与故障演练报告同目录留存）。
+> 架构与边界见 [architecture.md](architecture.md)，快速启动与验证见 [runtime-readiness.md](runtime-readiness.md)，最新 S21 长片热点配对基准与 26 部长片语料报告见 `evals/reports/s21-long-media-benchmark-2026-12-29.json` 与 `evals/reports/s21-media-corpus-2026-12-29.json`（S11–S20 历史基准报告同目录留存）。
 
 ## 1. 双轨面试复盘闭环
 
@@ -25,7 +25,7 @@
 
 ## 4. 120 分钟课程精读、多模态视觉关键帧与证据问答
 
-- **公开课程发布、120 分钟断点 ASR 与 30s 静态板书全时间轴视觉关键帧**：创作者上传最长 **120 分钟**课程，支持基于 `pf_pipeline_checkpoint`（V43）的 20 分钟重叠窗分段转写断点续跑、无音轨视频护栏（`AUDIO_TRACK_REQUIRED`）、版本绑定强 `ETag / 304` 封面缓存，以及 **FFmpeg 9.1 真实 PTS 抽帧 + 全时间轴 30s 静态板书保底采样（`maxStaticGapMs = 30,000 ms` 0 盲区）+ 最近 5 帧滑动窗口 64 位 dHash 视觉/OCR 复用**（绝不删除超阈值新时间锚点），持久化缩略图至 MinIO 且全链路过滤 `KEYFRAME` 占位段杜绝污染课程笔记与缺口推荐。
+- **公开音视频投稿、120 分钟断点 ASR、WebVTT 字幕批导与 120 帧分层抽帧（V53–V58）**：创作者支持独立公开草稿分片续传，可投稿最长 **120 分钟** MP4 视频（含无声/零讲解片）或独立原生 **MP3 音频**（保留标签与封面，独立于私有面试录音）；支持基于 `pf_pipeline_checkpoint`（V43）的 20 分钟重叠窗分段转写断点续跑、草稿作者经 `POST /api/v1/videos/{id}/captions/import` 批量导入同源 WebVTT 字幕（单事务 200 行 `batchUpdate`）、`/captions/page` keyset 游标分页与流式 `captions.vtt`/`.srt` 导出（超 20,000 条显式拒绝）；视觉抽帧对 10 分钟以上长片按时长分层扩至 **120 帧硬上限**、保留尾部真实锚帧、总 deadline 超时降级 `PARTIAL` 并分账 `real_frames` 与 `synthetic_fill_frames`（21 分钟真实最大空档 `1,140 s → 28.0 s`）；多轮证据问答支持全片或最长 **5 分钟「指定时段」聚焦模式**，发布阶段引用改 `IN` 批量加载。
 - **全站双语检索、V47 私有面试 ngram 与隐私安全热搜**：MySQL 8.4 原生 `FULLTEXT ngram` 覆盖公开视频、讲解片段与 **V47 私有面试转写（`ft_pf_transcript_segment_text`，200 段 P50 `6.20ms`）**，支持空聚焦历史+热搜榜（Redis ZSET，仅计公开命中、私有面试独有词严禁入榜）、`/search/suggest` 联想与键盘上下导航；多轮视频问答支持可选 BM25 + 向量 RRF 混合召回。
 - **分章课程笔记（含思维导图视图）与学习卡**：默认本地确定性抽取（`EXTRACTIVE_LOCAL`），支持按需开启受控模型模式（`MODEL_GENERATED`，经 8 项引文硬门与多单元 L1 矛盾过滤校验且失败无损回退）；支持列表/时间戳思维导图切换、单章修订、Markdown 导出与「今日待复习」间隔复习队列。
 - **证据核验流水线**：L1 确定性规则快速门（**`evidence-rules-3`**，边界对抗 **`92/92 = 100%`**，72 题 v1 语义集 **`97.22%`**，120 题多场景 v2 集 **`98.33%`**，Java/Python 100% 同源）+ 默认关闭的可选 L2 受控语义核验。
@@ -33,7 +33,7 @@
 ## 5. 经典影院级学习社区、跨节点弹幕与四合一创作者中心
 
 - **高密度发现广场与顶栏闭环（`/` & `/community`）**：亮/暗四层中性灰阶双主题（WCAG AA ≥4.5:1）、全景顶图、三区导航、全站热搜 Top 500 条、20 门演示课零重复、**V48 零 `filesort` `beforeMetric` 复合游标翻页**、URL Query 双向同步与一键重置、Top 10「本周高能学习榜」、热搜联想搜索框、站内通知铃铛与动态/收藏/历史弹层；热点接口经分层缓存三防与 Redis 断连无感降级保护。
-- **影院播放页、原生 WebVTT 双语字幕、多角色 VideoAgentLoop 与热点加速（`/watch/:videoId` & `/workbench`）**：支持同视频 `?t=` 平滑跳播与精确时间点分享链接、**20 部 100% 音画真同步公开技术演讲与开源原声实片（0 复用，音画时长差 ≤ 42ms）+ 20 张 3 帧真实关键帧精灵 + 原生 `<track>` WebVTT 双语字幕与导出 VTT/MD/一键「复制 / 笔记 / 弹幕」闭环 + 后端 `/captions` / `/captions.vtt` / `/captions.srt` API（P50 3.6–4.1ms，严格排除 `KEYFRAME` 与 `OCR_FAILED`）**、无语音纯板书 `NO_SPEECH` 课程笔记支持、章节刻度点与 hover 气泡、关灯模式、多 P 5 秒连播取消条、高清实拍画面 PNG 截帧下载、音画融合时序卡、**自由目标多角色 VideoAgentLoop（`POST /api/v1/public/videos/{id}/analysis`，冻结核验 + `PARTIAL` 部分证实状态 + `listRuns` 分页消 N+1）**、**超预算代表性观众反馈聚类与安全 CSP HTML 导出**、**播放页直挂楼中楼可编辑评论区**；写路径采用 **原子 `recordPlay`（10 分钟无锁去重快路径 `596.5 QPS` / `4.03×` + 离峰显式对账）与单事务真批弹幕入队（200 条含 20% 重复 `1,984.6 events/s` / `18.87×`，消费侧 `FOR SHARE` 换版 `STALE_DROPPED`）**，热点读路径接入 **版本化 Redis 7.4 读穿缓存（`/danmu/window` `1.61×`、`/comments?sort=hot` `1.31×`，写后 0 脏读）**及 Redis Pub/Sub 跨节点 SSE。
+- **影院播放页、26 部完整长片演示、原生 WebVTT 字幕与热点加速（`/watch/:videoId` & `/workbench`）**：支持同视频 `?t=` 平滑跳播与精确时间点分享链接、**26 部 12.21 小时开放许可完整长片演示（出版方多源直链流式播放 + 失败回退短片 + 27 份同源 WebVTT 字幕 + 可搜索逐字稿 + 15 部 Storyboard 悬停预览 + 60 桶高能曲线 + seek 状态机 + 长评折叠 + 音频 Media Session，默认关闭跨视频模板弹幕）**与 26 条短片/键盘录音原声样例；写路径采用 **原子 `recordPlay`、直发/删弹幕原子增量计数（配 `reconcileDanmuCount` 显式对账）、发评论提交后同步统计消除 AB-BA 死锁**及单事务真批弹幕入队；热点读路径接入版本化 Redis 7.4 读穿缓存及 Redis Pub/Sub 跨节点 SSE。
 - **四合一创作者中心（`/creator`）与 7 栏目 UP 主空间（`/space/:userId`）**：创作者中心支持「数据概览」KPI 与 **V48 7 日可切换趋势柱状图（`daily_trend`）**、多 P 合集新建/删除、评论值守、Trace Studio 2.0 与 RBAC/邀请码/**Outbox 死信原子重放台**；UP 主空间支持在线编辑简介与 **V48 自定义收藏夹增删与筛选**。
 
 ## 6. Chrome MV3 全站 `<video>` 三标签伴随侧边栏
