@@ -226,6 +226,31 @@ class MetricsAndStatisticsTest(unittest.TestCase):
 
 
 class ReportAuditTest(unittest.TestCase):
+    def assertMetricTreeClose(self, actual, expected, places=12):
+        if isinstance(actual, dict) and isinstance(expected, dict):
+            self.assertEqual(set(actual.keys()), set(expected.keys()))
+            for key in expected:
+                self.assertMetricTreeClose(actual[key], expected[key], places=places)
+        elif isinstance(actual, list) and isinstance(expected, list):
+            self.assertEqual(len(actual), len(expected))
+            for a, b in zip(actual, expected):
+                self.assertMetricTreeClose(a, b, places=places)
+        elif (isinstance(actual, (int, float)) and isinstance(expected, (int, float))
+              and not isinstance(actual, bool) and not isinstance(expected, bool)
+              and (isinstance(actual, float) or isinstance(expected, float))):
+            self.assertAlmostEqual(actual, expected, places=places)
+        else:
+            self.assertEqual(actual, expected)
+
+    def test_metric_tree_tolerance_handles_libm_ulp_and_rejects_drift(self):
+        # macOS ARM64 and Linux x86_64 libm math.log2 can differ by 1-2 ULPs (~2e-16).
+        self.assertMetricTreeClose({'ndcg_at_10': 0.7573821447149967, 'count': 75},
+                                   {'ndcg_at_10': 0.7573821447149965, 'count': 75})
+        with self.assertRaises(AssertionError):
+            self.assertMetricTreeClose({'ndcg_at_10': 0.757382}, {'ndcg_at_10': 0.757383})
+        with self.assertRaises(AssertionError):
+            self.assertMetricTreeClose({'count': 75}, {'count': 74})
+
     def test_report_denominators_rankings_aggregates_and_paired_deltas(self):
         path = ev.ROOT / 'evals/reports/s22-long-retrieval-eval-2026-12-29.json'
         report = json.loads(path.read_text(encoding='utf8'))
@@ -243,10 +268,12 @@ class ReportAuditTest(unittest.TestCase):
                 gold = ev.relevant_ids(case_map[row['id']], docs)
                 self.assertEqual(row['relevant_cue_count'], len(gold))
                 for arm in ev.ARMS:
-                    self.assertEqual(row['arms'][arm]['metrics'],
-                                     ev.metrics_for_ranking(row['arms'][arm]['ranked_ids'], gold))
+                    self.assertMetricTreeClose(
+                        row['arms'][arm]['metrics'],
+                        ev.metrics_for_ranking(row['arms'][arm]['ranked_ids'], gold),
+                    )
             for arm in ev.ARMS:
-                self.assertEqual(results['all'][arm], ev.summarize(results['per_query'], arm))
+                self.assertMetricTreeClose(results['all'][arm], ev.summarize(results['per_query'], arm))
             for baseline in ev.ARMS[:2]:
                 comparison = results['paired_comparisons'][ev.ARMS[2] + '_minus_' + baseline]
                 for group, metrics in comparison.items():
