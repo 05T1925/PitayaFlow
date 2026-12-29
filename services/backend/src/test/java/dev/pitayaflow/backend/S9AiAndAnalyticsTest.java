@@ -161,7 +161,10 @@ final class S9AiAndAnalyticsTest {
         JdbcTemplate db = mock(JdbcTemplate.class);
         when(db.queryForList(contains("JOIN pf_transcript_segment"), eq("m-priv"), eq(5L))).thenReturn(List.of(
                 Map.of("segment_id", "seg-1", "start_ms", 1000L, "end_ms", 5000L,
+                        "content_version", 3L, "current_revision", 7L,
                         "text_content", "synchronized 会触发虚拟线程 carrier thread pinning")));
+        when(db.queryForList(contains("LEFT JOIN pf_transcript_source"), eq("m-priv"), eq(5L))).thenReturn(
+                List.of(Map.of("content_version", 3L, "current_revision", 7L)));
         CompanionAssistantService companion = new CompanionAssistantService(
                 MAPPER, db, null, null, null, null, null, null, "", "", "", 5000);
         Map<String, Object> reply = companion.chat(5L, new CompanionAssistantService.ChatRequest(
@@ -173,5 +176,9 @@ final class S9AiAndAnalyticsTest {
         List<Map<String, Object>> cites = (List<Map<String, Object>>) reply.get("citations");
         assertFalse(cites.isEmpty());
         assertTrue(String.valueOf(cites.getFirst().get("text")).contains("pinning"));
+        assertEquals("m-priv", cites.getFirst().get("media_id"));
+        assertEquals(3L, cites.getFirst().get("media_version"));
+        assertEquals(7L, cites.getFirst().get("transcript_revision"));
+        assertFalse(cites.getFirst().containsKey("video_id"));
     }
 }

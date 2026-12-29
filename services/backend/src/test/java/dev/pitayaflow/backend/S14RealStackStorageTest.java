@@ -247,6 +247,14 @@ final class S14RealStackStorageTest {
                             "第 " + turn + " 轮问题：查看我的到期学习卡复习计划 #" + turn,
                             null, null, null, 0L, List.of(), sessionId, true));
                     sessionId = String.valueOf(reply.get("session_id"));
+                    if (turn == 8) {
+                        Map<String, Object> checkpoint = assistant.getSession(viewerId, sessionId);
+                        assertEquals(10, ((Number) checkpoint.get("summary_through_seq")).intValue());
+                        String summary = String.valueOf(checkpoint.get("summary_text"));
+                        assertTrue(summary.contains("第 1 轮问题"));
+                        assertTrue(summary.contains("第 5 轮问题"));
+                        assertFalse(summary.contains("第 6 轮问题"));
+                    }
                     if (firstAttemptId == null) firstAttemptId = String.valueOf(reply.get("attempt_id"));
                     lastAttemptId = String.valueOf(reply.get("attempt_id"));
                 }

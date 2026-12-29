@@ -210,16 +210,20 @@ class DanmuReadModelStorageTest {
         db.update("UPDATE pf_video_stats SET danmu_count=99 WHERE video_id=?",id);
         assertEquals(99L,number(listed(id),"danmu_count"),"the list reads the narrow row, so the corruption is visible");
         learning.sendDanmu(id,author,1,600,"合成计数四",UUID.randomUUID().toString());
+        var incremented=listed(id);
+        assertEquals(100L,number(incremented,"danmu_count"),"hot-path sendDanmu increments atomically without scanning pf_video_danmu");
+        assertEquals(4L,number(incremented,"danmu_revision"),"revision only moves forward");
+        learning.reconcileDanmuCount(id);
         var healed=listed(id);
-        assertEquals(4L,number(healed,"danmu_count"),"the next send writes the true count");
-        assertEquals(4L,number(healed,"danmu_revision"),"revision only moves forward");
+        assertEquals(4L,number(healed,"danmu_count"),"explicit reconciliation writes the true count");
+        assertEquals(5L,number(healed,"danmu_revision"),"reconciliation moves revision forward");
         assertEquals(4L,number(videos.viewFor(videos.visible(id)),"danmu_count"),"single-video view reads the same row");
         // The update must hit exactly one row: without the stats row the send rolls back.
         db.update("DELETE FROM pf_video_stats WHERE video_id=?",id);
         Thread.sleep(2100);
         assertThrows(IllegalStateException.class,()->learning.sendDanmu(id,viewer,1,700,"合成计数五",UUID.randomUUID().toString()));
         assertEquals(4,db.queryForObject("SELECT COUNT(*) FROM pf_video_danmu WHERE video_id=?",Integer.class,id),"the failed send left no row");
-        System.out.println("PF_S302_COUNT after3=3/3 corrupted=99 after_send=4/4 missing_row=rolled_back");
+        System.out.println("PF_S302_COUNT after3=3/3 corrupted=99 after_send=100/4 reconciled=4/5 missing_row=rolled_back");
     }
 
     /** 播放计数：列表播放数来自窄表，等于 pf_video_play 求和；手工改坏后再计一次播放回到真实值。 */

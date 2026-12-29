@@ -109,12 +109,12 @@ public final class InterviewGapCourseLinkService {
         if (!booleanQuery.isBlank()) {
             try {
                 rows = db.queryForList(
-                        "SELECT v.id AS video_id,v.title AS video_title,v.source_version,s.id AS segment_id,"
+                        "SELECT v.id AS video_id,v.title AS video_title,v.source_version,v.evidence_revision,s.id AS segment_id,"
                                 + "s.start_ms,s.end_ms,s.source_type,s.text_content AS snippet "
                                 + "FROM pf_public_video v JOIN pf_video_segment s ON s.video_id=v.id "
                                 + "AND s.source_version=v.source_version "
                                 + "WHERE v.status='PUBLISHED' AND s.source_type IN ('NARRATION','VISUAL','OCR','ASR') "
-                                + "AND COALESCE(s.origin, '') <> 'KEYFRAME' "
+                                + "AND COALESCE(s.origin, '') NOT IN ('KEYFRAME','OCR_EMPTY','OCR_FAILED') "
                                 + "AND (MATCH(s.text_content) AGAINST(? IN BOOLEAN MODE) "
                                 + "OR MATCH(v.title) AGAINST(? IN BOOLEAN MODE)) "
                                 + "ORDER BY (MATCH(s.text_content) AGAINST(? IN BOOLEAN MODE) "
@@ -129,12 +129,12 @@ public final class InterviewGapCourseLinkService {
         // never on legitimate 0-hit FULLTEXT queries!
         if (!fulltextExecuted) {
             rows = db.queryForList(
-                    "SELECT v.id AS video_id,v.title AS video_title,v.source_version,s.id AS segment_id,"
+                    "SELECT v.id AS video_id,v.title AS video_title,v.source_version,v.evidence_revision,s.id AS segment_id,"
                             + "s.start_ms,s.end_ms,s.source_type,s.text_content AS snippet "
                             + "FROM pf_public_video v JOIN pf_video_segment s ON s.video_id=v.id "
                             + "AND s.source_version=v.source_version "
                             + "WHERE v.status='PUBLISHED' AND s.source_type IN ('NARRATION','VISUAL','OCR','ASR') "
-                            + "AND COALESCE(s.origin, '') <> 'KEYFRAME' "
+                            + "AND COALESCE(s.origin, '') NOT IN ('KEYFRAME','OCR_EMPTY','OCR_FAILED') "
                             + "ORDER BY v.id,s.start_ms,s.id LIMIT " + MAX_CANDIDATE_SCAN);
         }
         if (rows.isEmpty()) {
@@ -172,6 +172,7 @@ public final class InterviewGapCourseLinkService {
             view.put("video_id", row.get("video_id"));
             view.put("video_title", row.get("video_title"));
             view.put("source_version", row.get("source_version"));
+            view.put("evidence_revision", row.get("evidence_revision"));
             view.put("segment_id", row.get("segment_id"));
             view.put("start_ms", row.get("start_ms"));
             view.put("end_ms", row.get("end_ms"));

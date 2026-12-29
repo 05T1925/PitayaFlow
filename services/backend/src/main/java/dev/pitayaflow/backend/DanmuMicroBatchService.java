@@ -334,8 +334,11 @@ public final class DanmuMicroBatchService {
             byVideo.computeIfAbsent(String.valueOf(row.get("video_id")), ignored -> new ArrayList<>()).add(row);
         }
         int applied = 0;
-        Map<String, Map<String, Object>> currentVideos = lookupVideos(
-                byVideo.keySet());
+        // Direct sends and deletions already lock stats before touching the publication and danmu.
+        // Take the same locks in video order before any shared video locks or inserts in this batch.
+        db.queryForList("SELECT video_id FROM pf_video_stats FORCE INDEX (PRIMARY) WHERE video_id IN ("
+                + placeholders(byVideo.size()) + ") ORDER BY video_id FOR UPDATE", String.class, byVideo.keySet().toArray());
+        Map<String, Map<String, Object>> currentVideos = lookupVideos(byVideo.keySet());
         for (Map.Entry<String, List<Map<String, Object>>> entry : byVideo.entrySet()) {
             List<Map<String, Object>> rows = entry.getValue();
             Map<String, Object> currentVideo = currentVideos.get(entry.getKey());
@@ -414,8 +417,8 @@ public final class DanmuMicroBatchService {
                 }
             }
             if (delta > 0) {
-                if (db.update("UPDATE pf_video_stats SET danmu_count=danmu_count+?,"
-                        + "danmu_revision=danmu_revision+1 WHERE video_id=?", delta, entry.getKey()) != 1) {
+                if (db.update("UPDATE pf_video_stats SET danmu_count=(SELECT COUNT(*) FROM pf_video_danmu WHERE video_id=?),"
+                        + "danmu_revision=danmu_revision+1 WHERE video_id=?", entry.getKey(), entry.getKey()) != 1) {
                     throw new IllegalStateException("video stats row missing during danmu micro-batch");
                 }
                 db.update("INSERT INTO pf_video_daily_stats(video_id,stat_date,danmu_count) VALUES(?,CURRENT_DATE(),?) "

@@ -1,5 +1,6 @@
 package dev.pitayaflow.backend;
 
+import dev.pitayaflow.backend.narration.PipelineCheckpointStore;
 import dev.pitayaflow.backend.resilience.DurableCallLedgerService;
 import jakarta.annotation.PreDestroy;
 import java.time.Instant;
@@ -23,6 +24,7 @@ import org.springframework.stereotype.Component;
 final class WorkerRecoveryScheduler {
     private static final Logger log = LoggerFactory.getLogger(WorkerRecoveryScheduler.class);
     private final JobService jobs;
+    private final PipelineCheckpointStore checkpoints;
     private final DurableCallLedgerService ledger;
     private final ThreadPoolExecutor executor;
     private final Set<String> inFlight = ConcurrentHashMap.newKeySet();
@@ -35,8 +37,10 @@ final class WorkerRecoveryScheduler {
     WorkerRecoveryScheduler(
             JobService jobs,
             DurableCallLedgerService ledger,
+            PipelineCheckpointStore checkpoints,
             @Value("${pf.worker.recovery-concurrency:4}") int concurrency) {
         this.jobs = jobs;
+        this.checkpoints = checkpoints;
         this.ledger = ledger;
         int workers = Math.max(1, Math.min(16, concurrency));
         AtomicInteger seq = new AtomicInteger(1);
@@ -48,8 +52,10 @@ final class WorkerRecoveryScheduler {
         });
     }
 
-    WorkerRecoveryScheduler(JobService jobs, DurableCallLedgerService ledger) {
-        this(jobs, ledger, 4);
+    /** Cleanup is bounded separately from the job expiry and recovery cadences. */
+    @Scheduled(fixedDelay = 60_000, initialDelay = 60_000)
+    void pruneNarrationCheckpoints() {
+        checkpoints.pruneTerminatedNarrations();
     }
 
     /** Dedicated schedule so long-running jobs never starve deadline/cancellation expiration. */

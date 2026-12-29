@@ -333,7 +333,7 @@ public final class GlobalSearchService {
                 // Do NOT fall back to full-table LIKE on legitimate 0-hit FULLTEXT results;
                 // only fall back when FULLTEXT is unavailable (short 1-char query or stub DB).
                 List<Map<String, Object>> ftRows = db.queryForList(
-                        "SELECT v.id AS video_id, v.title, v.duration_ms, v.source_version, v.owner_id, "
+                        "SELECT v.id AS video_id, v.title, v.duration_ms, v.source_version, v.owner_id, v.media_kind, "
                                 + "COALESCE(u.display_name, u.username, '') AS author_name, "
                                 + "MATCH(v.title) AGAINST(? IN BOOLEAN MODE) AS score "
                                 + "FROM pf_public_video v LEFT JOIN pf_user u ON u.id = v.owner_id "
@@ -346,7 +346,7 @@ public final class GlobalSearchService {
             }
         }
         List<Map<String, Object>> likeRows = db.queryForList(
-                "SELECT v.id AS video_id, v.title, v.duration_ms, v.source_version, v.owner_id, "
+                "SELECT v.id AS video_id, v.title, v.duration_ms, v.source_version, v.owner_id, v.media_kind, "
                         + "COALESCE(u.display_name, u.username, '') AS author_name, 1.0 AS score "
                         + "FROM pf_public_video v LEFT JOIN pf_user u ON u.id = v.owner_id "
                         + "WHERE v.status = 'PUBLISHED' AND v.title LIKE ? ESCAPE '\\\\' "
@@ -359,7 +359,7 @@ public final class GlobalSearchService {
         if (!booleanQuery.isEmpty()) {
             try {
                 List<Map<String, Object>> ftRows = db.queryForList(
-                        "SELECT s.id AS segment_id, v.id AS video_id, v.title AS video_title, v.source_version, "
+                        "SELECT s.id AS segment_id, v.id AS video_id, v.title AS video_title, v.source_version, v.media_kind, v.duration_ms, "
                                 + "s.start_ms, s.end_ms, s.source_type, s.text_content AS snippet, "
                                 + "MATCH(s.text_content) AGAINST(? IN BOOLEAN MODE) AS score "
                                 + "FROM pf_video_segment s JOIN pf_public_video v "
@@ -375,7 +375,7 @@ public final class GlobalSearchService {
             }
         }
         List<Map<String, Object>> likeRows = db.queryForList(
-                "SELECT s.id AS segment_id, v.id AS video_id, v.title AS video_title, v.source_version, "
+                "SELECT s.id AS segment_id, v.id AS video_id, v.title AS video_title, v.source_version, v.media_kind, v.duration_ms, "
                         + "s.start_ms, s.end_ms, s.source_type, s.text_content AS snippet, 1.0 AS score "
                         + "FROM pf_video_segment s JOIN pf_public_video v "
                         + "ON v.id = s.video_id AND v.source_version = s.source_version "

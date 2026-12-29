@@ -173,6 +173,9 @@ class VideoQaStorageTest {
         return service(script,charBudget,VideoQaService.DEFAULT_TOP_HITS,VideoQaService.DEFAULT_NEIGHBOURS);
     }
     static VideoQaService service(Script script,int charBudget,int topHits,int neighbours) {
+        return service(script,charBudget,topHits,neighbours,search);
+    }
+    static VideoQaService service(Script script,int charBudget,int topHits,int neighbours,VideoSearchService ranker) {
         AgentService bridge=mock(AgentService.class);
         VideoQaService[] holder=new VideoQaService[1];
         when(bridge.validResult(any())).thenAnswer(call->protocol.valid("bridge_result",call.getArgument(0)));
@@ -199,7 +202,7 @@ class VideoQaStorageTest {
                 return frame;
             });
         } catch(Exception impossible) {throw new IllegalStateException(impossible);}
-        var service=new VideoQaService(db,tx,MAPPER,leases,bridge,policies,search,"fixed-dsh","video-qa","success",true,180,charBudget,topHits,neighbours);
+        var service=new VideoQaService(db,tx,MAPPER,leases,bridge,policies,ranker,"fixed-dsh","video-qa","success",true,180,charBudget,topHits,neighbours);
         service.onWebServerReady(webEvent());
         holder[0]=service;
         return service;
@@ -219,6 +222,139 @@ class VideoQaStorageTest {
     static int status(Executable call){return assertThrows(ApiError.class,call).getStatusCode().value();}
     static String reason(Executable call){return assertThrows(ApiError.class,call).getReason();}
     static JsonNode tree(Object json){try{return MAPPER.readTree((String)json);}catch(Exception error){throw new IllegalStateException(error);}}
+
+    @Test void focusIntersectsWholeUnitsAndPersistsForRewritesAndFollowUps() {
+        var course=course();
+        long first=course.narration().get(20),boundary=course.narration().get(21),outside=course.narration().get(5);
+        // Keep a point OCR observation at the left edge. Exclude an interaction and the right edge.
+        db.update("UPDATE pf_video_segment SET end_ms=start_ms,origin='OCR' WHERE id=?",course.visual());
+        unit(course.id(),2,20_600,"INTERACTION","分片上传观众提问");
+        VideoQaFocus scope=new VideoQaFocus(20_500,21_000);
+        var ranker=mock(VideoSearchService.class);
+        var service=service(tools->{
+            JsonNode page=tools.read();
+            assertEquals(List.of("u"+first,"u"+course.visual()),units(page));
+            var reference=part(page,"reference_context").path("payload");
+            assertEquals(20_500,reference.path("focus_start_ms").intValue());
+            assertEquals(21_000,reference.path("focus_end_ms").intValue());
+            assertEquals(20_000,reference.at("/units/0/start_ms").intValue(),"never trim the original quote");
+            assertTrue(units(tools.read(null,"固定大小")).isEmpty(),"outside the time interval");
+            assertEquals(List.of("u"+first,"u"+course.visual()),units(tools.read(null,"分片上传")));
+            return draft("ANSWERED","原话",cites(first),"越界",cites(outside),"边界",cites(boundary));
+        },24_000,5,3,ranker);
+        String idem=key();
+        var receipt=service.accept(asker,course.id(),2,"分片上传",null,idem,scope);
+        assertEquals("existing",service.accept(asker,course.id(),2,"分片上传",null,idem,scope).get("status"));
+        assertEquals(409,status(()->service.accept(asker,course.id(),2,"分片上传",null,idem,null)));
+        String thread=(String)receipt.get("thread_id");
+        service.run((String)receipt.get("job_id"));
+        assertEquals(scope,service.thread(asker,course.id(),thread).get("focus"));
+        assertEquals(404,status(()->service.thread(other,course.id(),thread)));
+        assertEquals(404,status(()->ask(service,other,course.id(),2,"追问",thread)));
+        assertEquals(400,status(()->service.accept(asker,course.id(),2,"改问",thread,key(),new VideoQaFocus(0,1_000))));
+        String next=(String)ask(service,asker,course.id(),2,"概括这里",thread).get("job_id");
+        service.run(next);
+        for(String id:List.of((String)receipt.get("job_id"),next)) {
+            assertEquals("ANSWERED",turn(id).get("status"));
+            assertEquals(2,tree(turn(id).get("answer_json")).path("uncited_sentence_dropped").asInt());
+        }
+        verifyNoInteractions(ranker);
+    }
+
+    @Test void focusRejectsEmptyDenseOrInvalidTimeBeforeCreatingAnyJob() {
+        String video=video("PUBLISHED",1);
+        var service=service(tools->fail("invalid intervals never invoke the model"));
+        unit(video,1,0,"NARRATION","在区间左侧截止");
+        unit(video,1,1_100,"INTERACTION","只有观众评论");
+        long earlier=unit(video,1,100,"VISUAL","画面早已切换");
+        db.update("UPDATE pf_video_segment SET origin='OCR',end_ms=600000 WHERE id=?",earlier);
+        assertEquals("QA_NO_TEXT_EVIDENCE",reason(()->service.accept(asker,video,1,"原文",null,key(),new VideoQaFocus(900,2_000))));
+        assertEquals("SOURCE_RANGE_INVALID",reason(()->service.accept(asker,video,1,"原文",null,key(),new VideoQaFocus(599_000,600_001))));
+        var inserts=new ArrayList<Object[]>();
+        for(int i=0;i<=VideoQaFocus.MAX_UNITS;i++)inserts.add(new Object[]{video,i+1_000,i+1_001,"讲解"+i});
+        db.batchUpdate("INSERT INTO pf_video_segment(video_id,source_version,start_ms,end_ms,source_type,text_content) VALUES(?,1,?,?,'NARRATION',?)",inserts);
+        assertEquals("QA_FOCUS_TOO_DENSE",reason(()->service.accept(asker,video,1,"原文",null,key(),new VideoQaFocus(900,2_000))));
+        assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM pf_video_qa_thread WHERE video_id=?",Integer.class,video));
+        assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM pf_job WHERE media_id=?",Integer.class,video));
+    }
+
+    @Test void cachedPagesStillChargeEveryCallAndRecheckTheEvidenceRevision() {
+        var course=course();
+        var ranker=spy(search);
+        var service=service(tools->{
+            var page=tools.read();
+            String cursor=page.path("next_cursor").asText();
+            assertTrue(page.path("truncated").asBoolean());
+            assertEquals(cursor,units(tools.read(cursor,null)).getFirst());
+            assertEquals(1,tools.read(null,"限流").path("query_calls_remaining").asInt());
+            assertEquals(0,tools.read(null,"限流").path("query_calls_remaining").asInt());
+            assertTrue(reason(()->tools.read(null,"另一词")).startsWith("QUERY_BUDGET_EXCEEDED"));
+            db.update("UPDATE pf_public_video SET evidence_revision=evidence_revision+1 WHERE id=?",course.id());
+            assertEquals(404,status(tools::read),"a cached page cannot bypass revocation");
+            return draft("NO_EVIDENCE");
+        },12,5,3,ranker);
+        String job=(String)ask(service,asker,course.id(),2,"分片上传",null).get("job_id");
+        service.run(job);
+        assertEquals("FAILED",job(job).get("status"));
+        assertNull(turn(job).get("answer_json"));
+        verify(ranker,times(1)).rankedSegmentIds(course.id(),2,"分片上传");
+        verify(ranker,times(1)).rankedSegmentIds(course.id(),2,"限流");
+        verifyNoMoreInteractions(ranker);
+    }
+
+    @Test void twoHourRepeatedTopicBenchmarkComparesGlobalAndMinuteSpecificRetrieval() {
+        String video=video("PUBLISHED",1);
+        db.update("UPDATE pf_public_video SET duration_ms=7200000 WHERE id=?",video);
+        var inserts=new ArrayList<Object[]>();
+        for(int i=0;i<1_200;i++) {
+            String text=i%10==5?"缓存失效的例子"+(i/10):"继续讲解"+i;
+            inserts.add(new Object[]{video,i*6_000,i*6_000+5_900,text});
+        }
+        db.batchUpdate("INSERT INTO pf_video_segment(video_id,source_version,start_ms,end_ms,source_type,text_content) VALUES(?,1,?,?,'NARRATION',?)",inserts);
+        List<Map<String,Object>> all=db.query("SELECT id,start_ms,end_ms,text_content FROM pf_video_segment WHERE video_id=? ORDER BY start_ms,id",
+                (rs,n)->Map.of("id","u"+rs.getLong("id"),"start_ms",rs.getLong("start_ms"),
+                        "end_ms",rs.getLong("end_ms"),"text",rs.getString("text_content")),video);
+        List<Long> ranked=search.rankedSegmentIds(video,1,"缓存失效");
+        var global=VideoQaService.window(all,ranked,5,3);
+        int baseline=0,focused=0;
+        var globalIds=global.units().stream().map(unit->unit.get("id")).toList();
+        for(int minute=0;minute<120;minute++) {
+            long from=minute*60_000L;
+            var focus=new VideoQaFocus(from,from+60_000);
+            var within=all.stream().filter(unit->focus.overlaps("NARRATION",(long)unit.get("start_ms"),(long)unit.get("end_ms"))).toList();
+            var chosen=VideoQaFocus.window(within,"缓存失效",true,5,3);
+            Object target=all.get(minute*10+5).get("id");
+            if(globalIds.contains(target))baseline++;
+            if(chosen.hits().contains(target))focused++;
+            assertEquals(7,chosen.units().size());
+        }
+        assertEquals(35,globalIds.size());
+        assertEquals(5,baseline);
+        assertEquals(120,focused);
+        // Repeat the final minute through the actual tool and publication code.
+        var service=service(tools->{
+            var page=tools.read();
+            assertEquals(7,units(page).size());
+            return draft("ANSWERED","末段示例",cites(all.get(1195).get("id")));
+        });
+        String job=(String)service.accept(asker,video,1,"缓存失效",null,key(),new VideoQaFocus(7_140_000,7_200_000)).get("job_id");
+        service.run(job);
+        assertEquals("ANSWERED",turn(job).get("status"));
+        assertEquals(7_170_000,tree(turn(job).get("answer_json")).at("/sentences/0/citations/0/start_ms").asInt());
+    }
+
+    @Test void scopedEvidenceCannotMaskAForeignCitationEvenOutsideTheInterval() {
+        var course=course();
+        long allowed=course.narration().get(20);
+        var service=service(tools->{
+            tools.read();
+            return draft("ANSWERED","有效",cites(allowed),"跨版",cites(course.oldVersion()));
+        });
+        String job=(String)service.accept(asker,course.id(),2,"分片上传",null,key(),new VideoQaFocus(20_000,20_500)).get("job_id");
+        service.run(job);
+        assertEquals("QA_CITATION_FOREIGN",job(job).get("failure_code"));
+        assertNull(turn(job).get("answer_json"));
+    }
 
     @Test
     void staleWorkerFailureDoesNotMarkNewPendingTurnFailed() throws Exception {
@@ -240,6 +376,51 @@ class VideoQaStorageTest {
 
         verify(staleLeases).fail(staleClaim, "QA_FAILED", JobLease.Subject.VIDEO_QA);
         assertEquals("PENDING", db.queryForObject("SELECT status FROM pf_video_qa_turn WHERE job_id=?", String.class, job));
+    }
+
+    @Test void boardTextIsAvailableWithoutNarrationButFailedOcrAndCommentsAreNot() {
+        String id = video("PUBLISHED", 2);
+        long failed = unit(id, 2, 2000L, "VISUAL", "板书占位错误信息");
+        db.update("UPDATE pf_video_segment SET origin='OCR_FAILED' WHERE id=?", failed);
+        unit(id, 2, 2200L, "INTERACTION", "板书存在其他观点");
+        long board = unit(id, 2, 2300L, "VISUAL", "板书唯一词 MDC");
+        var qa = service(tools -> {
+            JsonNode page = tools.read();
+            assertEquals(List.of(VideoQaDraft.unitId(board)), units(page));
+            assertFalse(page.toString().contains("占位错误"));
+            assertFalse(page.toString().contains("其他观点"));
+            return draft("ANSWERED", "画面写有 MDC。", cites(board));
+        });
+        assertEquals("QA_NO_TEXT_EVIDENCE", reason(() -> ask(qa, asker, id, 2, "板书", null)));
+        db.update("UPDATE pf_video_segment SET origin='OCR' WHERE id=?", board);
+        var submitted = ask(qa, asker, id, 2, "板书", null);
+        String jobId = (String) submitted.get("job_id");
+        String thread = (String) submitted.get("thread_id");
+        qa.run(jobId);
+        JsonNode citation = tree(turn(jobId).get("answer_json")).at("/sentences/0/citations/0");
+        assertEquals("OCR", citation.get("origin").asText());
+        assertEquals("VISUAL", citation.get("source_type").asText());
+        assertEquals(2300L, citation.get("start_ms").asLong());
+        db.update("UPDATE pf_public_video SET evidence_revision=evidence_revision+1 WHERE id=?", id);
+        assertEquals(true, qa.thread(asker, id, thread).get("read_only"));
+        assertEquals("THREAD_STALE", reason(() -> ask(qa, asker, id, 2, "继续", thread)));
+        String turnId = (String) submitted.get("turn_id");
+        assertEquals("THREAD_STALE", reason(() -> qa.feedback(asker, id, turnId, "HELPFUL")));
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM pf_video_qa_feedback WHERE turn_id=?", Integer.class, turnId));
+    }
+
+    @Test void reindexWhileTheModelIsAnsweringInvalidatesItsGrant() {
+        var course = course();
+        var qa = service(tools -> {
+            tools.read();
+            db.update("UPDATE pf_public_video SET evidence_revision=evidence_revision+1 WHERE id=?", course.id());
+            assertEquals(404, status(tools::read));
+            return draft("ANSWERED", "分片。", cites(course.narration().get(5)));
+        });
+        String jobId = (String) ask(qa, asker, course.id(), 2, "分片上传", null).get("job_id");
+        qa.run(jobId);
+        assertEquals("FAILED", job(jobId).get("status"));
+        assertNull(turn(jobId).get("answer_json"));
     }
 
     // ---------------------------------------------------------------- work B: window and paging
@@ -560,6 +741,7 @@ class VideoQaStorageTest {
         db.update("UPDATE pf_public_video SET source_version=3 WHERE id=?",course.id());
         var view=service.thread(asker,course.id(),thread);
         assertEquals(true,view.get("read_only"));
+        assertEquals("THREAD_STALE", reason(() -> service.feedback(asker, course.id(), (String) accepted.get("turn_id"), "HELPFUL")));
         assertEquals("视频已更新",view.get("notice"));
         assertEquals(5,((List<?>)view.get("turns")).size());
         var stale=assertThrows(ApiError.class,()->ask(service,asker,course.id(),3,"新版本接着问",thread));

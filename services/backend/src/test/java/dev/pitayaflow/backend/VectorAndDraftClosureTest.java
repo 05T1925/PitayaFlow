@@ -363,7 +363,7 @@ class VectorAndDraftClosureTest {
 
             when(db.queryForList(contains("FROM pf_comment_watch_retry r"), eq(CommentWatchService.MAX_INTAKE_RETRY_ATTEMPTS), anyInt()))
                     .thenReturn(List.of(Map.of(
-                            "comment_id", commentId,
+                            "comment_id", commentId, "body_revision", 1L,
                             "video_id", "vid-1",
                             "attempts", 0,
                             "comment_author_id", 21L,
@@ -379,16 +379,19 @@ class VectorAndDraftClosureTest {
             when(db.queryForList(contains("SELECT title FROM pf_public_video"), eq("vid-1")))
                     .thenReturn(List.of(Map.of("title", "Redis 锁实战")));
 
+            when(db.queryForList(contains("SELECT draft_revision FROM pf_comment_watch_item"),
+                    eq(commentId), eq("vid-1"), eq(1L), anyString())).thenReturn(List.of(Map.of("draft_revision", 1L)));
             int resolvedCount = watchService.processRetryQueue();
             assertEquals(1, resolvedCount);
             verify(db).update(
                     contains("INSERT INTO pf_comment_watch_item"),
                     anyString(), eq("vid-1"), eq(10L), eq(commentId),
                     eq("NEEDS_REPLY"), eq("AUDIENCE_QUESTION"), anyString(), eq(80), eq("NONE"), anyString(),
-                    anyString(), eq("TEMPLATE_FALLBACK"), eq(null), eq("PENDING"));
+                    anyString(), eq("TEMPLATE_FALLBACK"), eq(null), eq("PENDING"),
+                    eq(1L), eq(commentId), eq("vid-1"), eq(21L), eq(10L));
             verify(db).update(
                     contains("UPDATE pf_comment_watch_item SET draft_reply = ?, draft_source = ?, model_slot = ?"),
-                    anyString(), eq("MODEL_GENERATED"), eq("comment-watch"), eq(commentId), eq("vid-1"));
+                    anyString(), eq("MODEL_GENERATED"), eq("comment-watch"), eq(commentId), eq("vid-1"), eq(1L), eq(1L), anyString());
             verify(db).update(
                     contains("UPDATE pf_comment_watch_retry SET resolved_at = NOW(3)"),
                     eq(commentId), anyString());
@@ -403,11 +406,11 @@ class VectorAndDraftClosureTest {
             when(db.queryForList(contains("FROM pf_comment_watch_item i JOIN pf_video_comment c"),
                     eq(1L), eq("item-1"), eq("vid-1"), eq(10L)))
                     .thenReturn(List.of(Map.of(
-                            "id", "item-1", "comment_id", commentId, "lane", "NEEDS_REPLY",
+                            "id", "item-1", "comment_id", commentId, "lane", "NEEDS_REPLY", "body_revision", 1L, "draft_revision", 1L,
                             "primary_reason", "AUDIENCE_QUESTION", "secondary_reason", "TECHNICAL_OR_LEARNING_INQUIRY",
                             "status", "PENDING", "comment_body", "请问 WatchDog 怎么续期？")));
             when(db.update(contains("UPDATE pf_comment_watch_item SET draft_reply = ?, draft_source = ?"),
-                    any(), eq("MODEL_GENERATED"), eq("comment-watch"), eq("item-1"), eq("vid-1"), eq(10L)))
+                    any(Object[].class)))
                     .thenReturn(1);
 
             var mvc = MockMvcBuilders.standaloneSetup(new CommentWatchController(watchService))

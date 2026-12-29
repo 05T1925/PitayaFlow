@@ -20,13 +20,14 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 @RequestMapping({"/api/v1/videos", "/api/v1/public/videos"})
 final class PublicVideoController {
     record Version(long sourceVersion) {}
-    record SegmentInput(long sourceVersion,long startMs,long endMs,String sourceType,String text,boolean synthetic) {}
+    record SegmentInput(long sourceVersion,long startMs,long endMs,String sourceType,String text,boolean synthetic,@Nullable String origin) {}
     /** PF-S3-03: clientEventId is required (a UUID chosen by the client per send; a resend repeats it). */
     record DanmuInput(long sourceVersion,long playbackMs,String text,String clientEventId,@Nullable String color,@Nullable String mode) {}
     record DanmuReportInput(String reason) {}
     record BatchDanmuInput(long sourceVersion, long playbackMs, String text, String clientEventId,
             @Nullable String color, @Nullable String mode) {}
     record Question(long sourceVersion,String question) {}
+    record CaptionImport(long sourceVersion, String origin, String lang, String format, String content) {}
     private final PublicVideoService videos;
     private final VideoLearningService learning;
     @Nullable
@@ -88,6 +89,11 @@ final class PublicVideoController {
     }
     @PostMapping("/{id}/segments") @ResponseStatus(HttpStatus.CREATED)
     Map<String,Object> addSegment(@PathVariable String id,@RequestBody SegmentInput input,HttpServletRequest request){
+        if(input.origin()!=null) {
+            if(input.synthetic()||!"MANUAL".equals(input.origin()))throw ApiError.bad("invalid authored origin");
+            return learning.addAuthoredSegment(id,user(request),input.sourceVersion(),input.startMs(),input.endMs(),
+                    input.sourceType(),input.text(),input.origin());
+        }
         return learning.addSegment(id,user(request),input.sourceVersion(),input.startMs(),input.endMs(),input.sourceType(),input.text(),input.synthetic());
     }
     @GetMapping("/{id}/segments") List<Map<String,Object>> segments(@PathVariable String id,@RequestParam long sourceVersion){
@@ -170,13 +176,26 @@ final class PublicVideoController {
             @RequestParam(required=false) Long to_ms, @RequestParam(defaultValue="200") int limit) {
         return learning.captions(id, at_ms, from_ms, to_ms, limit);
     }
+    @GetMapping("/{id}/captions/page") Map<String,Object> captionsPage(@PathVariable String id,
+            @RequestParam(required=false) Long at_ms, @RequestParam(required=false) Long from_ms,
+            @RequestParam(required=false) Long to_ms, @RequestParam(required=false) Long afterStartMs,
+            @RequestParam(required=false) Long afterId, @RequestParam(defaultValue="200") int limit) {
+        return learning.captionsPage(id, at_ms, from_ms, to_ms, afterStartMs, afterId, limit);
+    }
+    @PostMapping("/{id}/captions/import") @ResponseStatus(HttpStatus.CREATED)
+    Map<String,Object> importCaptions(@PathVariable String id, @RequestBody CaptionImport input, HttpServletRequest request) {
+        if (input == null) throw ApiError.bad("caption import body is required");
+        return learning.importCaptions(id, user(request), input.sourceVersion(), input.origin(), input.lang(), input.format(), input.content());
+    }
     @GetMapping(value="/{id}/captions.vtt", produces="text/vtt; charset=UTF-8")
-    ResponseEntity<String> captionsVtt(@PathVariable String id) {
-        return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "private, no-store").body(learning.captionsVtt(id));
+    ResponseEntity<StreamingResponseBody> captionsVtt(@PathVariable String id) {
+        StreamingResponseBody body = learning.captionsStream(id, true);
+        return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "private, no-store").body(body);
     }
     @GetMapping(value="/{id}/captions.srt", produces="application/x-subrip; charset=UTF-8")
-    ResponseEntity<String> captionsSrt(@PathVariable String id) {
-        return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "private, no-store").body(learning.captionsSrt(id));
+    ResponseEntity<StreamingResponseBody> captionsSrt(@PathVariable String id) {
+        StreamingResponseBody body = learning.captionsStream(id, false);
+        return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "private, no-store").body(body);
     }
     /**
      * PF-MEDIA-03: version-bound cover from the private bucket. Same controlled path as play;
@@ -206,7 +225,12 @@ final class PublicVideoController {
     @GetMapping("/{id}/play") ResponseEntity<StreamingResponseBody> play(@PathVariable String id,
             @RequestParam(value="sourceVersion",required=false) Long expectedVersion,
             @RequestHeader(value="Range",required=false) String range,HttpServletRequest request) {
-        var video=videos.visible(id);
+        Object attribute=request==null?null:request.getAttribute("pf_user_id");
+        Long viewer=attribute instanceof Number number?number.longValue():null;
+        boolean preview=request!=null && "true".equals(request.getParameter("preview"));
+        if(preview&&(viewer==null||expectedVersion==null))throw ApiError.missing();
+        var video=preview?videos.owned(id,viewer):videos.visible(id);
+        if(preview&&!"DRAFT".equals(video.status()))throw ApiError.missing();
         // PF-S5-01: a versioned play link (issued by a learning card) must fail
         // closed if the public source was replaced/withdrawn between the card's
         // source check and this request. Unversioned play stays backwards
@@ -227,18 +251,18 @@ final class PublicVideoController {
         long offset=start,length=end-start+1;
         // Only a body that actually streams counts as a play: HEAD/preflight never run this
         // lambda, so they cannot inflate the counter.
-        Object attribute=request==null?null:request.getAttribute("pf_user_id");
-        Long viewer=attribute instanceof Number number?number.longValue():null;
         StreamingResponseBody body=output->{
-            var current=videos.visible(id);
+            var current=preview?videos.owned(id,viewer):videos.visible(id);
+            if(preview&&!"DRAFT".equals(current.status()))throw new java.io.IOException("preview expired");
             if(current.version()!=video.version()||!current.objectKey().equals(video.objectKey()))throw new java.io.IOException("video source changed");
             if(expectedVersion!=null && current.version()!=expectedVersion.longValue())throw new java.io.IOException("video source version changed");
             try(var input=videos.openRange(current.objectKey(),offset,length)){input.transferTo(output);}
-            if(viewer!=null)videos.recordPlay(id,viewer);
+            if(!preview&&viewer!=null)videos.recordPlay(id,viewer);
         };
         var response=ResponseEntity.status(partial?HttpStatus.PARTIAL_CONTENT:HttpStatus.OK)
                 .header(HttpHeaders.ACCEPT_RANGES,"bytes").header(HttpHeaders.CACHE_CONTROL,"private, no-store")
-                .header(HttpHeaders.CONTENT_DISPOSITION,"inline").contentType(MediaType.parseMediaType("video/mp4"))
+                .header(HttpHeaders.CONTENT_DISPOSITION,"inline").header("X-Content-Type-Options", "nosniff")
+                .contentType(MediaType.parseMediaType(video.mediaKind().contentType()))
                 .contentLength(length);
         if(partial)response.header(HttpHeaders.CONTENT_RANGE,"bytes "+start+"-"+end+"/"+size);
         return response.body(body);

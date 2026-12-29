@@ -69,7 +69,9 @@ final class VideoSearchService {
      * would otherwise pick.
      */
     private static final String SOURCE=" FROM pf_video_segment FORCE INDEX (idx_video_segment_source)"
-            + " WHERE video_id=? AND source_version=? AND source_type<>'INTERACTION' AND COALESCE(origin,'')<>'KEYFRAME'";
+            + " WHERE video_id=? AND source_version=? AND source_type<>'INTERACTION' AND "
+            + "((origin='ASR' AND source_type='NARRATION') OR (origin='OCR' AND source_type='VISUAL') "
+            + "OR origin IN ('SYNTHETIC','SYNTHETIC_SCRIPT','MANUAL','PUBLISHER_ASR','COMMUNITY_SUB','AUTHOR_FILE','LOCAL_ASR'))";
     private static final String LIKE="text_content LIKE ? ESCAPE '\\\\'";
 
     private final JdbcTemplate db;
@@ -140,8 +142,7 @@ final class VideoSearchService {
         item.put("start_ms",rs.getLong("start_ms"));
         item.put("end_ms",rs.getLong("end_ms"));
         item.put("source_type",rs.getString("source_type"));
-        // Same wire values as the segment view: transcribed rows are ASR, handwritten rows SYNTHETIC_SCRIPT.
-        item.put("origin","ASR".equals(rs.getString("origin"))?"ASR":"SYNTHETIC_SCRIPT");
+        item.put("origin",VideoSegmentOrigin.wire(rs.getString("origin")));
         item.put("time_precision",rs.getString("time_precision"));
         item.put("snippet",snippet(rs.getString("text_content"),anchors));
         item.put("rank",rank);

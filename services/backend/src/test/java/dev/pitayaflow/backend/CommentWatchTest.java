@@ -176,7 +176,7 @@ class CommentWatchTest {
         assertEquals(HttpStatus.NOT_FOUND,
                 assertThrows(ApiError.class, () -> service.listItems(99L, "vid-1", null, "PENDING")).getStatusCode());
         assertEquals(HttpStatus.NOT_FOUND,
-                assertThrows(ApiError.class, () -> service.executeBatch(99L, "vid-1", "IGNORE", List.of("item-1"), null)).getStatusCode());
+                assertThrows(ApiError.class, () -> service.executeBatch(99L, "vid-1", "IGNORE", List.of("item-1"), null, null, null)).getStatusCode());
         assertEquals(HttpStatus.NOT_FOUND,
                 assertThrows(ApiError.class, () -> service.generateFeedbackReport(99L, "vid-1")).getStatusCode());
         assertEquals(HttpStatus.NOT_FOUND,
@@ -189,26 +189,31 @@ class CommentWatchTest {
                         "id", "item-blocked", "comment_id", "c-bad", "lane", "GUARD_BLOCKED",
                         "draft_reply", "", "status", "BLOCKED")));
         assertEquals(HttpStatus.CONFLICT,
-                assertThrows(ApiError.class, () -> service.executeBatch(10L, "vid-1", "APPROVE", List.of("item-blocked"), "hi"))
+                assertThrows(ApiError.class, () -> service.executeBatch(10L, "vid-1", "APPROVE", List.of("item-blocked"), "hi", null, null))
                         .getStatusCode());
 
         // Batch APPROVE two PRAISE_FAST items -> generates batch_key & 10-second undo_expires_at.
         Map<String, Object> item1 = Map.of(
+                "source_version", 2L, "comment_revision", 1L, "draft_revision", 1L,
                 "id", "item-1", "comment_id", "c-1", "lane", "PRAISE_FAST",
                 "draft_reply", "谢谢三连支持！", "status", "PENDING");
         Map<String, Object> item2 = Map.of(
+                "source_version", 2L, "comment_revision", 1L, "draft_revision", 1L,
                 "id", "item-2", "comment_id", "c-2", "lane", "PRAISE_FAST",
                 "draft_reply", "欢迎收藏随时回看！", "status", "PENDING");
         when(db.queryForList(contains("FROM pf_comment_watch_item WHERE author_id = ? AND video_id = ? AND id IN"),
                 any(Object[].class)))
                 .thenReturn(List.of(item1, item2));
-        when(db.queryForList(contains("SELECT id, author_id, root_id FROM pf_video_comment"), eq("c-1"), eq("vid-1"), eq(2L)))
-                .thenReturn(List.of(Map.of("id", "c-1", "author_id", 31L, "root_id", "c-1")));
-        when(db.queryForList(contains("SELECT id, author_id, root_id FROM pf_video_comment"), eq("c-2"), eq("vid-1"), eq(2L)))
-                .thenReturn(List.of(Map.of("id", "c-2", "author_id", 32L, "root_id", "c-2")));
+        when(db.queryForList(contains("SELECT id, author_id, root_id, body_revision FROM pf_video_comment"), eq("c-1"), eq("vid-1"), eq(2L)))
+                .thenReturn(List.of(Map.of("id", "c-1", "author_id", 31L, "root_id", "c-1", "body_revision", 1L)));
+        when(db.queryForList(contains("SELECT id, author_id, root_id, body_revision FROM pf_video_comment"), eq("c-2"), eq("vid-1"), eq(2L)))
+                .thenReturn(List.of(Map.of("id", "c-2", "author_id", 32L, "root_id", "c-2", "body_revision", 1L)));
 
-        Map<String, Object> batchResult = service.executeBatch(10L, "vid-1", "APPROVE", List.of("item-1", "item-2"), null);
+        Map<String, Object> batchResult = service.executeBatch(10L, "vid-1", "APPROVE", List.of("item-1", "item-2"), null, null,
+                Map.of("item-1", "2:1:1", "item-2", "2:1:1"));
         String batchKey = String.valueOf(batchResult.get("batch_key"));
+        when(db.queryForList(contains("SELECT video_id FROM pf_comment_watch_item"), eq(10L), eq(batchKey)))
+                .thenReturn(List.of(Map.of("video_id", "vid-1")));
         assertTrue(batchKey.startsWith("batch-"));
         assertEquals(2, batchResult.get("affected_count"));
         assertEquals("2026-12-24T12:00:10Z", batchResult.get("undo_expires_at"));
@@ -219,10 +224,10 @@ class CommentWatchTest {
         Instant expiry = Instant.parse("2026-12-24T12:00:10Z");
         when(db.queryForList(contains("WHERE batch_key = ? AND author_id = ? FOR UPDATE"), eq(batchKey), eq(10L)))
                 .thenReturn(List.of(
-                        Map.of("id", "item-1", "video_id", "vid-1", "status", "APPROVED",
+                        Map.of("id", "item-1", "video_id", "vid-1", "source_version", 2L, "status", "APPROVED",
                                 "undo_expires_at", Timestamp.from(expiry), "undo_within_window", 1,
                                 "published_comment_id", publishedIds.get(0)),
-                        Map.of("id", "item-2", "video_id", "vid-1", "status", "APPROVED",
+                        Map.of("id", "item-2", "video_id", "vid-1", "source_version", 2L, "status", "APPROVED",
                                 "undo_expires_at", Timestamp.from(expiry), "undo_within_window", 1,
                                 "published_comment_id", publishedIds.get(1))));
         when(db.update(contains("AND undo_expires_at >= NOW(3)"), eq("item-1"), eq(10L), eq(batchKey)))
@@ -243,10 +248,10 @@ class CommentWatchTest {
         // Undo after 10s DB UTC window expires fails with 409 CONFLICT.
         when(db.queryForList(contains("WHERE batch_key = ? AND author_id = ? FOR UPDATE"), eq(batchKey), eq(10L)))
                 .thenReturn(List.of(
-                        Map.of("id", "item-1", "video_id", "vid-1", "status", "APPROVED",
+                        Map.of("id", "item-1", "video_id", "vid-1", "source_version", 2L, "status", "APPROVED",
                                 "undo_expires_at", Timestamp.from(expiry), "undo_within_window", 0,
                                 "published_comment_id", publishedIds.get(0)),
-                        Map.of("id", "item-2", "video_id", "vid-1", "status", "APPROVED",
+                        Map.of("id", "item-2", "video_id", "vid-1", "source_version", 2L, "status", "APPROVED",
                                 "undo_expires_at", Timestamp.from(expiry), "undo_within_window", 0,
                                 "published_comment_id", publishedIds.get(1))));
         ApiError expired = assertThrows(ApiError.class, () -> service.undoBatch(10L, batchKey));
@@ -317,7 +322,7 @@ class CommentWatchTest {
 
         verify(db).update(contains("INSERT INTO pf_creator_feedback_report"),
                 eq(report.get("report_id")), eq("vid-mvcc"), eq(10L), eq(3L), eq(3), eq(2), any(), any(), eq(4L),
-                any(), eq("DIRECT_READ"), any());
+                any(), eq("DIRECT_READ"), any(), eq(Timestamp.from(fixedClock.instant())));
 
         // MockMvc end-to-end check on portal, config, and GET feedback report.
         Map<String, Object> portalRow = new LinkedHashMap<>();
@@ -341,7 +346,7 @@ class CommentWatchTest {
 
         when(db.queryForList(contains("FROM pf_creator_feedback_report"), eq(10L), eq("vid-mvcc"), eq(3L), eq(4L)))
                 .thenReturn(List.of(Map.of(
-                        "id", report.get("report_id"),
+                        "id", report.get("report_id"), "snapshot_id", report.get("snapshot_id"),
                         "video_id", "vid-mvcc",
                         "author_id", 10L,
                         "source_version", 3L,
@@ -350,6 +355,12 @@ class CommentWatchTest {
                         "question_clusters_json", MAPPER.writeValueAsString(clusters),
                         "summary_markdown", markdown,
                         "created_at", Timestamp.from(Instant.parse("2026-12-24T14:00:00Z")))));
+
+        when(db.queryForList(contains("FROM pf_feedback_snapshot"), eq(report.get("snapshot_id")), eq("vid-mvcc"), eq(3L), eq(4L)))
+                .thenReturn(List.of(Map.of("snapshot_id", report.get("snapshot_id"), "snapshot_hash", report.get("snapshot_hash"),
+                        "raw_comment_count", 2, "raw_danmu_count", 3, "status", "READY", "video_anchors_json", "[]",
+                        "clusters_json", MAPPER.writeValueAsString(clusters),
+                        "selection_counts_json", MAPPER.writeValueAsString(report.get("selection_counts")))));
 
         var mvc = MockMvcBuilders.standaloneSetup(new CommentWatchController(service)).build();
         mvc.perform(get("/api/v1/creator/watch/portal").requestAttr("pf_user_id", 10L))
@@ -408,18 +419,20 @@ class CommentWatchTest {
 
         // Per-item reply_overrides applies distinct replies to each item (precedence over reply_override and draft_reply).
         Map<String, Object> itemA = Map.of(
+                "source_version", 1L, "comment_revision", 1L, "draft_revision", 1L,
                 "id", "item-a", "comment_id", "c-a", "lane", "NEEDS_REPLY",
                 "draft_reply", "默认草稿A", "status", "PENDING");
         Map<String, Object> itemB = Map.of(
+                "source_version", 1L, "comment_revision", 1L, "draft_revision", 1L,
                 "id", "item-b", "comment_id", "c-b", "lane", "PRAISE_FAST",
                 "draft_reply", "默认草稿B", "status", "PENDING");
         when(db.queryForList(contains("FROM pf_comment_watch_item WHERE author_id = ? AND video_id = ? AND id IN"),
                 any(Object[].class)))
                 .thenReturn(List.of(itemA, itemB));
         when(db.queryForList(contains("AND status = 'ACTIVE'"), eq("c-a"), eq("vid-active"), eq(1L)))
-                .thenReturn(List.of(Map.of("id", "c-a", "author_id", 41L, "root_id", "c-a")));
+                .thenReturn(List.of(Map.of("id", "c-a", "author_id", 41L, "root_id", "c-a", "body_revision", 1L)));
         when(db.queryForList(contains("AND status = 'ACTIVE'"), eq("c-b"), eq("vid-active"), eq(1L)))
-                .thenReturn(List.of(Map.of("id", "c-b", "author_id", 42L, "root_id", "c-b")));
+                .thenReturn(List.of(Map.of("id", "c-b", "author_id", 42L, "root_id", "c-b", "body_revision", 1L)));
 
         var mvc = MockMvcBuilders.standaloneSetup(new CommentWatchController(service)).build();
         mvc.perform(post("/api/v1/creator/watch/videos/vid-active/batch")
@@ -430,6 +443,7 @@ class CommentWatchTest {
                                   "action": "APPROVE",
                                   "item_ids": ["item-a", "item-b"],
                                   "reply_override": "统一兜底回复",
+                                  "review_revisions": {"item-a": "1:1:1", "item-b": "1:1:1"},
                                   "reply_overrides": {
                                     "item-a": "针对问题A的定制解答",
                                     "item-b": "感谢B同学的点赞！"
@@ -448,7 +462,7 @@ class CommentWatchTest {
         when(db.queryForList(contains("AND status = 'ACTIVE'"), eq("c-a"), eq("vid-active"), eq(1L)))
                 .thenReturn(List.of());
         ApiError deletedTarget = assertThrows(ApiError.class, () -> service.executeBatch(
-                10L, "vid-active", "APPROVE", List.of("item-a"), "尝试回复已删评论", null));
+                10L, "vid-active", "APPROVE", List.of("item-a"), "尝试回复已删评论", null, Map.of("item-a", "1:1:1")));
         assertEquals(HttpStatus.CONFLICT, deletedTarget.getStatusCode());
     }
 

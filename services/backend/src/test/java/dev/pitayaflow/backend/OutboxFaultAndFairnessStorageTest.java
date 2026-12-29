@@ -53,7 +53,12 @@ class OutboxFaultAndFairnessStorageTest {
             db.update("DELETE FROM pf_agent_call_ledger WHERE owner_id=?", owner);
             db.update("DELETE FROM pf_budget_ledger WHERE owner_id=?", owner);
         }
-        for (String job : jobs) db.update("DELETE FROM pf_job WHERE id=?", job);
+        // The outbox intentionally outlives jobs. Unsent fault fixtures must not consume a later
+        // suite's first eight delivery slots when the same integration database is reused.
+        for (String job : jobs) {
+            db.update("DELETE FROM pf_outbox WHERE job_id=?", job);
+            db.update("DELETE FROM pf_job WHERE id=?", job);
+        }
         for (Long owner : owners) db.update("DELETE FROM pf_media WHERE owner_id=?", owner);
         for (Long owner : owners) db.update("DELETE FROM pf_user WHERE id=?", owner);
         jobs.clear();

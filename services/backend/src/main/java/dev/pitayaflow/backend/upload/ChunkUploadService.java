@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.pitayaflow.backend.ApiError;
 import dev.pitayaflow.backend.MediaService;
 import dev.pitayaflow.backend.ObjectStore;
+import dev.pitayaflow.backend.PublicVideoService;
 import dev.pitayaflow.backend.observability.PitayaMetrics;
 import dev.pitayaflow.backend.resilience.ArtifactCleanupService;
 import java.io.IOException;
@@ -43,9 +44,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @Service
 public final class ChunkUploadService {
-    public static final long MAX_TOTAL_SIZE = MediaService.MAX_UPLOAD_BYTES;
+    public static final long MAX_TOTAL_SIZE = MediaService.MAX_CHUNKED_UPLOAD_BYTES;
     public static final int DEFAULT_CHUNK_SIZE = 5 * 1024 * 1024;
-    public static final int MAX_CHUNK_SIZE = (int) MAX_TOTAL_SIZE;
+    public static final int MAX_CHUNK_SIZE = (int) MediaService.MAX_UPLOAD_BYTES;
     public static final int MAX_CHUNKS = 10_000;
 
     private static final Logger log = LoggerFactory.getLogger(ChunkUploadService.class);
@@ -145,7 +146,7 @@ public final class ChunkUploadService {
         this.artifactCleanup = artifactCleanup;
         this.metrics = metrics;
         this.stagingRoot = stagingRoot.toAbsolutePath().normalize();
-        this.maxTotalSize = maxTotalSize <= 0 ? MAX_TOTAL_SIZE : maxTotalSize;
+        this.maxTotalSize = maxTotalSize <= 0 ? MAX_TOTAL_SIZE : Math.min(maxTotalSize, MAX_TOTAL_SIZE);
         this.remoteChunkStaging = remoteChunkStaging && objectStore != null;
     }
 
@@ -171,6 +172,9 @@ public final class ChunkUploadService {
             long fenceToken,
             String status,
             String mediaId,
+            String publicTitle,
+            boolean rightsConfirmed,
+            String videoId,
             boolean expired) {}
 
     private record MergeClaim(SessionRow session, List<Integer> received, long mergingFence) {}
@@ -180,6 +184,23 @@ public final class ChunkUploadService {
     public Map<String, Object> initSession(
             long ownerId, String rawFilename, String rawContentType, long totalSize,
             @Nullable Integer requestedChunkSize, String manifestSha256) {
+        return beginSession(ownerId, rawFilename, rawContentType, totalSize, requestedChunkSize, manifestSha256, null);
+    }
+
+    public long maxTotalSize() {
+        return maxTotalSize;
+    }
+
+    public Map<String, Object> initPublicDraft(
+            long ownerId, String filename, String contentType, long totalSize, Integer requestedChunkSize,
+            String manifestSha256, String title, boolean rightsConfirmed) {
+        PublicVideoService.validatePublication(title, rightsConfirmed);
+        return beginSession(ownerId, filename, contentType, totalSize, requestedChunkSize, manifestSha256, title.strip());
+    }
+
+    private Map<String, Object> beginSession(
+            long ownerId, String rawFilename, String rawContentType, long totalSize,
+            @Nullable Integer requestedChunkSize, String manifestSha256, @Nullable String publicTitle) {
         if (manifestSha256 == null || !manifestSha256.matches("[a-f0-9]{64}")) {
             throw ApiError.bad("UPLOAD_CHUNK_INVALID");
         }
@@ -201,10 +222,20 @@ public final class ChunkUploadService {
         db.update(
                 "INSERT INTO pf_upload_session("
                         + "upload_id, owner_id, filename, content_type, total_size, chunk_size, total_chunks, "
-                        + "manifest_sha256, received_chunks_json, fence_token, status, expires_at) "
-                        + "VALUES(?,?,?,?,?,?,?,?,'[]',1,'OPEN', DATE_ADD(NOW(3), INTERVAL ? HOUR))",
-                uploadId, ownerId, filename, contentType, totalSize, chunkSize, totalChunks, manifestSha256, SESSION_TTL_HOURS);
-        return buildView(uploadId, filename, contentType, totalSize, chunkSize, totalChunks, List.of(), manifestSha256, null, 1L, "OPEN", null);
+                        + "manifest_sha256, received_chunks_json, fence_token, status, expires_at, public_title, public_rights_confirmed_at) "
+                        + "VALUES(?,?,?,?,?,?,?,?,'[]',1,'OPEN', DATE_ADD(NOW(3), INTERVAL ? HOUR),?,IF(? IS NULL,NULL,NOW(3)))",
+                uploadId, ownerId, filename, contentType, totalSize, chunkSize, totalChunks, manifestSha256, SESSION_TTL_HOURS,
+                publicTitle, publicTitle);
+        var view = buildView(uploadId, filename, contentType, totalSize, chunkSize, totalChunks, List.of(), manifestSha256, null, 1L, "OPEN", null);
+        return withDestination(view, publicTitle, null);
+    }
+
+    private static Map<String, Object> withDestination(Map<String, Object> view, String publicTitle, String videoId) {
+        if (publicTitle != null) {
+            view.put("public_title", publicTitle);
+            if (videoId != null) view.put("video_id", videoId);
+        }
+        return view;
     }
 
     public Map<String, Object> getSession(long ownerId, String uploadId) {
@@ -215,7 +246,7 @@ public final class ChunkUploadService {
 
     private Map<String, Object> sessionView(SessionRow row) {
         List<Integer> received = List.copyOf(parseReceivedChunks(row.receivedChunksJson()));
-        return buildView(
+        return withDestination(buildView(
                 row.uploadId(),
                 row.filename(),
                 row.contentType(),
@@ -227,7 +258,7 @@ public final class ChunkUploadService {
                 row.contentSha256(),
                 row.fenceToken(),
                 row.expired() && "OPEN".equals(row.status()) ? "EXPIRED" : row.status(),
-                row.mediaId());
+                row.mediaId()), row.publicTitle(), row.videoId());
     }
 
     int expectedChunkSize(long ownerId, String uploadId, int index) {
@@ -339,6 +370,7 @@ public final class ChunkUploadService {
                     nextFence,
                     locked.status(),
                     locked.mediaId());
+            withDestination(view, locked.publicTitle(), locked.videoId());
             view.put("chunk_index", index);
             view.put("chunk_size_bytes", payload.length);
             view.put("chunk_sha256", chunkSha256);
@@ -363,6 +395,11 @@ public final class ChunkUploadService {
     }
 
     public Map<String, Object> completeSession(long ownerId, String uploadId, long expectedFenceToken) {
+        return completeSession(ownerId, uploadId, expectedFenceToken, null);
+    }
+
+    public Map<String, Object> completeSession(long ownerId, String uploadId, long expectedFenceToken,
+                                               @Nullable PublicVideoService publicDrafts) {
         String safeId = requireSafeUploadId(uploadId);
         if (expectedFenceToken < 1) {
             throw ApiError.bad("invalid fence_token");
@@ -371,6 +408,9 @@ public final class ChunkUploadService {
         // Phase 1 (short transaction): validate fence token & chunk completeness, claim MERGING state.
         MergeClaim claim = Objects.requireNonNull(transaction.execute(txStatus -> {
             SessionRow locked = loadOwnedSession(ownerId, safeId, true);
+            if ((publicDrafts != null) != (locked.publicTitle() != null)) {
+                throw ApiError.conflict("upload destination mismatch");
+            }
             if ("COMPLETED".equals(locked.status())) {
                 if (locked.fenceToken() - 1 != expectedFenceToken) {
                     throw ApiError.conflict("fence token mismatch");
@@ -379,6 +419,7 @@ public final class ChunkUploadService {
             }
             if ("MERGING".equals(locked.status())) {
                 requireWritable(locked);
+                if (locked.fenceToken() != expectedFenceToken) throw ApiError.conflict("fence token mismatch");
                 int reclaimed = db.update(
                         "UPDATE pf_upload_session SET merge_lease_until=DATE_ADD(NOW(3),INTERVAL ? SECOND),"
                                 + "fence_token=fence_token+1,updated_at=NOW(3) WHERE upload_id=? AND owner_id=? "
@@ -424,7 +465,6 @@ public final class ChunkUploadService {
         String uploadedObjectKey = null;
         boolean finalized = false;
         boolean markedFailed = false;
-        List<String> boundRemoteKeys = remoteChunkStaging ? readBoundRemotePartKeys(safeId) : List.of();
         try {
             MergeResult merged = mergeChunkFiles(safeId, claim.session().totalChunks());
             if (merged.mergedSize() != claim.session().totalSize()) {
@@ -437,15 +477,31 @@ public final class ChunkUploadService {
                 throw ApiError.conflict("UPLOAD_DIGEST_MISMATCH");
             }
 
+            if (publicDrafts != null) {
+                SessionRow session = claim.session();
+                String videoId = publicDrafts.uploadChunkedDraft(ownerId, session.publicTitle(), session.rightsConfirmed(),
+                        session.filename(), merged.mergedFile(), merged.sha256(), id -> {
+                            int updated = db.update("UPDATE pf_upload_session SET status='COMPLETED',content_sha256=?,"
+                                    + "video_id=?,merge_lease_until=NULL,updated_at=NOW(3) WHERE upload_id=? AND owner_id=? "
+                                    + "AND fence_token=? AND status='MERGING' AND expires_at>NOW(3) AND public_title=? "
+                                    + "AND public_rights_confirmed_at IS NOT NULL AND media_id IS NULL",
+                                    merged.sha256(), id, safeId, ownerId, claim.mergingFence(), session.publicTitle());
+                            if (updated != 1) throw ApiError.conflict("upload session changed concurrently");
+                        });
+                finalized = true;
+                var view = buildView(safeId, session.filename(), session.contentType(), session.totalSize(),
+                        session.chunkSize(), session.totalChunks(), claim.received(), session.manifestSha256(),
+                        merged.sha256(), claim.mergingFence(), "COMPLETED", null);
+                view.put("merged_size", merged.mergedSize());
+                return withDestination(view, session.publicTitle(), videoId);
+            }
             String createdMediaId = claim.session().mediaId();
             MediaService.UploadMetadata metadata = null;
             String artifactWriteId = null;
             if (objectStore != null) {
                 createdMediaId = UUID.randomUUID().toString();
                 String objectKey = "media/" + createdMediaId;
-                metadata = this.maxTotalSize <= MediaService.MAX_UPLOAD_BYTES
-                        ? Objects.requireNonNull(media).inspectUpload(merged.mergedFile())
-                        : Objects.requireNonNull(media).inspectUpload(merged.mergedFile(), this.maxTotalSize);
+                metadata = Objects.requireNonNull(media).inspectUpload(merged.mergedFile(), this.maxTotalSize);
                 if (artifactCleanup != null) {
                     artifactWriteId = artifactCleanup.registerPendingWrite(
                             ownerId, "MEDIA", createdMediaId, "OBJECT", objectKey, 600);
@@ -481,7 +537,6 @@ public final class ChunkUploadService {
                     if (finalArtifactWriteId != null && artifactCleanup != null) {
                         artifactCleanup.commitWrite(finalArtifactWriteId);
                     }
-                    db.update("DELETE FROM pf_upload_chunk_binding WHERE upload_id=?", safeId);
                 } else {
                     int updated = db.update(
                             "UPDATE pf_upload_session SET status='COMPLETED', content_sha256=?, merge_lease_until=NULL, updated_at=NOW(3) "
@@ -490,7 +545,6 @@ public final class ChunkUploadService {
                     if (updated != 1) {
                         throw ApiError.conflict("upload session changed concurrently");
                     }
-                    db.update("DELETE FROM pf_upload_chunk_binding WHERE upload_id=?", safeId);
                 }
                 Map<String, Object> view = buildView(
                         claim.session().uploadId(),
@@ -528,14 +582,11 @@ public final class ChunkUploadService {
             }
             throw new IllegalStateException("failed to finalize chunk upload", ex);
         } finally {
-            if (remoteChunkStaging && canCleanupAfterMerge(ownerId, safeId, claim.mergingFence(), finalized)) {
-                cleanupRemoteChunkParts(boundRemoteKeys);
-            }
-            if (objectStore != null) {
-                if (canCleanupAfterMerge(ownerId, safeId, claim.mergingFence(), finalized)) {
-                    deleteSessionDirectory(safeId);
-                }
-            } else if (finalized || canCleanupAfterMerge(ownerId, safeId, claim.mergingFence(), false)) {
+            boolean terminal = finalized || canCleanupAfterMerge(ownerId, safeId, claim.mergingFence());
+            if (terminal && objectStore != null) {
+                cleanupRemoteChunkParts(safeId);
+                deleteSessionDirectory(safeId);
+            } else if (terminal) {
                 cleanupChunkParts(safeId, claim.session().totalChunks());
             } else {
                 log.debug("chunk_upload_stale_worker_cleanup_skipped upload_id={} fence={}",
@@ -560,11 +611,7 @@ public final class ChunkUploadService {
             }
             return locked.fenceToken();
         });
-        if (remoteChunkStaging) {
-            List<String> boundKeys = readBoundRemotePartKeys(safeId);
-            db.update("DELETE FROM pf_upload_chunk_binding WHERE upload_id=?", safeId);
-            cleanupRemoteChunkParts(boundKeys);
-        }
+        cleanupRemoteChunkParts(safeId);
         deleteSessionDirectory(safeId);
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("upload_id", safeId);
@@ -573,33 +620,37 @@ public final class ChunkUploadService {
         return view;
     }
 
-    /** Reclaims expired OPEN sessions along with staged temp files. Expired MERGING leases are reclaimed by a worker. */
+    // An expired merge lease is still recoverable while the session is live. The claim and
+    // expiry paths recheck the fence under the same row lock before changing ownership.
+    private static final String RECLAIMABLE =
+            "expires_at<=NOW(3) AND (status='OPEN' OR (status='MERGING' AND "
+            + "(merge_lease_until IS NULL OR merge_lease_until<=NOW(3))))";
+
     @Scheduled(fixedDelay = 300_000, initialDelay = 120_000)
     public int cleanupExpiredSessions() {
         List<Map<String, Object>> stale = db.queryForList(
-                        "SELECT upload_id, status, total_chunks FROM pf_upload_session "
-                        + "WHERE status='OPEN' AND expires_at < NOW(3) "
-                        + "ORDER BY expires_at ASC LIMIT 100");
+                "SELECT upload_id,status,fence_token FROM pf_upload_session WHERE " + RECLAIMABLE
+                + " ORDER BY expires_at ASC LIMIT 100");
         int cleaned = 0;
         for (Map<String, Object> row : stale) {
             String uploadId = String.valueOf(row.get("upload_id"));
-            String oldStatus = String.valueOf(row.get("status"));
-            int totalChunks = row.get("total_chunks") instanceof Number n ? n.intValue() : 0;
-            String nextStatus = "MERGING".equals(oldStatus) ? "FAILED" : "EXPIRED";
-            int updated = db.update(
-                    "UPDATE pf_upload_session SET status=?, fence_token=fence_token+1, updated_at=NOW(3) "
-                            + "WHERE upload_id=? AND status=?",
-                    nextStatus, uploadId, oldStatus);
-            if (updated == 1) {
-                if (SAFE_UPLOAD_ID.matcher(uploadId).matches()) {
-                    if (remoteChunkStaging && totalChunks > 0) {
-                        List<String> boundKeys = readBoundRemotePartKeys(uploadId);
-                        cleanupRemoteChunkParts(boundKeys);
-                        db.update("DELETE FROM pf_upload_chunk_binding WHERE upload_id=?", uploadId);
-                    }
-                    deleteSessionDirectory(uploadId);
-                }
+            String status = String.valueOf(row.get("status"));
+            int changed = db.update(
+                    "UPDATE pf_upload_session SET status=?,fence_token=fence_token+1,merge_lease_until=NULL,updated_at=NOW(3) "
+                    + "WHERE upload_id=? AND status=? AND fence_token=? AND " + RECLAIMABLE,
+                    "MERGING".equals(status) ? "FAILED" : "EXPIRED", uploadId, status, row.get("fence_token"));
+            if (changed == 1) {
+                if (SAFE_UPLOAD_ID.matcher(uploadId).matches()) deleteSessionDirectory(uploadId);
                 cleaned++;
+            }
+        }
+        // A crash between the terminal transition and object deletion must leave a retryable list.
+        if (remoteChunkStaging) {
+            List<String> retired = db.queryForList("SELECT DISTINCT b.upload_id FROM pf_upload_chunk_binding b "
+                    + "JOIN pf_upload_session s ON s.upload_id=b.upload_id "
+                    + "WHERE s.status IN ('EXPIRED','FAILED','ABORTED','COMPLETED') LIMIT 100", String.class);
+            for (String id : retired) {
+                if (SAFE_UPLOAD_ID.matcher(id).matches()) cleanupRemoteChunkParts(id);
             }
         }
         reapOrphanLocalStagingDirs();
@@ -650,15 +701,14 @@ public final class ChunkUploadService {
         }
     }
 
-    private boolean canCleanupAfterMerge(long ownerId, String safeId, long mergingFence, boolean finalized) {
-        if (finalized) return true;
+    private boolean canCleanupAfterMerge(long ownerId, String safeId, long mergingFence) {
         try {
             List<Map<String, Object>> rows = db.queryForList(
                     "SELECT fence_token,status FROM pf_upload_session WHERE upload_id=? AND owner_id=?", safeId, ownerId);
             if (rows.size() != 1) return false;
             long currentFence = ((Number) rows.getFirst().get("fence_token")).longValue();
             String status = String.valueOf(rows.getFirst().get("status"));
-            return currentFence == mergingFence || "COMPLETED".equals(status) || "FAILED".equals(status);
+            return currentFence == mergingFence && ("COMPLETED".equals(status) || "FAILED".equals(status));
         } catch (RuntimeException ignored) {
             return false;
         }
@@ -667,6 +717,7 @@ public final class ChunkUploadService {
     private SessionRow loadOwnedSession(long ownerId, String uploadId, boolean forUpdate) {
         String sql = "SELECT upload_id, owner_id, filename, content_type, total_size, chunk_size, total_chunks, "
                 + "received_chunks_json, manifest_sha256, content_sha256, fence_token, status, media_id, "
+                + "public_title, public_rights_confirmed_at, video_id, "
                 + "CASE WHEN expires_at<=NOW(3) THEN 1 ELSE 0 END AS is_expired "
                 + "FROM pf_upload_session WHERE upload_id=? AND owner_id=?"
                 + (forUpdate ? " FOR UPDATE" : "");
@@ -689,6 +740,7 @@ public final class ChunkUploadService {
                 ((Number) row.get("fence_token")).longValue(),
                 String.valueOf(row.get("status")),
                 row.get("media_id") == null ? null : String.valueOf(row.get("media_id")),
+                (String) row.get("public_title"), row.get("public_rights_confirmed_at") != null, (String) row.get("video_id"),
                 ((Number) row.get("is_expired")).intValue() == 1);
     }
 
@@ -761,18 +813,24 @@ public final class ChunkUploadService {
         writeChunkFile(uploadId, index, payload);
     }
 
-    private void cleanupRemoteChunkParts(List<String> objectKeys) {
-        if (!remoteChunkStaging || objectKeys == null || objectKeys.isEmpty()) {
-            return;
-        }
-        for (String key : objectKeys) {
-            try {
+    /** Called only after a terminal transition. Keep bindings through any storage or SQL outage. */
+    private void cleanupRemoteChunkParts(String uploadId) {
+        if (!remoteChunkStaging) return;
+        try {
+            List<String> keys = readBoundRemotePartKeys(uploadId);
+            for (String key : keys) {
+                if (!key.startsWith("upload-staging/" + uploadId + "/")) {
+                    throw new IllegalStateException("invalid staging object reference");
+                }
                 Objects.requireNonNull(objectStore).remove(key);
-            } catch (Exception ignored) {
-                // Best-effort cleanup of staging objects.
             }
+            if (!keys.isEmpty()) db.update("DELETE FROM pf_upload_chunk_binding WHERE upload_id=?", uploadId);
+        } catch (Exception failure) {
+            log.warn("chunk_upload_remote_cleanup_deferred upload_id={} type={}",
+                    uploadId, failure.getClass().getSimpleName());
         }
     }
+
     private void cleanupRemotePartIfUnbound(String uploadId, int index, String sha256) {
         try {
             List<Map<String,Object>> rows = db.queryForList(

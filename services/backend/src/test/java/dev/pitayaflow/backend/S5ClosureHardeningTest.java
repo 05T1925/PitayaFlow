@@ -303,7 +303,8 @@ class S5ClosureHardeningTest {
                     contains("INSERT INTO pf_comment_watch_item"),
                     anyString(), eq("vid-c02"), eq(10L), eq("c-c02"),
                     eq("NEEDS_REPLY"), eq("AUDIENCE_QUESTION"), anyString(), eq(80), eq("NONE"), anyString(),
-                    anyString(), eq(CommentWatchDraftGateway.SOURCE_TEMPLATE_FALLBACK), eq(null), eq("PENDING"));
+                    anyString(), eq(CommentWatchDraftGateway.SOURCE_TEMPLATE_FALLBACK), eq(null), eq("PENDING"),
+                    eq(1L), eq("c-c02"), eq("vid-c02"), eq(21L), eq(10L));
             verify(db).update(
                     contains("INSERT INTO pf_comment_watch_retry"),
                     eq("c-c02"), eq("vid-c02"));
@@ -346,7 +347,7 @@ class S5ClosureHardeningTest {
                             && sql.contains("claim_until IS NULL OR r.claim_until < NOW(3)")),
                     eq(CommentWatchService.MAX_INTAKE_RETRY_ATTEMPTS), anyInt()))
                     .thenReturn(List.of(
-                            Map.of("comment_id", "c-win", "video_id", "vid-1", "attempts", 0,
+                            Map.of("comment_id", "c-win", "body_revision", 1L, "video_id", "vid-1", "attempts", 0,
                                     "comment_author_id", 21L, "comment_body", "请问 WatchDog 怎么续期？",
                                     "comment_status", "ACTIVE", "video_owner_id", 10L, "video_status", "PUBLISHED"),
                             Map.of("comment_id", "c-lose", "video_id", "vid-1", "attempts", 0,
@@ -372,6 +373,8 @@ class S5ClosureHardeningTest {
             when(db.queryForList(contains("SELECT title FROM pf_public_video"), eq("vid-1")))
                     .thenReturn(List.of(Map.of("title", "Redis 锁实战")));
 
+            when(db.queryForList(contains("SELECT draft_revision FROM pf_comment_watch_item"),
+                    eq("c-win"), eq("vid-1"), eq(1L), anyString())).thenReturn(List.of(Map.of("draft_revision", 1L)));
             int resolved = service.processRetryQueue();
             assertEquals(1, resolved);
             assertEquals(1, llmHttpCalls.get(), "Only the lease winner may call CommentWatchDraftGateway");
@@ -381,7 +384,7 @@ class S5ClosureHardeningTest {
                             && sql.contains("status = 'PENDING'")
                             && sql.contains("draft_source <> 'MANUAL_EDITED'")),
                     anyString(), eq(CommentWatchDraftGateway.SOURCE_MODEL_GENERATED), eq("comment-watch"),
-                    eq("c-win"), eq("vid-1"));
+                    eq("c-win"), eq("vid-1"), eq(1L), eq(1L), anyString());
             verify(db).update(
                     argThat((String sql) -> sql != null
                             && sql.contains("UPDATE pf_comment_watch_retry")
@@ -703,17 +706,21 @@ class S5ClosureHardeningTest {
         when(db.queryForList(contains("FROM pf_comment_watch_item WHERE author_id = ? AND video_id = ? AND id IN"),
                 any(Object[].class)))
                 .thenReturn(List.of(Map.of(
+                        "source_version", 1L, "comment_revision", 1L, "draft_revision", 1L,
                         "id", "item-c07", "comment_id", "c-c07", "lane", "PRAISE_FAST",
                         "draft_reply", "感谢支持", "status", "PENDING")));
-        when(db.queryForList(contains("SELECT id, author_id, root_id FROM pf_video_comment"),
+        when(db.queryForList(contains("SELECT id, author_id, root_id, body_revision FROM pf_video_comment"),
                 eq("c-c07"), eq("vid-c07"), eq(1L)))
-                .thenReturn(List.of(Map.of("id", "c-c07", "author_id", 31L, "root_id", "c-c07")));
+                .thenReturn(List.of(Map.of("id", "c-c07", "author_id", 31L, "root_id", "c-c07", "body_revision", 1L)));
         when(db.queryForList(contains("SELECT MIN(undo_expires_at)"), anyString(), eq(10L)))
                 .thenReturn(List.of(Map.of(
                         "undo_expires_at", java.sql.Timestamp.from(Instant.parse("2026-12-25T10:00:10Z")))));
 
-        Map<String, Object> executed = service.executeBatch(10L, "vid-c07", "APPROVE", List.of("item-c07"), null);
+        Map<String, Object> executed = service.executeBatch(10L, "vid-c07", "APPROVE", List.of("item-c07"), null, null,
+                Map.of("item-c07", "1:1:1"));
         String batchKey = String.valueOf(executed.get("batch_key"));
+        when(db.queryForList(contains("SELECT video_id FROM pf_comment_watch_item"), eq(10L), eq(batchKey)))
+                .thenReturn(List.of(Map.of("video_id", "vid-c07")));
         // DB-computed undo_expires_at returned in ISO-8601 UTC, NOT the skewed 2020 JVM clock!
         assertEquals("2026-12-25T10:00:10Z", executed.get("undo_expires_at"));
         verify(db).update(
@@ -729,7 +736,7 @@ class S5ClosureHardeningTest {
                         && sql.contains("undo_expires_at >= NOW(3)")),
                 eq(batchKey), eq(10L)))
                 .thenReturn(List.of(Map.of(
-                        "id", "item-c07", "video_id", "vid-c07", "status", "APPROVED",
+                        "id", "item-c07", "video_id", "vid-c07", "source_version", 1L, "status", "APPROVED",
                         "undo_expires_at", java.sql.Timestamp.from(Instant.parse("2026-12-25T10:00:10Z")),
                         "undo_within_window", 0,
                         "published_comment_id", "pub-1")));
@@ -744,7 +751,7 @@ class S5ClosureHardeningTest {
                         && sql.contains("undo_expires_at >= NOW(3)")),
                 eq(batchKey), eq(10L)))
                 .thenReturn(List.of(Map.of(
-                        "id", "item-c07", "video_id", "vid-c07", "status", "APPROVED",
+                        "id", "item-c07", "video_id", "vid-c07", "source_version", 1L, "status", "APPROVED",
                         "undo_expires_at", java.sql.Timestamp.from(Instant.parse("2026-12-25T10:00:10Z")),
                         "undo_within_window", 1,
                         "published_comment_id", "pub-1")));

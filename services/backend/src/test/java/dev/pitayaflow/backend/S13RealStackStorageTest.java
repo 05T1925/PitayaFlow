@@ -80,6 +80,8 @@ final class S13RealStackStorageTest {
         String videoId2 = UUID.randomUUID().toString();
         String mediaId = UUID.randomUUID().toString();
         String seriesId = null;
+        PitayaMetrics metrics = new PitayaMetrics(new SimpleMeterRegistry());
+        CommunityReadCache cache = new CommunityReadCache(redis, MAPPER, metrics, 20);
 
         try {
             // 1. Verify Flyway V47 schema objects exist on real MySQL 8.4
@@ -156,8 +158,6 @@ final class S13RealStackStorageTest {
                     mediaId, "我们在高并发缓存中落地了单飞合并 SingleFlight 与分片限流策略 " + suffix);
 
             // 3. CommunityService: bio, course series, unified top20 trending cache, creator overview, comments
-            PitayaMetrics metrics = new PitayaMetrics(new SimpleMeterRegistry());
-            CommunityReadCache cache = new CommunityReadCache(redis, MAPPER, metrics, 20);
             CommunityService community = new CommunityService(db, tx, null, null, cache);
 
             Map<String, Object> bioRes = community.updateMyProfile(upId, "专注高并发架构与分布式共识 " + suffix);
@@ -173,6 +173,8 @@ final class S13RealStackStorageTest {
             assertEquals(seriesId, videoSeries.get("series_id"));
             assertEquals(2, ((List<?>) videoSeries.get("parts")).size());
 
+            // This fixture seeds videos via SQL, bypassing the normal publication invalidation.
+            cache.evictKey("community_trending", "top20");
             Map<String, Object> trend8 = community.trending(8);
             Map<String, Object> trend4 = community.trending(4);
             assertTrue(((List<?>) trend8.get("items")).size() >= 2);
@@ -266,6 +268,7 @@ final class S13RealStackStorageTest {
                     new CompanionAssistantService.ChatRequest("刚才查的弹幕一共几条？", videoId1, 1L, null, 0L, List.of(), sid, true));
             assertTrue(emitter != null && emitter.getTimeout() != null && emitter.getTimeout() > 0L);
         } finally {
+            cache.evictKey("community_trending", "top20");
             // Allow background virtual-thread SSE trace writers from chatStream() to settle before FK cleanup.
             try {
                 Thread.sleep(350L);

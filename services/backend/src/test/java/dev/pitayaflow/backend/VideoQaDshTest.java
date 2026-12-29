@@ -198,6 +198,33 @@ class VideoQaDshTest {
         Files.writeString(OUT.resolve("real-run.json"),MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(Map.of("job",job(job),"answer",answer,"trace_spans",traces.getFirst())));
     }
 
+    @Test void focusPinsTheRequestedOccurrenceOnTheRealReadTool() throws Exception {
+        String video=course("课程开头分片上传示范","讲解细节","课程末尾分片上传小结");
+        var service=service("success",null);
+        traces.clear();
+        String job=(String)service.accept(asker,video,1,"分片上传",null,"k"+UUID.randomUUID(),
+                new VideoQaFocus(2_000,2_800)).get("job_id");
+        service.run(job);
+        assertEquals("SUCCEEDED",job(job).get("status"),String.valueOf(job(job)));
+        assertEquals(2_000L,answer(job).at("/sentences/0/citations/0/start_ms").asLong());
+        assertEquals(1,answer(job).path("served_units").size());
+        assertTrue(traces.getFirst().stream().anyMatch(span->"read_video_units".equals(span.get("name"))));
+    }
+
+    @Test void boardOnlyRunKeepsTheActualVisualOriginAndTimestamp() throws Exception {
+        String video = course();
+        long id = unit(video, 8100L, 8500L, "板书唯一词 MDC");
+        db.update("UPDATE pf_video_segment SET source_type='VISUAL',origin='OCR' WHERE id=?", id);
+        traces.clear();
+        String job = run(service("success", null), video, "板书唯一词");
+        assertEquals("SUCCEEDED", job(job).get("status"), String.valueOf(job(job)));
+        JsonNode citation = answer(job).at("/sentences/0/citations/0");
+        assertEquals("OCR", citation.path("origin").asText());
+        assertEquals("VISUAL", citation.path("source_type").asText());
+        assertEquals(8100L, citation.path("start_ms").asLong());
+        assertTrue(traces.getFirst().stream().anyMatch(span -> "read_video_units".equals(span.get("name"))));
+    }
+
     @Test void q6TheThirdQueryOverTheRealChainIsRefusedAndTheAttemptFinishes() throws Exception {
         String video=course(LECTURE);
         responses.clear();

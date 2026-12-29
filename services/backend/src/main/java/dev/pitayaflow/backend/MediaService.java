@@ -30,6 +30,8 @@ import java.util.function.Function;
 public final class MediaService {
     public static final long MAX_UPLOAD_BYTES = 32L * 1024 * 1024;
     public static final long MAX_CHUNKED_UPLOAD_BYTES = 160L * 1024 * 1024;
+    public static final long MAX_DURATION_MS = 7_200_000L;
+    public static final List<String> FORMATS = List.of("WAV", "MP4", "MP3", "WEBM", "FLAC", "OGG");
     public record UploadMetadata(String kind, long durationMs) {}
     private static final Logger log=LoggerFactory.getLogger(MediaService.class);
     record Media(String id, long ownerId, String objectKey, String filename, String sha256, long size, long version, String kind, String status, Long durationMs) {
@@ -104,11 +106,11 @@ public final class MediaService {
         }
         Map<String, Object> details = probe.inspect(file, Duration.ofSeconds(12));
         String kind = (String) details.get("kind");
-        if (!java.util.Set.of("WAV", "MP4", "MP3", "WEBM", "FLAC", "OGG").contains(kind)) {
+        if (!FORMATS.contains(kind)) {
             throw ApiError.bad("unsupported media");
         }
         long durationMs = Math.round(((Number) details.get("duration_seconds")).doubleValue() * 1000);
-        if (durationMs <= 0 || durationMs > 7_200_000) {
+        if (durationMs <= 0 || durationMs > MAX_DURATION_MS) {
             throw ApiError.bad("invalid duration");
         }
         return new UploadMetadata(kind, durationMs);

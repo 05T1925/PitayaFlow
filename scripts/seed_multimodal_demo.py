@@ -3,11 +3,13 @@
 
 The catalog is the only content source. Dry-run validates every referenced asset and
 time range without contacting the service. Live runs reuse existing records and fill
-missing segments, danmaku, comments, covers, and publication state.
+missing segments, danmaku, comments, and publication state. Use a dedicated
+test account. A resume verifies the exact media and can count as a playback.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import time
@@ -57,6 +59,19 @@ class ApiClient:
         except URLError as error:
             raise RuntimeError(f"API {method} {path} failed: {error.reason}") from error
 
+    def verify_existing(self, video: dict[str, Any], expected: Path) -> None:
+        """Never publish or reclassify a user's unrelated draft just because a title matches."""
+        status = video.get("status")
+        if status not in {"DRAFT", "PUBLISHED"} or video.get("source_version") != 1:
+            raise RuntimeError("refusing to seed a withdrawn or replaced video")
+        path = f"/api/v1/videos/{quote(video['video_id'], safe='')}/play?sourceVersion=1"
+        if status == "DRAFT":
+            path += "&preview=true"
+        request = Request(self.base + path, headers={"Authorization": f"Bearer {self.token}"})
+        with urlopen(request, timeout=30) as response:
+            if response.read(expected.stat().st_size + 1) != expected.read_bytes():
+                raise RuntimeError("same title but different media; refusing to modify existing work")
+
     def login(self) -> None:
         if not self.username or not self.password:
             raise RuntimeError("--username and --password are required for a live seed")
@@ -77,24 +92,40 @@ def multipart_body(field: str, filename: str, content: bytes) -> tuple[bytes, st
 def read_catalog(media_dir: Path) -> tuple[dict[str, Any], dict[str, Path], int]:
     catalog = json.loads((media_dir / "catalog.json").read_text(encoding="utf-8"))
     videos = catalog.get("videos")
-    if not isinstance(videos, list) or len(videos) != 20:
-        raise RuntimeError("catalog.json must contain exactly 20 videos")
+    if not isinstance(videos, list) or len(videos) != 27 or catalog.get("works_count") != len(videos):
+        raise RuntimeError("catalog.json must contain exactly 27 public works")
+    manifest = json.loads((media_dir / "ATTRIBUTION.json").read_text(encoding="utf-8"))
+    registered = {row["video_id"]: row for row in manifest["assets"]}
     paths: dict[str, Path] = {}
     total_bytes = 0
     for item in videos:
         if not isinstance(item, dict):
             raise RuntimeError("catalog video entry is invalid")
-        for field in ("file", "cover", "keyframe_sprite"):
+        source = registered.pop(item.get("video_id"), None)
+        kind = item.get("media_kind", "MP4")
+        if not source or source["file"] != item["file"] or source.get("media_kind", "MP4") != kind:
+            raise RuntimeError("unregistered public work")
+        if kind == "MP3" and (item.get("keyframes") or item.get("cover") or item.get("keyframe_sprite")):
+            raise RuntimeError("audio-only work cannot contain video frames")
+        for field in (("file",) if kind == "MP3" else ("file", "cover", "keyframe_sprite")):
             name = item.get(field)
             path = media_dir / str(name or "")
-            if not name or not path.is_file() or path.parent != media_dir:
+            if (not name or not path.is_file() or path.parent != media_dir or path.is_symlink()
+                    or path.name != name or name in paths or path.stat().st_size > 1048576):
                 raise RuntimeError(f"missing catalog asset: {name}")
+            digest_key = "sha256" if field == "file" else f"{field}_sha256"
+            if hashlib.sha256(path.read_bytes()).hexdigest() != source.get(digest_key):
+                raise RuntimeError(f"unverified asset: {name}")
             paths[str(name)] = path
             total_bytes += path.stat().st_size
         validate_video(item)
     audio = catalog.get("interview_audio")
     audio_path = media_dir / str(audio.get("file", "")) if isinstance(audio, dict) else media_dir / ""
-    if not isinstance(audio, dict) or not audio_path.is_file():
+    if (registered or not isinstance(audio, dict) or not audio_path.is_file() or audio_path.is_symlink()
+            or audio_path.name != audio.get("file") or audio_path.name in paths
+            or audio_path.parent != media_dir or audio_path.stat().st_size > 1048576
+            or audio_path.name != manifest["interview_audio"]["file"]
+            or hashlib.sha256(audio_path.read_bytes()).hexdigest() != manifest["interview_audio"]["sha256"]):
         raise RuntimeError("catalog interview audio is missing")
     paths[audio_path.name] = audio_path
     total_bytes += audio_path.stat().st_size
@@ -114,7 +145,7 @@ def validate_video(video: dict[str, Any]) -> None:
     if not video_id or duration <= 0:
         raise RuntimeError("catalog video has no valid id or duration")
     captions = video.get("captions", [])
-    if not isinstance(captions, list) or not captions:
+    if not isinstance(captions, list) or (not captions and video.get("audio_source") != "ORIGINAL_AMBIENT"):
         raise RuntimeError(f"video {video_id} has no captions")
     for row in captions:
         validate_range(row.get("start_ms"), row.get("end_ms"), duration, video_id + ":caption")
@@ -185,12 +216,16 @@ def post_optional(client: ApiClient, method: str, path: str, payload: Any = None
 def seed_video(client: ApiClient, video: dict[str, Any], assets: dict[str, Path], existing: list[dict[str, Any]],
                dry_run: bool, comment_clients: list[ApiClient] | None = None) -> dict[str, Any]:
     video_id = str(video["video_id"])
-    match = next((row for row in existing if row.get("video_id") == video_id or row.get("slug") == video.get("slug")
-                  or row.get("title") == video.get("title")), None)
+    matching = [row for row in existing if row.get("title") == video["title"]]
+    if len(matching) > 1:
+        raise RuntimeError(f"ambiguous title in seed account for {video_id}")
+    match = matching[0] if matching else None
     if dry_run:
         return {"video_id": video_id, "created": match is None, "segments": len(video["captions"]),
                 "danmaku": len(video.get("danmaku", [])), "comments": comment_tree_count(video.get("comments", [])),
                 "rate_limited_comments": 0}
+    if match is not None:
+        client.verify_existing(match, assets[video["file"]])
     created = match is None
     record = upload_public_video(client, video, assets[video["file"]]) if created else match
     actual_id = str(record.get("video_id") or record.get("id") or video_id)
@@ -198,17 +233,11 @@ def seed_video(client: ApiClient, video: dict[str, Any], assets: dict[str, Path]
     actual_duration_ms = int(record.get("duration_ms") or video.get("duration_ms") or 0)
     status = str(record.get("status") or ("DRAFT" if created else ""))
     encoded = quote(actual_id, safe="")
-    try:
+    current_segments = []
+    if status == "DRAFT":
         current_segments = rows_from_response(
             client.request("GET", f"/api/v1/videos/{encoded}/mine/segments?sourceVersion={version}")
         )
-    except RuntimeError:
-        try:
-            current_segments = rows_from_response(
-                client.request("GET", f"/api/v1/videos/{encoded}/segments?sourceVersion={version}")
-            )
-        except RuntimeError:
-            current_segments = []
     existing_seg_keys = {
         (int(row.get("start_ms", -1)), int(row.get("end_ms", -1)), str(row.get("text") or "").strip())
         for row in current_segments
@@ -238,6 +267,10 @@ def seed_video(client: ApiClient, video: dict[str, Any], assets: dict[str, Path]
             existing_seg_keys.add((start_ms, end_ms, text))
             segment_count += 1
         client.request("POST", f"/api/v1/videos/{encoded}/publish", {"sourceVersion": version})
+    channel = video["channel_slug"]
+    aliases = {"interview-prep": "interview-review", "ai-engineering": "ai-agent", "frontend-eng": "frontend-ui"}
+    client.request("PUT", f"/api/v1/community/videos/{encoded}/channel",
+                   {"channelSlug": aliases.get(channel, channel)})
     events = [{
         "sourceVersion": version,
         "clientEventId": seed_danmu_id(video_id, row["danmu_id"]),
@@ -281,10 +314,10 @@ def seed_video(client: ApiClient, video: dict[str, Any], assets: dict[str, Path]
         rate_limited_comments += 1
         return None
 
-    try:
-        current_comments = rows_from_response(client.request("GET", f"/api/v1/community/videos/{encoded}/comments"))
-    except RuntimeError:
-        current_comments = []
+    discussion = client.request("GET", f"/api/v1/community/videos/{encoded}/comments")
+    current_comments = rows_from_response(discussion)
+    if discussion.get("next_cursor") or any(row.get("next_reply_cursor") for row in current_comments):
+        raise RuntimeError("refusing to seed an existing discussion with unloaded comments")
     existing_roots: dict[str, dict[str, Any]] = {}
     existing_replies: dict[tuple[str, str], dict[str, Any]] = {}
     for row, parent_id in flatten_comment_tree(current_comments):
@@ -321,11 +354,12 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     started = time.monotonic()
     media_dir = Path(args.media_dir)
     catalog, assets, total_bytes = read_catalog(media_dir)
+    audio_count = sum(item.get("media_kind") == "MP3" for item in catalog["videos"])
     client = ApiClient(args.api_base, args.username, args.password)
     if args.dry_run:
         results = [seed_video(client, video, assets, [], True) for video in catalog["videos"]]
         audio = catalog["interview_audio"]
-        return {"status": "ok", "dry_run": True, "videos": len(results),
+        return {"status": "ok", "dry_run": True, "videos": len(results) - audio_count, "public_audio": audio_count,
                 "captions": sum(item["segments"] for item in results),
                 "danmaku_entries": sum(item["danmaku"] for item in results),
                 "comments": sum(item["comments"] for item in results),
@@ -343,6 +377,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             c_client.login()
             comment_clients.append(c_client)
     existing = rows_from_response(client.request("GET", "/api/v1/videos/mine?limit=100"))
+    if len(existing) >= 100:
+        raise RuntimeError("use a dedicated test account with fewer than 100 works")
     results = [seed_video(client, video, assets, existing, False, comment_clients) for video in catalog["videos"]]
     audio = catalog["interview_audio"]
     media_rows = rows_from_response(client.request("GET", "/api/v1/media?limit=100"))
@@ -351,7 +387,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     if not found_audio:
         body, content_type = multipart_body("file", audio["file"], assets[audio["file"]].read_bytes())
         client.request("POST", "/api/v1/media", binary=body, content_type=content_type)
-    return {"status": "ok", "dry_run": False, "videos": len(results),
+    return {"status": "ok", "dry_run": False, "videos": len(results) - audio_count, "public_audio": audio_count,
             "created": sum(1 for item in results if item["created"]),
             "segments": sum(item["segments"] for item in results),
             "danmaku_entries": sum(item["danmaku"] for item in results),

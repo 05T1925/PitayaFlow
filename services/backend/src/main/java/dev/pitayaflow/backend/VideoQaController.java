@@ -1,5 +1,6 @@
 package dev.pitayaflow.backend;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -17,7 +18,7 @@ import org.springframework.web.bind.annotation.*;
 @ConditionalOnProperty(name="pf.role",havingValue="api",matchIfMissing=true)
 @RequestMapping("/api/v1/videos")
 final class VideoQaController {
-    record AskInput(long sourceVersion,String question,String threadId,String idempotencyKey) {}
+    record AskInput(long sourceVersion,String question,String threadId,String idempotencyKey,JsonNode focus) {}
     record FeedbackInput(String verdict) {}
     private final VideoQaService videoQa;
     VideoQaController(VideoQaService videoQa){this.videoQa=videoQa;}
@@ -25,7 +26,8 @@ final class VideoQaController {
 
     @PostMapping("/{id}/qa") @ResponseStatus(HttpStatus.ACCEPTED)
     Map<String,Object> ask(@PathVariable String id,@RequestBody AskInput input,HttpServletRequest request) {
-        return videoQa.accept(user(request),id,input.sourceVersion(),input.question(),input.threadId(),input.idempotencyKey());
+        return videoQa.accept(user(request),id,input.sourceVersion(),input.question(),input.threadId(),input.idempotencyKey(),
+                VideoQaFocus.parse(input.focus()));
     }
     @GetMapping("/{id}/qa/threads/{threadId}")
     Map<String,Object> thread(@PathVariable String id,@PathVariable String threadId,HttpServletRequest request) {

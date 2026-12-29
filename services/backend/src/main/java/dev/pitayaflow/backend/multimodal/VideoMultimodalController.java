@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping({"/api/v1/videos", "/api/v1/public/videos"})
 public final class VideoMultimodalController {
     public record ModeReportRequest(@JsonAlias({"raw_mode", "rawMode"}) String mode, String goal) {}
+    public record RevisionRequest(String feedback) {}
     public record AnalysisRequest(String goal, String mode) {}
 
     private final TemporalVideoContextService contextService;
@@ -52,12 +53,30 @@ public final class VideoMultimodalController {
     public Map<String, Object> generate(
             @PathVariable String videoId, @RequestBody ModeReportRequest input, HttpServletRequest request) {
         if (input == null) throw ApiError.bad("request body is required");
-        return reportService.generateReport(videoId, viewerId(request), input.mode(), input.goal());
+        Long requester = viewerId(request);
+        if (requester == null) throw ApiError.unauthorized();
+        return reportService.generateReport(videoId, requester, input.mode(), input.goal());
     }
 
     @GetMapping("/{videoId}/mode-reports")
     public List<Map<String, Object>> list(@PathVariable String videoId, HttpServletRequest request) {
         return reportService.listReports(videoId, viewerId(request));
+    }
+
+    @GetMapping("/{videoId}/mode-reports/{reportId}")
+    public Map<String, Object> detail(@PathVariable String videoId, @PathVariable String reportId,
+            HttpServletRequest request) {
+        return reportService.detail(videoId, viewerId(request), reportId);
+    }
+
+    @PostMapping("/{videoId}/mode-reports/{reportId}/revise")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String, Object> revise(@PathVariable String videoId, @PathVariable String reportId,
+            @RequestBody RevisionRequest input, HttpServletRequest request) {
+        Long requester = viewerId(request);
+        if (requester == null) throw ApiError.unauthorized();
+        if (input == null) throw ApiError.bad("request body is required");
+        return reportService.revise(videoId, requester, reportId, input.feedback());
     }
 
     @PostMapping("/{videoId}/analysis")

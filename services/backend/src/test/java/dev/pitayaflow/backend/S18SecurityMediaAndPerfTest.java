@@ -47,9 +47,11 @@ class S18SecurityMediaAndPerfTest {
         assertTrue(probe.contains("r_frame_rate"));
         assertTrue(probe.contains("avDurationDiffMs"));
         assertTrue(learning.contains("source_type='NARRATION'"));
-        assertTrue(learning.contains("NOT IN ('KEYFRAME','OCR_FAILED')"));
+        assertTrue(learning.contains(
+                "origin IN ('ASR','MANUAL','SYNTHETIC','SYNTHETIC_SCRIPT',"
+                        + "'PUBLISHER_ASR','COMMUNITY_SUB','AUTHOR_FILE','LOCAL_ASR')"));
         assertTrue(learning.contains("WEBVTT"));
-        assertTrue(visual.contains("origin = failed || extracted.isBlank() ? \"OCR_FAILED\" : \"OCR\""));
+        assertTrue(visual.contains("origin IN ('OCR', 'KEYFRAME', 'OCR_FAILED', 'OCR_EMPTY')"));
         assertFalse(visual.contains("OCR 未返回文字"));
     }
 

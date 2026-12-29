@@ -6,6 +6,7 @@ import { validateDraft } from '../../packages/contracts/validate-draft.mjs'
 import { describeError } from './error-envelope.mjs'
 import { reviewValidation } from './review-diagnostics.mjs'
 import { isSamplingRejection, readSamplingAudit, samplingProblem } from './sampling-audit.mjs'
+import { readToolInventory } from './tool-registration.mjs'
 import { parseDraft } from './draft-parse.mjs'
 import { toSpans, writeTrace } from './trace.mjs'
 import { validExecutionPolicy } from '../../packages/contracts/review-execution.mjs'
@@ -137,30 +138,6 @@ function classifiedError(error) {
 const roundMarks = () => ({ node_ms: Math.round(bootMarks.node_ms), sdk_import_ms: Math.round(bootMarks.sdk_import_ms),
   plugin_setup_ms: Math.round(bootMarks.plugin_setup_ms), run_prep_ms: Math.round(bootMarks.run_prep_ms),
   sum_ms: Math.round(bootMarks.node_ms + bootMarks.sdk_import_ms + bootMarks.plugin_setup_ms + bootMarks.run_prep_ms) })
-/**
- * PF-HARNESS-02 B: read back the runtime tool list before the first model step. Plugin load errors
- * are isolated by the runtime, so a missing or mismatched audit must fail the attempt instead of
- * letting the model answer without tools.
- */
-function assertRegisteredTools() {
-  const path = process.env.PF_AUDIT_FILE
-  if (!path) return
-  let audit
-  try { audit = JSON.parse(readFileSync(path, 'utf8')) } catch (error) {
-    const failure = /** @type {Error & {code?: string}} */ (new Error(`tool audit missing: ${error?.message ?? error}`))
-    failure.code = 'TOOL_REGISTRATION_MISMATCH'
-    throw failure
-  }
-  const declared = Array.isArray(audit.declared) ? audit.declared : []
-  const visible = Array.isArray(audit.visible) ? audit.visible : []
-  const matches = audit.registration_ok === true && declared.length > 0 && declared.length === visible.length &&
-    declared.every(name => visible.includes(name))
-  if (!matches) {
-    const failure = /** @type {Error & {code?: string}} */ (new Error(`tool registration mismatch declared=${declared.join(',')} visible=${visible.join(',')}`))
-    failure.code = 'TOOL_REGISTRATION_MISMATCH'
-    throw failure
-  }
-}
 const resultGate = process.env.PF_RESULT_GATE === '1' ? Promise.withResolvers() : null
 process.on('message', async message => {
   if (message === null || typeof message !== 'object') return
@@ -185,7 +162,7 @@ process.on('message', async message => {
       prefixTracker = createPrefixTracker()
       await harness.start()
       bootMarks.plugin_setup_ms = performance.now() - bootMarks.node_ms - bootMarks.sdk_import_ms
-      assertRegisteredTools()
+      readToolInventory(process.env.PF_AUDIT_FILE, resolvedMode.scenario.tool)
       if (bounded) {
         const policy = JSON.parse(process.env.PF_EXECUTION_POLICY ?? 'null')
         const audit = JSON.parse(readFileSync(process.env.PF_REQUEST_AUDIT_FILE, 'utf8'))
@@ -214,7 +191,7 @@ process.on('message', async message => {
         const attemptId = process.env.PF_TRACE_ATTEMPT ?? process.env.PF_BRIDGE_ATTEMPT ?? null
         writeTrace(process.env.PF_TRACE_FILE, toSpans(run.events, { attemptId, startedAt }), { attemptId })
       } catch (error) { process.stderr.write(`PF_TRACE_FAILURE=${error?.name ?? 'Error'}\n`) }
-      const audit = JSON.parse(readFileSync(process.env.PF_AUDIT_FILE, 'utf8'))
+      const audit = readToolInventory(process.env.PF_AUDIT_FILE, resolvedMode.scenario.tool)
       requireDeliverableEvidence(audit)
       // PF-DETERMINISM-01 A: a live run is only usable if the sampling waterfall actually proposed
       // a request with the pinned value. Configuration alone is not evidence.

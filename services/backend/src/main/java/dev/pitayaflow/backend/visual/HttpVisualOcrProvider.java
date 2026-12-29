@@ -72,9 +72,10 @@ public final class HttpVisualOcrProvider implements VisualOcrProvider {
         }
         HttpResponse<String> resp = outbound.send(req.build(), HttpResponse.BodyHandlers.ofString(), timeout);
         if (resp.statusCode() != 200 || resp.body() == null || resp.body().isBlank()) {
-            return Optional.empty();
+            throw new java.io.IOException("OCR provider returned an invalid response");
         }
         JsonNode root = mapper.readTree(resp.body());
+        if (!root.path("text").isTextual()) throw new java.io.IOException("OCR response is missing text");
         String text = root.path("text").asText("").strip();
         return text.isEmpty() ? Optional.empty() : Optional.of(text);
     }

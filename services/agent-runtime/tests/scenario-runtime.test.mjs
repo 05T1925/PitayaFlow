@@ -14,6 +14,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {readToolInventory} from '../tool-registration.mjs'
 import {spawn} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {mkdtempSync, readFileSync, writeFileSync, rmSync} from 'node:fs'
@@ -160,7 +161,7 @@ test('S6: a third scenario walks bridge/host/worker end to end with no review-co
   }
 })
 
-test('S6: the production registry still has exactly two scenarios', () => {
+test('S6: the production registry contains three scenarios and no test fixtures', () => {
   assert.equal(read('scenarios.json').scenarios.length, 3)
   assert.equal(read('scenarios.json').scenarios.some(item => item.id === 'fixture-echo'), false)
 })
@@ -179,5 +180,27 @@ test('S8: the trace span keeps exactly the eight allow-listed fields', async () 
   for (const span of spans) {
     for (const key of Object.keys(span)) assert.equal(allowed.has(key), true, `unexpected span field: ${key}`)
     assert.equal(Object.hasOwn(span, 'scenario'), false)
+  }
+})
+
+test('tool inventory must match the selected scenario at startup and after the run', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pf-inventory-'))
+  const path = join(dir, 'inventory.json')
+  const expected = 'read_video_units'
+  const mismatch = {code: 'TOOL_REGISTRATION_MISMATCH'}
+  try {
+    assert.throws(() => readToolInventory(undefined, expected), mismatch)
+    assert.throws(() => readToolInventory(path, expected), mismatch)
+    const writeAudit = (declared, visible) => writeFileSync(path, JSON.stringify({declared, visible, registration_ok: true}))
+    writeAudit([expected], [expected])
+    assert.deepEqual(readToolInventory(path, expected).visible, [expected])
+    for (const unexpected of [['shell'], ['read_review_transcript'], [expected, expected], [expected, 'shell']]) {
+      writeAudit(unexpected, unexpected)
+      assert.throws(() => readToolInventory(path, expected), mismatch)
+      writeAudit([expected], unexpected)
+      assert.throws(() => readToolInventory(path, expected), mismatch)
+    }
+  } finally {
+    rmSync(dir, {recursive: true, force: true})
   }
 })

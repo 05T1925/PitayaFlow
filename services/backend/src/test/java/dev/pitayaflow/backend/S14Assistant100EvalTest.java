@@ -43,7 +43,11 @@ final class S14Assistant100EvalTest {
         when(db.queryForList(anyString(), any(Object[].class))).thenAnswer(inv -> {
             String sql = inv.getArgument(0, String.class);
             if (sql != null && sql.contains("FROM pf_public_video")) {
-                return List.of(Map.of("status", "PUBLISHED", "source_version", 1L));
+                return List.of(Map.of("id", inv.getArgument(1, String.class),
+                        "status", "PUBLISHED", "source_version", 1L, "evidence_revision", 2L));
+            }
+            if (sql != null && sql.startsWith("SELECT m.content_version,t.current_revision FROM pf_media")) {
+                return List.of(Map.of("content_version", 1L, "current_revision", 1L));
             }
             return List.of();
         });
@@ -75,6 +79,7 @@ final class S14Assistant100EvalTest {
         when(courseLinks.findByQuery(any(), any(Integer.class))).thenReturn(Map.of(
                 "items", List.of(Map.of(
                         "segment_id", "seg-gap-1", "video_id", "vid-redis", "video_title", "Redis 实战",
+                        "source_version", 1L, "evidence_revision", 2L,
                         "start_ms", 45000L, "end_ms", 68000L, "snippet", "布隆过滤器与空值缓存组合方案"))));
 
         CompanionAssistantService assistant = new CompanionAssistantService(
@@ -93,6 +98,12 @@ final class S14Assistant100EvalTest {
                         c.mediaId(), 15_000L, c.history(), null, false));
                 String actualIntent = String.valueOf(res.get("intent"));
                 String actualMood = String.valueOf(res.get("mood"));
+                if ("WEAKNESS_TO_COURSE".equals(actualIntent)) {
+                    Map<?, ?> cite = (Map<?, ?>) ((List<?>) res.get("citations")).getFirst();
+                    assertEquals("vid-redis", cite.get("video_id"));
+                    assertEquals(1L, cite.get("source_version"));
+                    assertEquals(2L, cite.get("evidence_revision"));
+                }
                 boolean intentOk = c.expectedIntent().equals(actualIntent);
                 boolean moodOk = c.expectedMood() == null || c.expectedMood().equals(actualMood);
                 if (intentOk && moodOk) {

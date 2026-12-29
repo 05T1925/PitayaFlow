@@ -259,13 +259,14 @@ class VideoNarrationStorageTest {
         assertEquals("SUCCEEDED",job(first).get("status"));
     }
 
-    @Test void r5EmptyOutputSucceedsAsNoSpeechAndPublishStaysBlocked() throws Exception {
+    @Test void r5NoSpeechPreservesTheOriginalWithoutRequiringSyntheticEvidence() throws Exception {
         String id=draft();mode.set("EMPTY");String task=accept(id,1);
         narration.run(task);
         assertEquals("SUCCEEDED",job(task).get("status"));assertNull(job(task).get("failure_code"));
         assertEquals("NO_SPEECH",coverage(id,1).get("status"));assertEquals(0,asrUnits(id,1));
-        var refused=assertThrows(ApiError.class,()->videos.publish(id,author,1));
-        assertEquals(400,refused.getStatusCode().value());assertEquals("source segment required",refused.getReason());
+        videos.publish(id,author,1);
+        assertEquals("PUBLISHED",videos.visible(id).status());
+        assertTrue(learning.segments(id,1).isEmpty());
     }
 
     @Test void r6PersistentProviderErrorIsFailedNotNoSpeech() throws Exception {

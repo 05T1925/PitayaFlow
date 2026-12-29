@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -14,7 +15,9 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.RequestBuilder;
@@ -83,6 +86,30 @@ class ErrorEnvelopeAdviceTest {
             JsonNode body=envelope(item);
             assertEquals(CODES.message(item.code()),body.path("message").asText(),item.name());
         }
+    }
+
+    @Test void closedPlaybackStreamNeverReceivesASecondBody() throws Exception {
+        var advice = new ErrorEnvelopeAdvice(CODES);
+        var response = new MockHttpServletResponse();
+        response.setStatus(206);
+        response.setContentType("audio/mpeg");
+        byte[] bytes = {9, 8, 7};
+        response.getOutputStream().write(bytes);
+        response.flushBuffer();
+        assertNull(advice.internal(new AsyncRequestNotUsableException("client disconnected"), response));
+        assertNull(advice.internal(new IOException("Broken pipe"), response));
+        assertNull(advice.internal(new IOException("storage read failed"), response));
+        assertArrayEquals(bytes, response.getContentAsByteArray());
+        assertEquals(206, response.getStatus());
+        assertEquals("audio/mpeg", response.getContentType());
+    }
+
+    @Test void openResponseStillGetsAJsonErrorOnStorageFailure() {
+        var failure = new IOException("storage read failed");
+        var response = new ErrorEnvelopeAdvice(CODES).internal(failure, new MockHttpServletResponse());
+        assertNotNull(response);
+        assertEquals(500, response.getStatusCode().value());
+        assertEquals("INTERNAL_ERROR", response.getBody().get("code"));
     }
 
     @Test void unexpectedExceptionGetsInternal500Envelope() throws Exception {

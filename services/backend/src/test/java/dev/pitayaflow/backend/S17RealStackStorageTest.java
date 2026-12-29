@@ -203,6 +203,39 @@ final class S17RealStackStorageTest {
             assertFalse(reportsForA.isEmpty());
             assertTrue(reportsForB.isEmpty(), "Requester isolation: User B must not see User A private mode reports");
 
+            // Same-source evidence changes stale both the public-video run and its private revision chain.
+            String reportId = String.valueOf(runA.get("report_id"));
+            long actor = userAId;
+            long other = userBId;
+            assertThrows(ApiError.class, () -> reportService.detail(videoId, other, reportId));
+            assertThrows(ApiError.class, () -> reportService.revise(videoId, other, reportId, "逻辑过期"));
+            Map<String, Object> revised = reportService.revise(videoId, actor, reportId, "逻辑过期");
+            assertEquals(reportId, revised.get("parent_report_id"));
+            assertEquals(2, revised.get("revision_no"));
+            assertEquals(revised.get("report_id"),
+                    reportService.revise(videoId, actor, reportId, "逻辑过期").get("report_id"));
+            assertThrows(ApiError.class, () -> reportService.revise(videoId, actor, reportId, "另一条反馈"));
+            assertEquals(2, reportService.listReports(videoId, actor).size());
+            assertEquals(1, reportService.detail(videoId, actor, reportId).get("revision_no"));
+            // A long board spans more than eight quotes. The chapter at the end must be verified too.
+            for (int i = 0; i < 16; i++) {
+                db.update("INSERT INTO pf_video_segment(video_id,source_version,start_ms,end_ms,source_type,"
+                                + "text_content,origin,time_precision,unit_key,text_sha256) "
+                                + "VALUES(?,1,?,?,'VISUAL',?,'OCR','FRAME',?,SHA2(?,256))",
+                        videoId, 45_000 + i * 900, 45_900 + i * 900, "板书摘录 " + i, "ocr-" + i, "板书摘录 " + i);
+            }
+            db.update("UPDATE pf_public_video SET evidence_revision=5 WHERE id=?", videoId);
+            assertTrue(reportService.listReports(videoId, actor).stream().allMatch(r -> "STALE".equals(r.get("status"))));
+            assertEquals("STALE", loopService.listRuns(videoId, actor).getFirst().get("status"));
+            assertThrows(ApiError.class, () -> reportService.revise(videoId, actor, reportId, "请复核"));
+            Map<String, Object> current = reportService.generateReport(videoId, actor, "GENERAL", "缓存");
+            assertEquals(5L, current.get("evidence_revision"));
+            List<?> bound = (List<?>) current.get("evidence_bindings");
+            assertTrue(bound.size() > 8 && bound.size() <= 11);
+            assertEquals(bound.size(), ((Map<?, ?>) current.get("verification")).get("total_claim_count"));
+            assertTrue(((Map<?, ?>) current.get("sections")).get("chapters").toString().contains("板书摘录 15"));
+            assertEquals(5L, reportService.detail(videoId, actor, String.valueOf(current.get("report_id"))).get("evidence_revision"));
+
             // 5. Verify DanmuMicroBatchService stale version fencing + versioned Redis read-through cache
             db.update(
                     "INSERT INTO pf_public_video(id,owner_id,object_key,title,content_sha256,size_bytes,"
