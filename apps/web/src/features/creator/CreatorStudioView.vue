@@ -1,6 +1,7 @@
 <script setup>
 import {computed, defineAsyncComponent, onMounted, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
+import {downloadFeedbackReport} from '../watch/feedbackReport.js';
 import {apiJson} from '../shared/apiClient.js';
 import {formatCount, formatDuration} from '../../lib/format.js';
 import {loadDemoModule} from '../demo/demoLoader.js';
@@ -16,7 +17,7 @@ const props = defineProps({
   initialAttemptId: { type: String, default: '' },
 });
 
-const emit = defineEmits(['open-workbench', 'open-assistant', 'tab-change']);
+const emit = defineEmits(['open-submission', 'open-workbench', 'open-assistant', 'tab-change']);
 
 const isAdmin = computed(() => props.demoMode || String(props.currentUser?.role || '').toUpperCase() === 'ADMIN');
 
@@ -24,7 +25,7 @@ const NAV_ITEMS = computed(() => {
   const base = [
     { id: 'overview', label: '数据概览', icon: 'bar-chart', desc: '创作者累计播放、点赞、弹幕、粉丝与待值守评论 KPI 总览' },
     { id: 'watch', label: '评论值守', icon: 'inbox', desc: '识别高优先问题评论与 AI 建议回复草稿' },
-    { id: 'manage', label: '投稿与频道管理', icon: 'video', desc: '管理本人公开视频分区、视觉关键帧与观众反馈导出' },
+    { id: 'manage', label: '投稿与频道管理', icon: 'video', desc: '管理音视频投稿分区与观众反馈' },
     { id: 'traces', label: 'Trace 运行观测', icon: 'activity', desc: '审阅 Agent 执行链路、预算与时延剖析' },
   ];
   if (isAdmin.value) {
@@ -39,6 +40,7 @@ const overview = ref(null);
 const overviewLoading = ref(false);
 const channels = ref([]);
 const myVideos = ref([]);
+const publishedVideos = computed(() => myVideos.value.filter(video => video.status === 'PUBLISHED'));
 const manageLoading = ref(false);
 const manageError = ref('');
 const manageNotice = ref('');
@@ -266,8 +268,13 @@ async function bindChannel(video, channelSlug) {
   }
 }
 
+function openSubmission(video) {
+  if (video.status === 'DRAFT') emit('open-submission', video.video_id);
+  else emit('open-workbench', video);
+}
+
 async function extractVisualKeyframes(video) {
-  if (!video?.video_id) return;
+  if (!video?.video_id || video.media_kind === 'MP3') return;
   visualBusyId.value = video.video_id;
   manageError.value = '';
   manageNotice.value = '';
@@ -292,7 +299,9 @@ async function extractVisualKeyframes(video) {
 
 async function exportFeedbackHtml(video) {
   if (!video?.video_id) return;
-  if (props.demoMode || !props.token) {
+  manageError.value = '';
+  manageNotice.value = '';
+  if (props.demoMode) {
     const {getSharedDemoState} = await loadDemoModule();
     const report = getSharedDemoState().feedbackReports?.[video.video_id] || {};
     const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -308,42 +317,19 @@ async function exportFeedbackHtml(video) {
     manageNotice.value = '已导出「' + video.title + '」观众反馈 HTML 报告。';
     return;
   }
-  if (!props.demoMode && props.token) {
-    const exportUrl = '/api/v1/watch/feedback-report/export.html?videoId=' + encodeURIComponent(video.video_id) + '&sourceVersion=' + (video.source_version || 1);
-    const response = await fetch(exportUrl, { headers: { Authorization: 'Bearer ' + props.token } });
-    if (response.ok) {
-      const blob = typeof response.blob === 'function' ? await response.blob() : new Blob([await response.text()], { type: 'text/html;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = 'feedback-' + video.video_id + '-v' + (video.source_version || 1) + '.html';
-      anchor.click();
-      URL.revokeObjectURL(url);
-      manageNotice.value = '已导出「' + video.title + '」观众反馈 HTML 报告。';
-      return;
-    }
-  }
-  if (!video?.video_id || props.demoMode) {
-    manageNotice.value = '体验模式不支持导出真实 HTML 报告，请登录后对已发布课程导出。';
-    return;
-  }
   try {
-    const res = await fetch(
-      `/api/v1/videos/${encodeURIComponent(video.video_id)}/author-feedback/export.html?sourceVersion=${video.source_version || 1}`,
-      { headers: { Authorization: `Bearer ${props.token}` } },
-    );
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const html = await res.text();
-    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `feedback-${video.video_id}-v${video.source_version || 1}.html`;
-    a.click();
-    URL.revokeObjectURL(url);
-    manageNotice.value = `已导出「${video.title}」观众疑问反馈 HTML 报告。`;
+    if (!props.token) throw new Error('请登录后导出。');
+    const report = await apiJson('/creator/watch/videos/' + encodeURIComponent(video.video_id) + '/feedback-report',
+      {token: props.token});
+    if (report.video_id !== video.video_id || report.source_version !== video.source_version) {
+      throw new Error('作品版本已更新，请刷新投稿列表。');
+    }
+    await downloadFeedbackReport(report, props.token);
+    manageNotice.value = '已导出「' + video.title + '」观众反馈报告。';
   } catch (err) {
-    manageError.value = `导出失败：${err?.message || err}`;
+    manageError.value = err?.status === 404
+      ? '当前版本暂无有效报告，请到评论值守生成后再导出。'
+      : '导出失败，' + String(err?.message || err);
   }
 }
 
@@ -584,8 +570,10 @@ onMounted(() => {
         <header class="pf-page-bar">
           <div>
             <h1>投稿与频道管理</h1>
-            <p class="muted">仅展示你本人上传的公开课程视频；支持分区绑定、64 位感知哈希视觉关键帧索引及观众反馈 HTML 导出。</p>
+            <p class="muted">管理自己的音频和视频。草稿仅自己可见，可以继续编辑或预览。</p>
           </div>
+          <button v-if="token && !demoMode" type="button" class="btn btn-primary btn-sm"
+            data-create-submission @click="emit('open-submission')"><Icon name="upload" :size="14" />上传音视频</button>
           <button type="button" class="btn btn-ghost btn-sm" :disabled="manageLoading" @click="loadManageData">
             <Icon name="refresh" :size="14" />刷新列表
           </button>
@@ -594,20 +582,20 @@ onMounted(() => {
         <p v-if="manageError" class="message alert-error" role="alert"><Icon name="alert" /><span>{{ manageError }}</span></p>
         <p v-if="manageNotice" class="message alert-success" role="status"><Icon name="check" /><span>{{ manageNotice }}</span></p>
 
-        <div v-if="manageLoading" class="panel muted">正在加载你的课程视频列表…</div>
-        <div v-else-if="!myVideos.length" class="panel muted">暂无本人上传的公开课程。前往「课程」页面上传后即可在此管理。</div>
+        <div v-if="manageLoading" class="panel muted">正在加载作品…</div>
+        <div v-else-if="!myVideos.length" class="panel muted">还没有投稿。上传 MP3 或 MP4 后，可以在这里管理作品。</div>
         <div v-else class="pf-ui-manage-list">
           <article v-for="video in myVideos" :key="video.video_id" class="pf-ui-manage-row">
-            <img v-if="video.cover_url" :src="video.cover_url" :alt="video.title" class="pf-ui-manage-thumb" loading="lazy" @click="emit('open-workbench', video)" />
+            <img v-if="video.cover_url" :src="video.cover_url" :alt="video.title" class="pf-ui-manage-thumb" loading="lazy" @click="openSubmission(video)" />
             <div class="pf-ui-manage-row__info">
               <div class="pf-ui-manage-row__head">
-                <strong class="pf-ui-manage-row__title" @click="emit('open-workbench', video)">{{ video.title }}</strong>
+                <strong class="pf-ui-manage-row__title" @click="openSubmission(video)">{{ video.title }}</strong>
                 <span class="pf-badge" :class="video.status === 'PUBLISHED' ? 'pf-badge--ok' : 'pf-badge--muted'">
-                  {{ video.status === 'PUBLISHED' ? '已发布' : video.status || '草稿' }}
+                  {{ video.status === 'PUBLISHED' ? '已发布' : '草稿' }}
                 </span>
               </div>
               <span class="muted pf-tabular">
-                {{ formatDuration(video.duration_ms || 0) }} · 播放 {{ formatCount(video.play_count || 0) }} · 弹幕 {{ formatCount(video.danmu_count || 0) }} · 评论 {{ formatCount(video.comment_count || 0) }}
+                {{ video.media_kind === 'MP3' ? '音频' : '视频' }} · {{ formatDuration(video.duration_ms || 0) }} · 播放 {{ formatCount(video.play_count || 0) }} · 弹幕 {{ formatCount(video.danmu_count || 0) }} · 评论 {{ formatCount(video.comment_count || 0) }}
               </span>
             </div>
             <div class="pf-ui-manage-row__actions">
@@ -624,6 +612,7 @@ onMounted(() => {
                 </select>
               </label>
               <button
+                v-if="video.media_kind !== 'MP3'"
                 type="button"
                 class="btn btn-ghost btn-sm"
                 :disabled="visualBusyId === video.video_id"
@@ -639,7 +628,7 @@ onMounted(() => {
               >
                 <Icon name="download" :size="14" />反馈 HTML
               </button>
-              <button type="button" class="btn btn-ghost btn-sm" @click="emit('open-workbench', video)">打开精读</button>
+              <button type="button" class="btn btn-ghost btn-sm" @click="openSubmission(video)">{{ video.status === 'DRAFT' ? '继续编辑' : '打开精读' }}</button>
             </div>
           </article>
         </div>
@@ -657,9 +646,9 @@ onMounted(() => {
                 <Icon name="plus" :size="14" />新建合集
               </button>
             </div>
-            <div v-if="myVideos.length" class="pf-series-video-picks">
+            <div v-if="publishedVideos.length" class="pf-series-video-picks">
               <span class="muted">勾选纳入本合集的课程：</span>
-              <label v-for="v in myVideos" :key="`pick-${v.video_id}`" class="pf-series-pick-chip">
+              <label v-for="v in publishedVideos" :key="`pick-${v.video_id}`" class="pf-series-pick-chip">
                 <input type="checkbox" :checked="selectedSeriesVideoIds.includes(v.video_id)" @change="toggleSeriesVideo(v.video_id)" />
                 <span>{{ String(v.title || '').slice(0, 18) }}</span>
               </label>

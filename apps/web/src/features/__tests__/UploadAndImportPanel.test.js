@@ -42,6 +42,7 @@ test('a matching two-part manifest skips only the acknowledged part and recovers
   const writes = [];
   const imported = vi.fn();
   vi.stubGlobal('fetch', vi.fn(async (path, options) => {
+    if (path.endsWith('/uploads/capabilities')) return ok({direct_bytes:33554432,chunked_bytes:167772160,duration_ms:7200000,private_asr_ms:2400000,course_asr_ms:7200000,private_formats:['MP4'],public_formats:['MP4']});
     if (path.endsWith('/imports/url/capabilities')) return ok({enabled:false});
     if (path.endsWith('/imports/url')) return ok([]);
     if (path.endsWith('/active') && options.method === 'GET') return ok({...session});
@@ -74,6 +75,7 @@ test('cancellation during final PUT waits for acknowledgement and never requests
   const writes = [];
   const session = {upload_id:'cancel', filename:'lecture.mp4', status:'OPEN', total_chunks:1};
   vi.stubGlobal('fetch', vi.fn(async (path, options) => {
+    if (path.endsWith('/uploads/capabilities')) return ok({direct_bytes:33554432,chunked_bytes:167772160,duration_ms:7200000,private_asr_ms:2400000,course_asr_ms:7200000,private_formats:['MP4'],public_formats:['MP4']});
     if (path.endsWith('/imports/url/capabilities')) return ok({enabled:false});
     if (path.endsWith('/imports/url')) return ok([]);
     writes.push(options.method);

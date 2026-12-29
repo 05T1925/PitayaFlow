@@ -51,7 +51,7 @@ jobs:
           test -f dist/web/demo-media/ATTRIBUTION.json
           test -f dist/web/demo-media/catalog.json
           media_count=$(find dist/web/demo-media -maxdepth 1 -type f ! -name ATTRIBUTION.json ! -name catalog.json | wc -l | tr -d ' ')
-          test "$media_count" -eq 61
+          test "$media_count" -eq 80
           media_total=0
           while IFS= read -r media_file; do
             media_size=$(stat -c%s "$media_file")
@@ -59,6 +59,12 @@ jobs:
             media_total=$((media_total + media_size))
           done < <(find dist/web/demo-media -maxdepth 1 -type f ! -name ATTRIBUTION.json ! -name catalog.json -print)
           test "$media_total" -le 10485760
+          test -f dist/web/demo-media-long/index.json
+          long_bad=$(find dist/web/demo-media-long -type f \( -name '*.mp4' -o -name '*.mp3' -o -name '*.webm' -o -name '*.wav' \) | wc -l | tr -d ' ')
+          test "$long_bad" -eq 0
+          long_total=$(find dist/web/demo-media-long -type f -exec stat -c%s {} + | awk '{s+=$1} END {print s+0}')
+          test "$long_total" -le 8388608
+          node -e "const d=JSON.parse(require('fs').readFileSync('dist/web/demo-media-long/index.json','utf8')); if(!Array.isArray(d.items)||d.items.length!==26) process.exit(1);"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist/web

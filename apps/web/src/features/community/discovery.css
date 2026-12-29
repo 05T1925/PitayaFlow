@@ -1,0 +1,85 @@
+/* Keep browsing and playback controls reachable without a screen of navigation. */
+.pf-discover .pf-ui-pano-banner {
+  height: clamp(72px, 6vw, 96px);
+  margin-bottom: 12px;
+  border-radius: 12px;
+}
+.pf-discover .pf-ui-pano-banner__overlay {
+  align-items: center;
+  background: linear-gradient(100deg, #10253ad9, #10253a55 39%, transparent 72%);
+}
+.pf-discover .pf-ui-pano-badge {
+  padding: 0;
+  background: none;
+  color: white;
+  font-size: 21px;
+  letter-spacing: .08em;
+}
+.pf-discover .pf-ui-pano-tagline {
+  margin: 2px 0 0;
+  color: #effaff;
+  font-weight: 450;
+}
+.pf-discover .pf-ui-bnav-3zone {
+  padding: 10px 16px;
+  row-gap: 8px;
+  margin-bottom: 14px;
+}
+.pf-discover .pf-ui-hot-bar { padding-top: 8px; }
+.pf-discover .pf-ui-feed-header { margin: 0 0 12px; }
+.pf-discover .pf-ui-hero-carousel__panel {
+  background: linear-gradient(115deg, #1a3441, #142130);
+  justify-content: center;
+  gap: 12px;
+}
+.pf-discover .pf-ui-hero-carousel__title { font-size: clamp(17px, 1.5vw, 24px); }
+.pf-discover .pf-ui-hero-carousel__sub { line-height: 1.6; }
+.pf-discover .pf-ui-hero-carousel__foot { margin-top: auto; flex-wrap: wrap; }
+.pf-discover .pf-ui-hero-carousel__cta { flex-wrap: wrap; }
+.pf-discover .pf-ui-hero-carousel__media:focus-visible { outline: 3px solid currentColor; outline-offset: -4px; }
+.pf-discover .pf-comm-card__img { object-fit: cover; }
+.pf-discover .pf-ui-hero-cards > article,
+.pf-discover .pf-ui-discovery-grid > article {
+  box-shadow: none;
+  border-radius: 10px;
+}
+.pf-discover .pf-comm-card__title { line-height: 1.45; font-weight: 650; }
+
+@media (max-width: 760px) {
+  .pf-discover .pf-ui-pano-banner,
+  .pf-discover .pf-ui-bnav-tools { display: none; }
+  .pf-discover .pf-ui-bnav-3zone {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .pf-discover .pf-ui-bnav-left { padding: 0; gap: 16px; justify-content: flex-start; border: none; }
+  .pf-discover .pf-ui-circle-nav { flex-direction: row; min-height: 32px; gap: 6px; }
+  .pf-discover .pf-ui-circle-nav__icon { width: 26px; height: 26px; }
+  .pf-discover .pf-ui-bnav-channels,
+  .pf-discover .pf-ui-hot-bar,
+  .pf-discover .pf-ui-toolbar-right {
+    display: flex;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 6px;
+    scrollbar-width: thin;
+    padding: 2px 0 4px;
+  }
+  .pf-discover .pf-ui-bnav-channels > *,
+  .pf-discover .pf-ui-hot-bar > *,
+  .pf-discover .pf-ui-toolbar-right > * { flex: none; white-space: nowrap; }
+  .pf-discover .pf-ui-feed-header { gap: 6px; min-width: 0; }
+  .pf-discover .pf-ui-hero-carousel__panel { padding: 12px; gap: 8px; }
+  .pf-discover .pf-ui-hero-carousel__foot { gap: 10px; }
+  .pf-discover .pf-ui-hero-carousel__sub { font-size: 13px; }
+  .pf-discover .pf-ui-hero-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .pf-discover .pf-comm-card__title { font-size: 13px; }
+  .pf-demo-banner .pf-demo-banner__text { white-space: normal; line-height: 1.45; }
+}

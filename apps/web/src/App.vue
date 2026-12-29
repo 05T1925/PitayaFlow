@@ -1,7 +1,8 @@
 <script setup>
-import {provide,ref,computed,watch,onMounted,onBeforeUnmount,onErrorCaptured,nextTick,defineAsyncComponent,h} from 'vue';
-const AsyncLoadError={setup(){return()=>h('section',{class:'panel state-block',role:'alert'},[h('p','模块加载失败，可能是版本更新或网络中断。'),h('button',{class:'btn btn-primary btn-sm',type:'button',onClick:()=>window.location.reload()},'重新加载页面')]);}};
-const lazy=loader=>defineAsyncComponent({loader,delay:120,timeout:20000,errorComponent:AsyncLoadError});
+import {getLoadedDemoModule} from './features/demo/demoLoader.js';
+import {clearDemoPosts} from './features/demo/demoInteractions.js';
+import {provide,ref,computed,watch,onMounted,onBeforeUnmount,onErrorCaptured,nextTick} from 'vue';
+import {lazyPanel as lazy} from './features/shared/lazyPanel.js';
 const ReviewPanel=lazy(()=>import('./ReviewPanel.vue'));
 const VideoLearning=lazy(()=>import('./VideoLearning.vue'));
 const RunTrace=lazy(()=>import('./RunTrace.vue'));
@@ -15,7 +16,7 @@ const TraceStudioView=lazy(()=>import('./features/trace/TraceStudioView.vue'));
 const MediaPlayer=lazy(()=>import('./MediaPlayer.vue'));
 const SpeakerMapPanel=lazy(()=>import('./SpeakerMapPanel.vue'));
 import Icon from './Icon.vue';
-import VideoCard from './components/VideoCard.vue';
+const VideoCard=lazy(()=>import('./components/VideoCard.vue'));
 import CardGrid from './components/CardGrid.vue';
 import SectionTabs from './components/SectionTabs.vue';
 const SettingsDrawer=lazy(()=>import('./components/SettingsDrawer.vue'));
@@ -94,6 +95,7 @@ function onSearchOpenVideo(v){
   if(!v?.video_id)return;
   openVideoInWorkbench({
     video_id:v.video_id,
+    media_kind:v.media_kind,
     title:v.title||v.video_id,
     source_version:Number(v.source_version)||1,
     duration_ms:Number(v.duration_ms)||600_000,
@@ -105,9 +107,10 @@ function onSearchOpenSegment(seg){
   if(!seg?.video_id)return;
   openVideoInWorkbench({
     video_id:seg.video_id,
+    media_kind:seg.media_kind,
     title:seg.video_title||seg.video_id,
     source_version:Number(seg.source_version)||1,
-    duration_ms:Math.max(Number(seg.end_ms)||0,600_000),
+    duration_ms:Number(seg.duration_ms)||Math.max(Number(seg.end_ms)||0,600_000),
     status:'PUBLISHED',
     resume_ms:Number(seg.start_ms)||0,
   });
@@ -202,6 +205,8 @@ function onCompanionSeek(ms){
   playerRef.value?.seek?.(target);
 }
 async function onAssistantOpenVideo(payload){
+  const session=token.value;
+  const isDemo=demoMode.value;
   if(payload?.mediaId){
     if(demoMode.value||!token.value){
       const mod=await import('./features/demo/demoData.js');
@@ -214,7 +219,10 @@ async function onAssistantOpenVideo(payload){
       }
     }
     await openMedia(payload.mediaId,{mediaId:payload.mediaId});
-    if(Number(payload.startMs)>0) workbenchVideo.value={...workbenchVideo.value,resume_ms:Number(payload.startMs)};
+    if(session===token.value&&selected.value?.media_id===payload.mediaId){
+      await nextTick();
+      onCompanionSeek(payload.startMs);
+    }
     return;
   }
   if(!payload?.videoId){goHome();return;}
@@ -225,12 +233,18 @@ async function onAssistantOpenVideo(payload){
   }else{
     try{meta=await api(`/videos/${encodeURIComponent(payload.videoId)}`);}catch{meta=null;}
   }
+  if(session!==token.value||isDemo!==demoMode.value)return;
+  if(!meta||meta.video_id!==payload.videoId||
+    (payload.sourceVersion!==null&&payload.sourceVersion!==undefined&&Number(meta.source_version)!==Number(payload.sourceVersion))){
+    error.value='引用的视频已更换或不可用，请重新查询。';
+    return;
+  }
   openVideoInWorkbench({
-    ...(meta||{}),
+    ...meta,
     video_id:payload.videoId,
     title:meta?.title||payload.title||payload.videoId,
     source_version:Number(meta?.source_version||payload.sourceVersion)||1,
-    duration_ms:Number(meta?.duration_ms||payload.durationMs)||600_000,
+    duration_ms:Number(meta.duration_ms)||0,
     resume_ms:Number(payload.startMs)||0,
     status:'PUBLISHED',
   });
@@ -399,11 +413,16 @@ async function openMedia(item,target=null){
 }
 function openCourseFromGap(item){
   if(!item?.video_id){goView('community');return;}
+  if(token.value && (!item.media_kind || !Number(item.duration_ms))){
+    // Gap recommendations may only carry a segment. Resolve the published source and its current medium.
+    return onAssistantOpenVideo({videoId:item.video_id,sourceVersion:item.source_version,startMs:item.start_ms});
+  }
   openVideoInWorkbench({
     video_id:item.video_id,
+    media_kind:item.media_kind,
     title:item.video_title||item.video_id,
     source_version:Number(item.source_version)||1,
-    duration_ms:Math.max(Number(item.end_ms)||0,600_000),
+    duration_ms:Number(item.duration_ms)||Math.max(Number(item.end_ms)||0,600_000),
     status:'PUBLISHED',
     resume_ms:Number(item.start_ms)||0,
   });
@@ -469,6 +488,8 @@ function enterDemo(){
   setDemo(true,{name:'community',params:{}});
 }
 function exitDemo(){
+  clearDemoPosts();
+  getLoadedDemoModule()?.resetSharedDemoState?.();
   menuOpen.value=false;userMenuOpen.value=false;
   if(sessionToken.value){
     setDemo(false,{name:'workbench',params:{}});
@@ -751,7 +772,11 @@ async function onKeydown(event){
     event.preventDefault();reviewRef.value?.moveQuestion(event.key==='ArrowDown'?1:-1);
   }
 }
+const watchIssue=ref('');
+let routeRead=0;
 async function syncRoute(target=route.value){
+  const generation=++routeRead;
+  watchIssue.value='';
   if(target.name==='community'&&query.value?.q!==undefined){
     globalSearchInput.value=query.value.q;
     communitySearchQuery.value=query.value.q;
@@ -759,28 +784,30 @@ async function syncRoute(target=route.value){
   if(target.name==='watch'&&target.params?.videoId){
     const vid=target.params.videoId;
     const tSec=Number(query.value?.t);
-    const resumeMs=Number.isFinite(tSec)&&tSec>0?tSec*1000:0;
-    if(!workbenchVideo.value||workbenchVideo.value.video_id!==vid){
-      if(demoMode.value||!token.value){
-        const mod=await import('./features/demo/demoData.js');
-        const found=(mod.getSharedDemoState().videos||[]).find(v=>v.video_id===vid);
-        if(found){
-          workbenchVideo.value={...found,resume_ms:resumeMs||found.resume_ms||0};
-          workbenchMode.value='dual';
+    const resumeMs=Number.isFinite(tSec)&&tSec>0?Math.round(tSec*1000):0;
+    if(workbenchVideo.value?.video_id!==vid){
+      workbenchVideo.value=null;
+      const current=()=>routeRead===generation&&route.value.params?.videoId===vid;
+      try {
+        let loaded;
+        if(demoMode.value){
+          const mod=await import('./features/demo/demoData.js');
+          loaded=await mod.findDemoVideo(vid);
+        }else if(token.value){
+          loaded=await api('/videos/'+encodeURIComponent(vid));
         }
-      }else{
-        try{
-          const loaded=await api(`/videos/${encodeURIComponent(vid)}`);
-          if(loaded){
-            workbenchVideo.value={...loaded,video_id:loaded.video_id||vid,status:loaded.status||'PUBLISHED',resume_ms:resumeMs};
-            workbenchMode.value='dual';
-          }
-        }catch{
-          workbenchVideo.value={video_id:vid,title:vid,source_version:1,duration_ms:600_000,status:'PUBLISHED',resume_ms:resumeMs};
+        if(!current())return;
+        if(loaded?.video_id===vid){
+          workbenchVideo.value={...loaded,resume_ms:resumeMs};
           workbenchMode.value='dual';
+        }else{
+          watchIssue.value='找不到这条视频，或作品已停止公开。';
         }
+      }catch(failure){
+        if(!current())return;
+        watchIssue.value=failure?.status===404?'视频不存在或已撤回。':'暂时无法读取视频，请重新加载。';
       }
-    }else if(resumeMs>0){
+    }else if(query.value?.t!==undefined){
       workbenchVideo.value={...workbenchVideo.value,resume_ms:resumeMs};
       void nextTick(()=>workbenchRef.value?.seekTo?.(resumeMs));
     }
@@ -824,6 +851,7 @@ async function syncRoute(target=route.value){
   }
 }
 watch([demoMode,sessionToken],()=>{
+  routeRead++;
   workspace.abort();
   mediaSelection++;transcriptRead++;
   workspace=new AbortController();
@@ -886,7 +914,7 @@ onBeforeUnmount(()=>{
         <nav class="topnav pf-ui-nav" :class="{'is-open':menuOpen}" aria-label="主导航">
           <a class="nav-link" :class="{active:isCommunity||isSpace}" href="/" @click.prevent="goHome">发现</a>
           <a class="nav-link" :class="{active:isWorkbench}" href="/workbench" @click.prevent="goWorkbench">工作台</a>
-          <a v-if="!demoMode" class="nav-link" :class="{active:isVideos}" href="/videos" @click.prevent="goVideos">课程</a>
+          <a v-if="!demoMode" class="nav-link" :class="{active:isVideos}" href="/videos" title="音视频投稿与学习" @click.prevent="goVideos">投稿</a>
           <a class="nav-link" :class="{active:isCreator}" href="/creator" @click.prevent="goCreator('watch')">创作中心</a>
           <a v-if="hasAccess" class="nav-link pf-ui-mobile-only-nav" :class="{active:isAssistant}" href="/assistant" @click.prevent="goAssistant">个人助手</a>
           <a v-if="hasAccess" class="nav-link pf-ui-mobile-only-nav" :class="{active:isTraces}" href="/traces" @click.prevent="goTraces('')">运行追踪</a>
@@ -1211,6 +1239,7 @@ onBeforeUnmount(()=>{
     <CommunityHub
       v-else-if="isCommunity"
       :key="'CommunityHub-' + demoMode"
+      :viewer-id="currentUser?.user_id"
       :token="token"
       :demo-mode="demoMode"
       :initial-query="communitySearchQuery"
@@ -1246,6 +1275,7 @@ onBeforeUnmount(()=>{
       :current-user="currentUser"
       :initial-tab="creatorTab"
       :initial-attempt-id="traceAttempt"
+      @open-submission="id=>goView('videos',{query:id?{draft:id}:{upload:'1'}})"
       @open-workbench="openVideoInWorkbench"
       @open-assistant="goAssistant"
       @tab-change="tab=>go({name:'creator',query:{tab}},{replace:true})"
@@ -1256,13 +1286,19 @@ onBeforeUnmount(()=>{
       :token="token"
       :player-ready="playerReady"
       :initial-due-only="query.due==='1'"
+      :initial-draft-id="query.draft||''"
       @open-interview="openInterviewFromLearningCard"
     />
 
     <!-- 统一工作台：彻底融合私有场次库、单场回听转写与逐题复盘、双栏联动课程精读 -->
     <template v-else-if="isWorkbench">
+      <section v-if="isWatchRoute && !workbenchVideo" class="panel" data-watch-status aria-live="polite">
+        <p>{{ watchIssue || '正在载入视频…' }}</p>
+        <button v-if="watchIssue" type="button" class="btn" @click="goView('community')">回到发现</button>
+      </section>
       <DualPaneWorkbench
-        v-if="showDualPaneWorkbench"
+        v-else-if="showDualPaneWorkbench"
+        :viewer-id="currentUser?.user_id"
         ref="workbenchRef"
         :key="'DualPaneWorkbench-' + demoMode"
         :token="token"
@@ -1440,6 +1476,7 @@ onBeforeUnmount(()=>{
       :active-media-id="isWorkbenchSession ? selected?.media_id || '' : ''"
       :active-source-version="companionSourceVersion"
       @seek="onCompanionSeek"
+      @open-video="onAssistantOpenVideo"
       @open-trace="goTraces"
       @open-full-assistant="goAssistant"
     />

@@ -58,6 +58,7 @@ describe('PracticeDiffPanel & MaterialExcerptDrawer in DualPaneWorkbench', () =>
     document.querySelector('[data-toggle-practice-diff="q-2"]').click();
     await settle();
 
+    await vi.waitFor(() => expect(document.querySelector('[data-practice-diff-disclaimer]')).not.toBeNull());
     expect(document.querySelector('[data-practice-diff-disclaimer]').textContent)
       .toContain('仅作覆盖与表述变化对照，不作主观打分');
 
@@ -81,6 +82,7 @@ describe('PracticeDiffPanel & MaterialExcerptDrawer in DualPaneWorkbench', () =>
     expect(gapBadges).toContain('STILL_MISSING');
 
     // Expand MaterialExcerptDrawer with small 1 KB budget -> discloses truncated_material_bytes
+    await vi.waitFor(() => expect(document.querySelector('[data-toggle-material-excerpts]')).not.toBeNull());
     document.querySelector('[data-toggle-material-excerpts]').click();
     await settle();
     document.querySelector('[data-excerpt-budget="1024"]').click();

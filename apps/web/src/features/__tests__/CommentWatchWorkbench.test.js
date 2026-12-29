@@ -25,7 +25,7 @@ async function settle() {
 function createServerFixture() {
   const items = [
     {
-      item_id: 'w-1',
+      item_id: 'w-1', review_revision: '2:1:3',
       video_id: 'vid-1',
       comment_id: 'c-1',
       comment_author_name: '学员甲',
@@ -38,7 +38,7 @@ function createServerFixture() {
       status: 'PENDING',
     },
     {
-      item_id: 'w-2',
+      item_id: 'w-2', review_revision: '2:2:4',
       video_id: 'vid-1',
       comment_id: 'c-2',
       comment_author_name: '学员乙',
@@ -132,6 +132,51 @@ afterEach(() => {
 });
 
 describe('CommentWatchWorkbench', () => {
+  test('a stale approval clears the old draft, then uses the revision from re-review', async () => {
+    const fixture = createServerFixture();
+    let edited = false;
+    const approvals = [];
+    vi.stubGlobal('fetch', vi.fn(async (url, options) => {
+      if (url.endsWith('/portal')) return jsonResponse(fixture.portal);
+      if (url.endsWith('/feedback-report')) return jsonResponse({}, 404);
+      if (url.endsWith('/items')) {
+        const item = {...fixture.items[0]};
+        if (edited) Object.assign(item, {comment_revision: 2, needs_review: true, draft_reply: null,
+          review_revision: null, comment_body: '更新后的原评论？'});
+        return jsonResponse({video_id: 'vid-1', source_version: 2, items: [item]});
+      }
+      if (url.endsWith('/regenerate-draft')) {
+        return jsonResponse({item_id: 'w-1', draft_reply: '新回复', needs_review: false, review_revision: '2:2:4'});
+      }
+      if (url.endsWith('/batch')) {
+        edited = true;
+        approvals.push(JSON.parse(options.body));
+        return jsonResponse({}, 409);
+      }
+      throw new Error('unexpected request');
+    }));
+    mountWatch();
+    await settle();
+    const approve = () => [...document.querySelectorAll('button')].find(node => node.textContent.includes('发布此条回复'));
+    approve().click();
+    await settle();
+    expect(approvals).toHaveLength(1);
+    expect(approvals[0].review_revisions).toEqual({'w-1': '2:1:3'});
+    expect(document.querySelector('[data-review-required]')).not.toBeNull();
+    expect(document.querySelector('[data-watch-item] textarea').value).toBe('');
+    expect(approve().disabled).toBe(true);
+    document.querySelector('[data-regenerate-draft]').click();
+    await settle();
+    expect(document.querySelector('[data-watch-item] textarea').value).toBe('新回复');
+    approve().click();
+    await settle();
+    expect(approvals[1].review_revisions).toEqual({'w-1': '2:2:4'});
+    for (const request of approvals) {
+      expect(request).not.toHaveProperty('reply_override');
+      expect(request).not.toHaveProperty('reply_overrides');
+    }
+  });
+
   test('demo undo never reads, replaces or clears real creator state', async () => {
     const record = JSON.stringify({
       batch_key: 'batch-private',
@@ -401,6 +446,7 @@ describe('CommentWatchWorkbench', () => {
     await settle();
 
     expect(capturedBody.item_ids).toEqual(['w-1', 'w-2']);
+    expect(capturedBody.review_revisions).toEqual({'w-1': '2:1:3', 'w-2': '2:2:4'});
     expect(capturedBody.reply_overrides).toEqual({
       'w-1': '自定义回复一：ReadIndex 超时会切新主',
       'w-2': '自定义回复二：谢谢三连！',

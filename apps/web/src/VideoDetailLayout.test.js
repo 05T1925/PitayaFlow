@@ -45,7 +45,7 @@ test('an open video sits above the lists, with title, data row and the source mi
   const meta=detail.querySelector('.vd-meta').textContent;
   expect(meta).toContain('1204 次播放');expect(meta).toContain('86 条弹幕');expect(meta).toContain('02:05');expect(meta).toContain('v3');
   expect(meta).not.toContain('发布时间');
-  expect([...detail.querySelectorAll('.vd-chip')].map(item=>item.textContent)).toEqual(['手写 1','自动转写 2']);
+  expect([...detail.querySelectorAll('.vd-chip')].map(item=>item.textContent)).toEqual(['合成片段 1','自动转写 2']);
   // The player and the danmaku bar come before the title; the sidebar sits after the stage in the DOM.
   const stage=detail.querySelector('.vd-stage');
   expect([...stage.children].map(item=>item.className.split(' ')[0])).toEqual(['vd-player','vd-bar','vd-info','vd-actions']);
@@ -87,7 +87,7 @@ test('a draft offers only search and more videos, and the chosen tab falls back 
   document.querySelectorAll('.video-learning .media-list')[1].querySelector('button').click();await settle();
   expect(tabs().map(tab=>tab.textContent.replace(/\d+$/,''))).toEqual(['视频内搜索','更多视频']);
   expect(panels().filter(panel=>!panel.hidden).map(panel=>panel.id)).toEqual(['vd-side-panel-search']);
-  expect(document.querySelector('.vd-player.is-empty').textContent).toContain('草稿没有播放器');
+  expect(document.querySelector('.vd-player video').getAttribute('src')).toContain('preview=true');
   // The author's tools are one always-open card; viewers never see it.
   expect(document.querySelector('[aria-label="作者工具"]').textContent).toContain('仅作者可见');
   expect(button('显式发布')).toBeTruthy();
@@ -111,7 +111,7 @@ test('the action bar jumps to the ask box and the learning cards without a reque
 
 test('the upload form opens from the page head and stays in the DOM while closed',async()=>{
   mount();await settle();
-  const toggle=button('上传视频');
+  const toggle=button('上传音视频');
   const form=document.getElementById(toggle.getAttribute('aria-controls'));
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   expect(form.style.display).toBe('none');

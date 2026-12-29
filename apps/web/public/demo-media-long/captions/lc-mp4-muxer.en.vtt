@@ -1,0 +1,1212 @@
+WEBVTT
+
+NOTE Writing an MP4 Muxer for Fun and Profit | PUBLISHER_MACHINE_TRANSCRIPT | https://video.fosdem.org/2025/k3401/fosdem-2025-6795-writing-an-mp4-muxer-for-fun-and-profit.vtt
+
+00:00:00.000 --> 00:00:10.000
+Hello everyone, I'm happy to see this many people this morning, also a bit intimidated.
+
+00:00:10.000 --> 00:00:13.000
+I'm just filling in for somebody else, so this is going to be a bit shorter.
+
+00:00:13.000 --> 00:00:19.000
+I'm going to talk about why I wrote it in P4MUPSA and why it's kind of painful, but also fun, maybe.
+
+00:00:19.000 --> 00:00:24.000
+First about me, my name is Dennis, I'm a software engineer from Germany.
+
+00:00:24.000 --> 00:00:28.000
+My day job is working at Twitch, but more importantly for this,
+
+00:00:28.000 --> 00:00:31.000
+and one of the main contributors to OBS Studio.
+
+00:00:31.000 --> 00:00:35.000
+I've also done a couple of things for, for example, another open source project.
+
+00:00:35.000 --> 00:00:38.000
+And I do know what an MP4 file is.
+
+00:00:38.000 --> 00:00:44.000
+If you don't, MP4 is probably the most common most widespread media container,
+
+00:00:44.000 --> 00:00:49.000
+so it contains audio and video streams you can click play, and works a little bit of history.
+
+00:00:49.000 --> 00:00:53.000
+It kind of is based on what Apple created in the 90's called,
+
+00:00:53.000 --> 00:00:57.000
+and file format or MOV.
+
+00:00:57.000 --> 00:01:01.000
+And then the ISO, the International Standards Organization, they took it,
+
+00:01:01.000 --> 00:01:05.000
+and extended it into MP4, and then now abstracted it further into,
+
+00:01:05.000 --> 00:01:11.000
+what's called ISO BMFF for based media file format and the CMAF, which is not relevant here, but it exists.
+
+00:01:11.000 --> 00:01:12.000
+But also what is OBS?
+
+00:01:12.000 --> 00:01:17.000
+It's free and not so a select streaming and recording solution, GPLPQ.
+
+00:01:17.000 --> 00:01:20.000
+We have first party packages for Windows, Linux, and MacOS.
+
+00:01:20.000 --> 00:01:25.000
+And also, tens of millions of users at this point with a massive variety of skill levels,
+
+00:01:25.000 --> 00:01:26.000
+which is going to be important.
+
+00:01:26.000 --> 00:01:30.000
+And that also means it's mostly used without backup recording,
+
+00:01:30.000 --> 00:01:34.000
+so one of our highest priorities is avoid data loss.
+
+00:01:34.000 --> 00:01:37.000
+And also we have tons of different use cases.
+
+00:01:37.000 --> 00:01:39.000
+Game streaming is a big one, of course, twitching all that,
+
+00:01:39.000 --> 00:01:43.000
+but these days it's everything from features recording lessons
+
+00:01:43.000 --> 00:01:48.000
+to we heard about doctors recording ultrasound machine outputs or all kinds of stuff.
+
+00:01:49.000 --> 00:01:51.000
+So that brings us to the problem.
+
+00:01:51.000 --> 00:01:54.000
+To produce faster useful for most users, we need MP4,
+
+00:01:54.000 --> 00:01:57.000
+to avoid data loss we can't use MP4.
+
+00:01:57.000 --> 00:02:00.000
+And the reason for that is the structure of MP4.
+
+00:02:00.000 --> 00:02:03.000
+It's going to be simplified, but the basic thing is,
+
+00:02:03.000 --> 00:02:07.000
+MP4 consists of these boxes or atoms in the Apple terminology.
+
+00:02:07.000 --> 00:02:09.000
+They contain different things.
+
+00:02:09.000 --> 00:02:14.000
+The most important one for us is the media data box, which has all the media data in it,
+
+00:02:14.000 --> 00:02:17.000
+but it is by definition unstructured.
+
+00:02:17.000 --> 00:02:21.000
+You only can get meaning to what's in it from the movie box,
+
+00:02:21.000 --> 00:02:27.000
+the MOV box at the end, which contains descriptions of where all the samples are,
+
+00:02:27.000 --> 00:02:29.000
+how long they are and all that.
+
+00:02:29.000 --> 00:02:32.000
+And it is at the end because that's how most MP4 files are written,
+
+00:02:32.000 --> 00:02:34.000
+but that is also the main problem,
+
+00:02:34.000 --> 00:02:38.000
+because if you stop writing before you write it,
+
+00:02:38.000 --> 00:02:41.000
+like you lose power, your storage is for whatever,
+
+00:02:41.000 --> 00:02:43.000
+you file is toast.
+
+00:02:44.000 --> 00:02:47.000
+You can't really recover it without a lot of work.
+
+00:02:47.000 --> 00:02:51.000
+There are some methods, you can do some horistics to detect all the video data
+
+00:02:51.000 --> 00:02:54.000
+and try to get it together, but it's very difficult on most users,
+
+00:02:54.000 --> 00:02:55.000
+I'm not going to figure out.
+
+00:02:55.000 --> 00:02:58.000
+So since we can't use MP4, what have we been doing?
+
+00:02:58.000 --> 00:02:59.000
+Yes.
+
+00:02:59.000 --> 00:03:02.000
+So until 2019, we've been just using FLV,
+
+00:03:02.000 --> 00:03:04.000
+because that's what we throw over our team,
+
+00:03:04.000 --> 00:03:06.000
+for live streams, why not dump it to disk?
+
+00:03:06.000 --> 00:03:08.000
+I can't believe it took until 2019,
+
+00:03:08.000 --> 00:03:11.000
+it's a format that is supported by nothing.
+
+00:03:12.000 --> 00:03:14.000
+And I also didn't support back then,
+
+00:03:14.000 --> 00:03:16.000
+didn't support multiple video tracks and all that.
+
+00:03:16.000 --> 00:03:20.000
+So in 2019, when we also wanted to multiple audio tracks,
+
+00:03:20.000 --> 00:03:24.000
+we switched to MKV, which is much more modern open format,
+
+00:03:24.000 --> 00:03:29.000
+but it also has this use, Apple and Adobe.
+
+00:03:29.000 --> 00:03:31.000
+They don't support it.
+
+00:03:31.000 --> 00:03:34.000
+And that, again, makes the problematic for all users.
+
+00:03:34.000 --> 00:03:35.000
+They also cut a lot of things,
+
+00:03:35.000 --> 00:03:38.000
+so you can't drag it into disk or whatever.
+
+00:03:38.000 --> 00:03:43.000
+It's a nice format of theory and practice, it's just not really for us.
+
+00:03:43.000 --> 00:03:46.000
+Now, MP4 has an extension or an update to it,
+
+00:03:46.000 --> 00:03:50.000
+called the Fragmented MP4, which sounds like it would be great for us.
+
+00:03:50.000 --> 00:03:53.000
+In this case, instead of having the movie books at the end of all the data,
+
+00:03:53.000 --> 00:03:56.000
+you have a smaller one at the very beginning,
+
+00:03:56.000 --> 00:03:59.000
+that only contains the absolutely necessary data
+
+00:03:59.000 --> 00:04:01.000
+to initialize here to the coder,
+
+00:04:01.000 --> 00:04:04.000
+but it doesn't contain any information about the actual media samples.
+
+00:04:04.000 --> 00:04:08.000
+Those are all stored in the movie Fragment box, the MOLF1.
+
+00:04:08.000 --> 00:04:10.000
+And this one is the sort of every fragment,
+
+00:04:10.000 --> 00:04:14.000
+and every fragment is essentially decodable independently.
+
+00:04:14.000 --> 00:04:18.000
+So this means if your file is now concatenated,
+
+00:04:18.000 --> 00:04:22.000
+this dice or whatever, you can still play it back up until that point,
+
+00:04:22.000 --> 00:04:24.000
+so you only use a couple of seconds.
+
+00:04:24.000 --> 00:04:26.000
+But, again, we have problems.
+
+00:04:26.000 --> 00:04:27.000
+Windows.
+
+00:04:27.000 --> 00:04:30.000
+Microsoft doesn't really support it.
+
+00:04:30.000 --> 00:04:33.000
+If you open a Fragmented MP4 file with the default Windows media player,
+
+00:04:33.000 --> 00:04:35.000
+it'll play it like a stream.
+
+00:04:35.000 --> 00:04:37.000
+You can't see it just play it like a live stream.
+
+00:04:37.000 --> 00:04:39.000
+It also doesn't show the duration and explorer and whatnot,
+
+00:04:39.000 --> 00:04:41.000
+but it's not just Windows.
+
+00:04:41.000 --> 00:04:45.000
+So it's also not supported by some other software.
+
+00:04:45.000 --> 00:04:48.000
+The venture resolve used to just spread up crash to the desktop,
+
+00:04:48.000 --> 00:04:51.000
+if you even navigate to a folder that has one in it.
+
+00:04:51.000 --> 00:04:54.000
+And it's also really slow,
+
+00:04:54.000 --> 00:04:56.000
+because in order to get the full duration,
+
+00:04:56.000 --> 00:04:59.000
+the player will generally read every single Fragments,
+
+00:04:59.000 --> 00:05:01.000
+or the Fragment header, at least.
+
+00:05:01.000 --> 00:05:04.000
+And if you own a network share, or a mechanical hot roof,
+
+00:05:04.000 --> 00:05:06.000
+that is really slow.
+
+00:05:06.000 --> 00:05:09.000
+Yeah.
+
+00:05:09.000 --> 00:05:13.000
+And that's also a good end of work.
+
+00:05:13.000 --> 00:05:16.000
+So it's a terrible user experience.
+
+00:05:16.000 --> 00:05:19.000
+And we tried and we reverted back to MPV.
+
+00:05:19.000 --> 00:05:22.000
+But this is where I had an idea.
+
+00:05:22.000 --> 00:05:25.000
+What if we just, you know, do both?
+
+00:05:25.000 --> 00:05:27.000
+We write it as Fragment header,
+
+00:05:27.000 --> 00:05:29.000
+let's say, let's do that before movie box.
+
+00:05:29.000 --> 00:05:30.000
+Everybody's happy, right?
+
+00:05:30.000 --> 00:05:32.000
+Well, no.
+
+00:05:32.000 --> 00:05:35.000
+Dispect us agrees.
+
+00:05:35.000 --> 00:05:38.000
+And they are right, because you can only have one movie box.
+
+00:05:38.000 --> 00:05:41.000
+So I came up with a bit of a trick.
+
+00:05:41.000 --> 00:05:44.000
+You have that free Adam there at the beginning.
+
+00:05:44.000 --> 00:05:45.000
+I didn't explain it earlier,
+
+00:05:45.000 --> 00:05:46.000
+but it's essentially a placeholder.
+
+00:05:46.000 --> 00:05:50.000
+FFMP users, so when the data box in the normal
+
+00:05:50.000 --> 00:05:52.000
+and before gets too large,
+
+00:05:52.000 --> 00:05:55.000
+you need to have a longer header with an extended size field.
+
+00:05:55.000 --> 00:05:57.000
+It's essentially sacrificial eight bytes.
+
+00:05:57.000 --> 00:05:59.000
+So you can overwrite to get the larger size header.
+
+00:05:59.000 --> 00:06:03.000
+But we can abuse it a little bit here and get creative.
+
+00:06:03.000 --> 00:06:06.000
+Because again, just overwrite it with an M data header.
+
+00:06:06.000 --> 00:06:10.000
+And turn the entire file into a giant data box
+
+00:06:10.000 --> 00:06:12.000
+that by definition has no structure.
+
+00:06:12.000 --> 00:06:14.000
+And then slap the movie box at the end.
+
+00:06:14.000 --> 00:06:16.000
+Now, we have the file that works normally.
+
+00:06:16.000 --> 00:06:20.000
+If writing dies, okay, we still have the Fragment
+
+00:06:20.000 --> 00:06:22.000
+that file you can re-max it with FFMP or OBS.
+
+00:06:22.000 --> 00:06:25.000
+Get it normally before, but if writing succeeds,
+
+00:06:25.000 --> 00:06:27.000
+we have a normal looking MP4,
+
+00:06:27.000 --> 00:06:29.000
+and the players will be normally wiser.
+
+00:06:29.000 --> 00:06:32.000
+So, why do it ourselves?
+
+00:06:32.000 --> 00:06:35.000
+Why not try to upstream the TFMP?
+
+00:06:35.000 --> 00:06:37.000
+That's painful, sometimes.
+
+00:06:37.000 --> 00:06:40.000
+But I'm mailing this shavings side.
+
+00:06:40.000 --> 00:06:43.000
+It might not be accepted because it's kind of niche.
+
+00:06:43.000 --> 00:06:47.000
+It also could take a wall before you get merch,
+
+00:06:47.000 --> 00:06:50.000
+like we talked a month, maybe years, until attack us out.
+
+00:06:50.000 --> 00:06:52.000
+Into Ali, et cetera, I think there.
+
+00:06:52.000 --> 00:06:54.000
+And we ship Ubuntu LTS packages,
+
+00:06:54.000 --> 00:06:56.000
+and we want to have this available for you
+
+00:06:56.000 --> 00:06:58.000
+in less than eight years.
+
+00:06:58.000 --> 00:07:01.000
+So, doing natively,
+
+00:07:01.000 --> 00:07:03.000
+we can have a lot more flexibility.
+
+00:07:03.000 --> 00:07:06.000
+We can do a lot of experimentation.
+
+00:07:06.000 --> 00:07:09.000
+It might be fun, and I might learn something,
+
+00:07:09.000 --> 00:07:11.000
+which I'm not too afraid of.
+
+00:07:11.000 --> 00:07:14.000
+So, this is a little high level of view.
+
+00:07:14.000 --> 00:07:17.000
+It's just a piece of code, just for illustrative purposes.
+
+00:07:17.000 --> 00:07:20.000
+So, I'm very much still followed the FFMP example,
+
+00:07:20.000 --> 00:07:23.000
+because what they do is fundamentally very simple.
+
+00:07:23.000 --> 00:07:25.000
+And, you know, that makes sense here for us as well.
+
+00:07:25.000 --> 00:07:28.000
+We just have one method for each box type.
+
+00:07:28.000 --> 00:07:30.000
+It's largely based on the ISO spec.
+
+00:07:30.000 --> 00:07:32.000
+I had to look at FFMP and G-pack,
+
+00:07:32.000 --> 00:07:36.000
+which is another open source project for dealing with media files.
+
+00:07:36.000 --> 00:07:38.000
+Because I don't have the latest ISO spec,
+
+00:07:38.000 --> 00:07:41.000
+it's all pay world, I'll rent about that later.
+
+00:07:41.000 --> 00:07:45.000
+And, yeah, so I had to use them as references for some stuff
+
+00:07:45.000 --> 00:07:48.000
+that's not documented or poorly documented elsewhere.
+
+00:07:48.000 --> 00:07:50.000
+But, I strictly limited it to what we need.
+
+00:07:50.000 --> 00:07:52.000
+So, it's only the code, so it'll be a supported only
+
+00:07:52.000 --> 00:07:54.000
+experimentation on keyframes.
+
+00:07:54.000 --> 00:07:57.000
+And, also, use the opportunity to get us some new fun features.
+
+00:07:57.000 --> 00:07:59.000
+No, we have like chapter markers, so people can hit the button
+
+00:07:59.000 --> 00:08:02.000
+and then in the editor, they see like the marker
+
+00:08:02.000 --> 00:08:04.000
+and for highlights and stuff like that.
+
+00:08:04.000 --> 00:08:07.000
+So, the end result was one big aspect request.
+
+00:08:07.000 --> 00:08:09.000
+It's about 2,900 lines for just the mixer,
+
+00:08:09.000 --> 00:08:12.000
+the rest is like your eyes, stuff, and all that crap.
+
+00:08:13.000 --> 00:08:16.000
+Took a few days, then the review took about a month.
+
+00:08:16.000 --> 00:08:19.000
+And then it was mostly done with a couple dark fixes,
+
+00:08:19.000 --> 00:08:21.000
+but it's been mostly stable.
+
+00:08:21.000 --> 00:08:26.000
+But, one fun thing at hand, like this was made 29th to this later.
+
+00:08:26.000 --> 00:08:29.000
+Somebody submitted a patch to FMP to the same thing.
+
+00:08:29.000 --> 00:08:32.000
+Pure coincidence, I've not talked to Martin before,
+
+00:08:32.000 --> 00:08:36.000
+and he cited Apple having apparently done something similar.
+
+00:08:36.000 --> 00:08:38.000
+After a bit of deliberation on mailing,
+
+00:08:38.000 --> 00:08:41.000
+it was really quickly and renamed to also use hybrid,
+
+00:08:41.000 --> 00:08:44.000
+which is, to tell him I came up with, I didn't lobby for that.
+
+00:08:44.000 --> 00:08:46.000
+But, I think I have all the OBSs so huge.
+
+00:08:46.000 --> 00:08:48.000
+People are going to call it that.
+
+00:08:48.000 --> 00:08:50.000
+Let's just do the same in FMP.
+
+00:08:50.000 --> 00:08:52.000
+So, yeah, you can do it in FMP now.
+
+00:08:52.000 --> 00:08:56.000
+I think it's maybe in the 7th point, one tag, I'm not entirely sure.
+
+00:08:56.000 --> 00:08:59.000
+But, yeah, if you set that, it'll do the pretty much the same thing.
+
+00:08:59.000 --> 00:09:04.000
+Small details, but yeah, you can do stay recording with FMP as well now.
+
+00:09:05.000 --> 00:09:08.000
+So, some fun ideas, what to do with that.
+
+00:09:08.000 --> 00:09:11.000
+I wanted to have a demo, but I ran out of time.
+
+00:09:11.000 --> 00:09:14.000
+So, the first one, somebody on FMP is not really hybrid,
+
+00:09:14.000 --> 00:09:16.000
+because it's not both at the same time.
+
+00:09:16.000 --> 00:09:19.000
+So, I think it might not do it anyway.
+
+00:09:19.000 --> 00:09:22.000
+So, what we can do with streaming with HLS.
+
+00:09:22.000 --> 00:09:24.000
+We have this thing called Bidrange.
+
+00:09:24.000 --> 00:09:27.000
+We can point into offsets into a file,
+
+00:09:27.000 --> 00:09:30.000
+rather than just having entire thoughts for each of the segments.
+
+00:09:30.000 --> 00:09:33.000
+So, what we could do is have an HLS playlist
+
+00:09:33.000 --> 00:09:36.000
+and point into the hidden area of the file,
+
+00:09:36.000 --> 00:09:38.000
+and stream it like a normal HLS file.
+
+00:09:38.000 --> 00:09:41.000
+But at the same time, you can use the file for progressive download,
+
+00:09:41.000 --> 00:09:42.000
+and it'll be a normal NB4.
+
+00:09:42.000 --> 00:09:45.000
+You can also do server-side concatenation.
+
+00:09:45.000 --> 00:09:49.000
+It's something I talked about with a friend who had a use case of
+
+00:09:49.000 --> 00:09:51.000
+essentially recording directly to update storage,
+
+00:09:51.000 --> 00:09:54.000
+but still wanting a file that works well.
+
+00:09:54.000 --> 00:09:56.000
+In these cases, it's a bit more complicated,
+
+00:09:56.000 --> 00:09:58.000
+because it's not using Google Cloud Storage,
+
+00:09:58.000 --> 00:10:00.000
+but with Google Cloud Storage, you could just write the new header
+
+00:10:00.000 --> 00:10:03.000
+and tell the Cloud Storage to concatenate the server-side,
+
+00:10:03.000 --> 00:10:07.000
+and you just get a new file that is progressive for all intents and purposes.
+
+00:10:07.000 --> 00:10:09.000
+You could also do this on the fly.
+
+00:10:09.000 --> 00:10:11.000
+I think it's not exactly the same,
+
+00:10:11.000 --> 00:10:12.000
+but Vimeo does something like this,
+
+00:10:12.000 --> 00:10:15.000
+where they only store video-in-set-mended formats.
+
+00:10:15.000 --> 00:10:17.000
+But when you download it, they on the fly do concatenation,
+
+00:10:17.000 --> 00:10:19.000
+which is pretty cool.
+
+00:10:19.000 --> 00:10:22.000
+So, what to come?
+
+00:10:22.000 --> 00:10:25.000
+Well, I'm also going to do MOV or QuickTime support,
+
+00:10:25.000 --> 00:10:27.000
+because ProRes, people want ProRes,
+
+00:10:28.000 --> 00:10:30.000
+at a time go track, and a couple of fun things in there,
+
+00:10:30.000 --> 00:10:32.000
+not too important.
+
+00:10:32.000 --> 00:10:34.000
+And last night's audio is hard.
+
+00:10:34.000 --> 00:10:36.000
+We already heard about that earlier.
+
+00:10:36.000 --> 00:10:39.000
+Priming samples are one example that I went into,
+
+00:10:39.000 --> 00:10:41.000
+so most audio encoders like AAC or Opus.
+
+00:10:41.000 --> 00:10:43.000
+They will have the number of samples at the beginning
+
+00:10:43.000 --> 00:10:47.000
+that are silent to prime the encoder decoder.
+
+00:10:47.000 --> 00:10:49.000
+And it obviously didn't really care about that,
+
+00:10:49.000 --> 00:10:52.000
+so we had some audio-desync with some encoders.
+
+00:10:52.000 --> 00:10:53.000
+They had to fix.
+
+00:10:53.000 --> 00:10:54.000
+I also found a similar bug-in-effort fan pick,
+
+00:10:54.000 --> 00:10:56.000
+that provided some solos at least.
+
+00:10:57.000 --> 00:10:58.000
+Videos are too.
+
+00:10:58.000 --> 00:11:00.000
+We already heard about frame-reordering earlier,
+
+00:11:00.000 --> 00:11:01.000
+which is the devil,
+
+00:11:01.000 --> 00:11:04.000
+and makes all of this more complicated than needs to be.
+
+00:11:04.000 --> 00:11:06.000
+And before it's pretty simple though,
+
+00:11:06.000 --> 00:11:08.000
+the spec is huge.
+
+00:11:08.000 --> 00:11:10.000
+There's a lot of crap in there you don't need.
+
+00:11:10.000 --> 00:11:12.000
+There are things in there like,
+
+00:11:12.000 --> 00:11:15.000
+hey, why not use an edit list to cut out part of the video
+
+00:11:15.000 --> 00:11:18.000
+and reference an entirely different file for these media samples.
+
+00:11:18.000 --> 00:11:19.000
+Things that nobody really implements,
+
+00:11:19.000 --> 00:11:23.000
+but they had higher aspirations from writing the spec, I guess.
+
+00:11:23.000 --> 00:11:26.000
+And yeah, also I learned that days of hard work
+
+00:11:26.000 --> 00:11:28.000
+can be summarized in like five minutes,
+
+00:11:28.000 --> 00:11:31.000
+one minute if somebody knows what 94 is.
+
+00:11:31.000 --> 00:11:34.000
+All right, some thanks.
+
+00:11:34.000 --> 00:11:35.000
+At the same time back of course,
+
+00:11:35.000 --> 00:11:37.000
+they have a lot of cool stuff.
+
+00:11:37.000 --> 00:11:39.000
+They document the undocumented.
+
+00:11:39.000 --> 00:11:41.000
+I wish they had some more comments in their code,
+
+00:11:41.000 --> 00:11:43.000
+but hey, it's what it is.
+
+00:11:43.000 --> 00:11:45.000
+GPAC is also great.
+
+00:11:45.000 --> 00:11:48.000
+MP4 box in general is super great for dealing with MP4.
+
+00:11:48.000 --> 00:11:51.000
+It was a bit too much for what we wanted to do.
+
+00:11:51.000 --> 00:11:54.000
+But they probably have the most complete feature settings,
+
+00:11:54.000 --> 00:11:56.000
+including some of the more niche things that are in the spec
+
+00:11:56.000 --> 00:11:58.000
+that nobody else implements.
+
+00:11:58.000 --> 00:12:00.000
+Apple's old documentation is also great.
+
+00:12:00.000 --> 00:12:04.000
+They have some good examples for how priming samples work and how to deal with that.
+
+00:12:04.000 --> 00:12:06.000
+And then I don't want to thank the AI so,
+
+00:12:06.000 --> 00:12:09.000
+because the paywalling of these specs is really annoying.
+
+00:12:09.000 --> 00:12:10.000
+MP4 alone.
+
+00:12:10.000 --> 00:12:14.000
+You basically need three different documents
+
+00:12:14.000 --> 00:12:16.000
+that are all like 200 euros or so,
+
+00:12:16.000 --> 00:12:17.000
+maybe 300 euros,
+
+00:12:17.000 --> 00:12:20.000
+just to get audio and video working.
+
+00:12:21.000 --> 00:12:23.000
+And if you want to stuff like PCM,
+
+00:12:23.000 --> 00:12:24.000
+it's a separate document.
+
+00:12:24.000 --> 00:12:25.000
+If you want to have,
+
+00:12:25.000 --> 00:12:26.000
+I don't know,
+
+00:12:26.000 --> 00:12:27.000
+CMF and Dash compatibility.
+
+00:12:27.000 --> 00:12:29.000
+That's another document that's expensive.
+
+00:12:29.000 --> 00:12:31.000
+It's a whole mess and it's really annoying that
+
+00:12:31.000 --> 00:12:33.000
+what is arguably the most common,
+
+00:12:33.000 --> 00:12:36.000
+most important format is not accessible.
+
+00:12:36.000 --> 00:12:38.000
+It's a little fun fact.
+
+00:12:38.000 --> 00:12:40.000
+If you want PCM and MP4,
+
+00:12:40.000 --> 00:12:42.000
+the spec for that is so short.
+
+00:12:42.000 --> 00:12:43.000
+The free preview you can do,
+
+00:12:43.000 --> 00:12:45.000
+or not it's actually an entire thing.
+
+00:12:45.000 --> 00:12:48.000
+So I recommend doing that.
+
+00:12:49.000 --> 00:12:52.000
+And with that, I'm already at the end here.
+
+00:12:53.000 --> 00:12:55.000
+If you want to complain about a house or MP,
+
+00:12:55.000 --> 00:12:57.000
+you can reach me there.
+
+00:12:57.000 --> 00:12:59.000
+That's another thing I've been involved in,
+
+00:12:59.000 --> 00:13:01.000
+that people don't like.
+
+00:13:01.000 --> 00:13:02.000
+But hopefully, overall,
+
+00:13:02.000 --> 00:13:04.000
+I think I gave you an idea of how this works
+
+00:13:04.000 --> 00:13:05.000
+and why we did it.
+
+00:13:05.000 --> 00:13:08.000
+And hopefully, we solved some uses issues.
+
+00:13:08.000 --> 00:13:09.000
+And with that,
+
+00:13:09.000 --> 00:13:11.000
+I am at the end.
+
+00:13:12.000 --> 00:13:13.000
+Thank you.
+
+00:13:19.000 --> 00:13:20.000
+All right.
+
+00:13:20.000 --> 00:13:22.000
+Any questions or remarks?
+
+00:13:22.000 --> 00:13:23.000
+Sure.
+
+00:13:23.000 --> 00:13:26.000
+I just like to add that I am the Martin that you mentioned.
+
+00:13:26.000 --> 00:13:27.000
+Oh, nice.
+
+00:13:27.000 --> 00:13:29.000
+And it's not that you're making,
+
+00:13:29.000 --> 00:13:30.000
+you know,
+
+00:13:30.000 --> 00:13:32.000
+I've heard this meant for this whole feature,
+
+00:13:32.000 --> 00:13:35.000
+because having also done the same thing,
+
+00:13:35.000 --> 00:13:39.000
+it's nice that somebody can present it in a nice way.
+
+00:13:39.000 --> 00:13:40.000
+Thank you.
+
+00:13:40.000 --> 00:13:42.000
+Thank you for also getting it into FFM pick.
+
+00:13:42.000 --> 00:13:44.000
+I know I was so that,
+
+00:13:44.000 --> 00:13:45.000
+Oh, repeat the question.
+
+00:13:45.000 --> 00:13:48.000
+Yeah. So the person here is Martin
+
+00:13:48.000 --> 00:13:51.000
+from who contributed this to FFM pick,
+
+00:13:51.000 --> 00:13:52.000
+who said,
+
+00:13:52.000 --> 00:13:54.000
+it's nice that I explained it here.
+
+00:13:54.000 --> 00:13:55.000
+And I will also say,
+
+00:13:55.000 --> 00:13:57.000
+it's nice that you contributed to it to FFM pick,
+
+00:13:57.000 --> 00:13:58.000
+because it's just,
+
+00:13:58.000 --> 00:13:59.000
+you know,
+
+00:13:59.000 --> 00:14:00.000
+it's what everybody uses.
+
+00:14:00.000 --> 00:14:04.000
+And I didn't want to deal with the politics and mail-in-linguists.
+
+00:14:06.000 --> 00:14:08.000
+Anything else?
+
+00:14:08.000 --> 00:14:11.000
+No.
+
+00:14:11.000 --> 00:14:12.000
+Cool.
+
+00:14:12.000 --> 00:14:14.000
+Oh.
+
+00:14:14.000 --> 00:14:15.000
+If you have a little minute,
+
+00:14:15.000 --> 00:14:17.000
+can you go back and explain a little bit more
+
+00:14:17.000 --> 00:14:19.000
+to the actual trick that you used for it?
+
+00:14:19.000 --> 00:14:20.000
+Oh, sure.
+
+00:14:20.000 --> 00:14:22.000
+Right.
+
+00:14:22.000 --> 00:14:25.000
+I regret making this animated now.
+
+00:14:25.000 --> 00:14:28.000
+All right, let's go from this.
+
+00:14:28.000 --> 00:14:30.000
+As I mentioned,
+
+00:14:30.000 --> 00:14:32.000
+so actually let's go even further back,
+
+00:14:32.000 --> 00:14:36.000
+because I think the graphic for the full thing is super important.
+
+00:14:37.000 --> 00:14:39.000
+Where is it? There we go.
+
+00:14:39.000 --> 00:14:40.000
+So as I mentioned,
+
+00:14:40.000 --> 00:14:41.000
+in the MP4 file,
+
+00:14:41.000 --> 00:14:43.000
+as it is produced by FFM pick,
+
+00:14:43.000 --> 00:14:45.000
+and actually recommend it to be done this way,
+
+00:14:45.000 --> 00:14:46.000
+by the Apple spec,
+
+00:14:46.000 --> 00:14:48.000
+instead of this free box here.
+
+00:14:48.000 --> 00:14:50.000
+And the reason is that the MDAT box,
+
+00:14:50.000 --> 00:14:52.000
+by default, only has a 32-bit size.
+
+00:14:52.000 --> 00:14:54.000
+So you can only stop to forget about its data.
+
+00:14:54.000 --> 00:14:57.000
+But if you want to have more than that,
+
+00:14:57.000 --> 00:14:58.000
+you would have to either over it,
+
+00:14:58.000 --> 00:15:00.000
+entire file or the trick that came up with is to have
+
+00:15:00.000 --> 00:15:02.000
+the free box here that's eight bytes.
+
+00:15:02.000 --> 00:15:05.000
+So you can then overwrite this with the 64,
+
+00:15:05.000 --> 00:15:06.000
+64-bit size header,
+
+00:15:06.000 --> 00:15:07.000
+to store up to,
+
+00:15:07.000 --> 00:15:08.000
+I don't know how to memorize it,
+
+00:15:08.000 --> 00:15:09.000
+I can't memorize it.
+
+00:15:09.000 --> 00:15:12.000
+And what I figured is,
+
+00:15:12.000 --> 00:15:14.000
+why don't we overwrite the,
+
+00:15:14.000 --> 00:15:18.000
+got them it?
+
+00:15:18.000 --> 00:15:19.000
+Why don't we overwrite
+
+00:15:19.000 --> 00:15:21.000
+the free box with an MDAT header,
+
+00:15:21.000 --> 00:15:23.000
+but just in a fragmented file.
+
+00:15:23.000 --> 00:15:28.000
+So all of this becomes an MDAT box.
+
+00:15:28.000 --> 00:15:31.000
+And now everything in here is essentially invisible,
+
+00:15:31.000 --> 00:15:34.000
+unless you are partially doing something that it shouldn't.
+
+00:15:34.000 --> 00:15:37.000
+But then we have the movie box that still indexes the samples
+
+00:15:37.000 --> 00:15:39.000
+that are in here.
+
+00:15:39.000 --> 00:15:43.000
+And that allows us to have this resilient format
+
+00:15:43.000 --> 00:15:46.000
+that is still fail-safe.
+
+00:15:46.000 --> 00:15:48.000
+And one of the fun things about this,
+
+00:15:48.000 --> 00:15:49.000
+the way we do it,
+
+00:15:49.000 --> 00:15:51.000
+the feedback doesn't because we don't
+
+00:15:51.000 --> 00:15:53.000
+interleaf samples as much in this way.
+
+00:15:53.000 --> 00:15:55.000
+This actually has negative overheads
+
+00:15:55.000 --> 00:15:57.000
+once you go past a certain duration,
+
+00:15:57.000 --> 00:16:00.000
+because the movie box is smaller.
+
+00:16:01.000 --> 00:16:03.000
+And so if I read it out there,
+
+00:16:03.000 --> 00:16:05.000
+it doesn't go by the hybrid format,
+
+00:16:05.000 --> 00:16:06.000
+and it can read that.
+
+00:16:06.000 --> 00:16:07.000
+Yeah.
+
+00:16:07.000 --> 00:16:09.000
+Yeah, as long as it's spec compliant,
+
+00:16:09.000 --> 00:16:10.000
+it just reads the movie box,
+
+00:16:10.000 --> 00:16:11.000
+and then it gets later,
+
+00:16:11.000 --> 00:16:14.000
+and it knows everything that's not in there.
+
+00:16:14.000 --> 00:16:17.000
+Yeah, so the movie box is really the main part of the,
+
+00:16:17.000 --> 00:16:19.000
+and before it contains everything
+
+00:16:19.000 --> 00:16:21.000
+from the codec description to the samples,
+
+00:16:21.000 --> 00:16:22.000
+like the offsets into the file,
+
+00:16:22.000 --> 00:16:24.000
+the duration's and all that.
+
+00:16:24.000 --> 00:16:25.000
+It doesn't matter what else you have in the file,
+
+00:16:25.000 --> 00:16:28.000
+it just goes to the start of the data.
+
+00:16:28.000 --> 00:16:29.000
+Yeah, like you can,
+
+00:16:29.000 --> 00:16:30.000
+I guess I said,
+
+00:16:30.000 --> 00:16:32.000
+they have some acceleration with the spec.
+
+00:16:32.000 --> 00:16:34.000
+Technically, you could reference URLs
+
+00:16:34.000 --> 00:16:35.000
+in different files as well,
+
+00:16:35.000 --> 00:16:36.000
+and pull data from there.
+
+00:16:36.000 --> 00:16:37.000
+It's just that I don't,
+
+00:16:37.000 --> 00:16:38.000
+I think it doesn't implement it,
+
+00:16:38.000 --> 00:16:40.000
+and I think GPAC doesn't even,
+
+00:16:40.000 --> 00:16:41.000
+so you can't really use it.
+
+00:16:41.000 --> 00:16:43.000
+They also find other fun things in the spec,
+
+00:16:43.000 --> 00:16:44.000
+like compressed boxes,
+
+00:16:44.000 --> 00:16:45.000
+because those things get quite hefty,
+
+00:16:45.000 --> 00:16:47.000
+like four megabytes is not unheard of.
+
+00:16:47.000 --> 00:16:49.000
+So they introduce compression,
+
+00:16:49.000 --> 00:16:51.000
+but Chrome doesn't support it,
+
+00:16:51.000 --> 00:16:52.000
+so it doesn't matter.
+
+00:16:52.000 --> 00:16:53.000
+Okay.
+
+00:16:53.000 --> 00:16:54.000
+Cool.
+
+00:16:54.000 --> 00:16:57.000
+I'm happy to give you a bit of a longer break then.
+
+00:16:57.000 --> 00:16:59.000
+I'm going to have a longer break then.

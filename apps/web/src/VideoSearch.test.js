@@ -46,7 +46,7 @@ test('search lists time, source label and snippet without a score, and a hit see
   const items=results();
   expect(items).toHaveLength(2);
   expect(items[0].querySelector('.origin-tag').textContent.trim()).toBe('自动转写');
-  expect(items[1].querySelector('.origin-tag').textContent.trim()).toBe('手写');
+  expect(items[1].querySelector('.origin-tag').textContent.trim()).toBe('合成片段');
   expect(items[0].textContent).toContain('01:01–01:03');
   expect(items[0].textContent).toContain('一致性哈希把节点放到环上');
   expect(document.querySelector('.search-panel').textContent).not.toContain('9');
@@ -120,7 +120,7 @@ test('R11: a hit clicked before metadata lands on its time once metadata loads',
   expect(media.currentTime).toBeCloseTo(42,3);
 });
 
-test('draft search uses mine/search and shows time codes only, no seek buttons',async()=>{
+test('draft search uses mine/search and supports owner preview',async()=>{
   routes['GET /api/v1/videos']=()=>response([]);
   routes['GET /api/v1/videos/mine']=()=>response([draft(D,'草稿 D')]);
   routes[`GET /api/v1/videos/${D}/mine/segments?sourceVersion=1`]=()=>response([]);
@@ -131,7 +131,7 @@ test('draft search uses mine/search and shows time codes only, no seek buttons',
   const items=results();
   expect(items).toHaveLength(1);
   expect(items[0].textContent).toContain('00:01–00:03');
-  expect(items[0].querySelector('button')).toBeNull();
-  expect(document.querySelector('.search-panel').textContent).toContain('草稿没有播放器');
+  items[0].querySelector('button').click();
+  expect(document.querySelector('video').currentTime).toBeCloseTo(1.2);
   expect(calls.some(call=>call.key.startsWith(`GET /api/v1/videos/${D}/search`))).toBe(false);
 });

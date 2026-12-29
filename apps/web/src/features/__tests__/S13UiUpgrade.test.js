@@ -69,7 +69,26 @@ describe('S13 前端交互质感、Trace 联动与多栏目升级', () => {
     expect(submitted.length).toBe(1);
   });
 
-  it('CommunityHub renders 20 demo courses with zero overlap between hero carousel and 6 side cards, and clicking card title opens playback', async () => {
+  it('keeps sound-only works in discovery without allocating a video preview', async () => {
+    const opened = [];
+    const root = mountComp(CommunityHub, { demoMode: true, onOpenWorkbench: item => opened.push(item) });
+    await settle();
+    const card = root.querySelector('[data-community-video="demo-video-model-f"]');
+    const cover = card.querySelector('[data-audio-cover]').parentElement;
+    vi.useFakeTimers();
+    try {
+      cover.dispatchEvent(new MouseEvent('mouseenter'));
+      await vi.advanceTimersByTimeAsync(320);
+      await settle();
+      expect(card.querySelector('video')).toBeNull();
+      cover.click();
+      expect(opened[0]).toMatchObject({media_kind: 'MP3', video_id: 'demo-video-model-f'});
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('CommunityHub renders 27 public works with zero overlap between hero carousel and 6 side cards, and clicking card title opens playback', async () => {
     const opened = [];
     const root = mountComp(CommunityHub, {
       demoMode: true,
@@ -83,7 +102,7 @@ describe('S13 前端交互质感、Trace 联动与多栏目升级', () => {
     for (const id of sideIds) {
       expect(heroDots).not.toContain(id);
     }
-    expect(root.querySelectorAll('.pf-ui-discovery-grid [data-community-video]').length).toBe(10);
+    expect(root.querySelectorAll('.pf-ui-discovery-grid [data-community-video]').length).toBe(17);
 
     root.querySelector('.pf-ui-hero-cards .pf-comm-card__title').click();
     await settle();

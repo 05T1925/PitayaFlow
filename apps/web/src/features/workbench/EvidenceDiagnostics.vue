@@ -1,5 +1,7 @@
 <script setup>
-import {computed, ref, watch} from 'vue';
+import {computed, ref, watch, onBeforeUnmount} from 'vue';
+import {reportRows, reportMarkdown, reportStatus, runRows} from './mode-report.js';
+import {originLabel} from '../../lib/narration.js';
 import Icon from '../../Icon.vue';
 import {formatStamp} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
@@ -30,7 +32,7 @@ const REASON_LABELS = {
   ANTONYM_CONFLICT: '技术反义词冲突',
   CONDITIONAL_TO_FACT: '条件假设漂移为事实',
   POLARITY_REVERSAL: '极性反转冲突',
-  FORBIDDEN_SOURCE_TYPE: '非事实来源（弹幕/评论禁用）',
+  FORBIDDEN_SOURCE_TYPE: '此来源不在核验范围内',
   PARTIAL_BOUNDARY: '残句引用边界不足',
   QUOTE_NOT_FOUND: '引用原文未命中',
   SEGMENT_NOT_FOUND: '关联片段不存在',
@@ -68,6 +70,9 @@ const BOUNDARY_LABELS = {
 
 const SOURCE_TYPE_LABELS = {
   ASR: '语音转写',
+  MANUAL: '作者手写',
+  SYNTHETIC_SCRIPT: '合成片段',
+  INTERACTION: '观众互动',
   OCR: '画面文字',
   'ASR+OCR': '音画互证',
   MATERIAL: '背景材料',
@@ -107,7 +112,8 @@ const fallbackLabel = computed(() => {
 });
 const verifyError = ref('');
 
-const routePrompt = ref('请核查候选人陈述中是否存在数字冲突或截断否定，给出完整句证据核验结果');
+const defaultRoutePrompt = '请核查陈述中是否存在数字冲突或截断否定，给出完整句证据核验结果';
+const routePrompt = ref(defaultRoutePrompt);
 const routeExplicitMode = ref('');
 const routeResult = ref(null);
 const routeBusy = ref(false);
@@ -119,18 +125,40 @@ const insightBusy = ref(false);
 const insightError = ref('');
 const quizOpen = ref({});
 const insightCopyNotice = ref('');
-const agentGoal = ref('请总结这段视频的关键技术点，并指出需要回听核对的边界');
+const defaultAgentGoal = '请根据原文总结这段内容的要点，并指出需要回听核对的地方';
+const agentGoal = ref(defaultAgentGoal);
 const agentMode = ref('AUTO');
 const agentRun = ref(null);
 const agentBusy = ref(false);
 const agentError = ref('');
 const analysisRuns = ref([]);
+const historyError = ref('');
+const historyLoading = ref(false);
+const historyPage = ref(0);
+const reportHistory = ref([]);
+const reportHistoryError = ref('');
+const revisionGoal = ref('');
+const canGenerate = computed(() => props.segments.some(item => item.text?.trim()
+  && !['INTERACTION', 'COMMENT', 'DANMU'].includes(item.source_type)
+  && !['KEYFRAME', 'OCR_FAILED', 'OCR_EMPTY'].includes(item.origin)));
+const rows = computed(() => reportRows(insightReport.value));
+const rounds = computed(() => runRows(agentRun.value));
+const canRevise = computed(() => !props.demoMode && props.token && insightReport.value?.requester_id
+  && insightReport.value?.visibility === 'PRIVATE' && insightReport.value?.status !== 'STALE'
+  && !reportHistory.value.some(row => row.parent_report_id === insightReport.value?.report_id));
+let generation = 0;
+let reportRequest = 0;
+let historyRequest = 0;
+let copyTimer;
+const reportPath = () => '/videos/' + encodeURIComponent(props.videoId) + '/mode-reports';
+
 
 watch(() => props.initialReport, next => {
   report.value = clonePlain(next);
 });
 watch(() => props.segments, list => {
-  if (list?.length && !list.some(s => s.segment_id === claimSegmentId.value)) {
+  if (!list?.length) claimSegmentId.value = '';
+  else if (!list.some(s => s.segment_id === claimSegmentId.value)) {
     claimSegmentId.value = list[0].segment_id;
   }
 }, { immediate: true });
@@ -237,6 +265,7 @@ function localVerifyFallback(segments, claims) {
 }
 
 async function runVerify() {
+  const scope = generation;
   verifyError.value = '';
   if (!claimAssertion.value.trim()) {
     verifyError.value = '请填写待核验的论断主张。';
@@ -259,7 +288,8 @@ async function runVerify() {
     segments: props.segments.filter(s => s.segment_id === newClaim.segment_id ||
       existingClaims.some(item => item.segment_id === s.segment_id)).map(s => ({
       segment_id: s.segment_id,
-      source_type: COURSE_SOURCES.get(s.source_type) || s.source_type || 'ASR',
+      source_type: ['INTERACTION', 'DANMU', 'COMMENT'].includes(s.source_type) ? s.source_type
+        : s.origin || COURSE_SOURCES.get(s.source_type) || s.source_type || 'UNKNOWN',
       text: s.text,
       start_ms: Number(s.start_ms) || 0,
       end_ms: Number(s.end_ms) || 0,
@@ -277,6 +307,7 @@ async function runVerify() {
         method: 'POST',
         body: payload,
       });
+      if (generation !== scope) return;
       const enriched = (result.verdicts || []).map((v, i) => ({
         ...v,
         segment_id: payload.claims[i]?.segment_id || '',
@@ -288,9 +319,9 @@ async function runVerify() {
     claimQuote.value = '';
     claimAssertion.value = '';
   } catch (err) {
-    verifyError.value = String(err?.message || err);
+    if (generation === scope) verifyError.value = String(err?.message || err);
   } finally {
-    verifyBusy.value = false;
+    if (generation === scope) verifyBusy.value = false;
   }
 }
 
@@ -316,7 +347,8 @@ function localRouteFallback(prompt, mode) {
 }
 
 function localModeReport(mode) {
-  const source = props.segments.slice(0, 6);
+  const source = props.segments.filter(segment => segment.text?.trim()
+    && !['INTERACTION','COMMENT','DANMU'].includes(segment.source_type)).slice(0, 6);
   const base = source.map((segment, index) => ({
     id: segment.segment_id || 'claim-' + (index + 1),
     title: '时间点 ' + formatStamp(segment.start_ms || 0) + ' 的核心内容',
@@ -335,25 +367,44 @@ function localModeReport(mode) {
   return { mode: 'GENERAL', title: '通用概览报告', summary: '按时间顺序概览本次音画内容和可操作的回看入口。', sections: base };
 }
 
-async function loadModeReport(mode = insightMode.value) {
+function showReport(result) {
+  if (!result || !MODE_META[result.mode] || (!result.sections && !result.highlights && !result.conflicts)) {
+    throw new Error('报告结构不完整，请稍后重新打开。');
+  }
+  insightMode.value = result.mode;
+  insightReport.value = result;
+  insightView.value = 'report';
+  quizOpen.value = {};
+  insightCopyNotice.value = revisionGoal.value = '';
+}
+
+async function loadModeReport(mode = insightMode.value, action = 'generate', id = null) {
+  if (action === 'generate' && !canGenerate.value) return;
+  const request = ++reportRequest;
   insightMode.value = mode;
   insightBusy.value = true;
   insightError.value = '';
+  if (action !== 'revise') insightReport.value = null;
   try {
-    if (props.demoMode || !props.token || !props.videoId) {
-      insightReport.value = localModeReport(mode);
+    if (props.demoMode) {
+      showReport(localModeReport(mode));
       return;
     }
-    insightReport.value = await apiJson('/videos/' + encodeURIComponent(props.videoId) + '/mode-reports', {
-      token: props.token,
-      method: 'POST',
-      body: { mode, segments: props.segments.map(segment => ({ segment_id: segment.segment_id, text: segment.text, start_ms: segment.start_ms, end_ms: segment.end_ms })) },
-    });
+    if (!props.token || !props.videoId) throw new Error('请登录并打开已发布作品。');
+    const path = reportPath() + (id ? '/' + encodeURIComponent(id) : '') + (action === 'revise' ? '/revise' : '');
+    const options = {token: props.token};
+    if (action !== 'open') {
+      options.method = 'POST';
+      options.body = action === 'revise' ? {feedback: revisionGoal.value.trim()} : {mode};
+    }
+    const result = await apiJson(path, options);
+    if (request !== reportRequest) return;
+    showReport(result);
+    if (action !== 'open') void loadReportHistory();
   } catch (error) {
-    insightError.value = String(error?.message || error);
-    insightReport.value = localModeReport(mode);
+    if (request === reportRequest) insightError.value = String(error?.message || error);
   } finally {
-    insightBusy.value = false;
+    if (request === reportRequest) insightBusy.value = false;
   }
 }
 
@@ -362,35 +413,28 @@ function toggleQuiz(id) {
 }
 
 async function copyInsightMarkdown() {
-  const reportData = insightReport.value || {};
-  const lines = ['# ' + (reportData.title || MODE_META[insightMode.value].label), '', reportData.summary || ''];
-  for (const item of reportData.highlights || reportData.sections || reportData.conflicts || []) {
-    const title = item.hook || item.title || item.assertion || '待核对条目';
-    const detail = item.title_option || item.text || item.reason_code || '';
-    lines.push('- ' + title + (detail ? '：' + detail : ''));
-    if (Number.isFinite(Number(item.timestamp_ms))) lines.push('  - 时间码：' + formatStamp(item.timestamp_ms));
-  }
+  const request = reportRequest;
   try {
-    await navigator.clipboard?.writeText?.(lines.join('\n'));
+    if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
+    await navigator.clipboard.writeText(reportMarkdown(insightReport.value, rows.value));
+    if (request !== reportRequest) return;
     insightCopyNotice.value = '已复制 Markdown';
-    setTimeout(() => { insightCopyNotice.value = ''; }, 1600);
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => { insightCopyNotice.value = ''; }, 1600);
   } catch {
-    insightCopyNotice.value = '复制失败，请手动选择文本';
+    if (request === reportRequest) insightCopyNotice.value = '复制失败，请手动选择文本';
   }
 }
 
-watch(() => [props.videoId, props.demoMode, props.token], () => {
-  if (insightView.value === 'report') void loadModeReport(insightMode.value);
-}, { immediate: true });
-
 async function runRoute() {
+  const scope = generation;
   routeError.value = '';
   routeBusy.value = true;
   try {
     if (props.demoMode) {
       routeResult.value = localRouteFallback(routePrompt.value, routeExplicitMode.value);
     } else {
-      routeResult.value = await apiJson('/evidence/route', {
+      const result = await apiJson('/evidence/route', {
         token: props.token,
         method: 'POST',
         body: {
@@ -398,45 +442,89 @@ async function runRoute() {
           mode: routeExplicitMode.value || null,
         },
       });
+      if (generation === scope) routeResult.value = result;
     }
   } catch (err) {
-    routeError.value = String(err?.message || err);
+    if (generation === scope) routeError.value = String(err?.message || err);
   } finally {
-    routeBusy.value = false;
+    if (generation === scope) routeBusy.value = false;
   }
 }
 
-async function loadAnalysisRuns() {
-  if (!props.videoId || props.demoMode || !props.token) return;
+async function loadReportHistory() {
+  const request = ++historyRequest;
+  reportHistoryError.value = '';
   try {
-    const result = await apiJson(`/public/videos/${encodeURIComponent(props.videoId)}/analysis/runs`, {token: props.token});
-    analysisRuns.value = Array.isArray(result?.items) ? result.items : Array.isArray(result?.runs) ? result.runs : [];
-  } catch {
-    analysisRuns.value = [];
+    const result = await apiJson(reportPath(), {token: props.token});
+    if (!Array.isArray(result)) throw new Error('报告历史格式无效');
+    if (request === historyRequest) {
+      reportHistory.value = result;
+      const current = result.find(row => row.report_id === insightReport.value?.report_id);
+      if (current?.status === 'STALE') insightReport.value = current;
+    }
+  } catch (error) {
+    if (request === historyRequest) reportHistoryError.value = String(error.message || error);
+  }
+}
+
+async function loadAnalysisRuns(page = 0) {
+  if (!props.videoId || props.demoMode || !props.token) return;
+  const scope = generation;
+  historyLoading.value = true;
+  historyError.value = '';
+  try {
+    const path = '/public/videos/' + encodeURIComponent(props.videoId) + '/analysis/runs';
+    const result = await apiJson(path + (page ? '?page=' + page + '&pageSize=20' : ''), {token: props.token});
+    if (scope !== generation) return;
+    const runs = Array.isArray(result) ? result : result?.items ?? result?.runs;
+    if (!Array.isArray(runs)) throw new Error('分析记录格式无效');
+    analysisRuns.value = runs;
+    historyPage.value = page;
+  } catch (error) {
+    if (scope === generation) historyError.value = String(error.message || error);
+  } finally {
+    if (scope === generation) historyLoading.value = false;
+  }
+}
+
+function openRun(run) {
+  agentRun.value = normalizeAgentRun(run);
+  if (run.report_id) {
+    insightView.value = 'report';
+    void loadModeReport(run.resolved_mode, 'open', run.report_id);
   }
 }
 
 async function runAgentLoop() {
   const goal = agentGoal.value.trim();
-  if (!goal || agentBusy.value) return;
+  if (!goal || agentBusy.value || !canGenerate.value) return;
+  const scope = generation;
   agentBusy.value = true;
   agentError.value = '';
   try {
-    if (props.demoMode || !props.token || !props.videoId) {
+    if (props.demoMode) {
       agentRun.value = buildDemoAgentRun({goal, mode: agentMode.value, segments: props.segments});
       return;
     }
+    if (!props.token || !props.videoId) throw new Error('请登录并打开已发布作品。');
     const result = await apiJson(`/public/videos/${encodeURIComponent(props.videoId)}/analysis`, {
       token: props.token,
       method: 'POST',
       body: {goal, mode: agentMode.value},
     });
+    if (scope !== generation) return;
     agentRun.value = normalizeAgentRun(result, {mode: agentMode.value});
+    if (result.final_report) {
+      reportRequest++;
+      insightBusy.value = false;
+      showReport(result.final_report);
+      void loadReportHistory();
+    }
     await loadAnalysisRuns();
   } catch (error) {
-    agentError.value = String(error?.message || error);
+    if (scope === generation) agentError.value = String(error?.message || error);
   } finally {
-    agentBusy.value = false;
+    if (scope === generation) agentBusy.value = false;
   }
 }
 
@@ -445,25 +533,59 @@ function seekAgentEvidence(item) {
   if (Number.isFinite(ms) && ms >= 0) emit('seek', ms);
 }
 
-function agentSourceLabel(sourceType) {
-  const value = String(sourceType || 'ASR').toUpperCase();
-  if (value === 'MANUAL_NARRATION' || value === 'MANUAL') return '手工讲解';
-  if (value === 'OCR' || value.includes('KEYFRAME') || value.includes('FRAME')) return '关键帧';
-  return 'ASR';
+function resetScope() {
+  generation++;
+  historyRequest++;
+  reportRequest++;
+  clearTimeout(copyTimer);
+  insightBusy.value = agentBusy.value = historyLoading.value = verifyBusy.value = false;
+  analysisRuns.value = reportHistory.value = [];
+  historyPage.value = 0;
+  historyError.value = reportHistoryError.value = agentError.value = insightError.value = verifyError.value = '';
+  revisionGoal.value = claimQuote.value = claimAssertion.value = '';
+  agentRun.value = insightReport.value = routeResult.value = null;
+  routeError.value = routeExplicitMode.value = '';
+  routeBusy.value = false;
+  agentGoal.value = defaultAgentGoal;
+  routePrompt.value = defaultRoutePrompt;
+  agentMode.value = 'AUTO';
+  verifierMode.value = 'DETERMINISTIC_ONLY';
+  report.value = null;
+  insightView.value = 'verify';
 }
-
-watch(() => [props.videoId, props.token, props.demoMode], () => {
-  agentRun.value = null;
+watch(() => [props.videoId, props.token, props.demoMode], (_, previous) => {
+  resetScope();
+  if (!previous || props.demoMode) report.value = clonePlain(props.initialReport);
+  if (props.videoId && props.token && !props.demoMode) {
+    void loadAnalysisRuns();
+    void loadReportHistory();
+  }
 }, {immediate: true});
+onBeforeUnmount(resetScope);
 </script>
 
 <template>
   <section class="pf-evidence" aria-label="完整句证据核验面板" data-evidence-panel>
-    <section class="pf-agent-loop" data-agent-loop>
+    <section v-if="videoId" class="pf-agent-loop" data-agent-loop>
       <header class="pf-subcard__head">
-        <div><h3>视频分析 AgentLoop</h3><p class="muted">Planner → Executor → Critic，两轮闭环核验</p></div>
-        <span class="pf-badge pf-badge--warn">AI 建议</span>
+        <div><h3>作品证据分析</h3><p class="muted">按目标查找原文，逐轮核对证据与未覆盖时段。</p></div>
+        <span class="pf-badge pf-badge--warn">{{ demoMode ? '本地模拟' : '规则分析' }}</span>
       </header>
+      <p v-if="!canGenerate" class="muted">暂无可核验的文字依据，仍可观看与互动。</p>
+      <details v-if="token && !demoMode" class="analysis-history">
+        <summary>我的分析记录</summary>
+        <button type="button" class="btn btn-ghost btn-sm" :disabled="historyLoading" @click="loadAnalysisRuns(); loadReportHistory()">刷新记录</button>
+        <p v-if="historyLoading" role="status">正在读取分析记录…</p>
+        <p v-else-if="historyError" role="alert" class="err-text">读取失败 · {{ historyError }}</p>
+        <p v-else-if="!analysisRuns.length">本页暂无分析记录。</p>
+        <button v-for="run in analysisRuns" :key="run.run_id" class="pf-agent-section" type="button" data-history-run @click="openRun(run)">
+          {{ run.goal }} · {{ reportStatus(run.status) }} · 证据修订 {{ run.evidence_revision }}
+        </button>
+        <div class="pf-inline-actions">
+          <button v-if="historyPage" type="button" class="btn btn-ghost btn-sm" :disabled="historyLoading" @click="loadAnalysisRuns(historyPage - 1)">上一页</button>
+          <button v-if="analysisRuns.length === 20" type="button" class="btn btn-ghost btn-sm" :disabled="historyLoading" @click="loadAnalysisRuns(historyPage + 1)">下一页</button>
+        </div>
+      </details>
       <div class="pf-form-grid">
         <label class="field pf-form-grid__full">分析目标
           <input v-model="agentGoal" data-agent-goal placeholder="输入自由分析目标" />
@@ -474,7 +596,7 @@ watch(() => [props.videoId, props.token, props.demoMode], () => {
           </select>
         </label>
         <div class="pf-inline-actions pf-align-end">
-          <button type="button" class="btn btn-primary btn-sm" :disabled="agentBusy || !agentGoal.trim()" data-run-agent-loop @click="runAgentLoop">{{ agentBusy ? '分析中…' : '运行两轮分析' }}</button>
+          <button type="button" class="btn btn-primary btn-sm" :disabled="agentBusy || !canGenerate || !agentGoal.trim()" data-run-agent-loop @click="runAgentLoop">{{ agentBusy ? '分析中…' : '开始分析' }}</button>
         </div>
       </div>
       <div class="pf-inline-actions pf-agent-examples" aria-label="快捷示例目标">
@@ -485,14 +607,17 @@ watch(() => [props.videoId, props.token, props.demoMode], () => {
         <div class="pf-agent-route" data-agent-route>
           <span class="pf-badge pf-badge--brand">{{ agentRun.requested_mode }} → {{ agentRun.resolved_mode }}</span>
           <span class="muted">{{ agentRun.route_reason }}</span>
+          <span>{{ reportStatus(agentRun.status) }}</span>
           <span class="pf-badge pf-badge--neutral">{{ agentRun.verified_claim_count }}/{{ agentRun.total_claim_count }} 条已核验</span>
         </div>
         <div class="pf-agent-rounds">
-          <article v-for="(round, index) in agentRun.rounds" :key="`${round.role}-${round.round}-${index}`" class="pf-agent-round" :data-agent-role="round.role">
-            <div class="pf-agent-round__head"><strong>{{ round.title || round.role }}</strong><span class="pf-badge pf-badge--warn">AI 建议</span><span class="pf-badge pf-badge--neutral">Round {{ round.round }}</span></div>
+          <article v-for="(round, index) in rounds" :key="`${round.role}-${round.round}-${index}`" class="pf-agent-round" :data-agent-role="round.role">
+            <div class="pf-agent-round__head"><strong>{{ round.title || round.role }}</strong><span class="pf-badge pf-badge--neutral">第 {{ round.round + 1 }} 轮</span>
+              <small v-if="round.duration_ms != null">{{ round.duration_ms }} ms</small>
+              <small v-if="round.new_evidence_count != null">新增 {{ round.new_evidence_count }} 条证据</small></div>
             <ul v-if="round.subtasks?.length" class="pf-plain-list"><li v-for="item in round.subtasks" :key="item">{{ item }}</li></ul>
-            <div v-if="round.missing_windows?.length" class="pf-inline-actions"><button v-for="window in round.missing_windows" :key="window.start_ms" type="button" class="pf-time-pill pf-tabular" @click="seekAgentEvidence(window)">缺失 {{ formatStamp(window.start_ms) }}–{{ formatStamp(window.end_ms) }}</button></div>
-            <div v-if="round.sections?.length" class="pf-agent-sections"><button v-for="section in round.sections" :key="section.id || section.segment_id || section.title" type="button" class="pf-agent-section" @click="seekAgentEvidence(section)"><span>{{ section.title || section.text }}</span><time>{{ formatStamp(section.timestamp_ms ?? section.start_ms ?? 0) }}</time><small>{{ agentSourceLabel(section.source_type) }}</small></button></div>
+            <div v-if="round.missing_windows?.length" class="pf-inline-actions"><button v-for="window in round.missing_windows" :key="window.start_ms" type="button" class="pf-time-pill pf-tabular" :disabled="agentRun.status === 'STALE'" @click="seekAgentEvidence(window)">缺失 {{ formatStamp(window.start_ms) }}–{{ formatStamp(window.end_ms) }}</button></div>
+            <div v-if="round.sections?.length" class="pf-agent-sections"><button v-for="section in round.sections" :key="section.id || section.segment_id || section.title" type="button" class="pf-agent-section" :disabled="agentRun.status === 'STALE' || (section.timestamp_ms ?? section.start_ms) == null" @click="seekAgentEvidence(section)"><span>{{ section.title || section.text }}</span><time v-if="(section.timestamp_ms ?? section.start_ms) != null">{{ formatStamp(section.timestamp_ms ?? section.start_ms) }}</time><small>{{ originLabel({origin: section.source_type || section.citations?.[0]?.source_type}) }}</small></button></div>
             <p v-if="round.status" class="muted">核验状态：{{ round.status === 'PASS' ? '闭环通过' : round.status }}</p>
           </article>
         </div>
@@ -500,49 +625,63 @@ watch(() => [props.videoId, props.token, props.demoMode], () => {
       </template>
     </section>
     <div class="pf-view-switch pf-inline-actions" role="tablist" aria-label="证据工作视图" data-evidence-subtabs>
-      <button type="button" class="pf-view-switch__btn" :class="{ 'is-active': insightView === 'report' }" :aria-selected="insightView === 'report'" role="tab" @click="insightView = 'report'; loadModeReport(insightMode)">四模式洞察报告</button>
+      <button v-if="videoId" type="button" class="pf-view-switch__btn" :class="{ 'is-active': insightView === 'report' }" :aria-selected="insightView === 'report'" role="tab" @click="insightView = 'report'">四模式洞察报告</button>
       <button type="button" class="pf-view-switch__btn" :class="{ 'is-active': insightView === 'verify' }" :aria-selected="insightView === 'verify'" role="tab" @click="insightView = 'verify'">逐条论断核验</button>
     </div>
     <section v-if="insightView === 'report'" class="pf-subcard pf-mode-report" data-mode-report>
       <header class="pf-subcard__head">
         <div><h3>{{ insightReport?.title || '四模式洞察报告' }}</h3><p class="muted">{{ insightReport?.summary || '选择一个模式，按音画证据生成结构化建议。' }}</p></div>
-        <div class="pf-inline-actions"><span class="pf-badge pf-badge--warn">AI 建议，仅供复核</span><button v-if="insightMode === 'CREATOR'" type="button" class="btn btn-ghost btn-sm" @click="copyInsightMarkdown">{{ insightCopyNotice || '复制 Markdown' }}</button></div>
+        <div class="pf-inline-actions">
+          <span class="pf-badge pf-badge--warn">{{ demoMode ? '本地模拟' : '基于原文的规则整理，未调用模型' }}</span>
+          <button v-if="insightReport" type="button" class="btn btn-ghost btn-sm" @click="copyInsightMarkdown">{{ insightCopyNotice || '复制 Markdown' }}</button>
+        </div>
       </header>
+      <details v-if="token && !demoMode">
+        <summary>我的历史报告</summary>
+        <button type="button" class="btn btn-ghost btn-sm" @click="loadReportHistory">刷新报告</button>
+        <p v-if="reportHistoryError" role="alert" class="err-text">报告历史读取失败 · {{ reportHistoryError }}</p>
+        <p v-else-if="!reportHistory.length" class="muted">暂无历史报告。</p>
+        <button v-for="saved in reportHistory" :key="saved.report_id" class="pf-agent-section" type="button"
+          data-history-report @click="loadModeReport(saved.mode, 'open', saved.report_id)">
+          {{ MODE_META[saved.mode]?.label }} · 第 {{ saved.revision_no || 1 }} 版 · {{ reportStatus(saved.status) }} · {{ saved.feedback || saved.summary }}
+        </button>
+      </details>
       <div class="pf-view-switch pf-inline-actions" role="group" aria-label="洞察报告模式">
-        <button v-for="mode in ['GENERAL', 'STUDY', 'AUDIT', 'CREATOR']" :key="mode" type="button" class="pf-view-switch__btn" :class="{ 'is-active': insightMode === mode }" @click="loadModeReport(mode)">{{ MODE_META[mode].label }}</button>
+        <button v-for="mode in ['GENERAL', 'STUDY', 'AUDIT', 'CREATOR']" :key="mode" type="button"
+          class="pf-view-switch__btn" :data-generate-mode="mode" :disabled="insightBusy || !canGenerate"
+          :class="{ 'is-active': insightReport && insightMode === mode }" @click="loadModeReport(mode)">{{ MODE_META[mode].label }}</button>
       </div>
-      <p v-if="insightBusy" class="muted" role="status">正在生成 {{ MODE_META[insightMode].label }}…</p>
-      <p v-if="insightError" class="muted">服务端报告不可用，已安全退化为本地确定性结构。</p>
-      <div v-if="insightMode === 'STUDY'" class="pf-mode-report__list">
-        <article v-for="item in insightReport?.sections || []" :key="item.id" class="pf-mode-report__card">
-          <button type="button" class="pf-link-btn" @click="toggleQuiz(item.id)"><strong>{{ item.question }}</strong><span>{{ quizOpen[item.id] ? '收起答案' : '展开自测答案' }}</span></button>
-          <p v-if="quizOpen[item.id]" class="muted">参考答案：{{ item.answer }}</p>
-          <button type="button" class="pf-time-pill pf-tabular" @click="emit('seek', item.timestamp_ms)">{{ formatStamp(item.timestamp_ms) }}</button>
-        </article>
-      </div>
-      <div v-else-if="insightMode === 'AUDIT'" class="pf-mode-report__list">
-        <article v-for="item in insightReport?.conflicts || []" :key="item.claim_id || item.id" class="pf-mode-report__card">
-          <strong>{{ item.assertion || item.title || '待核对论断' }}</strong><p class="muted">{{ REASON_LABELS[item.reason_code] || item.reason_code || '需要回听原文核对' }}</p>
-          <button type="button" class="pf-time-pill pf-tabular" @click="emit('seek', item.timestamp_ms)">{{ formatStamp(item.timestamp_ms || 0) }}</button>
-        </article>
-        <p v-if="!(insightReport?.conflicts || []).length" class="muted">当前没有本地识别到冲突论断。</p>
-      </div>
-      <div v-else-if="insightMode === 'CREATOR'" class="pf-mode-report__list">
-        <article v-for="item in insightReport?.highlights || []" :key="item.id" class="pf-mode-report__card">
-          <strong>{{ item.hook }}</strong><p class="muted">备选标题：{{ item.title_option }}</p><button type="button" class="pf-time-pill pf-tabular" @click="emit('seek', item.timestamp_ms)">{{ formatStamp(item.timestamp_ms || 0) }}</button>
-        </article>
-      </div>
-      <div v-else class="pf-mode-report__list">
-        <article v-for="item in insightReport?.sections || []" :key="item.id" class="pf-mode-report__card"><strong>{{ item.title }}</strong><p>{{ item.text }}</p><button type="button" class="pf-time-pill pf-tabular" @click="emit('seek', item.timestamp_ms)">{{ formatStamp(item.timestamp_ms) }}</button></article>
-      </div>
+      <p v-if="insightBusy" class="muted" role="status">正在载入 {{ MODE_META[insightMode]?.label }}…</p>
+      <p v-if="insightError" class="err-text" role="alert">报告不可用 · {{ insightError }}</p>
+      <template v-if="insightReport">
+        <p v-if="!demoMode" role="status">{{ reportStatus(insightReport.status) }} · 第 {{ insightReport.revision_no || 1 }} 版 · 作品 v{{ insightReport.source_version }} · 证据修订 {{ insightReport.evidence_revision ?? '待确认' }}</p>
+        <p v-if="insightReport.verification?.total_claim_count != null" class="muted">
+          原文引用核验 {{ insightReport.verification.verified_claim_count }} / {{ insightReport.verification.total_claim_count }} 条。
+          规则核对引用及边界，具体结论仍需回看原片。
+        </p>
+        <p v-if="insightReport.feedback">本版关注点 · {{ insightReport.feedback }}</p>
+        <p v-if="!rows.length" class="muted">本次没有可展示的栏目，请回到原片核对。</p>
+        <div class="pf-mode-report__list">
+          <article v-for="item in rows" :key="item.id" class="pf-mode-report__card">
+            <strong>{{ item.label }}</strong>
+            <p>{{ item.text }}</p>
+            <button v-if="item.answer" type="button" class="pf-link-btn" :aria-expanded="!!quizOpen[item.id]" @click="toggleQuiz(item.id)">{{ quizOpen[item.id] ? '收起答案' : '展开自测答案' }}</button>
+            <p v-if="item.answer && quizOpen[item.id]" class="muted">参考答案 · {{ item.answer }}</p>
+            <button v-if="item.at != null" type="button" class="pf-time-pill pf-tabular" :disabled="insightReport.status === 'STALE'" @click="emit('seek', item.at)">
+              {{ formatStamp(item.at) }}<template v-if="item.end != null">–{{ formatStamp(item.end) }}</template> {{ item.source }}
+            </button>
+            <small v-else class="muted">无可核对时间点</small>
+          </article>
+        </div>
+        <form v-if="canRevise" class="pf-form-grid" @submit.prevent="loadModeReport(insightMode, 'revise', insightReport.report_id)">
+          <label class="field pf-form-grid__full">修订关注点
+            <input v-model="revisionGoal" data-revision-goal maxlength="120" placeholder="例如，更关注重试条件">
+          </label>
+          <small>仅据此重新排列原文证据，保留旧版。反馈不作证据。</small>
+          <button type="submit" class="btn btn-primary btn-sm" :disabled="insightBusy || !revisionGoal.trim()">生成修订版</button>
+        </form>
+      </template>
     </section>
-    <div v-if="insightView === 'report' && report" class="pf-gauge-grid" data-mode-report-metrics>
-      <article v-for="item in metrics" :key="item.key" class="pf-gauge-card" :data-metric="item.key">
-        <div class="pf-gauge-card__head"><span class="pf-gauge-card__label">{{ item.label }}</span><small class="pf-gauge-card__hint">{{ item.hint }}</small></div>
-        <strong class="pf-gauge-card__val pf-tabular">{{ pct(item.value) }}</strong>
-        <div class="pf-bar-track" aria-hidden="true"><span class="pf-bar-fill" :style="{ width: pct(item.value) }"></span></div>
-      </article>
-    </div>
     <div v-else>
     <p class="muted pf-evidence-notice">{{ demoMode ? '示例数据与本地模拟，仅供体验。' : '选择讲解或录音片段，检查手填引用与主张。' }}规则能提示断句、数字和否定冲突，无法证明语义正确。请回听确认。</p>
     <div v-if="report" class="pf-gauge-grid">
@@ -650,7 +789,7 @@ watch(() => [props.videoId, props.token, props.demoMode], () => {
       <p v-if="!demoMode && verifierMode === 'HYBRID'" class="muted">服务端开启时，通过规则的论断和对应原文将发送至辅助模型复核。</p>
       <p v-if="verifyError" class="err-text" role="alert">{{ verifyError }}</p>
       <div class="pf-inline-actions">
-        <button type="button" class="btn btn-primary btn-sm" :disabled="verifyBusy" data-run-verify @click="runVerify">
+        <button type="button" class="btn btn-primary btn-sm" :disabled="verifyBusy || !canGenerate" data-run-verify @click="runVerify">
           <Icon name="check" :size="15" />执行完整句核验
         </button>
       </div>

@@ -1,8 +1,8 @@
 {
   "schema": "pitayaflow.demo-media-catalog.v2",
-  "generated_at": "2026-12-28",
-  "works_count": 20,
-  "note": "Single source of truth shared by static demo UI and self-hosted multimodal demo seeder. Every video clip carries its own original audio track, real cover frame, 3-frame keyframe sprite, and time-aligned captions.",
+  "generated_at": "2026-12-29",
+  "works_count": 27,
+  "note": "26 original-sound videos and one standalone sound recording. Demonstration discussions and counts. The separate synthetic interview never enters the public feed.",
   "videos": [
     {
       "video_id": "demo-video-zgc-onramp",
@@ -5637,7 +5637,7 @@
       "video_id": "demo-video-nasa-robotics",
       "slug": "nasa-space-robotics",
       "source_version": 1,
-      "channel_slug": "interview-prep",
+      "channel_slug": "science",
       "owner_id": 219,
       "author_name": "NASA JPL · 航天工程实录",
       "published_at": "2026-12-27T07:50:00Z",
@@ -5927,7 +5927,7 @@
       "video_id": "demo-video-blender-sintel",
       "slug": "blender-sintel-cg",
       "source_version": 1,
-      "channel_slug": "interview-prep",
+      "channel_slug": "science",
       "owner_id": 220,
       "author_name": "Blender Foundation · 开源影视",
       "published_at": "2026-12-27T06:10:00Z",
@@ -6205,6 +6205,855 @@
               "like_count": 9,
               "status": "ACTIVE",
               "created_at": "2026-12-28T11:26:00Z"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "demo-video-lab-timer",
+      "file": "lab-timer.mp4",
+      "cover": "lab-timer.jpg",
+      "keyframe_sprite": "lab-timer-kf.jpg",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Experiment_with_Timer.webm",
+      "vtt_url": null,
+      "audio_source": "ORIGINAL_AMBIENT",
+      "duration_ms": 27000,
+      "slug": "lab-timer",
+      "source_version": 1,
+      "channel_slug": "study-life",
+      "owner_id": 221,
+      "author_name": "Kofani1997",
+      "published_at": "2026-12-28T15:00:00Z",
+      "title": "面包板上的电容计时实验",
+      "original_title": "Experiment_with_Timer.webm",
+      "description": "把手机秒表和电路放在同一个画面里。观察指示灯和读数，试着找出计时起点。",
+      "play_count": 0,
+      "like_count": 0,
+      "favorite_count": 0,
+      "license_attribution": "CC0 1.0 (Kofani1997 / Wikimedia Commons)",
+      "media_streams": {
+        "has_audio": true,
+        "av_duration_diff_ms": 0,
+        "video_width": 640,
+        "video_height": 360,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "audio_sample_rate": 44100,
+        "audio_channels": 1,
+        "mean_volume_db": -30.266813
+      },
+      "chapters": [
+        {
+          "id": "demo-video-lab-timer-ch-1",
+          "title": "用秒表做对照",
+          "summary": "把手机秒表和电路放在同一个画面里。观察指示灯和读数，试着找出计时起点。",
+          "start_ms": 0,
+          "end_ms": 27000
+        }
+      ],
+      "captions": [],
+      "keyframes": [
+        {
+          "unit_key": "demo-video-lab-timer-kf-0",
+          "start_ms": 4500,
+          "label": "用秒表做对照",
+          "text": "把手机秒表和电路放在同一个画面里。观察指示灯和读数，试着找出计时起点。",
+          "sprite_file": "lab-timer-kf.jpg",
+          "sprite_index": 0,
+          "sprite_count": 3,
+          "source_version": 1
+        },
+        {
+          "unit_key": "demo-video-lab-timer-kf-1",
+          "start_ms": 13500,
+          "label": "用秒表做对照",
+          "text": "把手机秒表和电路放在同一个画面里。观察指示灯和读数，试着找出计时起点。",
+          "sprite_file": "lab-timer-kf.jpg",
+          "sprite_index": 1,
+          "sprite_count": 3,
+          "source_version": 1
+        },
+        {
+          "unit_key": "demo-video-lab-timer-kf-2",
+          "start_ms": 22500,
+          "label": "用秒表做对照",
+          "text": "把手机秒表和电路放在同一个画面里。观察指示灯和读数，试着找出计时起点。",
+          "sprite_file": "lab-timer-kf.jpg",
+          "sprite_index": 2,
+          "sprite_count": 3,
+          "source_version": 1
+        }
+      ],
+      "danmaku": [
+        {
+          "danmu_id": "demo-video-lab-timer-dm-0",
+          "playback_ms": 2700,
+          "text": "手机和电路同框，方便读数",
+          "color": "white",
+          "mode": "scroll"
+        },
+        {
+          "danmu_id": "demo-video-lab-timer-dm-1",
+          "playback_ms": 11700,
+          "text": "先看秒表什么时候开始走",
+          "color": "white",
+          "mode": "scroll"
+        },
+        {
+          "danmu_id": "demo-video-lab-timer-dm-2",
+          "playback_ms": 20700,
+          "text": "换一组电容再对照会怎样？",
+          "color": "white",
+          "mode": "scroll"
+        }
+      ],
+      "comments": [
+        {
+          "comment_id": "demo-video-lab-timer-cm-0",
+          "video_id": "demo-video-lab-timer",
+          "author_id": 410,
+          "author_name": "午后读者",
+          "parent_id": null,
+          "root_id": "demo-video-lab-timer-cm-0",
+          "body": "想拿这个做实验记录，如何处理手动计时的偏差？",
+          "like_count": 0,
+          "status": "ACTIVE",
+          "created_at": "2026-12-28T15:10:00Z",
+          "replies": [
+            {
+              "comment_id": "demo-video-lab-timer-cm-1",
+              "video_id": "demo-video-lab-timer",
+              "author_id": 411,
+              "author_name": "山间笔记",
+              "parent_id": "demo-video-lab-timer-cm-0",
+              "root_id": "demo-video-lab-timer-cm-0",
+              "body": "我会记下按键那一帧，然后把同一组实验多做几次。",
+              "like_count": 0,
+              "status": "ACTIVE",
+              "created_at": "2026-12-28T15:10:01Z",
+              "replies": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "demo-video-prontor-ii",
+      "file": "prontor-ii.mp4",
+      "cover": "prontor-ii.jpg",
+      "keyframe_sprite": "prontor-ii-kf.jpg",
+      "source_url": "https://commons.wikimedia.org/wiki/File:VID20240601163749.mp4.webm",
+      "vtt_url": null,
+      "audio_source": "ORIGINAL_AMBIENT",
+      "duration_ms": 9500,
+      "slug": "prontor-ii",
+      "source_version": 1,
+      "channel_slug": "science",
+      "owner_id": 222,
+      "author_name": "Jærv",
+      "published_at": "2026-12-28T15:01:00Z",
+      "title": "听见快门里的齿轮声",
+      "original_title": "VID20240601163749.mp4.webm",
+      "description": "一台老相机的 Prontor II 机械快门。留意手松开以后，齿轮和叶片是怎样配合的。",
+      "play_count": 0,
+      "like_count": 0,
+      "favorite_count": 0,
+      "license_attribution": "CC0 1.0 (Jærv / Wikimedia Commons)",
+      "media_streams": {
+        "has_audio": true,
+        "av_duration_diff_ms": 0,
+        "video_width": 640,
+        "video_height": 360,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "audio_sample_rate": 44100,
+        "audio_channels": 2,
+        "mean_volume_db": -40.59801
+      },
+      "chapters": [
+        {
+          "id": "demo-video-prontor-ii-ch-1",
+          "title": "机械快门的延时动作",
+          "summary": "一台老相机的 Prontor II 机械快门。留意手松开以后，齿轮和叶片是怎样配合的。",
+          "start_ms": 0,
+          "end_ms": 9500
+        }
+      ],
+      "captions": [],
+      "keyframes": [
+        {
+          "unit_key": "demo-video-prontor-ii-kf-0",
+          "start_ms": 1583,
+          "label": "机械快门的延时动作",
+          "text": "一台老相机的 Prontor II 机械快门。留意手松开以后，齿轮和叶片是怎样配合的。",
+          "sprite_file": "prontor-ii-kf.jpg",
+          "sprite_index": 0,
+          "sprite_count": 3,
+          "source_version": 1
+        },
+        {
+          "unit_key": "demo-video-prontor-ii-kf-1",
+          "start_ms": 4750,
+          "label": "机械快门的延时动作",
+          "text": "一台老相机的 Prontor II 机械快门。留意手松开以后，齿轮和叶片是怎样配合的。",
+          "sprite_file": "prontor-ii-kf.jpg",
+          "sprite_index": 1,
+          "sprite_count": 3,
+          "source_version": 1
+        },
+        {
+          "unit_key": "demo-video-prontor-ii-kf-2",
+          "start_ms": 7917,
+          "label": "机械快门的延时动作",
+          "text": "一台老相机的 Prontor II 机械快门。留意手松开以后，齿轮和叶片是怎样配合的。",
+          "sprite_file": "prontor-ii-kf.jpg",
+          "sprite_index": 2,
+          "sprite_count": 3,
+          "source_version": 1
+        }
+      ],
+      "danmaku": [
+        {
+          "danmu_id": "demo-video-prontor-ii-dm-0",
+          "playback_ms": 950,
+          "text": "先看左侧的拨杆",
+          "color": "white",
+          "mode": "scroll"
+        },
+        {
+          "danmu_id": "demo-video-prontor-ii-dm-1",
+          "playback_ms": 4117,
+          "text": "这段机械声适合戴耳机听",
+          "color": "white",
+          "mode": "scroll"
+        },
+        {
+          "danmu_id": "demo-video-prontor-ii-dm-2",
+          "playback_ms": 7283,
+          "text": "慢放再看一遍叶片",
+          "color": "white",
+          "mode": "scroll"
+        }
+      ],
+      "comments": [
+        {
+          "comment_id": "demo-video-prontor-ii-cm-0",
+          "video_id": "demo-video-prontor-ii",
+          "author_id": 412,
+          "author_name": "午后读者",
+          "parent_id": null,
+          "root_id": "demo-video-prontor-ii-cm-0",
+          "body": "声音和叶片闭合是在同一刻吗？",
+          "like_count": 0,
+          "status": "ACTIVE",
+          "created_at": "2026-12-28T15:11:00Z",
+          "replies": [
+            {
+              "comment_id": "demo-video-prontor-ii-cm-1",
+              "video_id": "demo-video-prontor-ii",
+              "author_id": 413,
+              "author_name": "山间笔记",
+              "parent_id": "demo-video-prontor-ii-cm-0",
+              "root_id": "demo-video-prontor-ii-cm-0",
+              "body": "可以用播放器的逐帧截图记下开合时间，对照原声听。",
+              "like_count": 0,
+              "status": "ACTIVE",
+              "created_at": "2026-12-28T15:11:01Z",
+              "replies": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "demo-video-running-water",
+      "file": "running-water.mp4",
+      "cover": "running-water.jpg",
+      "keyframe_sprite": "running-water-kf.jpg",
+      "source_url": "https://commons.wikimedia.org/wiki/File:RunningWater.webm",
+      "vtt_url": null,
+      "audio_source": "ORIGINAL_AMBIENT",
+      "duration_ms": 3417,
+      "slug": "running-water",
+      "source_version": 1,
+      "channel_slug": "life-notes",
+      "owner_id": 223,
+      "author_name": "Patjos.scot",
+      "published_at": "2026-12-28T15:02:00Z",
+      "title": "路过小溪，停下来听几秒",
+      "original_title": "RunningWater.webm",
+      "description": "一小段溪水原声。水流绕过长着苔藓的石头，阳光落在水面上。",
+      "play_count": 0,
+      "like_count": 0,
+      "favorite_count": 0,
+      "license_attribution": "CC0 1.0 (Patjos.scot / Wikimedia Commons)",
+      "media_streams": {
+        "has_audio": true,
+        "av_duration_diff_ms": 17,
+        "video_width": 640,
+        "video_height": 360,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "audio_sample_rate": 44100,
+        "audio_channels": 2,
+        "mean_volume_db": -18.434117
+      },
+      "chapters": [
+        {
+          "id": "demo-video-running-water-ch-1",
+          "title": "水流与苔藓",
+          "summary": "一小段溪水原声。水流绕过长着苔藓的石头，阳光落在水面上。",
+          "start_ms": 0,
+          "end_ms": 3417
+        }
+      ],
+      "captions": [],
+      "keyframes": [
+        {
+          "unit_key": "demo-video-running-water-kf-0",
+          "start_ms": 570,
+          "label": "水流与苔藓",
+          "text": "一小段溪水原声。水流绕过长着苔藓的石头，阳光落在水面上。",
+          "sprite_file": "running-water-kf.jpg",
+          "sprite_index": 0,
+          "sprite_count": 3,
+          "source_version": 1
+        },
+        {
+          "unit_key": "demo-video-running-water-kf-1",
+          "start_ms": 1709,
+          "label": "水流与苔藓",
+          "text": "一小段溪水原声。水流绕过长着苔藓的石头，阳光落在水面上。",
+          "sprite_file": "running-water-kf.jpg",
+          "sprite_index": 1,
+          "sprite_count": 3,
+          "source_version": 1
+        },
+        {
+          "unit_key": "demo-video-running-water-kf-2",
+          "start_ms": 2848,
+          "label": "水流与苔藓",
+          "text": "一小段溪水原声。水流绕过长着苔藓的石头，阳光落在水面上。",
+          "sprite_file": "running-water-kf.jpg",
+          "sprite_index": 2,
+          "sprite_count": 3,
+          "source_version": 1
+        }
+      ],
+      "danmaku": [
+        {
+          "danmu_id": "demo-video-running-water-dm-0",
+          "playback_ms": 513,
+          "text": "给眼睛放个小假",
+          "color": "white",
+          "mode": "scroll"
+        },
+        {
+          "danmu_id": "demo-video-running-water-dm-1",
+          "playback_ms": 2221,
+          "text": "石头边的水纹在变",
+          "color": "white",
+          "mode": "scroll"
+        }
+      ],
+      "comments": [
+        {
+          "comment_id": "demo-video-running-water-cm-0",
+          "video_id": "demo-video-running-water",
+          "author_id": 414,
+          "author_name": "午后读者",
+          "parent_id": null,
+          "root_id": "demo-video-running-water-cm-0",
+          "body": "写代码间隙，大家会去哪里散步？",
+          "like_count": 0,
+          "status": "ACTIVE",
+          "created_at": "2026-12-28T15:12:00Z",
+          "replies": [
+            {
+              "comment_id": "demo-video-running-water-cm-1",
+              "video_id": "demo-video-running-water",
+              "author_id": 415,
+              "author_name": "山间笔记",
+              "parent_id": "demo-video-running-water-cm-0",
+              "root_id": "demo-video-running-water-cm-0",
+              "body": "我常走到河边，听一会儿流水再回来。",
+              "like_count": 0,
+              "status": "ACTIVE",
+              "created_at": "2026-12-28T15:12:01Z",
+              "replies": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "demo-video-meadow-breeze",
+      "media_kind": "MP4",
+      "file": "meadow-breeze.mp4",
+      "cover": "meadow-breeze.jpg",
+      "keyframe_sprite": "meadow-breeze-kf.jpg",
+      "source_url": "https://commons.wikimedia.org/wiki/File:The_wind_plays_with_grasses_by_a_stream_in_Nickel_Plate_Park.webm",
+      "vtt_url": null,
+      "audio_source": "ORIGINAL_AMBIENT",
+      "duration_ms": 8000,
+      "slug": "meadow-breeze",
+      "source_version": 1,
+      "channel_slug": "life-notes",
+      "owner_id": 224,
+      "author_name": "Extemporalist",
+      "published_at": "2026-12-28T17:04:00Z",
+      "title": "给眼睛休息的八秒钟",
+      "original_title": "The_wind_plays_with_grasses_by_a_stream_in_Nickel_Plate_Park.webm",
+      "description": "湖边的草叶被风吹向一侧。看远处的树，再看近处的草，风在两个地方一样大吗？",
+      "play_count": 0,
+      "like_count": 0,
+      "favorite_count": 0,
+      "license_attribution": "CC0 1.0 (Extemporalist / Wikimedia Commons)",
+      "media_streams": {
+        "has_audio": true,
+        "av_duration_diff_ms": 0,
+        "video_width": 640,
+        "video_height": 360,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "audio_sample_rate": 44100,
+        "audio_channels": 1,
+        "mean_volume_db": -38.003653
+      },
+      "chapters": [
+        {
+          "id": "demo-video-meadow-breeze-ch-1",
+          "title": "林间草地的风声",
+          "summary": "湖边的草叶被风吹向一侧。看远处的树，再看近处的草，风在两个地方一样大吗？",
+          "start_ms": 0,
+          "end_ms": 8000
+        }
+      ],
+      "captions": [],
+      "keyframes": [
+        {
+          "unit_key": "demo-video-meadow-breeze-kf-0",
+          "start_ms": 1333,
+          "label": "林间草地的风声",
+          "text": "湖边的草叶被风吹向一侧。看远处的树，再看近处的草，风在两个地方一样大吗？",
+          "sprite_file": "meadow-breeze-kf.jpg",
+          "sprite_index": 0,
+          "sprite_count": 3,
+          "source_version": 1
+        },
+        {
+          "unit_key": "demo-video-meadow-breeze-kf-1",
+          "start_ms": 4000,
+          "label": "林间草地的风声",
+          "text": "湖边的草叶被风吹向一侧。看远处的树，再看近处的草，风在两个地方一样大吗？",
+          "sprite_file": "meadow-breeze-kf.jpg",
+          "sprite_index": 1,
+          "sprite_count": 3,
+          "source_version": 1
+        },
+        {
+          "unit_key": "demo-video-meadow-breeze-kf-2",
+          "start_ms": 6667,
+          "label": "林间草地的风声",
+          "text": "湖边的草叶被风吹向一侧。看远处的树，再看近处的草，风在两个地方一样大吗？",
+          "sprite_file": "meadow-breeze-kf.jpg",
+          "sprite_index": 2,
+          "sprite_count": 3,
+          "source_version": 1
+        }
+      ],
+      "danmaku": [
+        {
+          "danmu_id": "demo-video-meadow-breeze-dm-0",
+          "playback_ms": 1280,
+          "text": "先看近处的草叶",
+          "color": "white",
+          "mode": "scroll"
+        },
+        {
+          "danmu_id": "demo-video-meadow-breeze-dm-1",
+          "playback_ms": 5280,
+          "text": "抬头看看窗外吧",
+          "color": "white",
+          "mode": "scroll"
+        }
+      ],
+      "comments": [
+        {
+          "comment_id": "demo-video-meadow-breeze-cm-0",
+          "video_id": "demo-video-meadow-breeze",
+          "author_id": 430,
+          "author_name": "胶片簿",
+          "parent_id": null,
+          "root_id": "demo-video-meadow-breeze-cm-0",
+          "body": "休息时你会听什么？",
+          "like_count": 0,
+          "status": "ACTIVE",
+          "created_at": "2026-12-28T17:10:00Z",
+          "replies": [
+            {
+              "comment_id": "demo-video-meadow-breeze-cm-1",
+              "video_id": "demo-video-meadow-breeze",
+              "author_id": 431,
+              "author_name": "早班车",
+              "parent_id": "demo-video-meadow-breeze-cm-0",
+              "root_id": "demo-video-meadow-breeze-cm-0",
+              "body": "我喜欢开窗听几分钟风，眼睛也能放松下来。",
+              "like_count": 0,
+              "status": "ACTIVE",
+              "created_at": "2026-12-28T17:10:01Z",
+              "replies": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "demo-video-sawmill",
+      "media_kind": "MP4",
+      "file": "sawmill.mp4",
+      "cover": "sawmill.jpg",
+      "keyframe_sprite": "sawmill-kf.jpg",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Sturgeon%27s_Mill_-_August_2025_-_Sarah_Stierch_11.webm",
+      "vtt_url": null,
+      "audio_source": "ORIGINAL_AMBIENT",
+      "duration_ms": 9792,
+      "slug": "sawmill",
+      "source_version": 1,
+      "channel_slug": "science",
+      "owner_id": 225,
+      "author_name": "Missvain",
+      "published_at": "2026-12-28T17:03:00Z",
+      "title": "锯木厂里的蒸汽机，转一圈要多久？",
+      "original_title": "Sturgeon's_Mill_-_August_2025_-_Sarah_Stierch_11.webm",
+      "description": "镜头从木架移向仍在运转的 Atlas 蒸汽机。找一个能辨认的零件，试着数一数它往返的次数。",
+      "play_count": 0,
+      "like_count": 0,
+      "favorite_count": 0,
+      "license_attribution": "CC0 1.0 (Missvain / Wikimedia Commons)",
+      "media_streams": {
+        "has_audio": true,
+        "av_duration_diff_ms": 8,
+        "video_width": 360,
+        "video_height": 640,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "audio_sample_rate": 44100,
+        "audio_channels": 1,
+        "mean_volume_db": -15.20801
+      },
+      "chapters": [
+        {
+          "id": "demo-video-sawmill-ch-1",
+          "title": "蒸汽机的运动节拍",
+          "summary": "镜头从木架移向仍在运转的 Atlas 蒸汽机。找一个能辨认的零件，试着数一数它往返的次数。",
+          "start_ms": 0,
+          "end_ms": 9792
+        }
+      ],
+      "captions": [],
+      "keyframes": [
+        {
+          "unit_key": "demo-video-sawmill-kf-0",
+          "start_ms": 1632,
+          "label": "蒸汽机的运动节拍",
+          "text": "镜头从木架移向仍在运转的 Atlas 蒸汽机。找一个能辨认的零件，试着数一数它往返的次数。",
+          "sprite_file": "sawmill-kf.jpg",
+          "sprite_index": 0,
+          "sprite_count": 3,
+          "source_version": 1
+        },
+        {
+          "unit_key": "demo-video-sawmill-kf-1",
+          "start_ms": 4896,
+          "label": "蒸汽机的运动节拍",
+          "text": "镜头从木架移向仍在运转的 Atlas 蒸汽机。找一个能辨认的零件，试着数一数它往返的次数。",
+          "sprite_file": "sawmill-kf.jpg",
+          "sprite_index": 1,
+          "sprite_count": 3,
+          "source_version": 1
+        },
+        {
+          "unit_key": "demo-video-sawmill-kf-2",
+          "start_ms": 8160,
+          "label": "蒸汽机的运动节拍",
+          "text": "镜头从木架移向仍在运转的 Atlas 蒸汽机。找一个能辨认的零件，试着数一数它往返的次数。",
+          "sprite_file": "sawmill-kf.jpg",
+          "sprite_index": 2,
+          "sprite_count": 3,
+          "source_version": 1
+        }
+      ],
+      "danmaku": [
+        {
+          "danmu_id": "demo-video-sawmill-dm-0",
+          "playback_ms": 1044,
+          "text": "顺着镜头找转动的部件",
+          "color": "white",
+          "mode": "scroll"
+        },
+        {
+          "danmu_id": "demo-video-sawmill-dm-1",
+          "playback_ms": 4308,
+          "text": "这段机械声很有节奏",
+          "color": "white",
+          "mode": "scroll"
+        },
+        {
+          "danmu_id": "demo-video-sawmill-dm-2",
+          "playback_ms": 7572,
+          "text": "可以慢放数一数",
+          "color": "white",
+          "mode": "scroll"
+        }
+      ],
+      "comments": [
+        {
+          "comment_id": "demo-video-sawmill-cm-0",
+          "video_id": "demo-video-sawmill",
+          "author_id": 432,
+          "author_name": "胶片簿",
+          "parent_id": null,
+          "root_id": "demo-video-sawmill-cm-0",
+          "body": "能直接用声音估算转速吗？",
+          "like_count": 0,
+          "status": "ACTIVE",
+          "created_at": "2026-12-28T17:11:00Z",
+          "replies": [
+            {
+              "comment_id": "demo-video-sawmill-cm-1",
+              "video_id": "demo-video-sawmill",
+              "author_id": 433,
+              "author_name": "早班车",
+              "parent_id": "demo-video-sawmill-cm-0",
+              "root_id": "demo-video-sawmill-cm-0",
+              "body": "得先找一圈对应几次声响，再用画面校对。",
+              "like_count": 0,
+              "status": "ACTIVE",
+              "created_at": "2026-12-28T17:11:01Z",
+              "replies": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "demo-video-model-f",
+      "media_kind": "MP3",
+      "file": "model-f.mp3",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Typing_-_Model_F_122_1984.ogg",
+      "vtt_url": null,
+      "audio_source": "ORIGINAL_AMBIENT",
+      "duration_ms": 12019,
+      "slug": "model-f",
+      "source_version": 1,
+      "channel_slug": "study-life",
+      "owner_id": 226,
+      "author_name": "Raymangold22",
+      "published_at": "2026-12-28T17:02:00Z",
+      "title": "听键盘：1984 年的 Model F",
+      "original_title": "Typing_-_Model_F_122_1984.ogg",
+      "description": "一段 IBM Model F 122 键盘的打字实录。录制者注明这台键盘的空格键有故障，声音比平常更响。",
+      "play_count": 0,
+      "like_count": 0,
+      "favorite_count": 0,
+      "license_attribution": "CC0 1.0 (Raymangold22 / Wikimedia Commons)",
+      "media_streams": {
+        "has_audio": true,
+        "audio_codec": "mp3",
+        "audio_sample_rate": 44100,
+        "audio_channels": 1,
+        "mean_volume_db": -25.628766
+      },
+      "chapters": [
+        {
+          "id": "demo-video-model-f-ch-1",
+          "title": "机械键盘实录",
+          "summary": "一段 IBM Model F 122 键盘的打字实录。录制者注明这台键盘的空格键有故障，声音比平常更响。",
+          "start_ms": 0,
+          "end_ms": 12019
+        }
+      ],
+      "captions": [],
+      "keyframes": [],
+      "danmaku": [
+        {
+          "danmu_id": "demo-video-model-f-dm-0",
+          "playback_ms": 1282,
+          "text": "这几下敲得很紧凑",
+          "color": "white",
+          "mode": "scroll"
+        },
+        {
+          "danmu_id": "demo-video-model-f-dm-1",
+          "playback_ms": 5288,
+          "text": "空格声听起来有些不同",
+          "color": "white",
+          "mode": "scroll"
+        },
+        {
+          "danmu_id": "demo-video-model-f-dm-2",
+          "playback_ms": 9295,
+          "text": "只听键盘声也能感受到停顿",
+          "color": "white",
+          "mode": "scroll"
+        }
+      ],
+      "comments": [
+        {
+          "comment_id": "demo-video-model-f-cm-0",
+          "video_id": "demo-video-model-f",
+          "author_id": 434,
+          "author_name": "胶片簿",
+          "parent_id": null,
+          "root_id": "demo-video-model-f-cm-0",
+          "body": "这些按键听起来都一样吗？",
+          "like_count": 0,
+          "status": "ACTIVE",
+          "created_at": "2026-12-28T17:12:00Z",
+          "replies": [
+            {
+              "comment_id": "demo-video-model-f-cm-1",
+              "video_id": "demo-video-model-f",
+              "author_id": 435,
+              "author_name": "早班车",
+              "parent_id": "demo-video-model-f-cm-0",
+              "root_id": "demo-video-model-f-cm-0",
+              "body": "录制者提到这台键盘的空格键有故障，不能当作所有同款的声音。",
+              "like_count": 0,
+              "status": "ACTIVE",
+              "created_at": "2026-12-28T17:12:01Z",
+              "replies": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "demo-video-cat-lesson",
+      "media_kind": "MP4",
+      "file": "cat-lesson.mp4",
+      "cover": "cat-lesson.jpg",
+      "keyframe_sprite": "cat-lesson-kf.jpg",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Moomin1.webm",
+      "vtt_url": null,
+      "audio_source": "ORIGINAL_AMBIENT",
+      "duration_ms": 10000,
+      "slug": "cat-lesson",
+      "source_version": 1,
+      "channel_slug": "life-notes",
+      "owner_id": 227,
+      "author_name": "User:Tet",
+      "published_at": "2026-12-28T17:01:00Z",
+      "title": "自习间隙，猫的注意力去了哪里",
+      "original_title": "Moomin1.webm",
+      "description": "手里的棉签刚刚移动，猫也跟着抬起了头。把镜头放低，看看它的视线怎样变化。",
+      "play_count": 0,
+      "like_count": 0,
+      "favorite_count": 0,
+      "license_attribution": "CC0 1.0 (User:Tet / Wikimedia Commons)",
+      "media_streams": {
+        "has_audio": true,
+        "av_duration_diff_ms": 0,
+        "video_width": 360,
+        "video_height": 640,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "audio_sample_rate": 44100,
+        "audio_channels": 1,
+        "mean_volume_db": -30.789314
+      },
+      "chapters": [
+        {
+          "id": "demo-video-cat-lesson-ch-1",
+          "title": "猫的视线与动作",
+          "summary": "手里的棉签刚刚移动，猫也跟着抬起了头。把镜头放低，看看它的视线怎样变化。",
+          "start_ms": 0,
+          "end_ms": 10000
+        }
+      ],
+      "captions": [],
+      "keyframes": [
+        {
+          "unit_key": "demo-video-cat-lesson-kf-0",
+          "start_ms": 1667,
+          "label": "猫的视线与动作",
+          "text": "手里的棉签刚刚移动，猫也跟着抬起了头。把镜头放低，看看它的视线怎样变化。",
+          "sprite_file": "cat-lesson-kf.jpg",
+          "sprite_index": 0,
+          "sprite_count": 3,
+          "source_version": 1
+        },
+        {
+          "unit_key": "demo-video-cat-lesson-kf-1",
+          "start_ms": 5000,
+          "label": "猫的视线与动作",
+          "text": "手里的棉签刚刚移动，猫也跟着抬起了头。把镜头放低，看看它的视线怎样变化。",
+          "sprite_file": "cat-lesson-kf.jpg",
+          "sprite_index": 1,
+          "sprite_count": 3,
+          "source_version": 1
+        },
+        {
+          "unit_key": "demo-video-cat-lesson-kf-2",
+          "start_ms": 8333,
+          "label": "猫的视线与动作",
+          "text": "手里的棉签刚刚移动，猫也跟着抬起了头。把镜头放低，看看它的视线怎样变化。",
+          "sprite_file": "cat-lesson-kf.jpg",
+          "sprite_index": 2,
+          "sprite_count": 3,
+          "source_version": 1
+        }
+      ],
+      "danmaku": [
+        {
+          "danmu_id": "demo-video-cat-lesson-dm-0",
+          "playback_ms": 1067,
+          "text": "视线跟过来了",
+          "color": "white",
+          "mode": "scroll"
+        },
+        {
+          "danmu_id": "demo-video-cat-lesson-dm-1",
+          "playback_ms": 4400,
+          "text": "注意耳朵的方向",
+          "color": "white",
+          "mode": "scroll"
+        },
+        {
+          "danmu_id": "demo-video-cat-lesson-dm-2",
+          "playback_ms": 7733,
+          "text": "这几秒可以反复看",
+          "color": "white",
+          "mode": "scroll"
+        }
+      ],
+      "comments": [
+        {
+          "comment_id": "demo-video-cat-lesson-cm-0",
+          "video_id": "demo-video-cat-lesson",
+          "author_id": 436,
+          "author_name": "胶片簿",
+          "parent_id": null,
+          "root_id": "demo-video-cat-lesson-cm-0",
+          "body": "竖着拍会不会把动作裁掉？",
+          "like_count": 0,
+          "status": "ACTIVE",
+          "created_at": "2026-12-28T17:13:00Z",
+          "replies": [
+            {
+              "comment_id": "demo-video-cat-lesson-cm-1",
+              "video_id": "demo-video-cat-lesson",
+              "author_id": 437,
+              "author_name": "早班车",
+              "parent_id": "demo-video-cat-lesson-cm-0",
+              "root_id": "demo-video-cat-lesson-cm-0",
+              "body": "画面里同时留住了手和猫，正好看清动作的先后。",
+              "like_count": 0,
+              "status": "ACTIVE",
+              "created_at": "2026-12-28T17:13:01Z",
+              "replies": []
             }
           ]
         }

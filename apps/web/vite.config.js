@@ -1,27 +1,71 @@
 import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
-import {existsSync, readdirSync, rmSync, statSync} from 'node:fs';
+import {existsSync, writeFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync} from 'node:fs';
 import {isAbsolute, resolve} from 'node:path';
+
+// A direct watch URL always needs its player and the static catalog. Use
+// Rollup's final filenames so preloads share the browser's module cache.
+function staticWatchHtml(bundle, base, html) {
+  const initial = new Set();
+  const needed = new Set();
+  function collect(fileName, files) {
+    const chunk = bundle[fileName];
+    if (chunk?.type !== 'chunk' || files.has(fileName)) return;
+    files.add(fileName);
+    for (const child of chunk.imports) collect(child, files);
+  }
+  for (const chunk of Object.values(bundle)) {
+    if (chunk.type !== 'chunk') continue;
+    if (chunk.isEntry) collect(chunk.fileName, initial);
+    if (/\/(?:workbench\/DualPaneWorkbench\.vue|demo\/demoData\.js)$/.test(chunk.facadeModuleId)) {
+      collect(chunk.fileName, needed);
+    }
+  }
+  const links = [...needed]
+    .filter(name => !initial.has(name))
+    .map(name => `<link rel="modulepreload" crossorigin href="${base}${name}">`)
+    .join('\n    ');
+  return html.replace('</head>', `  ${links}\n  </head>`);
+}
 
 function stripDemoMediaForProdPlugin() {
   let outputDir = '';
+  let base = '/';
   const strip = () => {
     if (process.env.VITE_STATIC_DEMO === '1' || process.env.PF_INCLUDE_DEMO_MEDIA === '1') return;
     const configured = process.env.PF_WEB_OUT_DIR || '../../dist/web';
     const resolved = outputDir || (isAbsolute(configured) ? configured : resolve(process.cwd(), 'apps/web', configured));
     rmSync(resolved + '/demo-media', {recursive: true, force: true});
+    rmSync(resolved + '/demo-media-long', {recursive: true, force: true});
   };
   return {
     name: 'strip-demo-media-for-prod',
     apply: 'build',
     configResolved(config) {
-      outputDir = config.outDir;
+      outputDir = resolve(config.root, config.build.outDir);
+      base = config.base;
+    },
+    writeBundle(_options, bundle) {
+      strip();
+      if (process.env.VITE_STATIC_DEMO !== '1') return;
+      const catalog = JSON.parse(readFileSync(resolve(outputDir, 'demo-media/catalog.json'), 'utf8'));
+      const html = staticWatchHtml(bundle, base, readFileSync(resolve(outputDir, 'index.html'), 'utf8'));
+      const longPath = resolve(outputDir, 'demo-media-long/index.json');
+      const longItems = existsSync(longPath) ? JSON.parse(readFileSync(longPath, 'utf8')).items.map(item => ({video_id: item.id})) : [];
+      for (const {video_id: id} of [...catalog.videos, ...longItems]) {
+        if (!/^(demo-video|lc)-[a-z0-9-]+$/.test(id)) throw new Error('Invalid demo route');
+        const dir = resolve(outputDir, 'watch', id);
+        mkdirSync(dir, {recursive: true});
+        writeFileSync(resolve(dir, 'index.html'), html);
+      }
     },
     closeBundle() {
       strip();
       if (process.env.VITE_STATIC_DEMO === '1' || process.env.PF_INCLUDE_DEMO_MEDIA === '1') return;
       const demoMediaDir = resolve(outputDir || resolve(process.cwd(), 'dist/web'), 'demo-media');
       if (existsSync(demoMediaDir)) throw new Error('生产构建预算失败：dist/web/demo-media 仍然存在');
+      const longDemoMediaDir = resolve(outputDir || resolve(process.cwd(), 'dist/web'), 'demo-media-long');
+      if (existsSync(longDemoMediaDir)) throw new Error('生产构建预算失败：dist/web/demo-media-long 仍然存在');
       const outputRoot = outputDir || resolve(process.cwd(), 'dist/web');
       const entryDirs = [outputRoot, resolve(outputRoot, 'assets')].filter(dir => existsSync(dir));
       const entry = entryDirs.flatMap(dir => readdirSync(dir)
@@ -33,9 +77,7 @@ function stripDemoMediaForProdPlugin() {
       }
       if (entry) console.log(`[web:build] entry budget ${entry.name}: ${(entry.size / 1024).toFixed(2)} kB`);
     },
-    writeBundle() {
-      strip();
-    },
+
   };
 }
 

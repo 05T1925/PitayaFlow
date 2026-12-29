@@ -1,5 +1,8 @@
 <script setup>
-import {computed,nextTick,onBeforeUnmount,onMounted,ref} from 'vue';
+import {computed,nextTick,onBeforeUnmount,onMounted,ref,watch} from 'vue';
+import VideoDraftUpload from './VideoDraftUpload.vue';
+import {buildTimestampShareUrl} from './features/workbench/caption-utils.js';
+import {DEFAULT_UPLOAD_LIMITS} from './lib/chunk-upload.js';
 import LearningCards from './LearningCards.vue';
 import MediaPlayer from './MediaPlayer.vue';
 import DanmakuOverlay from './components/DanmakuOverlay.vue';
@@ -25,6 +28,7 @@ const emit = defineEmits(['open-interview']);
 
 const props=defineProps({token:{type:String,required:true},playerReady:{type:Boolean,required:true},
   initialDueOnly:{type:Boolean,default:false},
+  initialDraftId:{type:String,default:''},
   // PF-LV-10: job polling interval; tests shorten it.
   narrationPollMs:{type:Number,default:NARRATION_POLL_MS},
   // PF-LV-13: first poll delay of a video question; tests shorten it.
@@ -41,11 +45,11 @@ const danmu=computed(()=>danmuWindow.value.items);
 // Every panel load bumps the generation; a response from an older generation (previous video or
 // version, or a window that was reset) is dropped instead of overwriting the current panel.
 let panelGeneration=0,danmuPending=null;
+let detailKey='',listGeneration=0;
 // PF-S3-03: the danmu send whose outcome is unknown (network error or 5xx); a retry repeats it.
 let danmuSend=null;
 // List cursors from the X-Has-More / X-Next-Before-* headers; null when there is no next page.
 const publishedNext=ref(null),mineNext=ref(null);
-const title=ref('合成视频学习示例'),file=ref(null),rights=ref(false);
 const sourceText=ref(''),sourceType=ref('NARRATION'),fromMs=ref(0),toMs=ref(1000);
 const danmuText=ref(''),question=ref(''),player=ref(null),notice=ref(''),error=ref(''),busy=ref(false);
 const playerMs=ref(0),danmakuOn=ref(prefs.value.danmakuEnabled),danmakuDensity=ref(prefs.value.danmakuDensity),danmakuStats=ref({visible:0,placed:0,overflow:0,lanes:0});
@@ -54,7 +58,29 @@ const section=ref('all'),sort=ref('latest');
 const narration=ref(null),narrationJob=ref(null);
 const narrationCoverage=computed(()=>narration.value?.units?.find(unit=>unit.modality==='NARRATION')??null);
 const narrationActive=computed(()=>isActiveJob(narrationJob.value));
-const narrationTooLong=computed(()=>Number(selected.value?.duration_ms)>2400000);
+const windowProgress=computed(()=>{
+  const progress=narrationJob.value?.window_progress;
+  if(!narrationActive.value || !Number.isInteger(progress?.total) || !Number.isInteger(progress?.completed)
+    || progress.total<2 || progress.completed<0 || progress.completed>progress.total)return null;
+  return progress;
+});
+const narrationLimit=computed(()=>narration.value?.asr_max_duration_ms || DEFAULT_UPLOAD_LIMITS.course_asr_ms);
+const audioOnly=computed(()=>selected.value?.media_kind==='MP3');
+const hasAudio=computed(()=>selected.value?.media_streams?.has_audio ?? selected.value?.has_audio);
+const transcriptionBlock=computed(()=>{
+  if(hasAudio.value===false || narration.value?.audio_stream_count===0)return '无声视频无需转写，可以直接发布。';
+  if(narration.value?.audio_stream_count>1)return '自动转写只支持单音轨，请选择仅含一条音轨的原片。';
+  if(Number(selected.value?.duration_ms)>narrationLimit.value)return '作品超过当前实例的课程转写上限（'+narrationLimit.value/60000+' 分钟）。';
+  if(narration.value?.asr_configured===false)return '当前实例未配置语音识别，仍可发布或手写字幕。';
+  return '';
+});
+const canAsk=computed(()=>segments.value.some(part=>part.source_type!=='INTERACTION' && part.text?.trim()
+  && !['OCR_FAILED','KEYFRAME','OCR_EMPTY'].includes(part.origin)));
+const publicLink=computed(()=>{
+  if(selected.value?.status!=='PUBLISHED')return '';
+  const url=new URL(buildTimestampShareUrl(window.location.href,{videoId:selected.value.video_id,startMs:0}));
+  return url.origin + url.pathname;
+});
 // PF-LV-12: in-video search (no model). searchSeq moves on every keystroke, switch change, submit and
 // panel load; an answer whose number is no longer current is dropped, on top of the S3-02 generation.
 const searchQuery=ref(''),searchExact=ref(false),searchHits=ref(null),searchError=ref(''),searchPending=ref(false);
@@ -91,10 +117,12 @@ const moreVideos=computed(()=>{
   }).slice(0,8);
 });
 const owned=computed(()=>mine.value.some(item=>item.video_id===selected.value?.video_id));
-const playable=computed(()=>props.playerReady&&selected.value?.status==='PUBLISHED');
-const playback=computed(()=>playable.value?`/api/v1/videos/${selected.value.video_id}/play`:null);
-// PF-UI-06: the upload form opens from the page head; it stays in the DOM while closed.
-const uploadOpen=ref(false);
+const preview=computed(()=>owned.value&&selected.value?.status==='DRAFT');
+const playable=computed(()=>props.playerReady&&(selected.value?.status==='PUBLISHED'||preview.value));
+const playback=computed(()=>playable.value
+  ? '/api/v1/videos/'+selected.value.video_id+'/play?sourceVersion='+selected.value.source_version+(preview.value?'&preview=true':'')
+  : null);
+const uploadOpen=ref(new URLSearchParams(window.location.search).get('upload')==='1');
 // PF-UI-06: detail sidebar tabs. A panel that does not apply to the selected video is not offered,
 // and the chosen tab falls back to the first one that is. Hidden panels stay in the DOM.
 const sideTab=ref('search');
@@ -102,9 +130,9 @@ const sideTabs=computed(()=>{
   const video=selected.value;
   if(!video)return [];
   const items=[];
-  if(searchMode.value)items.push({value:'search',label:'视频内搜索'});
+  if(searchMode.value)items.push({value:'search',label:audioOnly.value?'音频内搜索':'视频内搜索'});
   if(video.status==='PUBLISHED')items.push({value:'sources',label:'可核对来源',count:segments.value.length},{value:'danmu',label:'弹幕'});
-  items.push({value:'more',label:'更多视频',count:moreVideos.value.length});
+  items.push({value:'more',label:audioOnly.value?'更多作品':'更多视频',count:moreVideos.value.length});
   return items;
 });
 const activeSide=computed(()=>sideTabs.value.some(item=>item.value===sideTab.value)?sideTab.value:(sideTabs.value[0]?.value??'more'));
@@ -177,16 +205,26 @@ async function ensureDanmu(position){
   finally {if(danmuPending===pending)danmuPending=null;}
 }
 function onPlayerTime(ms){playerMs.value=ms;void ensureDanmu(ms);}
-async function act(work){error.value='';notice.value='';busy.value=true;try{await work();}catch(e){error.value=String(e.message||e);}finally{busy.value=false;}}
+async function act(work){
+  const token=props.token;
+  error.value='';notice.value='';busy.value=true;
+  try{await work();}
+  catch(e){if(token===props.token)error.value=String(e.message||e);}
+  finally{if(token===props.token)busy.value=false;}
+}
 async function refresh(){
+  const generation=++listGeneration;
   const [publishedPage,minePage]=await Promise.all([apiPage(''),apiPage('/mine')]);
+  if(generation!==listGeneration)return;
   published.value=publishedPage.items;publishedNext.value=publishedPage.next;mine.value=minePage.items;mineNext.value=minePage.next;
   if(selected.value){const current=[...mine.value,...published.value].find(v=>v.video_id===selected.value.video_id);
-    if(current){selected.value=current;await loadDetails();}else{selected.value=null;segments.value=[];danmuWindow.value=emptyDanmakuWindow();result.value=null;}}
+    if(current){selected.value=current;await loadDetails();}else{panelGeneration++;selected.value=null;segments.value=[];danmuWindow.value=emptyDanmakuWindow();result.value=null;}}
 }
 async function loadMore(kind){await act(async()=>{
+  const generation=listGeneration;
   const cursor=kind==='mine'?mineNext.value:publishedNext.value;if(!cursor)return;
   const page=await apiPage(`${kind==='mine'?'/mine':''}?beforeCreatedAt=${encodeURIComponent(cursor.createdAt)}&beforeId=${encodeURIComponent(cursor.id)}`);
+  if(generation!==listGeneration)return;
   const list=kind==='mine'?mine:published;
   const seen=new Set(list.value.map(video=>video.video_id));
   list.value=[...list.value,...page.items.filter(video=>!seen.has(video.video_id))];
@@ -196,6 +234,13 @@ async function loadDetails(){
   const video=selected.value;if(!video)return;
   const generation=++panelGeneration;danmuPending=null;
   const current=()=>generation===panelGeneration;
+  const key=[video.video_id,video.source_version,video.status].join(':');
+  if(key!==detailKey){
+    detailKey=key;
+    segments.value=[];playerMs.value=0;
+    sourceText.value=question.value=danmuText.value='';
+    sourceType.value='NARRATION';
+  }
   result.value=null;feedback.value=null;danmuWindow.value=emptyDanmakuWindow();narration.value=null;narrationJob.value=null;
   resetSearch(`${video.video_id}:${video.source_version}`);
   if(video.status==='PUBLISHED'){
@@ -245,7 +290,7 @@ async function followNarration(video,taskId,generation){
     }
   }
 }
-async function startNarration(){const video=selected.value;if(!video)return;await act(async()=>{
+async function startNarration(){const video=selected.value;if(!video||transcriptionBlock.value||narrationActive.value)return;await act(async()=>{
   const generation=panelGeneration;
   const headers=new Headers(json);headers.set('Authorization',`Bearer ${props.token}`);
   const response=await fetch(`/api/v1/videos/${video.video_id}/narration-jobs`,{method:'POST',headers,cache:'no-store',
@@ -274,36 +319,60 @@ async function reloadAround(position){
 // PF-UI-06 (U0 ①): the detail sits above the lists, so a card picked further down brings it into view.
 async function choose(video){selected.value=video;await act(loadDetails);
   await nextTick();detailRef.value?.scrollIntoView?.({behavior:prefersReducedMotion()?'auto':'smooth',block:'start'});}
-function chooseFile(event){file.value=event.target.files?.[0]||null;}
-async function upload(replace=false){await act(async()=>{
-  if(!file.value||!rights.value)throw new Error('请选择获准合成 MP4 并勾选发布授权');
-  const body=new FormData();body.append('file',file.value);body.append('title',title.value);body.append('rightsConfirmed','true');
-  let path='';if(replace){if(!owned.value||!selected.value)throw new Error('请选择自己的视频');
-    path=`/${selected.value.video_id}/revisions`;body.append('expectedVersion',String(selected.value.source_version));}
-  const created=await api(path,{method:'POST',body});file.value=null;rights.value=false;
-  await refresh();selected.value=mine.value.find(v=>v.video_id===created.video_id)||created;await loadDetails();
-  notice.value=replace?'新视频源为草稿；旧版本已停止公开':'合成视频已作为草稿上传；请先添加有时间范围的合成片段，再显式发布';
-});}
+async function onUploaded({id,message}){
+  uploadOpen.value=false;
+  await act(async()=>{
+    selected.value=null;
+    const generation=++panelGeneration;
+    await refresh();
+    if(generation!==panelGeneration)return;
+    const draft=mine.value.find(item=>item.video_id===id);
+    if(draft){selected.value=draft;await loadDetails();}
+    notice.value=message;
+  });
+}
+async function indexFrames(){
+  const video=selected.value;
+  if(!preview.value||busy.value)return;
+  const generation=panelGeneration;
+  await act(async()=>{
+    const stats=await api('/'+video.video_id+'/visual-index?sourceVersion='+video.source_version,{method:'POST'});
+    if(generation!==panelGeneration)return;
+    await reloadDraft(video,generation);
+    if(generation===panelGeneration)notice.value='已索引 '+stats.visual_units_persisted+' 个画面时间点。'
+      +(stats.ocr_configured?'请核对画面文字与识别状态。':'未配置画面识别，仅保留关键帧。')
+      +(stats.unsampled_gaps?.length?'有 '+stats.unsampled_gaps.length+' 处采样间隔较大，最长 '
+        +Math.ceil(stats.actual_max_static_gap_ms/1000)+' 秒。请对照原片补充遗漏。':'');
+  });
+}
 async function addSegment(){if(!selected.value)return;await act(async()=>{
+  const generation=panelGeneration;
   await api(`/${selected.value.video_id}/segments`,{method:'POST',headers:json,body:JSON.stringify({
     sourceVersion:selected.value.source_version,startMs:Number(fromMs.value),endMs:Number(toMs.value),
-    sourceType:sourceType.value,text:sourceText.value,synthetic:true})});
-  sourceText.value='';await loadDetails();notice.value='合成片段已绑定当前视频版本';
+    sourceType:sourceType.value,text:sourceText.value,origin:'MANUAL'})});
+  if(generation!==panelGeneration)return;
+  sourceText.value='';await loadDetails();notice.value='手写说明已绑定当前作品版本';
 });}
 async function changePublication(action){if(!selected.value)return;await act(async()=>{
+  const generation=panelGeneration;
   const updated=await api(`/${selected.value.video_id}/${action}`,{method:'POST',headers:json,
     body:JSON.stringify({sourceVersion:selected.value.source_version})});
+  if(generation!==panelGeneration)return;
   if(action==='withdraw'&&player.value){player.value.stop();}
-  await refresh();selected.value=mine.value.find(v=>v.video_id===updated.video_id)||updated;await loadDetails();
+  selected.value=updated;
+  await refresh();
+  if(selected.value?.video_id!==updated.video_id)return;
   notice.value=action==='publish'?'已显式发布':'已撤回；旧播放和片段入口已失效';
 });}
 async function sendDanmu(){if(!selected.value||!player.value)return;await act(async()=>{
+  const generation=panelGeneration;
   const at=Math.round((player.value.currentTime??playerMs.value/1000)*1000);
   // PF-S3-03: a retry of a send whose outcome is unknown repeats it (same clientEventId and position).
   const send=prepareDanmuSend(danmuSend,{videoId:selected.value.video_id,sourceVersion:selected.value.source_version,text:danmuText.value,playbackMs:at});
   danmuSend=send;
   try {await api(`/${send.videoId}/danmu`,{method:'POST',headers:json,body:JSON.stringify(danmuBody(send))});}
-  catch(failure){if(!retryableDanmuFailure(failure))danmuSend=null;throw failure;}
+  catch(failure){if(generation===panelGeneration&&!retryableDanmuFailure(failure))danmuSend=null;throw failure;}
+  if(generation!==panelGeneration)return;
   danmuSend=null;
   danmuText.value='';await reloadAround(send.playbackMs);notice.value='弹幕已按播放位置保存';
 });}
@@ -348,31 +417,48 @@ function searchFromQa(text){
   sideTab.value='search';searchQuery.value=String(text).slice(0,MAX_SEARCH_CHARS);searchExact.value=false;
   void runSearch();
 }
-onMounted(()=>{void act(refresh);});
+watch(()=>props.token,()=>{
+  panelGeneration++;
+  selected.value=null;published.value=[];mine.value=[];segments.value=[];
+  detailKey='';publishedNext.value=mineNext.value=null;
+  result.value=feedback.value=narration.value=narrationJob.value=danmuSend=null;
+  danmuWindow.value=emptyDanmakuWindow();
+  resetSearch('');
+  question.value=sourceText.value=danmuText.value='';
+  void act(refresh);
+});
+onBeforeUnmount(()=>{panelGeneration++;listGeneration++;});
+onMounted(()=>{void act(async()=>{
+  const token=props.token;
+  await refresh();
+  if(token!==props.token||!props.initialDraftId||selected.value)return;
+  // The URL is only a hint. Preview comes exclusively from the authenticated author's draft list.
+  const draft=mine.value.find(item=>item.video_id===props.initialDraftId&&item.status==='DRAFT');
+  if(!draft){notice.value='草稿不可用，请刷新并检查我的作品。';return;}
+  selected.value=draft;
+  await loadDetails();
+});});
 </script>
 
 <template>
   <section class="panel video-learning" aria-label="公开视频学习">
     <!-- PF-UI-06: the page head carries refresh and the upload toggle; the source note moves into 简介 once a video is open. -->
-    <div class="row vl-head"><div><h2>公开视频学习 · 合成工程演示</h2><p v-if="!selected">作者明确授权后才发布；片段标明来源：“手写”由作者录入，“自动转写”由讲解音频识别得到、可能有误。</p></div>
-      <div class="vl-head__actions"><button type="button" class="btn btn-primary btn-sm" aria-controls="vl-upload" :aria-expanded="uploadOpen?'true':'false'" @click="uploadOpen=!uploadOpen"><Icon name="upload" :size="15" />上传视频</button><button class="btn btn-ghost btn-sm" @click="act(refresh)"><Icon name="refresh" :size="15" />刷新视频</button></div></div>
+    <div class="row vl-head"><div><h2>音视频投稿与学习</h2><p v-if="!selected">可以分享一段独立录音、技术讲解或日常影像。上传先存为草稿，发布后其他人才能播放、评论与发送弹幕。</p></div>
+      <div class="vl-head__actions"><button type="button" class="btn btn-primary btn-sm" aria-controls="vl-upload" :aria-expanded="uploadOpen?'true':'false'" @click="uploadOpen=!uploadOpen"><Icon name="upload" :size="15" />上传音视频</button><button class="btn btn-ghost btn-sm" @click="act(refresh)"><Icon name="refresh" :size="15" />刷新视频</button></div></div>
     <p v-if="error" class="message bad" role="alert">{{error}}</p><p v-if="notice" class="message">{{notice}}</p>
-    <section v-show="uploadOpen" id="vl-upload" class="vl-upload" aria-label="上传合成视频">
-      <div class="row"><label>标题<input v-model="title" maxlength="120"></label><label>选择获准合成 MP4<input type="file" accept="video/mp4,.mp4" @change="chooseFile"></label></div>
-      <label class="consent-line"><input v-model="rights" type="checkbox"> <span>我确认拥有本合成 MP4 的发布权，且不含私有面试录音或个人材料</span></label>
-      <div class="row"><button :disabled="busy||!rights||!file" @click="upload(false)">上传为草稿</button><button v-if="owned&&selected?.status!=='WITHDRAWN'" :disabled="busy||!rights||!file" @click="upload(true)">替换当前视频源</button></div>
-    </section>
+    <VideoDraftUpload v-show="uploadOpen" :key="token" :token="token" :open="uploadOpen"
+      :replace-target="owned&&selected?.status!=='WITHDRAWN'?selected:null" @uploaded="onUploaded" />
 
     <!-- PF-UI-06 (U0 ①): an open video sits above the lists; left column stage + body, right sidebar. -->
     <div v-if="selected" ref="detailRef" class="video-detail vd">
       <div class="vd-stage">
-        <div class="vd-player" :class="{'is-empty':!playable,'has-bar':selected.status==='PUBLISHED'}">
-          <MediaPlayer v-if="playable" ref="player" :key="`${selected.video_id}-${selected.source_version}`" :src="playback" kind="MP4" label="公开视频" :default-volume="prefs.volume" :default-muted="prefs.muted" @time="onPlayerTime">
-            <DanmakuOverlay v-if="danmakuOn" :items="danmu" :current-ms="playerMs" :density="danmakuDensity" :force-reduced-motion="prefs.forceReducedMotion" :paused="player?.paused===true" @stats="danmakuStats=$event" />
+        <div class="vd-player" :class="{'audio-only':audioOnly,'is-empty':!playable,'has-bar':selected.status==='PUBLISHED'}">
+          <MediaPlayer v-if="playable" ref="player" :key="playback" :src="playback" :kind="audioOnly?'MP3':'MP4'" :label="preview?'作者草稿预览':audioOnly?'公开音频':'公开视频'" :default-volume="prefs.volume" :default-muted="prefs.muted" @time="onPlayerTime">
+            <DanmakuOverlay v-if="!preview&&danmakuOn" :items="danmu" :current-ms="playerMs" :density="danmakuDensity" :force-reduced-motion="prefs.forceReducedMotion" :paused="player?.paused===true" @stats="danmakuStats=$event" />
           </MediaPlayer>
           <p v-else-if="selected.status==='PUBLISHED'" class="vd-player__state">正在准备鉴权播放器…</p>
           <p v-else-if="selected.status==='WITHDRAWN'" class="vd-player__state">此版本已撤回，观众无法再播放、读取弹幕或提问。</p>
-          <p v-else class="vd-player__state"><Icon name="video" :size="18" />草稿没有播放器</p>
+          <p v-else class="vd-player__state"><Icon name="video" :size="18" />正在准备草稿预览…</p>
         </div>
         <div v-if="selected.status==='PUBLISHED'" class="vd-bar" role="group" aria-label="弹幕">
           <div v-if="playable" class="danmaku-controls" aria-label="弹幕显示设置">
@@ -389,17 +475,25 @@ onMounted(()=>{void act(refresh);});
             <span v-if="selected.play_count!=null"><Icon name="play" :size="14" />{{formatCount(selected.play_count)}} 次播放</span>
             <span v-if="selected.danmu_count!=null"><Icon name="message" :size="14" />{{formatCount(selected.danmu_count)}} 条弹幕</span>
             <span v-if="selected.duration_ms"><Icon name="clock" :size="14" />{{formatClock(selected.duration_ms)}}</span>
+            <span v-if="audioOnly"><Icon name="mic" :size="14" />MP3 音频</span>
+            <span v-else>{{ hasAudio===false?'无声视频':hasAudio===true?'原声音轨':'音轨待确认' }}</span>
+            <span v-if="preview && !audioOnly && hasAudio===true">{{ selected.media_streams?.av_duration_diff_ms==null?'音画时长差待确认':'音画时长差 '+selected.media_streams.av_duration_diff_ms+' ms' }}</span>
             <span class="vd-meta__version">v{{selected.source_version}}</span>
           </div>
           <div class="vd-tags"><Tag :tone="statusView.tone" size="sm">{{statusView.label}}</Tag><span v-for="item in originCounts" :key="item.label" class="vd-chip">{{item.label}} {{item.count}}</span></div>
         </div>
         <div v-if="selected.status==='PUBLISHED'||(owned&&selected.status==='DRAFT')" class="vd-actions" role="group" aria-label="视频操作">
           <template v-if="selected.status==='PUBLISHED'">
+            <a class="btn btn-primary btn-sm" :href="publicLink">打开公开播放页</a>
             <button type="button" class="btn btn-ghost btn-sm" @click="jumpTo('cards')"><Icon name="book" :size="15" />写学习卡</button>
-            <button type="button" class="btn btn-ghost btn-sm" @click="jumpTo('ask')"><Icon name="search" :size="15" />问视频</button>
+            <button type="button" class="btn btn-ghost btn-sm" :disabled="!canAsk" @click="jumpTo('ask')"><Icon name="search" :size="15" />{{ audioOnly?'问音频':'问视频' }}</button>
+          </template>
+          <template v-if="preview&&playable">
+            <button v-for="point in [{title:'片头',at:0},{title:'中段',at:selected.duration_ms/2},{title:'片尾',at:Math.max(0,selected.duration_ms-3000)}]"
+              :key="point.title" class="btn btn-ghost btn-sm" @click="seek(point.at)">{{ point.title }}</button>
           </template>
           <span class="vd-actions__spacer" aria-hidden="true"></span>
-          <template v-if="owned"><button v-if="selected.status==='DRAFT'" class="btn btn-sm" :disabled="busy||!segments.length" @click="changePublication('publish')">显式发布</button><button v-if="selected.status==='PUBLISHED'" class="btn btn-sm" :disabled="busy" @click="changePublication('withdraw')">撤回发布</button></template>
+          <template v-if="owned"><button v-if="selected.status==='DRAFT'" class="btn btn-sm" :disabled="busy" @click="changePublication('publish')">显式发布</button><button v-if="selected.status==='PUBLISHED'" class="btn btn-sm" :disabled="busy" @click="changePublication('withdraw')">撤回发布</button></template>
         </div>
       </div>
 
@@ -407,7 +501,7 @@ onMounted(()=>{void act(refresh);});
         <SectionTabs class="vd-side__tabs" :model-value="activeSide" :items="sideTabs" aria-label="视频侧栏" id-base="vd-side" @update:model-value="sideTab=$event" />
         <section v-if="searchMode" id="vd-side-panel-search" class="search-panel vd-panel" role="tabpanel" aria-labelledby="vd-side-tab-search" :hidden="activeSide!=='search'">
           <div class="row">
-            <label class="search-field">关键词或问题<input v-model="searchQuery" :maxlength="MAX_SEARCH_CHARS" placeholder="搜索本视频的讲解与画面片段" @input="onSearchInput" @keydown.enter.prevent="runSearch"></label>
+            <label class="search-field">关键词或问题<input v-model="searchQuery" :maxlength="MAX_SEARCH_CHARS" :placeholder="audioOnly?'搜索讲解文字':'搜索本视频的讲解与画面片段'" @input="onSearchInput" @keydown.enter.prevent="runSearch"></label>
             <label class="search-exact"><input v-model="searchExact" type="checkbox" @change="onSearchInput"> 精确词</label>
             <button class="btn btn-primary btn-sm" :disabled="!searchQuery.trim()" @click="runSearch">搜索片段</button>
           </div>
@@ -417,13 +511,13 @@ onMounted(()=>{void act(refresh);});
             <p v-if="!searchHits.length" class="muted">没有找到相关片段（至少输入两个字；“精确词”要求每个词都出现）。</p>
             <ul v-else class="search-results vd-list">
               <li v-for="hit in searchHits" :key="hit.segment_id">
-                <button v-if="searchMode==='public'" class="vd-time" @click="seek(hit.start_ms)">▶ {{formatStamp(hit.start_ms)}}–{{formatStamp(hit.end_ms)}}</button>
+                <button v-if="playable" class="vd-time" @click="seek(hit.start_ms)">▶ {{formatStamp(hit.start_ms)}}–{{formatStamp(hit.end_ms)}}</button>
                 <span v-else class="search-stamp">{{formatStamp(hit.start_ms)}}–{{formatStamp(hit.end_ms)}}</span>
                 <span class="origin-tag" :data-origin="hit.origin">{{originLabel(hit)}}</span>
                 <span class="search-snippet">{{hit.snippet}}</span>
               </li>
             </ul>
-            <p class="muted search-hint">{{SEARCH_HINT}}<template v-if="searchMode==='mine'">；草稿没有播放器，发布后才能点击时间跳播。</template></p>
+            <p class="muted search-hint">{{SEARCH_HINT}}<template v-if="searchMode==='mine'">。草稿预览仅作者可见。</template></p>
           </template>
         </section>
         <section v-if="selected.status==='PUBLISHED'" id="vd-side-panel-sources" class="vd-panel" role="tabpanel" aria-labelledby="vd-side-tab-sources" :hidden="activeSide!=='sources'">
@@ -437,47 +531,62 @@ onMounted(()=>{void act(refresh);});
         <section id="vd-side-panel-more" class="video-more vd-panel" role="tabpanel" aria-labelledby="vd-side-tab-more" :hidden="activeSide!=='more'">
           <p class="video-more__hint">同作者优先，其余按最新；最多 8 条。</p>
           <div class="video-more__list">
-            <VideoCard v-for="video in moreVideos" :key="`more-${video.video_id}`" kind="VIDEO" compact
-              :title="video.title" :meta="`v${video.source_version} · ${video.status}`" :duration-ms="video.duration_ms"
+            <VideoCard v-for="video in moreVideos" :key="`more-${video.video_id}`" :kind="video.media_kind||'MP4'" compact
+              :title="video.title" :meta="`${video.media_kind==='MP3'?'音频 · ':''}v${video.source_version} · ${video.status}`" :duration-ms="video.duration_ms"
               :play-count="video.play_count??null" :danmu-count="video.danmu_count??null"
               :cover-url="video.cover_url||null"
               :active="false" @click="choose(video)" />
           </div>
-          <p v-if="!moreVideos.length" class="muted">暂无更多视频。</p>
+          <p v-if="!moreVideos.length" class="muted">暂无更多作品。</p>
         </section>
       </aside>
 
       <div class="vd-body">
         <section class="vd-card" aria-label="简介">
           <h4>简介</h4>
-          <p>作者明确授权后才发布；片段标明来源：“手写”由作者录入，“自动转写”由讲解音频识别得到、可能有误。</p>
+          <p v-if="preview && audioOnly">请试听原声并检查文件标签与内嵌封面。发布后，所有观众均可收听原文件并查看附加说明。</p>
+          <p v-else-if="preview">发布后所有观众均可观看原片及附加的公开说明。请核对作品授权、音画和敏感信息，无需生成字幕即可发布。</p>
+          <p v-if="preview&&narrationActive" role="status">转写尚未完成。现在发布会丢弃本次未完成的转写结果。</p>
+          <p v-if="selected.status!=='WITHDRAWN'&&!canAsk">暂无可核验的文字依据，问答暂不可用。</p>
+          <p v-else-if="canAsk">自动转写、画面文字识别和作者说明分别标注，请回放核对。</p>
         </section>
-        <section v-if="selected.status==='PUBLISHED'" ref="askCard" class="vd-card" aria-label="问视频">
-          <h4>问视频</h4>
-          <div class="row"><label class="vd-ask"><span class="sr-only">问视频</span><input v-model="question" maxlength="200" placeholder="输入与片段有关的问题"></label><button class="btn btn-sm" :disabled="busy||!question.trim()" @click="ask">查找依据</button></div>
+        <section v-if="selected.status==='PUBLISHED'&&canAsk" ref="askCard" class="vd-card" :aria-label="audioOnly?'问音频':'问视频'">
+          <h4>{{ audioOnly?'问音频':'问视频' }}</h4>
+          <div class="row"><label class="vd-ask"><span class="sr-only">{{ audioOnly?'问音频':'问视频' }}</span><input v-model="question" maxlength="200" placeholder="输入与片段有关的问题"></label><button class="btn btn-sm" :disabled="busy||!question.trim()" @click="ask">查找依据</button></div>
           <p v-if="result?.status==='UNANSWERABLE'">{{result.message}}</p>
-          <div v-if="result?.status==='SUPPORTED'" class="message"><p>{{result.evidence?.origin==='ASR'?'自动转写原文':'合成片段原文'}}：{{result.answer}}</p><button @click="seek(result.evidence.start_ms)">▶ {{formatStamp(result.evidence.start_ms)}}–{{formatStamp(result.evidence.end_ms)}} · {{result.evidence.source_type}} · {{result.evidence.origin}}</button></div>
+          <div v-if="result?.status==='SUPPORTED'" class="message"><p>{{originLabel(result.evidence)+'原文'}}：{{result.answer}}</p><button @click="seek(result.evidence.start_ms)">▶ {{formatStamp(result.evidence.start_ms)}}–{{formatStamp(result.evidence.end_ms)}} · {{result.evidence.source_type}} · {{result.evidence.origin}}</button></div>
           <!-- PF-LV-13 E: model answers with jumpable citations, inside the card; the layout above is UI-06's.
                Q21 (r1.3): keyed by video, version and status only. Refreshing the same version keeps the thread
                and its poll; a new version or a withdraw mounts a fresh panel and the old one drops its work. -->
-          <VideoQa :key="`qa-${selected.video_id}-${selected.source_version}-${selected.status}`" :token="props.token" :video="selected" :poll-ms="props.qaPollMs" @seek="seek" @search="searchFromQa" />
+          <VideoQa :key="`qa-${selected.video_id}-${selected.source_version}-${selected.status}`" :token="props.token" :video="selected" :position-ms="playerMs" :poll-ms="props.qaPollMs" @seek="seek" @search="searchFromQa" />
         </section>
         <!-- PF-UI-06 (U0 ⑤): everything only the author sees, always open. -->
         <section v-if="authorTools" class="vd-card vd-author" aria-label="作者工具">
           <h4>作者工具 <Tag tone="warn" size="sm">仅作者可见</Tag></h4>
-          <div v-if="selected.status==='DRAFT'"><h5>添加合成来源片段</h5><div class="row"><label>起点 ms<input v-model.number="fromMs" type="number" min="0"></label><label>终点 ms<input v-model.number="toMs" type="number" min="1"></label><label>来源类型<select v-model="sourceType"><option value="NARRATION">讲解</option><option value="VISUAL">画面</option><option value="INTERACTION">互动</option></select></label></div><label class="vd-field">合成片段文字<textarea v-model="sourceText" rows="2" maxlength="600"></textarea></label><button :disabled="busy||!sourceText.trim()" @click="addSegment">保存片段</button></div>
+          <details v-if="selected.status==='DRAFT'"><summary>可选 · 手写字幕、转写{{ audioOnly?'':'与画面识别' }}</summary>
+          <div><h5>手写说明</h5><div class="row"><label>起点 ms<input v-model.number="fromMs" type="number" min="0"></label><label>终点 ms<input v-model.number="toMs" type="number" min="1"></label><label>来源类型<select v-model="sourceType"><option value="NARRATION">讲解</option><option v-if="!audioOnly" value="VISUAL">画面</option><option value="INTERACTION">互动</option></select></label></div><label class="vd-field">说明文字<textarea v-model="sourceText" rows="2" maxlength="600"></textarea></label><button :disabled="busy||!sourceText.trim()" @click="addSegment">保存片段</button></div>
           <section v-if="selected.status==='DRAFT'" class="narration" aria-label="讲解文字（自动转写）">
-            <h5>讲解文字</h5>
-            <div class="row"><button :disabled="busy||narrationActive||narrationTooLong" @click="startNarration">生成讲解文字（自动转写）</button>
+            <h5>语音识别</h5>
+            <p>自动转写可能有误，发布前请核对。点击转写会将音频发送至实例配置的识别服务，可能产生费用。课程转写最长 {{ narrationLimit / 60000 }} 分钟。</p>
+            <div class="row"><button :disabled="busy||narrationActive||!!transcriptionBlock" @click="startNarration">生成讲解文字（自动转写）</button>
               <span v-if="narrationJob" class="task-status">自动转写任务：{{jobStatusText(narrationJob)}}</span></div>
-            <p v-if="narrationTooLong" class="message">视频超过 40 分钟，暂不支持自动转写。</p>
+            <p v-if="windowProgress" role="status" class="message">
+              <progress aria-label="长课转写进度" :value="windowProgress.completed" :max="windowProgress.total"></progress>
+              已保存 {{ windowProgress.completed }} / {{ windowProgress.total }} 段，全部合并后可校对。
+            </p>
+            <p v-if="transcriptionBlock" class="message">{{ transcriptionBlock }}</p>
             <p v-if="narrationCoverage" class="message" :class="{bad:narrationCoverage.status==='FAILED'}">{{coverageText(narrationCoverage)}}</p>
-            <p class="message">自动转写可能有误，发布前请核对。</p>
+            <template v-if="!audioOnly">
+            <h5>关键帧与画面文字</h5>
+            <p>抽帧后，如已配置 OCR，画面将发送至识别服务，可能产生费用。重建将替换此前机器提取的画面。</p>
+            <button class="btn btn-sm" type="button" :disabled="busy" @click="indexFrames">提取关键帧与可用画面文字</button>
+            </template>
             <ul v-if="segments.length" class="narration-units">
               <li v-for="part in segments" :key="part.segment_id"><span class="origin-tag" :data-origin="part.origin">{{originLabel(part)}}</span> {{formatStamp(part.start_ms)}}–{{formatStamp(part.end_ms)}} · {{part.text}}</li>
             </ul>
-            <p v-if="segments.length" class="muted">草稿没有播放器；发布后可在“可核对来源”里点击时间跳播。</p>
+            <p v-if="segments.length" class="muted">发布前请对照原片复核。</p>
           </section>
+          </details>
           <section v-if="selected.status==='PUBLISHED'&&feedback" class="feedback" aria-label="作者只读反馈">
             <h5>观众疑问提示 · 当前版本 v{{feedback.source_version}}</h5>
             <p>{{feedback.sampling}}。{{feedback.disclaimer}}</p>
@@ -509,26 +618,26 @@ onMounted(()=>{void act(refresh);});
     <p class="toolbar-note">排序说明：「最新」按服务端顺序，「最多播放」按去重后的播放数（同用户同视频 10 分钟只记 1 次）；无数据时计数为 0，封面缺失显示占位块。</p>
 
     <template v-if="section!=='mine'">
-      <h3>已发布视频</h3>
+      <h3>已发布作品</h3>
       <div class="media-list is-grid">
-        <EmptyState v-if="!publishedView.length" title="还没有已发布视频" description="作者显式发布后，观众才能在这里看到。" icon="video" compact />
-        <CardGrid v-else label="已发布视频">
-          <VideoCard v-for="video in publishedView" :key="video.video_id" kind="VIDEO"
-            :title="video.title" :meta="`v${video.source_version} · 已发布`" :duration-ms="video.duration_ms"
+        <EmptyState v-if="!publishedView.length" title="还没有已发布作品" description="作者显式发布后，观众才能在这里看到。" icon="video" compact />
+        <CardGrid v-else label="已发布作品">
+          <VideoCard v-for="video in publishedView" :key="video.video_id" :kind="video.media_kind||'MP4'"
+            :title="video.title" :meta="`${video.media_kind==='MP3'?'音频 · ':''}v${video.source_version} · 已发布`" :duration-ms="video.duration_ms"
             :play-count="video.play_count??null" :danmu-count="video.danmu_count??null"
             :cover-url="video.cover_url||null"
             tag="已发布" tag-tone="ok" :active="selected?.video_id===video.video_id" @click="choose(video)" />
         </CardGrid>
       </div>
-      <button v-if="publishedNext" class="load-more" :disabled="busy" @click="loadMore('published')">加载更多已发布视频</button>
+      <button v-if="publishedNext" class="load-more" :disabled="busy" @click="loadMore('published')">加载更多已发布作品</button>
     </template>
     <template v-if="section!=='published'">
-      <h3>我的视频</h3>
+      <h3>我的作品</h3>
       <div class="media-list is-grid">
-        <EmptyState v-if="!mineView.length" title="还没有我上传的视频" description="上传获准合成的 MP4 后会先成为草稿。" icon="upload" compact />
-        <CardGrid v-else label="我的视频">
-          <VideoCard v-for="video in mineView" :key="video.video_id" kind="VIDEO"
-            :title="video.title" :meta="`v${video.source_version} · ${video.status}`" :duration-ms="video.duration_ms"
+        <EmptyState v-if="!mineView.length" title="还没有我上传的作品" description="上传获准公开的 MP3 或 MP4 后会先成为草稿。" icon="upload" compact />
+        <CardGrid v-else label="我的作品">
+          <VideoCard v-for="video in mineView" :key="video.video_id" :kind="video.media_kind||'MP4'"
+            :title="video.title" :meta="`${video.media_kind==='MP3'?'音频 · ':''}v${video.source_version} · ${video.status}`" :duration-ms="video.duration_ms"
             :play-count="video.play_count??null" :danmu-count="video.danmu_count??null"
             :cover-url="video.cover_url||null"
             :tag="video.status==='PUBLISHED'?'已发布':(video.status==='DRAFT'?'草稿':'已撤回')"
@@ -536,7 +645,17 @@ onMounted(()=>{void act(refresh);});
             :active="selected?.video_id===video.video_id" @click="choose(video)" />
         </CardGrid>
       </div>
-      <button v-if="mineNext" class="load-more" :disabled="busy" @click="loadMore('mine')">加载更多我的视频</button>
+      <button v-if="mineNext" class="load-more" :disabled="busy" @click="loadMore('mine')">加载更多我的作品</button>
     </template>
   </section>
 </template>
+
+<style scoped>
+/* Reserve a separate lane area so time-anchored replies do not cover native MP3 controls. */
+.vd-player.audio-only.has-bar :deep(.player-frame) {
+  min-height: 200px;
+  align-items: end;
+}
+.vd-player.audio-only.has-bar :deep(.danmaku-overlay) { bottom: 86px; }
+.vd-player.audio-only :deep(audio) { min-width: 0; padding: var(--sp-3); }
+</style>

@@ -1,6 +1,7 @@
 <script setup>
 import {computed, onMounted, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
+import AudioCover from './AudioCover.vue';
 import {formatCount, formatDuration} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
 import {BANNER_DARK, BANNER_LIGHT} from '../demo/demoCovers.js';
@@ -474,6 +475,7 @@ onMounted(() => { void loadSpace(); });
         >
           <div class="pf-ui-card__cover">
             <img v-if="video.cover_url" :src="video.cover_url" :alt="video.title" loading="lazy" />
+            <AudioCover v-else-if="video.media_kind === 'MP3'" />
             <div v-else class="pf-ui-card__cover-fallback"><Icon name="video" :size="28" /><span>{{ video.channel_name || '精选课程' }}</span></div>
             <div class="pf-ui-card__overlay">
               <span class="pf-ui-card__stat"><Icon name="play" :size="12" />{{ formatCount(video.play_count || 0) }}</span>
@@ -537,7 +539,7 @@ onMounted(() => { void loadSpace(); });
           >{{ ch.name }}</button>
         </div>
       </header>
-      <div v-if="!displayVideos.length" class="panel muted">该创作者暂未发布公开课程视频。</div>
+      <div v-if="!displayVideos.length" class="panel muted">该创作者暂未发布公开作品。</div>
       <div v-else class="pf-ui-video-grid">
         <article
           v-for="video in displayVideos"
@@ -547,6 +549,7 @@ onMounted(() => { void loadSpace(); });
         >
           <div class="pf-ui-card__cover">
             <img v-if="video.cover_url" :src="video.cover_url" :alt="video.title" loading="lazy" />
+            <AudioCover v-else-if="video.media_kind === 'MP3'" />
             <div v-else class="pf-ui-card__cover-fallback">
               <Icon name="video" :size="28" />
               <span>{{ video.channel_name || '精选课程' }}</span>

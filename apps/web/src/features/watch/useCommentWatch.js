@@ -42,6 +42,8 @@ export function useCommentWatch({ getToken, isDemo }) {
   const selectedVideoId = ref('');
   const activeLane = ref('ALL');
   const items = ref([]);
+  const nextCursor = ref(null);
+  const paging = ref(false);
   const selectedIds = ref([]);
   const draftMap = ref({});
   const feedbackReport = ref(null);
@@ -114,8 +116,8 @@ export function useCommentWatch({ getToken, isDemo }) {
     }
   }
 
-  function syncDrafts(list) {
-    const next = { ...draftMap.value };
+  function syncDrafts(list, append = false) {
+    const next = append ? { ...draftMap.value } : {};
     for (const item of list) {
       if (next[item.item_id] === undefined) {
         next[item.item_id] = item.draft_reply || '';
@@ -206,6 +208,9 @@ export function useCommentWatch({ getToken, isDemo }) {
     if (!videoId) return;
     const request = ++itemsRequest;
     items.value = [];
+    nextCursor.value = null;
+    draftMap.value = {};
+    paging.value = false;
     selectedVideoId.value = videoId;
     selectedIds.value = [];
     errorText.value = '';
@@ -226,6 +231,7 @@ export function useCommentWatch({ getToken, isDemo }) {
       }
       items.value = Array.isArray(res?.items) ? res.items : [];
       syncDrafts(items.value);
+      nextCursor.value = res.next_cursor ?? null;
       if (items.value.length < 200) {
         syncPortalCountsForVideo(videoId, items.value);
       } else {
@@ -241,6 +247,29 @@ export function useCommentWatch({ getToken, isDemo }) {
       }
     } catch (err) {
       errorText.value = String(err?.message || err);
+    }
+  }
+
+  async function loadMoreItems() {
+    if (paging.value || busy.value || !nextCursor.value) return;
+    paging.value = true;
+    const request = itemsRequest;
+    const token = getToken();
+    const id = encodeURIComponent(selectedVideoId.value);
+    const cursor = encodeURIComponent(nextCursor.value);
+    try {
+      const result = await apiJson('/creator/watch/videos/' + id + '/items?cursor=' + cursor, {token});
+      if (disposed || request !== itemsRequest || token !== getToken()) return;
+      if (!matchesCurrentSource(result)) throw new Error('作品版本已更新，请刷新列表。');
+      const loaded = new Set(items.value.map(item => item.item_id));
+      const added = result.items.filter(item => !loaded.has(item.item_id));
+      items.value.push(...added);
+      syncDrafts(added, true);
+      nextCursor.value = result.next_cursor ?? null;
+    } catch (error) {
+      if (!disposed && request === itemsRequest) errorText.value = String(error?.message || error);
+    } finally {
+      if (request === itemsRequest) paging.value = false;
     }
   }
 
@@ -336,6 +365,7 @@ export function useCommentWatch({ getToken, isDemo }) {
   }
 
   async function executeBatch(action, explicitIds = null, replyOverride = null) {
+    if (busy.value || regeneratingId.value) return null;
     const targetIds = explicitIds && explicitIds.length ? explicitIds : selectedIds.value;
     if (!selectedVideoId.value || !targetIds.length) {
       errorText.value = '请先勾选至少一条待处理评论。';
@@ -343,6 +373,11 @@ export function useCommentWatch({ getToken, isDemo }) {
     }
     if (targetIds.length > 100) {
       errorText.value = '每批最多处理 100 条评论。';
+      return null;
+    }
+    const targets = items.value.filter(item => targetIds.includes(item.item_id));
+    if (action === 'APPROVE' && targets.some(item => item.needs_review)) {
+      errorText.value = '原评论已变更，请重新拟稿并审核。';
       return null;
     }
     if (action === 'APPROVE' && targetIds.some(id => !(replyOverride ?? draftMap.value[id])?.trim())) {
@@ -381,22 +416,15 @@ export function useCommentWatch({ getToken, isDemo }) {
       } else {
         const replyOverrides = {};
         if (action === 'APPROVE') {
-          for (const id of targetIds) {
-            const text = targetIds.length === 1 && replyOverride !== null
-              ? replyOverride
-              : draftMap.value[id];
-            if (typeof text === 'string' && text.trim()) {
-              replyOverrides[id] = text.trim();
-            }
+          for (const item of targets) {
+            const text = (replyOverride ?? draftMap.value[item.item_id]).trim();
+            if (text !== (item.draft_reply ?? '').trim()) replyOverrides[item.item_id] = text;
           }
         }
-        const singleOverride = action === 'APPROVE'
-          ? (replyOverride ?? (targetIds.length === 1 ? (draftMap.value[targetIds[0]] || null) : null))
-          : null;
         const payload = {
           action,
           item_ids: targetIds,
-          reply_override: singleOverride,
+          review_revisions: Object.fromEntries(targets.map(item => [item.item_id, item.review_revision])),
         };
         if (Object.keys(replyOverrides).length > 0) {
           payload.reply_overrides = replyOverrides;
@@ -422,7 +450,15 @@ export function useCommentWatch({ getToken, isDemo }) {
       if (!(isDemo() && !getToken())) await loadItems(selectedVideoId.value);
       return result;
     } catch (err) {
-      errorText.value = String(err?.message || err);
+      if (!disposed && !(isDemo() && !getToken()) && (err?.status === 409 || !err?.status || err.status >= 500)) {
+        // The write may have committed after a network timeout. Reload the authoritative inbox first.
+        await loadItems(selectedVideoId.value);
+        errorText.value = err?.status === 409
+          ? '原评论、草稿或处理状态已变化，已重新查询。请核对后再操作。'
+          : '未收到批次确认，请先核对列表中的实际发布状态。';
+      } else {
+        errorText.value = String(err?.message || err);
+      }
       return null;
     } finally {
       busy.value = false;
@@ -488,6 +524,7 @@ export function useCommentWatch({ getToken, isDemo }) {
     const target = items.value.find(item => item.item_id === itemId);
     if (!target || target.status !== 'PENDING' || target.lane === 'GUARD_BLOCKED') return null;
 
+    const request = itemsRequest;
     regeneratingId.value = itemId;
     errorText.value = '';
     try {
@@ -507,12 +544,11 @@ export function useCommentWatch({ getToken, isDemo }) {
           method: 'POST',
         },
       );
-      if (disposed) return res;
-      const nextDraft = res?.draft_reply ?? '';
-      target.draft_reply = nextDraft;
-      if (res?.draft_source) target.draft_source = res.draft_source;
-      if ('model_slot' in (res || {})) target.model_slot = res.model_slot;
-      draftMap.value = { ...draftMap.value, [itemId]: nextDraft };
+      if (disposed || request !== itemsRequest || res.item_id !== itemId) return res;
+      Object.assign(target, res);
+      selectedIds.value = selectedIds.value.filter(id => id !== itemId);
+      draftMap.value = { ...draftMap.value, [itemId]: res.draft_reply ?? '' };
+      if (res.status === 'BLOCKED') errorText.value = '当前原文触发安全拦截，无法发布回复。';
       return res;
     } catch (err) {
       errorText.value = String(err?.message || err);
@@ -547,6 +583,9 @@ export function useCommentWatch({ getToken, isDemo }) {
     restorePendingUndo,
     loadPortal,
     loadItems,
+    nextCursor,
+    loadMoreItems,
+    paging,
     loadFeedbackReport,
     generateFeedbackReport,
     toggleAutoClearChatter,

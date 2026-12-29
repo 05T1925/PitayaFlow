@@ -36,7 +36,24 @@ export function qaKey() {
   return `videoqa_${crypto.randomUUID().replaceAll('-', '')}`
 }
 
+/** Use the same MM:SS[.mmm] clock as the transcript. Minutes can exceed 59. */
+export function qaStamp(text) {
+  const match = /^(\d{1,4}):([0-5]\d)(?:\.(\d{1,3}))?$/.exec(text.trim())
+  if (!match) return null
+  return (Number(match[1]) * 60 + Number(match[2])) * 1000 + Number((match[3] || '').padEnd(3, '0'))
+}
+
+export function qaFocus(start, end, durationMs) {
+  const startMs = qaStamp(start)
+  const endMs = qaStamp(end)
+  if (startMs === null || endMs === null || endMs <= startMs || endMs > durationMs || endMs - startMs > 300_000) return null
+  return {startMs, endMs}
+}
+
 const REFUSALS = {
+  SOURCE_RANGE_INVALID: '请检查所选时间范围，单次提问最多选择 5 分钟',
+  QA_FOCUS_TOO_DENSE: '所选时段的讲解和画面文字过多，请缩短范围后再试',
+  QA_NO_TEXT_EVIDENCE: '当前视频没有可核验的讲解或画面文字',
   QA_BUSY: '你已有 2 个问题在回答中，等其中一个结束再问',
   THREAD_FULL: `这个线程已满 ${MAX_TURNS} 轮，请重新提问`,
   THREAD_STALE: '视频已更新，旧线程只读；请重新提问',

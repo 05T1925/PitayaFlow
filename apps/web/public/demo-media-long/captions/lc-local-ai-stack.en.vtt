@@ -1,0 +1,1092 @@
+WEBVTT
+
+NOTE Building Local AI with a Full-Stack Approach | PUBLISHER_MACHINE_TRANSCRIPT | https://video.fosdem.org/2025/k1105/fosdem-2025-5059-building-local-ai-with-a-full-stack-approach.vtt
+
+00:00:00.000 --> 00:00:13.000
+Hello everyone, good evening. Our next speaker is Rex Ha, he is a research scientist at
+
+00:00:13.000 --> 00:00:19.000
+Homeroom and he is going to talk and let us know more about building local AI with full
+
+00:00:19.000 --> 00:00:26.000
+tech approach, give a warm round of applause.
+
+00:00:26.000 --> 00:00:36.000
+Okay, hello, first of them, I'm Rex, a researcher at Homeroom. We are by Zincapar.
+
+00:00:36.000 --> 00:00:42.000
+Today, I will take you on a journey through an anatomy of thinking machine, exploring how
+
+00:00:42.000 --> 00:00:49.000
+local interact with us in both hardware and software levels.
+
+00:00:49.000 --> 00:00:55.000
+A little bit about us, we are building complete environment for open source, local AI.
+
+00:00:55.000 --> 00:01:04.000
+Our focus is on running AI locally from serving our MS on servers to laptops to even
+
+00:01:04.000 --> 00:01:11.000
+edge device like mobile robots. We also train a few integrations of a real-time
+
+00:01:11.000 --> 00:01:18.000
+multi-moder models. We have learnt a few products like
+
+00:01:18.000 --> 00:01:26.000
+John, Chachibity, Affinity, that's the application that lets you run over any open source
+
+00:01:26.000 --> 00:01:33.000
+model on your machines. If you prefer to host it yourself, we have Cortex, a local
+
+00:01:33.000 --> 00:01:43.000
+AI platform. We also release a new model, a family of speech-language models that
+
+00:01:43.000 --> 00:01:51.000
+can respond to you in a real-time. Additionally, we are also experimenting with robotics simulations
+
+00:01:51.000 --> 00:02:01.000
+as well. We are basically everything for AI enthusiasts, small businesses and enterprise
+
+00:02:01.000 --> 00:02:08.000
+need to run a local LM. This brings to the full control for you to easily modify
+
+00:02:08.000 --> 00:02:17.000
+model knowledge, to adapt with your need and eliminate concern about data privacy.
+
+00:02:17.000 --> 00:02:23.000
+After focusing on local inference, we wanted to create our own model.
+
+00:02:24.000 --> 00:02:30.000
+When we look at the foundation of the model, it's too expensive. We can not
+
+00:02:30.000 --> 00:02:37.000
+complete with mixaxe like meta-open AI or Google, so we think of a different way
+
+00:02:37.000 --> 00:02:46.000
+that we utilize. How about you train your LM? I saw a few hands, but it's good.
+
+00:02:46.000 --> 00:02:53.000
+How about you in the multi-model, LM? Oh, I see no. Oh, I see over there are some people.
+
+00:02:53.000 --> 00:02:59.000
+Well, you guys are like really deep into the field. But then come to the hardware.
+
+00:02:59.000 --> 00:03:07.000
+Like, have you built your own desktop with Chibiu? Oh, a lot.
+
+00:03:07.000 --> 00:03:12.000
+And like, you build a Chibiu cluster? Oh,
+
+00:03:13.000 --> 00:03:18.000
+actually, I haven't built one. Like, like, my other college built it for me to train
+
+00:03:18.000 --> 00:03:26.000
+model. I know it really know about it. And last one, have you debug X100 cluster for inference
+
+00:03:26.000 --> 00:03:34.000
+and FI-2 name? Wow, you're rich. You're rich.
+
+00:03:34.000 --> 00:03:40.000
+Well, I have, I like, that one is like my pen pie of every night. I have to like be
+
+00:03:40.000 --> 00:03:47.000
+in stuff. Yeah. Okay. So, great. Some of you have, like, I saw a lot. So, you have, like, knowledge,
+
+00:03:47.000 --> 00:03:53.000
+technically one knowledge, but some dozen so I, I may have everyone to cast up.
+
+00:03:53.000 --> 00:03:59.000
+So, I will do a quick recap on LM sense of with, like, really high level of restrictions.
+
+00:03:59.000 --> 00:04:08.000
+So, yeah. Okay. So, what is LM? But attention, guys, researchers out there, please cover your eyes
+
+00:04:08.000 --> 00:04:14.000
+because I will, like, do a really simple, seriously over simplification for this.
+
+00:04:14.000 --> 00:04:20.000
+So, please cover your eyes. You already know it. Okay. First, we have a neural network
+
+00:04:20.000 --> 00:04:27.000
+layers, just for my layers. You see, like, me making up the way you digitalize our version
+
+00:04:27.000 --> 00:04:34.000
+of our brain. And at a perfect, not really, they're not perfect. They're not really perfect
+
+00:04:35.000 --> 00:04:41.000
+of, like, me making our brain. But do they work? Yes, probably. But can they handle a lot
+
+00:04:41.000 --> 00:04:48.000
+of data? Oh, hell, yeah. They, like, they have all of the internet of us. Right.
+
+00:04:48.000 --> 00:04:54.000
+And then, like, there's an encoding layers, which is, like, a component that can help
+
+00:04:54.000 --> 00:05:02.000
+to get the model to translate human language into a machine language. And then, we have, like,
+
+00:05:02.000 --> 00:05:08.000
+the decoder layers, which is translate back the after calculations and stuff. It
+
+00:05:08.000 --> 00:05:14.000
+will translate the machine language back to the human language. Yeah. But the main focus
+
+00:05:14.000 --> 00:05:20.000
+of this talk is on how this AI can run on our machine. So, the key thing you will need to know
+
+00:05:20.000 --> 00:05:28.000
+that these layers, just the stack of components, not let the machine can think. Okay.
+
+00:05:28.000 --> 00:05:35.000
+So, another piece of knowledge that you may need to know is that what exactly inside of the
+
+00:05:35.000 --> 00:05:42.000
+model. So, let's say, when you were, say, you were running a mixture of llama, what
+
+00:05:42.000 --> 00:05:48.000
+does that really mean? Like, there are different versions of mixture. You can see, like, this
+
+00:05:48.000 --> 00:05:55.000
+one is, like, 4 gigabytes of storage. And at one, it's, like, 24 gigabytes. So, what is the
+
+00:05:55.000 --> 00:06:02.000
+value difference here? The answer lies in the models parameters. The more parameters
+
+00:06:02.000 --> 00:06:09.000
+the means, like, the is larger and also is smarter. So, it comes with, like, we need a lot
+
+00:06:09.000 --> 00:06:17.000
+of, we need a lot more hardware. Another factor is that quantization model is not linearly.
+
+00:06:17.000 --> 00:06:24.000
+You can see, it's like a logarithmic row. So, scaling up the models and just sustain
+
+00:06:24.000 --> 00:06:33.000
+approach. But let the smaller models, smarter, is the way. So, and I, and believe me, this graph
+
+00:06:33.000 --> 00:06:39.000
+which was through in the last year. But this year, smaller models, like, we saw that
+
+00:06:39.000 --> 00:06:47.000
+two when, seven, be llama, three, they are all really good. And we can do use it for the
+
+00:06:48.000 --> 00:06:56.000
+basis. So, as expected, with a previous point, bigger models, require more memory. So,
+
+00:06:56.000 --> 00:07:03.000
+if we want to serve, let's say, eight users in the row. The V-ramlet, it increase even more.
+
+00:07:03.000 --> 00:07:09.000
+And if we want to run it with, like, flow 16 for the better performance, the GPU needed
+
+00:07:09.000 --> 00:07:15.000
+is going to be insane, right? Yeah. And this is why, and we are making so much money this
+
+00:07:15.000 --> 00:07:21.000
+way. And, yeah. And also, that's why, like, multiple companies right now, like Amazon,
+
+00:07:21.000 --> 00:07:28.000
+Google, or even some startups. They are trying to develop their own hardware to, supposedly,
+
+00:07:28.000 --> 00:07:37.000
+to influence the language model. So, to make it more practical, you want the most intelligent,
+
+00:07:37.000 --> 00:07:44.000
+I, I, to serve you at home. So, how many GPUs do you need to run 80, 70 million
+
+00:07:44.000 --> 00:07:54.000
+model on a consumer cart like, 30, 60 is, like, it cannot. But for, like, even, like, we
+
+00:07:54.000 --> 00:08:02.000
+100, you need, like, 16, but for, 100, you need, like, a row for, but those are not, like,
+
+00:08:02.000 --> 00:08:08.000
+simple machine. And you can see on the right here is a picture of my colleagues house
+
+00:08:08.000 --> 00:08:14.000
+before we move everything into the data center. If you can see, like, when we run
+
+00:08:14.000 --> 00:08:21.000
+ding a 70, be model, into our internal use, it could hit, like, his house up for a whole
+
+00:08:21.000 --> 00:08:28.000
+winter. Yeah. And, like, if you, an Apple fan, you might think that you can
+
+00:08:28.000 --> 00:08:39.000
+start getting max to run the models. Okay. You are stuck in to run the model. Yeah.
+
+00:08:39.000 --> 00:08:44.000
+Actually, this is, like, you can see, they actually using it to run the model. But,
+
+00:08:44.000 --> 00:08:49.000
+not just getting, please, no, don't, you do not run your house like that, like, please,
+
+00:08:49.000 --> 00:08:56.000
+don't, please, don't do this at home. Okay. But, but this view is lush enough, that company
+
+00:08:56.000 --> 00:09:02.000
+is, like, I said, before, like, start up congrock, they introduced new, new thing, new
+
+00:09:02.000 --> 00:09:07.000
+hardware, cone LPU, which is the hardware specifically to design for the last
+
+00:09:07.000 --> 00:09:14.000
+wish model inference. So, this makes the prediction progress insanely fast. So, all
+
+00:09:14.000 --> 00:09:20.000
+of those just to support a beefy model, that's now even more talkative. Recently, we have
+
+00:09:21.000 --> 00:09:28.000
+heard a lot about, like, open AI 01. Yesterday is, like, O3 and the tsunami of AI
+
+00:09:28.000 --> 00:09:35.000
+advancement in the west cone, beefsick. They are own, like, the success, like, lay on
+
+00:09:35.000 --> 00:09:41.000
+the technique called test time computes. So, which mean, essentially, is, like, when
+
+00:09:41.000 --> 00:09:47.000
+you let the model model thing longer, or let it, like, talk longer. And, hopefully, it
+
+00:09:47.000 --> 00:09:57.000
+becomes smarter. But, well, yeah, it's not a way the case. Okay. Okay. But, the
+
+00:09:57.000 --> 00:10:03.000
+mentality away here is that, we, we all know that techniques, these techniques will
+
+00:10:03.000 --> 00:10:11.000
+be more viral, and also it consume even more GPU time. So, this brings to another aspect.
+
+00:10:12.000 --> 00:10:18.000
+Okay. So, GPUs now would, like, not only need more size, like, bigger size,
+
+00:10:18.000 --> 00:10:24.000
+they also need to calculate things faster. So, you have probably heard of
+
+00:10:24.000 --> 00:10:29.000
+such a flop on the news when every day, or modes there and GPU, right?
+
+00:10:29.000 --> 00:10:36.000
+These measure how many floats by operations are up a machine can perform. So,
+
+00:10:36.000 --> 00:10:43.000
+more importantly, we found that, when we testing on our, when we develop the app,
+
+00:10:43.000 --> 00:10:49.000
+we found that the memory bandwidth is crucial for faster inference. Inside
+
+00:10:49.000 --> 00:10:55.000
+of the GPU, a lot of data change flows happen between SRAM and HBM. So, increasing
+
+00:10:55.000 --> 00:11:03.000
+of memory bandwidth boost data. And, yeah, we have another option, if we don't want to
+
+00:11:03.000 --> 00:11:09.000
+choose NVIDIA GPU, you don't want NVIDIA to get rich. So, you can switch to
+
+00:11:09.000 --> 00:11:17.000
+Snapdragon chips, which extend the AMD include NBUs. Okay. So, next up,
+
+00:11:17.000 --> 00:11:25.000
+people want to move to the desktop workstation. And, the car is more
+
+00:11:26.000 --> 00:11:32.000
+about, so, which is communicate with GPUs and all the components. Here,
+
+00:11:32.000 --> 00:11:37.000
+you can put a multiple things into onto the motherboard and how it doesn't
+
+00:11:37.000 --> 00:11:43.000
+break. These components are typically less and provide more computing
+
+00:11:43.000 --> 00:11:50.000
+power. And, the next level, we scale up to servers. They make a better
+
+00:11:50.000 --> 00:11:57.000
+components offering, we can run it 24 hours per day. And, each of the
+
+00:11:57.000 --> 00:12:04.000
+unit is designed to be modular. So, we have multiple CPU and multiple GPUs
+
+00:12:04.000 --> 00:12:11.000
+connected together. This could give you, okay. So, at the right side,
+
+00:12:11.000 --> 00:12:17.000
+could give you a roughly ideal of what needs the server. This is a really old
+
+00:12:17.000 --> 00:12:24.000
+architecture, up to this day. But, yeah, you can look at it as a reference.
+
+00:12:24.000 --> 00:12:29.000
+So, when you have a lot of money, you don't want, you don't have to use it.
+
+00:12:29.000 --> 00:12:35.000
+You can buy multiple server and connect it into a data center
+
+00:12:35.000 --> 00:12:44.000
+racks. This will connect it through infinity and buildings. Okay. So, those are all
+
+00:12:44.000 --> 00:12:52.000
+of the intuition I want to give about hardware. So, let's come to the main of
+
+00:12:52.000 --> 00:12:57.000
+the talk. So, this is the talk is about like the Antonomy of machine
+
+00:12:57.000 --> 00:13:03.000
+doing inference. Okay. So, I just want to say something. We have learned
+
+00:13:03.000 --> 00:13:08.000
+over the past 20 months of starting the project. As of this week,
+
+00:13:08.000 --> 00:13:15.000
+we have been a lot of it over 2,000,000 times. And, well, we have gotten at least
+
+00:13:15.000 --> 00:13:22.000
+86,000 cross reports. And, this is only count because we enable the crossing
+
+00:13:22.000 --> 00:13:27.000
+part over the past three months. So, over like, what are the half year, we have
+
+00:13:27.000 --> 00:13:33.000
+a lot of users across like crazy out there. So, yeah, you can see here,
+
+00:13:33.000 --> 00:13:39.000
+AI is still in this infancy. We are solely in the game. If you hear,
+
+00:13:39.000 --> 00:13:45.000
+I'm talking about AI, I'm inferring things today. It's still really early.
+
+00:13:45.000 --> 00:13:51.000
+And, I met that 30 years from now. AI will be much more seamlessly integrated
+
+00:13:51.000 --> 00:13:58.000
+into our machine. And, your laptop will feel more human light than ever. So, yeah.
+
+00:13:58.000 --> 00:14:05.000
+So, let's talk about how machine with single CPU inference requests.
+
+00:14:05.000 --> 00:14:10.000
+When you ask a model to think, what happened in the hardware's field?
+
+00:14:10.000 --> 00:14:18.000
+Okay. Let's pretend that I'm a machine. And, I want you to ask me,
+
+00:14:18.000 --> 00:14:24.000
+what is Jan? Then, if I want to generate the tokens like Jan,
+
+00:14:24.000 --> 00:14:30.000
+he says something something. The first thing first, I asked a CPU.
+
+00:14:30.000 --> 00:14:35.000
+Let's make the function code to retrieve the model weight from this,
+
+00:14:35.000 --> 00:14:40.000
+which is like HDD or RSD. I have to pull another model.
+
+00:14:40.000 --> 00:14:44.000
+And, let's say, it's like foggy by a storage size of the model.
+
+00:14:44.000 --> 00:14:48.000
+So, I have pulled it into the CPU.
+
+00:14:48.000 --> 00:14:54.000
+Yeah. On the other side, I want my simple step diagram.
+
+00:14:54.000 --> 00:14:59.000
+So, I draw it to simplify everything to for people to understand,
+
+00:14:59.000 --> 00:15:03.000
+people that are inside of those wire and chips.
+
+00:15:03.000 --> 00:15:09.000
+Okay. Then, after all of the model weight load from this,
+
+00:15:09.000 --> 00:15:14.000
+let's assume that we will have a latch in our V-Dram GPU.
+
+00:15:14.000 --> 00:15:20.000
+So, I want every single layer of the model onto the GPU.
+
+00:15:20.000 --> 00:15:29.000
+And then, when, and then now it's like, your problem right now is coming through over.
+
+00:15:29.000 --> 00:15:41.000
+Okay. At first, the prompt will be like tokenize our simple way to translate into the machine language.
+
+00:15:42.000 --> 00:15:46.000
+And then, it will execute through transformer layers.
+
+00:15:46.000 --> 00:15:50.000
+Usually, it's in parallel in the GPU and then,
+
+00:15:50.000 --> 00:15:55.000
+generate a possible predictions.
+
+00:15:55.000 --> 00:16:01.000
+And the final prediction, the next squad, is met by the CPU,
+
+00:16:01.000 --> 00:16:04.000
+which, as a look-up table to find the best,
+
+00:16:04.000 --> 00:16:09.000
+then the most suitable word for the given context.
+
+00:16:09.000 --> 00:16:13.000
+A response is then returned to the user.
+
+00:16:13.000 --> 00:16:20.000
+So, well, this is a journey of how a simple question from a user to the machine
+
+00:16:20.000 --> 00:16:24.000
+through everything, it thinks, and it will respond.
+
+00:16:24.000 --> 00:16:29.000
+For the next token, it will continue the process again and again,
+
+00:16:29.000 --> 00:16:33.000
+until it reached the end of the answer.
+
+00:16:34.000 --> 00:16:37.000
+Well, that was an easy one, right?
+
+00:16:37.000 --> 00:16:43.000
+But what if you have like a multiple GPUs and one to use a bigger model,
+
+00:16:43.000 --> 00:16:47.000
+which doesn't fit into the single GPU, right?
+
+00:16:47.000 --> 00:16:52.000
+Same first step, we also need the model to load into the happiest.
+
+00:16:52.000 --> 00:16:56.000
+From the happiest into the CPU.
+
+00:16:56.000 --> 00:17:00.000
+And the CPU wishes for the model weight into the GPUs.
+
+00:17:00.000 --> 00:17:03.000
+And here is the interesting part.
+
+00:17:03.000 --> 00:17:08.000
+The model will fit up, and yes, and yes,
+
+00:17:08.000 --> 00:17:11.000
+it will distribute the layers into GPUs.
+
+00:17:11.000 --> 00:17:16.000
+So, like the CPU right now is like GPU 1.
+
+00:17:16.000 --> 00:17:18.000
+Do you got this one?
+
+00:17:18.000 --> 00:17:20.000
+Do you got this layers, GPU 2?
+
+00:17:20.000 --> 00:17:22.000
+You got this layer.
+
+00:17:22.000 --> 00:17:25.000
+Depends on the algorithm, do you want to use these
+
+00:17:25.000 --> 00:17:28.000
+are like the two main common algorithm?
+
+00:17:29.000 --> 00:17:36.000
+Which we have like pipeline parallelism, which is like we split the model horizontally
+
+00:17:36.000 --> 00:17:38.000
+between GPU 1 and GPU 2.
+
+00:17:38.000 --> 00:17:41.000
+So, it's your like, it's your own half like 16 of layers,
+
+00:17:41.000 --> 00:17:43.000
+and other one have 16.
+
+00:17:43.000 --> 00:17:47.000
+And the other one is like TensorFlow parallelism,
+
+00:17:47.000 --> 00:17:50.000
+which split the model vertically.
+
+00:17:50.000 --> 00:17:55.000
+So, layer will be distributed in GPU 1 and 2 accordingly.
+
+00:17:56.000 --> 00:18:00.000
+So, everything works nearly the same as in the single GPU right.
+
+00:18:00.000 --> 00:18:03.000
+So, the model is now nearly the same.
+
+00:18:03.000 --> 00:18:08.000
+The model is now encoded into the machine language with some layers
+
+00:18:08.000 --> 00:18:11.000
+running through the GPU 1 and some like,
+
+00:18:11.000 --> 00:18:14.000
+when we run through GPU 2.
+
+00:18:14.000 --> 00:18:17.000
+And after processing the results are combined.
+
+00:18:17.000 --> 00:18:20.000
+And the final prediction is met.
+
+00:18:20.000 --> 00:18:22.000
+It's like nearly 100%.
+
+00:18:23.000 --> 00:18:25.000
+Like, it's 90% of similar to the,
+
+00:18:25.000 --> 00:18:28.000
+we got a one single GPU.
+
+00:18:29.000 --> 00:18:33.000
+And finally, when we stack up the GPU stacks together,
+
+00:18:33.000 --> 00:18:36.000
+we become a multi-note.
+
+00:18:40.000 --> 00:18:41.000
+Okay.
+
+00:18:41.000 --> 00:18:45.000
+So, if you have a multi-note scaling of HPC data center.
+
+00:18:45.000 --> 00:18:46.000
+So, okay.
+
+00:18:46.000 --> 00:18:49.000
+To be honest, like, as I said before,
+
+00:18:50.000 --> 00:18:54.000
+I have not, like, fully understanding about what this is.
+
+00:18:54.000 --> 00:18:58.000
+Because, like, my hackware colleague will do all of this.
+
+00:18:58.000 --> 00:19:04.000
+But the main thing we want to check here is that all of the other companies
+
+00:19:04.000 --> 00:19:07.000
+out there, like, open AI, like Google.
+
+00:19:07.000 --> 00:19:09.000
+It holds, they hold,
+
+00:19:09.000 --> 00:19:12.000
+charge it with the audio menu on, like,
+
+00:19:12.000 --> 00:19:17.000
+for our users on this kind of setting.
+
+00:19:18.000 --> 00:19:21.000
+So, let's come with me on this.
+
+00:19:21.000 --> 00:19:25.000
+So, let's start, like, at our former beginning,
+
+00:19:25.000 --> 00:19:27.000
+we always have to load now.
+
+00:19:27.000 --> 00:19:32.000
+I will talk about more advanced techniques that,
+
+00:19:32.000 --> 00:19:35.000
+right now, the companies out there,
+
+00:19:35.000 --> 00:19:38.000
+we've used to serve their models.
+
+00:19:38.000 --> 00:19:41.000
+First thing first, we have the KVCatch.
+
+00:19:41.000 --> 00:19:45.000
+Since the code is usually autoregressive,
+
+00:19:46.000 --> 00:19:49.000
+which means each of the newly predicted tokens
+
+00:19:49.000 --> 00:19:52.000
+only depends on the previous token.
+
+00:19:52.000 --> 00:19:54.000
+So, at each generation step,
+
+00:19:54.000 --> 00:19:59.000
+we are recanculating every attention for the previous tokens.
+
+00:19:59.000 --> 00:20:03.000
+Which is not the most efficient way, right?
+
+00:20:03.000 --> 00:20:05.000
+If we calculate it one,
+
+00:20:05.000 --> 00:20:07.000
+we can cache all of those,
+
+00:20:07.000 --> 00:20:11.000
+and then just use those to calculate the next token.
+
+00:20:12.000 --> 00:20:18.000
+That's a really high level of what is KVCatch working.
+
+00:20:18.000 --> 00:20:23.000
+This is the common text that anthropic open AI
+
+00:20:23.000 --> 00:20:26.000
+and also Google used to serve the user,
+
+00:20:26.000 --> 00:20:30.000
+because this technique can reduce, like,
+
+00:20:30.000 --> 00:20:33.000
+90% of the inference time,
+
+00:20:33.000 --> 00:20:39.000
+if we end just easy way to enable this one.
+
+00:20:39.000 --> 00:20:42.000
+Another technique is that speculative decoding,
+
+00:20:42.000 --> 00:20:46.000
+where we use a last main model with,
+
+00:20:46.000 --> 00:20:48.000
+like, the best performance we can have,
+
+00:20:48.000 --> 00:20:51.000
+alongside with a smaller model.
+
+00:20:51.000 --> 00:20:54.000
+The reason for a smaller model,
+
+00:20:54.000 --> 00:20:56.000
+a small model, right here,
+
+00:20:56.000 --> 00:21:00.000
+is that it can handle simple, repetitive tasks,
+
+00:21:00.000 --> 00:21:03.000
+and quickly generate token inspiration,
+
+00:21:03.000 --> 00:21:08.000
+and it could significantly reduce the inference time.
+
+00:21:10.000 --> 00:21:14.000
+Okay, so this is the comparison from open AI,
+
+00:21:14.000 --> 00:21:17.000
+the speculating decoding.
+
+00:21:17.000 --> 00:21:20.000
+The right size, you can say, is really fast.
+
+00:21:20.000 --> 00:21:22.000
+But, like, the left side,
+
+00:21:22.000 --> 00:21:25.000
+if you only use the big model,
+
+00:21:25.000 --> 00:21:31.000
+it takes ages to just generate the answer.
+
+00:21:31.000 --> 00:21:34.000
+Okay, it's finished, thank you.
+
+00:21:35.000 --> 00:21:38.000
+Okay, so this is, you can see,
+
+00:21:38.000 --> 00:21:40.000
+like, given Android Compatty,
+
+00:21:40.000 --> 00:21:42.000
+he's, like, a top lid of,
+
+00:21:42.000 --> 00:21:46.000
+X, the X, open AI lid.
+
+00:21:46.000 --> 00:21:50.000
+So, he took about a beauty of this technique.
+
+00:21:50.000 --> 00:21:53.000
+Okay, so, after, like,
+
+00:21:53.000 --> 00:21:56.000
+looking down all of the steps,
+
+00:21:56.000 --> 00:21:59.000
+like, how the normal text base,
+
+00:21:59.000 --> 00:22:02.000
+generate if AI work within our machine.
+
+00:22:02.000 --> 00:22:05.000
+Now, we, if we want to add one more step,
+
+00:22:05.000 --> 00:22:07.000
+like a sci-fi movies,
+
+00:22:07.000 --> 00:22:10.000
+where we can command the hour machine,
+
+00:22:10.000 --> 00:22:12.000
+then it will understand with our voice,
+
+00:22:12.000 --> 00:22:15.000
+and it will respond back.
+
+00:22:15.000 --> 00:22:17.000
+What would it look like?
+
+00:22:17.000 --> 00:22:21.000
+So, without in my, we started project isigo.
+
+00:22:25.000 --> 00:22:29.000
+Oh, I don't think the audio go through.
+
+00:22:29.000 --> 00:22:39.000
+Uh, can we somehow get the audio hidden?
+
+00:22:39.000 --> 00:22:42.000
+A little bit of technical help.
+
+00:22:51.000 --> 00:22:53.000
+Maybe I will just, like,
+
+00:23:00.000 --> 00:23:04.000
+hey, this is itigo.
+
+00:23:04.000 --> 00:23:06.000
+The local real-time voice AI,
+
+00:23:06.000 --> 00:23:09.000
+it can understand human speech and talk back.
+
+00:23:09.000 --> 00:23:11.000
+And with the latest checkpoint,
+
+00:23:11.000 --> 00:23:13.000
+you can run this little guy on your device,
+
+00:23:13.000 --> 00:23:15.000
+and it's fully open soft.
+
+00:23:15.000 --> 00:23:17.000
+But your scene here is the demo version of it,
+
+00:23:17.000 --> 00:23:19.000
+and it's running on just one 3090.
+
+00:23:19.000 --> 00:23:22.000
+So, let's give it a try.
+
+00:23:22.000 --> 00:23:27.000
+Hey, it'sigo, what's the meaning of strawberry in Japanese?
+
+00:23:27.000 --> 00:23:30.000
+Strawberry in Japanese is called itigo.
+
+00:23:30.000 --> 00:23:34.000
+It's a sweet and juiciness that's very popular in Japan.
+
+00:23:34.000 --> 00:23:36.000
+Here we go.
+
+00:23:36.000 --> 00:23:41.000
+Okay, so all of this is just like running on a single 3090 machine,
+
+00:23:41.000 --> 00:23:43.000
+and it reads, respond in real-time.
+
+00:23:43.000 --> 00:23:46.000
+And like, this is the only, like, a project of three months or less,
+
+00:23:46.000 --> 00:23:51.000
+is actually thinking around and trying new stuff.
+
+00:23:51.000 --> 00:23:55.000
+Okay, I will go quickly, go through the intuition of how it works
+
+00:23:55.000 --> 00:23:57.000
+to speed up the top-congeneration.
+
+00:23:57.000 --> 00:24:02.000
+So, that's why we can see this general thing is really fast.
+
+00:24:02.000 --> 00:24:06.000
+And this is an interesting fact,
+
+00:24:06.000 --> 00:24:10.000
+because like, we train our isigo entirely on text data,
+
+00:24:10.000 --> 00:24:12.000
+not a single audio file.
+
+00:24:12.000 --> 00:24:14.000
+Yes, you, you hold it right.
+
+00:24:14.000 --> 00:24:17.000
+We're training a speech understanding model
+
+00:24:17.000 --> 00:24:20.000
+without any audio files.
+
+00:24:20.000 --> 00:24:22.000
+How, how it goes.
+
+00:24:23.000 --> 00:24:29.000
+It actually, like, we, we did it with the simple model,
+
+00:24:29.000 --> 00:24:32.000
+like, transform model, transform model,
+
+00:24:32.000 --> 00:24:36.000
+which ended with, like, the input essay, text English,
+
+00:24:36.000 --> 00:24:38.000
+Germany, our French.
+
+00:24:38.000 --> 00:24:42.000
+We input it both, all of them into the model,
+
+00:24:42.000 --> 00:24:45.000
+and let it predict the speech tokens.
+
+00:24:45.000 --> 00:24:46.000
+Yeah.
+
+00:24:46.000 --> 00:24:49.000
+It's just like the beauty of the transform model,
+
+00:24:49.000 --> 00:24:53.000
+because it's working as a translator between human language
+
+00:24:53.000 --> 00:24:56.000
+to the speech language.
+
+00:24:56.000 --> 00:24:59.000
+So, with the spirit of open source,
+
+00:24:59.000 --> 00:25:01.000
+we met everything available,
+
+00:25:01.000 --> 00:25:05.000
+even our training code, the data set, the model ways,
+
+00:25:05.000 --> 00:25:08.000
+and even our discussions,
+
+00:25:08.000 --> 00:25:11.000
+even some fail attempts and papers.
+
+00:25:11.000 --> 00:25:15.000
+And so, if you want to see us fail in real time,
+
+00:25:15.000 --> 00:25:18.000
+you can, like, look into our discussion,
+
+00:25:18.000 --> 00:25:20.000
+and watch the live stream.
+
+00:25:20.000 --> 00:25:22.000
+I will be there, and, like,
+
+00:25:22.000 --> 00:25:26.000
+sometimes I will say something bad over there.
+
+00:25:26.000 --> 00:25:31.000
+Okay, so, okay, the last thing I want to discuss today
+
+00:25:31.000 --> 00:25:35.000
+is, like, how to bring the machine into a real world.
+
+00:25:35.000 --> 00:25:37.000
+We have talked about the live cycle,
+
+00:25:37.000 --> 00:25:41.000
+AI within a machine, but what if we could put the AI
+
+00:25:41.000 --> 00:25:45.000
+to interact with a real real environment?
+
+00:25:45.000 --> 00:25:47.000
+So, before it can do that,
+
+00:25:47.000 --> 00:25:50.000
+we need to train it on a simulated environment.
+
+00:25:50.000 --> 00:25:53.000
+So, unlike human baby,
+
+00:25:53.000 --> 00:25:57.000
+we would take, like, 10 or 12 months to start working.
+
+00:25:57.000 --> 00:25:59.000
+We can simulate thousands,
+
+00:25:59.000 --> 00:26:02.000
+or even 100,000 robots in parallel,
+
+00:26:02.000 --> 00:26:05.000
+to help them to learn the tasks,
+
+00:26:05.000 --> 00:26:10.000
+like, working in multiple environments.
+
+00:26:10.000 --> 00:26:13.000
+Okay, so here's not the machine fan
+
+00:26:13.000 --> 00:26:15.000
+from head up, and video,
+
+00:26:15.000 --> 00:26:18.000
+but the department said that the simulation
+
+00:26:18.000 --> 00:26:20.000
+has to write the robots learning curve
+
+00:26:20.000 --> 00:26:23.000
+by 10,000 times compared to real life.
+
+00:26:23.000 --> 00:26:26.000
+Yeah, it's insane, right?
+
+00:26:26.000 --> 00:26:30.000
+So, this is, hopefully,
+
+00:26:30.000 --> 00:26:32.000
+in new guys can hear it.
+
+00:26:32.000 --> 00:26:35.000
+This is a really, like, initial attempt
+
+00:26:35.000 --> 00:26:40.000
+to control a robot using an easy-go model.
+
+00:26:41.000 --> 00:26:43.000
+So, this is a voice,
+
+00:26:43.000 --> 00:26:46.000
+we will put it into the model.
+
+00:26:48.000 --> 00:26:51.000
+The place is not going to.
+
+00:26:51.000 --> 00:26:54.000
+So, let me just play the video.
+
+00:26:54.000 --> 00:26:58.000
+So, right here, we used our voice
+
+00:26:58.000 --> 00:27:01.000
+to talk to the robots.
+
+00:27:01.000 --> 00:27:05.000
+We said that it's a left 40 degree.
+
+00:27:06.000 --> 00:27:09.000
+And then we go straight ahead.
+
+00:27:13.000 --> 00:27:15.000
+I don't know if you guys can hear the voice from,
+
+00:27:15.000 --> 00:27:18.000
+but it's like, to left 40 degrees,
+
+00:27:18.000 --> 00:27:20.000
+and then we'll go straight ahead.
+
+00:27:20.000 --> 00:27:22.000
+So, in the model,
+
+00:27:22.000 --> 00:27:26.000
+the robot will execute the action.
+
+00:27:26.000 --> 00:27:29.000
+So, the behind the scene of all of those is that,
+
+00:27:29.000 --> 00:27:32.000
+the easy-go is just just like,
+
+00:27:32.000 --> 00:27:35.000
+it will use the voice,
+
+00:27:35.000 --> 00:27:38.000
+convert it into the JSON format right here.
+
+00:27:38.000 --> 00:27:41.000
+And now, which is the represent of,
+
+00:27:41.000 --> 00:27:44.000
+it's to this represent of the action.
+
+00:27:44.000 --> 00:27:47.000
+So, every that I then stream into
+
+00:27:47.000 --> 00:27:49.000
+the robot in simulated environment
+
+00:27:49.000 --> 00:27:51.000
+and the same process will apply
+
+00:27:51.000 --> 00:27:55.000
+when it moved to the real world later.
+
+00:27:55.000 --> 00:27:57.000
+So, what's next?
+
+00:27:57.000 --> 00:28:01.000
+After the simulation comes with the physical,
+
+00:28:02.000 --> 00:28:06.000
+the seem to real is the term used to just like,
+
+00:28:06.000 --> 00:28:09.000
+just for everything the robot has learned
+
+00:28:09.000 --> 00:28:12.000
+from simulated virtual, real world.
+
+00:28:12.000 --> 00:28:14.000
+And you can see here, like,
+
+00:28:14.000 --> 00:28:16.000
+at home real,
+
+00:28:16.000 --> 00:28:19.000
+we just have just bought a real robot to test it out.
+
+00:28:19.000 --> 00:28:21.000
+So, everything is still ahead.
+
+00:28:21.000 --> 00:28:26.000
+And we update our process,
+
+00:28:26.000 --> 00:28:28.000
+publicly even if I fail,
+
+00:28:28.000 --> 00:28:32.000
+so, if you guys can see it through our discord.
+
+00:28:32.000 --> 00:28:34.000
+And yeah, that's it.
+
+00:28:34.000 --> 00:28:35.000
+Another talk.
+
+00:28:35.000 --> 00:28:37.000
+Hopefully, it gives you a glimpse of
+
+00:28:37.000 --> 00:28:39.000
+the current state of AI right now.
+
+00:28:39.000 --> 00:28:40.000
+Thank you for listening.
+
+00:28:41.000 --> 00:28:42.000
+Thank you.
+
+00:28:42.000 --> 00:28:45.000
+Thank you.

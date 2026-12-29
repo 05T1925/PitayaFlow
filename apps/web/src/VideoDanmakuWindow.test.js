@@ -106,9 +106,9 @@ test('the published list loads the next page through the cursor headers',async()
     {items:[video('v-100','合成列表 100')],headers:{'X-Has-More':'false'}}];
   mount();await settle();
   expect(document.querySelectorAll('.video-learning .media-list')[0].querySelectorAll('.video-card').length).toBe(100);
-  [...document.querySelectorAll('.video-learning button')].find(item=>item.textContent.trim()==='加载更多已发布视频').click();await settle();
+  [...document.querySelectorAll('.video-learning button')].find(item=>item.textContent.trim()==='加载更多已发布作品').click();await settle();
   const next=requests.find(path=>path.includes('beforeId='));
   expect(new URL(next,'http://local').searchParams.get('beforeCreatedAt')).toBe('2026-11-20T00:00:00.123Z');
   expect(document.querySelectorAll('.video-learning .media-list')[0].querySelectorAll('.video-card').length).toBe(101);
-  expect([...document.querySelectorAll('.video-learning button')].some(item=>item.textContent.trim()==='加载更多已发布视频')).toBe(false);
+  expect([...document.querySelectorAll('.video-learning button')].some(item=>item.textContent.trim()==='加载更多已发布作品')).toBe(false);
 });

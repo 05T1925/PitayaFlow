@@ -52,6 +52,8 @@ test('signed-in demo entry isolates the bearer, private media, task responses an
   workbenchNav.click();
   await settle();
   expect(document.body.textContent).not.toContain(media.filename);
+  // The demo catalog is lazy and can finish loading after the navigation tick.
+  await vi.waitFor(() => expect(document.querySelector('[data-workbench-tab="import"]')).toBeTruthy());
   document.querySelector('[data-workbench-tab="import"]').click();
   await settle();
   const input = document.querySelector('[data-import-url-input]');
@@ -74,7 +76,7 @@ test('deep links to live pages cannot bypass demo isolation with a stored sessio
   vi.stubGlobal('fetch', vi.fn());
   mount(App);
   await settle();
-  expect(document.querySelector('[data-community-hub]')).toBeTruthy();
+  await vi.waitFor(() => expect(document.querySelector('[data-community-hub]')).toBeTruthy());
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -198,6 +200,7 @@ test('versioned course resumes, supports cited QA, finds late segments and flush
   await settle();
   document.querySelector('.vd-qa .vd-time').click();
   expect(video.currentTime).toBe(4);
+  fire(video, 'seeked'); // Native playback acknowledges the latest seek before advancing.
   expect(writes).toEqual([]);
   fire(video, 'play');
   for (const seconds of [5, 6, 7]) {

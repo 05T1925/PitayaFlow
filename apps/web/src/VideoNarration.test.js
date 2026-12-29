@@ -50,7 +50,7 @@ test('button → 202 → polling → unit list with source labels and a review h
   const items=[...document.querySelectorAll('.narration-units li')];
   expect(items).toHaveLength(2);
   const tag=item=>item.querySelector('.origin-tag')?.textContent.trim();
-  expect(tag(items[0])).toBe('手写');expect(items[0].textContent).toContain('手写讲解 a');
+  expect(tag(items[0])).toBe('合成片段');expect(items[0].textContent).toContain('手写讲解 a');
   expect(tag(items[1])).toBe('自动转写');expect(items[1].textContent).toContain('自动讲解 a');
   expect(items[0].textContent).not.toContain('自动转写');
   expect(document.body.textContent).toContain('已生成讲解文字');
@@ -88,13 +88,13 @@ test('switching videos drops the older panel responses, including a pending poll
   expect(document.body.textContent).not.toContain('已生成讲解文字');
 });
 
-test('no speech is explained and publication stays blocked until a segment exists',async()=>{
+test('no speech is explained and the author can publish without fabricated evidence',async()=>{
   routes[`GET /api/v1/videos/${A}/mine/segments?sourceVersion=1`]=()=>response([]);
   routes[`GET /api/v1/videos/${A}/mine/units?sourceVersion=1`]=()=>response({video_id:A,source_version:1,units:[coverage('NO_SPEECH')],latest_job:{task_id:'job-2',status:'SUCCEEDED'}});
   mount();await settle();mine(0).click();await settle();
   expect(document.body.textContent).toContain('没有识别到语音');
-  expect(document.body.textContent).toContain('发布前至少需要 1 个片段');
-  expect(button('显式发布').disabled).toBe(true);
+  expect(document.body.textContent).toContain('可直接发布');
+  expect(button('显式发布').disabled).toBe(false);
 });
 
 test('failed coverage and a refused start are shown in Chinese with the reason',async()=>{
@@ -104,7 +104,35 @@ test('failed coverage and a refused start are shown in Chinese with the reason',
   expect(document.body.textContent).toContain('自动转写失败');
   expect(document.body.textContent).toContain('转写服务多次出错');
   button('生成讲解文字（自动转写）').click();await settle();
-  expect(document.body.textContent).toContain('超过 40 分钟');
+  expect(document.body.textContent).toContain('超过当前实例允许的课程转写时长');
+});
+
+test('a running course reports saved windows until final publication',async()=>{
+  routes['GET /api/v1/videos/mine']=()=>response([draft(A,'长课',{duration_ms:7_200_000})]);
+  const job={task_id:'course',status:'RUNNING'};
+  routes[`GET /api/v1/videos/${A}/mine/units?sourceVersion=1`]=()=>response({units:[],latest_job:job});
+  const done=deferred();
+  let count=0;
+  routes['GET /api/v1/jobs/course']=()=>++count===1
+    ?response({...job,window_progress:{completed:2,total:6}}):done.promise;
+  mount();await settle();mine(0).click();
+  await until(()=>document.querySelector('progress[aria-label="长课转写进度"]'));
+  const saved=document.querySelector('progress[aria-label="长课转写进度"]');
+  expect(saved.value).toBe(2);
+  expect(saved.max).toBe(6);
+  expect(document.body.textContent).toContain('已保存 2 / 6 段');
+  done.resolve(response({...job,status:'SUCCEEDED'}));
+  await until(()=>!document.querySelector('progress[aria-label="长课转写进度"]'));
+  expect(document.body.textContent).toContain('已完成');
+});
+
+test('the visual index explicitly reports large sampling gaps',async()=>{
+  routes[`POST /api/v1/videos/${A}/visual-index?sourceVersion=1`]=()=>response({
+    visual_units_persisted:48,actual_max_static_gap_ms:150000,unsampled_gaps:[{start_ms:0,end_ms:150000}],
+  });
+  mount();await settle();mine(0).click();await settle();
+  button('提取关键帧与可用画面文字').click();
+  await until(()=>document.body.textContent.includes('最长 150 秒'));
 });
 
 test('an active job found on load resumes polling',async()=>{
@@ -135,7 +163,7 @@ test('published sources show the origin label and an ASR unit seeks the player',
   mount();await settle();document.querySelector('.video-learning .media-list button').click();await settle();
   const sources=[...document.querySelectorAll('.source-list li')];
   expect(sources).toHaveLength(2);
-  expect(sources[0].querySelector('.origin-tag').textContent.trim()).toBe('手写');
+  expect(sources[0].querySelector('.origin-tag').textContent.trim()).toBe('合成片段');
   expect(sources[1].querySelector('.origin-tag').textContent.trim()).toBe('自动转写');
   sources[1].querySelector('button').click();
   expect(document.querySelector('video').currentTime).toBeCloseTo(1.2);
