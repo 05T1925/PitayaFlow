@@ -101,7 +101,7 @@ describe('S18 authentic media catalog contract', () => {
       }
     }
     expect(mediaKinds).toEqual(new Set(['video', 'interview']));
-    expect(DEMO_TRACES).toHaveLength(4);
+    expect(DEMO_TRACES).toHaveLength(8);
     expect(DEMO_TRACES.some(trace => trace.detail.not_executed_tool_calls?.length)).toBe(true);
   });
 

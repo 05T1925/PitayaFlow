@@ -8,6 +8,7 @@ import LiveDanmuStage from './LiveDanmuStage.vue';
 import KeyframeFilmstrip from './KeyframeFilmstrip.vue';
 import CourseStudy from './CourseStudy.vue';
 import {rememberDemoPosts} from '../demo/demoInteractions.js';
+import {recordLiveDemoTrace} from '../trace/liveDemoTraces.js';
 import {useCommentPages} from '../community/useCommentPages.js';
 import CommentThread from '../community/CommentThread.vue';
 import {apiJson} from '../shared/apiClient.js';
@@ -53,6 +54,7 @@ const emit = defineEmits([
   'open-community',
   'open-space',
   'open-assistant',
+  'open-trace',
   'imported',
 ]);
 
@@ -1245,6 +1247,7 @@ async function sendDockedPrompt(explicitText = null) {
   dockedInput.value = '';
   dockedMessages.value = [...dockedMessages.value, { id: `du-${Date.now()}`, role: 'user', text: clean }];
   dockedSending.value = true;
+  const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
   try {
     const src = currentSource.value;
     if (!props.demoMode && props.token && src) {
@@ -1265,6 +1268,7 @@ async function sendDockedPrompt(explicitText = null) {
         role: 'assistant',
         text: String(res?.reply || '已检索当前课程上下文。'),
         citations: Array.isArray(res?.citations) ? res.citations.slice(0, 2) : [],
+        attemptId: res?.attempt_id || null,
       }];
       return;
     }
@@ -1317,11 +1321,27 @@ async function sendDockedPrompt(explicitText = null) {
         ];
       }
     }
+    const elapsedMs = Math.max(38, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt + (isDanmu ? 54 : 88)));
+    const evidenceBytes = citations.reduce((sum, c) => sum + String(c.text || '').length * 3, 520);
+    const liveRun = recordLiveDemoTrace({
+      scenario: isDanmu ? 'COMPANION_CHAT' : 'VIDEO_QA',
+      intent: isDanmu ? 'DANMU_METRICS' : 'COURSE_QA',
+      title: `播放页精读问答 · ${String(src?.title || '当前作品').slice(0, 20)}`,
+      elapsedMs,
+      promptBytes: clean.length * 3,
+      evidenceBytes,
+      memoryBytes: 340,
+      citationCount: citations.length,
+      toolCalls: isDanmu
+        ? [{ name: 'query_danmu_metrics', status: 'ok', duration_ms: 15 }, { name: 'hybrid_course_retrieve', status: 'ok', duration_ms: 21 }]
+        : [{ name: 'hybrid_course_retrieve', status: 'ok', duration_ms: 26 }, { name: 'keyframe_visual_probe', status: 'ok', duration_ms: 18 }],
+    });
     dockedMessages.value = [...dockedMessages.value, {
       id: `da-${Date.now() + 1}`,
       role: 'assistant',
       text: reply,
       citations,
+      attemptId: liveRun.attempt_id,
     }];
   } catch (err) {
     dockedMessages.value = [...dockedMessages.value, {
@@ -2240,6 +2260,15 @@ defineExpose({ seekTo });
                     {{ formatStamp(c.start_ms || 0) }} {{ String(c.text || '').slice(0, 14) }}
                   </button>
                 </div>
+                <button
+                  v-if="m.attemptId"
+                  type="button"
+                  class="pf-trace-deeplink"
+                  data-docked-open-trace
+                  @click="emit('open-trace', m.attemptId)"
+                >
+                  查看执行过程 ↗
+                </button>
               </div>
             </div>
             <form class="pf-ui-docked-form" @submit.prevent="sendDockedPrompt()">

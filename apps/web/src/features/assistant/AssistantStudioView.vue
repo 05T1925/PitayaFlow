@@ -7,6 +7,7 @@ import {formatDateTime, formatStamp} from '../../lib/format.js';
 import {apiJson, apiRequest} from '../shared/apiClient.js';
 import {parseSseChunk} from '../community/useDanmuStream.js';
 import {loadDemoModule} from '../demo/demoLoader.js';
+import {recordLiveDemoTrace} from '../trace/liveDemoTraces.js';
 
 const props = defineProps({
   token: { type: String, default: '' },
@@ -371,13 +372,17 @@ async function initSessions() {
             void selectSession(sessions.value[0].session_id, {closeMemoryPanel: false});
           }
         }
-        availableVideos.value = base.videos || [];
+        const longList = Array.isArray(base.longVideos) ? base.longVideos : [];
+        const replaced = new Set(longList.map(v => v.legacy_demo_id).filter(Boolean));
+        availableVideos.value = [...longList, ...(base.videos || []).filter(v => !replaced.has(v.video_id) && v.video_id !== 'demo-video-blender-sintel')];
         if (!boundVideoId.value && availableVideos.value.length) {
           boundVideoId.value = availableVideos.value[0].video_id;
         }
       });
       if (sessionRequestSeq !== initSeq) return;
-      availableVideos.value = pack.videos || [];
+      const longList = Array.isArray(pack.longVideos) ? pack.longVideos : [];
+      const replaced = new Set(longList.map(v => v.legacy_demo_id).filter(Boolean));
+      availableVideos.value = [...longList, ...(pack.videos || []).filter(v => !replaced.has(v.video_id) && v.video_id !== 'demo-video-blender-sintel')];
       if (!boundVideoId.value && availableVideos.value.length) {
         boundVideoId.value = availableVideos.value[0].video_id;
       }
@@ -694,10 +699,11 @@ async function sendPrompt(raw = promptText.value) {
       return;
     }
 
-    // Demo deterministic rich replay
+    // Demo deterministic rich replay + 实时记录脱敏 Trace
+    const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const pack = await loadDemoPack(undefined, {waitForAssistant: false});
     if (requestSeq !== sessionRequestSeq) return;
-    const vid = activeVideoMeta.value || pack.videos?.[0];
+    const vid = activeVideoMeta.value || availableVideos.value[0] || pack.longVideos?.[0] || pack.videos?.[0];
     const isDanmu = /弹幕|高能|讨论最多|几条/i.test(clean);
     const isMem = /记得|记忆|偏好|目标/i.test(clean);
     const isReuse = messages.value.length > 2 && /刚才|总结|几条/i.test(clean) && !/昨天|前天|近7天/i.test(clean);
@@ -708,22 +714,34 @@ async function sendPrompt(raw = promptText.value) {
     let reply = '';
     let cites = [];
     let tools = [];
-    let attemptId = pack.traces?.[2]?.attempt_id || pack.traces?.[0]?.attempt_id || 'demo-trace-companion-03';
     if (isReuse) {
       intent = 'FOLLOWUP_REUSE';
       const prev = [...messages.value].reverse().find(m => m.role === 'assistant');
       reply = `已复用上一轮已核验结论（零重复查询）：${prev ? prev.content.slice(0, 140) : '已确认前序指标与引用。'}`;
       cites = prev?.citations || [];
-      tools = [{ name: 'reuse_verified_turn', status: 'ok', duration_ms: 1, summary: '复用上一轮已校验上下文与引用' }];
+      tools = [{ name: 'reuse_verified_turn', status: 'ok', duration_ms: 4, summary: '复用上一轮已校验上下文与引用' }];
     } else if (isMem) {
       intent = 'MEMORY_RECALL';
       const activeMems = (pack.memories || []).filter(m => m.status === 'ACTIVE');
       reply = `当前生效的个人记忆共 ${activeMems.length} 条：\n${activeMems.slice(0, 3).map((m, i) => `${i + 1}. ${m.content}`).join('\n')}\n所有记忆均经宿主版本复核，模型无写/删权限。`;
-      tools = [{ name: 'recall_personal_memory', status: 'ok', duration_ms: 4, summary: `召回 ${activeMems.length} 条生效记忆` }];
+      tools = [{ name: 'recall_personal_memory', status: 'ok', duration_ms: 6, summary: `召回 ${activeMems.length} 条生效记忆` }];
     } else if (isDanmu && vid) {
       intent = 'DANMU_METRICS';
       const dm = vid.danmaku || [];
-      reply = `课程《${vid.title}》当前累计装填弹幕 ${vid.danmu_count || dm.length} 条（演示统计，属于观众观点而非权威知识事实）。\n讨论最密集的高能区集中在 00:15–00:45 附近，观众集中围绕核心边界与实战压测数据展开追问。`;
+      const bucketMs = 60_000;
+      const buckets = new Map();
+      for (const item of dm) {
+        const b = Math.floor((Number(item.playback_ms) || 0) / bucketMs);
+        buckets.set(b, (buckets.get(b) || 0) + 1);
+      }
+      let peakBucket = 0;
+      let peakCount = 0;
+      for (const [b, cnt] of buckets.entries()) {
+        if (cnt > peakCount) { peakBucket = b; peakCount = cnt; }
+      }
+      const peakStart = formatStamp(peakBucket * bucketMs);
+      const peakEnd = formatStamp((peakBucket + 1) * bucketMs);
+      reply = `课程《${vid.title}》当前累计装填弹幕 ${vid.danmu_count || dm.length} 条（演示统计，属于观众观点而非权威知识事实）。\n讨论最密集的高能区集中在 ${peakStart}–${peakEnd}（单分钟 ${peakCount || Math.min(dm.length, 4)} 条弹幕），点击下方时间码可直接跳播核对原片讲解。`;
       cites = (vid.chapters || []).slice(0, 2).map((ch, idx) => ({
         id: `ch-${idx + 1}`,
         video_id: vid.video_id,
@@ -732,28 +750,55 @@ async function sendPrompt(raw = promptText.value) {
         source: 'COURSE_SEGMENT',
       }));
       tools = [
-        { name: 'query_danmu_metrics', status: 'ok', duration_ms: 14, summary: `统计弹幕 ${vid.danmu_count || dm.length} 条（观众观点）` },
-        { name: 'hybrid_course_retrieve', status: 'ok', duration_ms: 21, summary: `对照检索 ${cites.length} 条课程权威原文` },
+        { name: 'query_danmu_metrics', status: 'ok', duration_ms: 16, summary: `统计弹幕 ${vid.danmu_count || dm.length} 条（峰值 ${peakStart}）` },
+        { name: 'hybrid_course_retrieve', status: 'ok', duration_ms: 24, summary: `对照检索 ${cites.length} 条课程权威原文` },
       ];
     } else {
       intent = /面试|复盘|缺口|口播/i.test(clean) ? 'INTERVIEW_COACH' : 'COURSE_QA';
-      attemptId = intent === 'INTERVIEW_COACH'
-        ? (pack.traces?.[0]?.attempt_id || 'demo-trace-review-01')
-        : (pack.traces?.[3]?.attempt_id || 'demo-trace-videoqa-04');
-      const chapters = vid?.chapters || [];
-      cites = chapters.slice(0, 2).map((ch, idx) => ({
-        id: `seg-${idx + 1}`,
-        video_id: vid?.video_id || boundVideoId.value,
-        start_ms: ch.start_ms || 0,
-        text: ch.summary || ch.title,
-        source: 'COURSE_SEGMENT',
-      }));
-      reply = `已围绕「${clean.slice(0, 28)}」检索《${vid?.title || '精选课程'}》并结合你的生效个人记忆整理要点：\n1. 先锚定时间码原文确认完整句边界与量化数字；\n2. 按「问题现象 → 根因定位 → 量化提升」三步口述作答。`;
+      const tokens = clean.toLowerCase().split(/[\s,，。？！?!、/]+/).filter(w => w.length >= 2);
+      const segs = Array.isArray(vid?.segments) ? vid.segments : [];
+      const matchedSegs = tokens.length
+        ? segs.filter(s => tokens.some(t => String(s.text || '').toLowerCase().includes(t))).slice(0, 3)
+        : [];
+      if (matchedSegs.length) {
+        cites = matchedSegs.map((seg, idx) => ({
+          id: seg.segment_id || `seg-hit-${idx + 1}`,
+          video_id: vid?.video_id || boundVideoId.value,
+          start_ms: seg.start_ms || 0,
+          text: String(seg.text || '').slice(0, 120),
+          source: 'COURSE_SEGMENT',
+        }));
+      } else {
+        const chapters = vid?.chapters || [];
+        cites = chapters.slice(0, 2).map((ch, idx) => ({
+          id: `seg-${idx + 1}`,
+          video_id: vid?.video_id || boundVideoId.value,
+          start_ms: ch.start_ms || 0,
+          text: ch.summary || ch.title,
+          source: 'COURSE_SEGMENT',
+        }));
+      }
+      reply = `已围绕「${clean.slice(0, 28)}」检索《${vid?.title || '精选课程'}》（命中 ${cites.length} 处原文时间码）并结合你的生效个人记忆整理要点：\n1. 先锚定时间码原文确认完整句边界与量化数字；\n2. 按「问题现象 → 根因定位 → 量化提升」三步口述作答。`;
       tools = [
-        { name: 'hybrid_course_retrieve', status: 'ok', duration_ms: 24, summary: `BM25 + RRF 命中 ${cites.length} 条原文片段` },
-        { name: 'recall_personal_memory', status: 'ok', duration_ms: 5, summary: '按 owner_id 复核个人学习目标' },
+        { name: 'hybrid_course_retrieve', status: 'ok', duration_ms: 28, summary: `BM25 + RRF 命中 ${cites.length} 条原文片段` },
+        { name: 'recall_personal_memory', status: 'ok', duration_ms: 6, summary: '按 owner_id 复核个人学习目标' },
       ];
     }
+    const elapsedMs = Math.max(36, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0 + (isReuse ? 48 : 118)));
+    const evidenceBytes = cites.reduce((sum, c) => sum + String(c.text || '').length * 3, 420);
+    const liveTrace = recordLiveDemoTrace({
+      scenario: intent === 'INTERVIEW_COACH' ? 'INTERVIEW_REVIEW' : (intent === 'COURSE_QA' ? 'VIDEO_QA' : 'COMPANION_CHAT'),
+      intent,
+      title: `个人助手 · ${INTENT_LABELS[intent] || '综合问答'}`,
+      elapsedMs,
+      promptBytes: clean.length * 3,
+      evidenceBytes,
+      memoryBytes: 420,
+      citationCount: cites.length,
+      toolCalls: tools,
+      reused: isReuse,
+    });
+    const attemptId = liveTrace.attempt_id;
     const assistantMsg = {
       id: `a-${Date.now() + 1}`,
       role: 'assistant',

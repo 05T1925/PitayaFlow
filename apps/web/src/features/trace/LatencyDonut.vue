@@ -24,7 +24,8 @@ const genVal = computed(() => {
   return Math.max(0, Number(props.totalMs) - ttftVal.value);
 });
 
-const ttftPct = computed(() => (hasTtft.value && props.totalMs > 0 ? Number(((ttftVal.value / props.totalMs) * 100).toFixed(1)) : 0));
+const splitDenom = computed(() => (hasTtft.value ? Math.max(1, ttftVal.value + genVal.value) : Math.max(1, Number(props.totalMs) || 1)));
+const ttftPct = computed(() => (hasTtft.value ? Number(((ttftVal.value / splitDenom.value) * 100).toFixed(1)) : 0));
 const genPct = computed(() => (hasTtft.value ? Number(Math.max(0, 100 - ttftPct.value).toFixed(1)) : 100));
 
 const ttftLen = computed(() => (hasTtft.value ? (ttftPct.value / 100) * CIRCUMFERENCE : 0));
@@ -78,7 +79,7 @@ function formatMs(ms) {
       <li v-else class="pf-donut-legend__item">
         <span class="pf-donut-swatch" style="background: var(--chart-3)" aria-hidden="true"></span>
         <span class="pf-donut-legend__name">首 Token · TTFT</span>
-        <span class="pf-donut-legend__val">未上报</span>
+        <span class="pf-donut-legend__val">未上报（无首字采样）</span>
       </li>
       <li v-if="hasTtft" class="pf-donut-legend__item">
         <span class="pf-donut-swatch" style="background: var(--chart-1)" aria-hidden="true"></span>

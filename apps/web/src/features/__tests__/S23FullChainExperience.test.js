@@ -43,9 +43,9 @@ afterEach(() => {
 
 describe('S23 full-chain experience regressions', () => {
   test('all 22 long videos carry real FFmpeg storyboard keyframes, non-empty segments and natural varied metrics', () => {
-    expect(DEMO_LONG_VIDEOS).toHaveLength(26);
+    expect(DEMO_LONG_VIDEOS).toHaveLength(30);
     const videos = DEMO_LONG_VIDEOS.filter(v => v.kind === 'video');
-    expect(videos).toHaveLength(22);
+    expect(videos).toHaveLength(26);
     for (const v of videos) {
       expect(v.keyframes.length, v.video_id).toBeGreaterThanOrEqual(3);
       expect(v.keyframes.every(k => Boolean(k.sprite_url && k.sprite_cols > 0 && k.sprite_rows > 0)), v.video_id).toBe(true);
@@ -84,14 +84,14 @@ describe('S23 full-chain experience regressions', () => {
     ];
     expect(renderedIds.some(id => id.startsWith('lc-'))).toBe(true);
     expect(renderedIds).not.toContain('demo-video-zgc-onramp');
-    // 点击「完整原片」筛选仅显示 26 部完整原片
+    // 点击「完整原片」筛选仅显示 30 部完整原片
     root.querySelector('[data-long-demo-entry]').click();
     await settle();
     const longOnlyIds = [
       ...[...root.querySelectorAll('[data-hero-pick]')].map(el => el.getAttribute('data-hero-pick')),
       ...[...root.querySelectorAll('[data-community-video]')].map(el => el.getAttribute('data-community-video')),
     ];
-    expect(longOnlyIds).toHaveLength(26);
+    expect(longOnlyIds).toHaveLength(30);
     expect(longOnlyIds.every(id => id.startsWith('lc-'))).toBe(true);
   });
 

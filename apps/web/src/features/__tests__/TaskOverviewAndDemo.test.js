@@ -219,7 +219,7 @@ describe('No-login ?demo=1 interactive replay in App.vue', () => {
     await vi.waitFor(() => expect(document.querySelector('[data-studio-tab="traces"]')).not.toBeNull());
     document.querySelector('[data-studio-tab="traces"]').click();
     await vi.waitFor(() => expect(document.querySelector('[data-trace-studio]')).not.toBeNull());
-    expect(document.querySelectorAll('[data-trace-run]')).toHaveLength(4);
+    expect(document.querySelectorAll('[data-trace-run]')).toHaveLength(8);
   });
 
   test('navigating from CommunityHub to DualPaneWorkbench carries the selected video context', async () => {

@@ -1,5 +1,5 @@
 <script setup>
-import {computed, ref} from 'vue';
+import {computed, nextTick, onBeforeUnmount, onMounted, ref, watch} from 'vue';
 import {isNotExecutedNode} from './trace-contract.js';
 
 const uid = `pf-dag-${Math.random().toString(36).slice(2, 8)}`;
@@ -10,12 +10,13 @@ const props = defineProps({
   nodes: { type: Array, default: () => [] },
   edges: { type: Array, default: () => [] },
   selectedNodeId: { type: String, default: '' },
+  hoveredNodeId: { type: String, default: '' },
   scenarioLabel: { type: String, default: '本次运行' },
   totalMs: { type: Number, default: 0 },
   spanTypeFilter: { type: String, default: 'ALL' },
 });
 
-const emit = defineEmits(['select']);
+const emit = defineEmits(['select', 'hover']);
 
 const layoutMode = ref('sequence'); // 'sequence' | 'hierarchy'
 const zoom = ref(1);
@@ -24,18 +25,19 @@ const panY = ref(0);
 const dragging = ref(false);
 const viewportRef = ref(null);
 let dragStart = null;
+let resizeObserver = null;
 
-const NODE_W = 156;
-const NODE_H = 58;
-const GAP_X = 34;
+const NODE_W = 166;
+const NODE_H = 60;
+const GAP_X = 32;
 const ROW_H = 92;
-const PAD_X = 28;
-const PAD_Y = 24;
+const PAD_X = 24;
+const PAD_Y = 22;
 
 const TYPE_LABELS = {
   turn: '运行周期',
   gate: '规则守卫',
-  model: '模型思考',
+  model: '模型推理',
   tool: '工具调用',
 };
 
@@ -46,22 +48,30 @@ function friendlyName(node) {
     run_end: '运行结束',
     'turn.finish': '运行结束',
     security_guard: '安全护栏',
-    faq_fast_match: 'FAQ 匹配',
+    speaker_role_guard: '说话人角色守卫',
+    faq_fast_match: 'FAQ 秒回匹配',
     reference_resolve: '指代与时间窗',
     context_pack: '上下文拼装',
-    'intent_route:danmu_metrics': '意图路由 · 弹幕统计',
-    'intent_route:course_qa': '意图路由 · 课程问答',
-    'intent_route:interview_coach': '意图路由 · 面试教练',
-    'intent_route:memory_recall': '意图路由 · 记忆召回',
-    'intent_route:followup_reuse': '意图路由 · 追问复用',
-    'intent_route:general': '意图路由 · 综合问答',
+    context_compact: '上下文压缩',
+    'intent_route:danmu_metrics': '意图 · 弹幕统计',
+    'intent_route:course_qa': '意图 · 课程问答',
+    'intent_route:interview_coach': '意图 · 面试教练',
+    'intent_route:memory_recall': '意图 · 记忆召回',
+    'intent_route:followup_reuse': '意图 · 追问复用',
+    'intent_route:general': '意图 · 综合问答',
     query_danmu_metrics: '查询弹幕指标',
     hybrid_course_retrieve: '混合课程检索',
+    keyframe_visual_probe: '关键帧视觉探测',
     search_private_transcript: '私有转写检索',
     recall_personal_memory: '个人记忆召回',
     reuse_verified_turn: '复用已验结论',
+    read_comments: '拉取评论快照',
+    read_danmaku: '拉取弹幕快照',
+    feedback_topic_cluster: '观众反馈聚类',
     auxiliary_synthesis: '模型综合生成',
-    deterministic_evidence_compose: '确定性证据拼装',
+    deterministic_evidence_compose: '轨 A 证据核验',
+    practice_card_builder: '追问练习卡生成',
+    optional_followup: '可选追问扩展',
   };
   if (map[raw]) return map[raw];
   if (raw.length > 16) return `${raw.slice(0, 15)}…`;
@@ -100,14 +110,13 @@ const positionedNodes = computed(() => {
     return list.map((node, idx) => ({
       ...node,
       x: PAD_X + idx * (NODE_W + GAP_X),
-      y: PAD_Y + 24,
+      y: PAD_Y + 20,
       label: friendlyName(node),
       typeLabel: TYPE_LABELS[node.type] || node.type || 'span',
       relation: edgeByTarget.value.get(node.node_id)?.relation || 'SEQUENCE',
     }));
   }
 
-  // Hierarchy mode: main lane (y=PAD_Y) + tool child lane (y=PAD_Y + ROW_H)
   let col = 0;
   const colById = new Map();
   const out = [];
@@ -118,7 +127,7 @@ const positionedNodes = computed(() => {
     let rowIdx;
     if (isToolBranch && node.parent_id && colById.has(node.parent_id)) {
       const siblingCount = out.filter(n => n.parent_id === node.parent_id && n.rowIdx === 1).length;
-      xCol = colById.get(node.parent_id) + siblingCount * 0.92 + 0.38;
+      xCol = colById.get(node.parent_id) + siblingCount * 0.96 + 0.32;
       rowIdx = 1;
       col = Math.max(col, Math.ceil(xCol) + 1);
     } else {
@@ -145,6 +154,11 @@ const nodeMap = computed(() => {
   for (const n of positionedNodes.value) m.set(n.node_id, n);
   return m;
 });
+
+function isNodeDimmed(node) {
+  const filter = String(props.spanTypeFilter || 'ALL').toLowerCase();
+  return filter !== 'all' && String(node?.type || '').toLowerCase() !== filter;
+}
 
 const renderedEdges = computed(() => {
   const list = positionedNodes.value;
@@ -205,31 +219,36 @@ const renderedEdges = computed(() => {
   return lines;
 });
 
-function isNodeDimmed(node) {
-  const filter = String(props.spanTypeFilter || 'ALL').toLowerCase();
-  return filter !== 'all' && String(node?.type || '').toLowerCase() !== filter;
-}
-
 const svgWidth = computed(() => {
-  if (!positionedNodes.value.length) return 680;
+  if (!positionedNodes.value.length) return 560;
   const maxX = Math.max(...positionedNodes.value.map(n => n.x + NODE_W));
-  return Math.max(680, Math.ceil(maxX + PAD_X + 20));
+  return Math.max(540, Math.ceil(maxX + PAD_X));
 });
 
-const svgHeight = computed(() => (layoutMode.value === 'hierarchy' ? 214 : 138));
+const svgHeight = computed(() => (layoutMode.value === 'hierarchy' ? 210 : 132));
 
-function zoomIn() { zoom.value = Math.min(1.5, Number((zoom.value + 0.15).toFixed(2))); }
-function zoomOut() { zoom.value = Math.max(0.55, Number((zoom.value - 0.15).toFixed(2))); }
+function zoomIn() { zoom.value = Math.min(1.4, Number((zoom.value + 0.14).toFixed(2))); }
+function zoomOut() { zoom.value = Math.max(0.4, Number((zoom.value - 0.12).toFixed(2))); }
 function resetView() { zoom.value = 1; panX.value = 0; panY.value = 0; }
 function fitCanvas() {
-  const vw = viewportRef.value?.clientWidth || 720;
-  const targetZoom = Math.max(0.55, Math.min(1.0, Number(((vw - 24) / svgWidth.value).toFixed(2))));
-  zoom.value = targetZoom;
+  const vw = viewportRef.value?.clientWidth || 0;
+  if (vw <= 60) {
+    zoom.value = 1;
+    panX.value = 0;
+    panY.value = 0;
+    return;
+  }
+  const ratio = (vw - 24) / Math.max(1, svgWidth.value);
+  zoom.value = Math.max(0.42, Math.min(1.0, Number(ratio.toFixed(2))));
   panX.value = 0;
   panY.value = 0;
 }
 function panLeft() { panX.value = Math.min(0, panX.value + 160); }
-function panRight() { panX.value = Math.max(-(svgWidth.value * zoom.value - 320), panX.value - 160); }
+function panRight() {
+  const vw = viewportRef.value?.clientWidth || 320;
+  const maxShift = Math.max(0, Math.round(svgWidth.value * zoom.value - (vw - 24)));
+  panX.value = Math.max(-maxShift, panX.value - 160);
+}
 
 function onPointerDown(e) {
   if (e.target?.closest?.('.pf-dag-node') || e.target?.closest?.('.pf-dag-controls')) return;
@@ -254,6 +273,23 @@ function onWheel(e) {
   if (e.deltaY < 0) zoomIn();
   else zoomOut();
 }
+
+watch(() => [props.nodes, layoutMode.value], () => {
+  void nextTick(() => fitCanvas());
+});
+
+onMounted(() => {
+  void nextTick(() => fitCanvas());
+  if (typeof ResizeObserver !== 'undefined' && viewportRef.value) {
+    resizeObserver = new ResizeObserver(() => fitCanvas());
+    resizeObserver.observe(viewportRef.value);
+  }
+});
+
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+});
 </script>
 
 <template>
@@ -263,25 +299,32 @@ function onWheel(e) {
         <strong>{{ scenarioLabel }}</strong>
         <span class="muted pf-tabular">共 {{ nodes.length }} 节点 · {{ formatMs(totalMs) }} · 可拖拽平移</span>
       </div>
-      <div class="pf-dag-board__modes" role="group" aria-label="图谱布局模式">
-        <button
-          type="button"
-          class="pf-chip-btn pf-chip-btn--compact"
-          :class="{ 'is-active': layoutMode === 'sequence' }"
-          data-dag-layout="sequence"
-          @click="layoutMode = 'sequence'"
-        >
-          执行顺序
-        </button>
-        <button
-          type="button"
-          class="pf-chip-btn pf-chip-btn--compact"
-          :class="{ 'is-active': layoutMode === 'hierarchy' }"
-          data-dag-layout="hierarchy"
-          @click="layoutMode = 'hierarchy'"
-        >
-          父子关系
-        </button>
+      <div class="pf-dag-board__right">
+        <span class="pf-dag-legend" aria-hidden="true">
+          <span><i class="is-model"></i>模型</span>
+          <span><i class="is-tool"></i>工具</span>
+          <span><i class="is-gate"></i>门控</span>
+        </span>
+        <div class="pf-dag-board__modes" role="group" aria-label="图谱布局模式">
+          <button
+            type="button"
+            class="pf-chip-btn pf-chip-btn--compact"
+            :class="{ 'is-active': layoutMode === 'sequence' }"
+            data-dag-layout="sequence"
+            @click="layoutMode = 'sequence'"
+          >
+            执行顺序
+          </button>
+          <button
+            type="button"
+            class="pf-chip-btn pf-chip-btn--compact"
+            :class="{ 'is-active': layoutMode === 'hierarchy' }"
+            data-dag-layout="hierarchy"
+            @click="layoutMode = 'hierarchy'"
+          >
+            父子关系
+          </button>
+        </div>
       </div>
     </div>
 
@@ -329,6 +372,7 @@ function onWheel(e) {
           class="pf-dag-node"
           :class="{
             'is-selected': selectedNodeId === node.node_id,
+            'is-hovered': hoveredNodeId === node.node_id,
             'is-error': node.status === 'error',
             'is-skipped': isNotExecutedNode(node),
             'is-blocked': node.status === 'blocked',
@@ -344,6 +388,8 @@ function onWheel(e) {
           :style="{ opacity: isNodeDimmed(node) ? 0.28 : 1 }"
           :data-dag-status="node.status"
           @click="emit('select', node.node_id)"
+          @mouseenter="emit('hover', node.node_id)"
+          @mouseleave="emit('hover', '')"
           @keydown.enter.prevent="emit('select', node.node_id)"
         >
           <rect
@@ -364,7 +410,7 @@ function onWheel(e) {
           />
           <circle class="pf-dag-node__dot" cx="16" cy="21" r="4" />
           <text class="pf-dag-node__title" x="26" y="25">{{ node.label }}</text>
-          <text class="pf-dag-node__sub pf-tabular" x="14" y="45">{{ nodeSubText(node) }}</text>
+          <text class="pf-dag-node__sub pf-tabular" x="14" y="46">{{ nodeSubText(node) }}</text>
         </g>
       </svg>
 

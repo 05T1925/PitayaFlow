@@ -19,7 +19,7 @@
 
 ## 界面与架构预览
 
-> 无需登录或部署即可直接在浏览器体验重构后的发现广场：**26 部 12.21 小时开放许可完整原片直出首页**（18 场 FOSDEM 2025 完整技术演讲 17–62 分钟 + 4 部 Blender 开源 CG 电影 + 2 期 FSFE 双人播客 MP3 + 2 段中文朗读 MP3，MP4 优先多源流式直放、27 份同源 WebVTT 字幕、**全部 22/22 部视频长片真实 FFmpeg 雪碧图关键帧墙与音画融合时序卡**、统一精读逐字稿、全程飞行弹幕引擎与可点击时间锚点楼中楼评论）+ 8 条无重复特色实拍/原声短片 + 73 秒三人角色技术面试对话演示音频、多角色视频 AgentLoop（支持冻结核验与 `PARTIAL` 状态）、14 组全场景流式个人助手、Trace Studio 2.0 与双轨面试复盘台：[打开 GitHub Pages 零登录墙演示站](https://05t1925.github.io/PitayaFlow/)（大原片零入库，普通生产/Docker 构建自动剥离 `demo-media/` 与 `demo-media-long/` 保持零演示包体污染）。
+> 无需登录或部署即可直接在浏览器体验重构后的发现广场与可观测工作台：**30 部 13.9 小时开放许可完整原片直出首页**（22 场 FOSDEM 2025 完整技术演讲 12–62 分钟，覆盖 OpenTelemetry eBPF 分布式追踪、vLLM Tool Calling、Java JFR+eBPF 剖析、F1 故障复盘、ZGC、PostgreSQL、MySQL、Browser 等 + 4 部 Blender 开源 CG 电影 + 2 期 FSFE 双人播客 MP3 + 2 段中文朗读 MP3，MP4 优先多源流式直放、同源 WebVTT 字幕、**全部 26/26 部视频长片真实 FFmpeg 雪碧图关键帧墙与音画融合时序卡**、统一精读逐字稿、全程飞行弹幕引擎与可点击时间锚点楼中楼评论）+ 8 条无重复特色实拍/原声短片 + 73 秒三人角色技术面试对话演示音频、多角色视频 AgentLoop（支持冻结核验与 `PARTIAL` 状态）、14 组全场景流式个人助手、**Trace Studio 2.0（8 条全差异化多场景运行 + 本会话提问实时采集深链 + 同坐标系 30 天 P50/P95 趋势图 + 双向联动 DAG/甘特与六维 A/B 对比）**与双轨面试复盘台：[打开 GitHub Pages 零登录墙演示站](https://05t1925.github.io/PitayaFlow/)（大原片零入库，普通生产/Docker 构建自动剥离 `demo-media/` 与 `demo-media-long/` 保持零演示包体污染）。
 
 <p align="center">
   <img src="docs/assets/workbench-dual-track.svg" alt="PitayaFlow 双轨面试复盘与课程学习工作台" width="100%" />
@@ -45,7 +45,7 @@
 ### 1. 经典发现广场、影院播放页与创作者中心
 
 - **公开音视频投稿与完整长片精读（Flyway V53–V58）**：支持独立公开草稿分片续传、原生 **MP3 独立音频投稿**（与 MP4 共用公开稿件体系、保留原件及内嵌标签封面、支持时间点分享/弹幕/评论且严格独立于私有面试录音）、无声与零讲解片段发布；作者可在草稿态通过 **`POST /api/v1/videos/{id}/captions/import`** 批量导入同源 WebVTT 字幕（单事务 200 行 `batchUpdate`、不触发外部调用），公开侧提供 **`/captions/page` keyset 游标分页** 与 `StreamingResponseBody` + `REPEATABLE_READ` 分页流式 `captions.vtt`/`.srt` 导出（超 20,000 条显式拒绝）；多轮证据问答新增**最长 5 分钟「指定时段」聚焦模式**，画面抽帧对 10 分钟以上长片按时长分层扩至 **120 帧硬上限**、保留尾部真实锚帧并分账 `real_frames` / `synthetic_fill_frames`（超时降级 `PARTIAL`）；发评论统计同步已移至事务提交后有限重试，消除与弹幕微批的并发 AB-BA 死锁。
-- **高密度清透发现页（`/` & `/community`）**：全景原创亮/暗顶图横幅、三区导航（动态/推荐双圆形按钮 + 频道分类 + 快捷直达）、下方全站热搜条（Redis ZSET Top 500 截断 `GET /api/v1/search/trending`）、**「完整长片」区（26 部 12.21 小时开放许可原片）**与 26 条短片/音频编排、封面悬停实时时间预览与稍后再看、「换一换」真洗牌、**V48 `beforeMetric` 零 `filesort` 复合游标翻页**、URL Query 筛选双向同步与一键重置，以及右侧 Top 10「本周高能学习榜」。
+- **高密度清透发现页（`/` & `/community`）**：全景原创亮/暗顶图横幅、三区导航（动态/推荐双圆形按钮 + 频道分类 + 快捷直达）、下方全站热搜条（Redis ZSET Top 500 截断 `GET /api/v1/search/trending`）、**30 部 13.9 小时开放许可完整原片 + 8 部无重复特色短片直出信息流**（带「全部 / 完整原片 / 精选短片」轻巧筛选与悬停雪碧图抽帧预览）、「换一换」真洗牌、**V48 `beforeMetric` 零 `filesort` 复合游标翻页**、URL Query 筛选双向同步与一键重置，以及右侧 Top 10「本周高能学习榜」。
 - **顶栏一站式个人闭环**：集成全局实时分组搜索下拉（空聚焦展示本地搜索历史与热搜榜，输入并行调用 `/search/suggest` + `/search` 并支持 `↑/↓/Enter` 键盘高亮导航，MySQL 8.4 `FULLTEXT ngram` 私有面试检索与热搜零隐私泄露隔离）、站内通知铃铛、以及「图标在上 + 文字在下」的 **动态 / 收藏（含 V48 自定义收藏夹）/ 观看历史 / 运行追踪** 入口与独立 **个人助手** 主 CTA。
 - **影院播放页解剖结构（`/watch/:videoId`、`/workbench` & `/workbench/:mediaId`）**：支持 `/watch/:videoId?t=` 同视频平滑跳播深链；`minmax(0, 1fr) 380px` 主副双栏；左侧 16:9 播放器支持原生有声 MP4 / MP3 播放（无 URL 或出错时优雅降级至 `6.20 kB` 懒加载 `Canvas+WebAudio` 演示流）、**实时同步 `CC` 字幕轨与一键「复制 / 引用进笔记 / 发送弹幕」闭环**（移动端自适应紧凑布局不遮画面）、单击播放/双击全屏、`buffered` 缓冲轨、**进度条章节刻度点与 hover 预览气泡**、**关灯影院模式**、**多 P 5 秒自动连播取消条**、**高清实拍画面 PNG 截帧记笔记与下载**、倍速持久化、音量滑块、PiP 画中画、完整快捷键（`Space/←→/↑↓/[]/0-9/M/T/F/D/?`）、黑底高能进度条曲线与 64 柱可点击面试音频波形；下方紧贴独立 48px 单行弹幕发射条、**向上悬浮高级弹幕设置弹层**（9 项偏好持久化）、关键帧胶片条、持久化一键三连与**播放页直挂楼中楼可编辑评论区（`PATCH` 编辑 + `edited_at` + 时间码跳播）**；右侧以无膨胀二级分段胶囊无缝融合 **音画融合时序卡（`TemporalVideoContext`，严格区分 `ASR` vs `MANUAL_NARRATION` 来源不失真）**、**自由目标多角色视频 AgentLoop（`POST /api/v1/public/videos/{id}/analysis`，`AUTO` 自动路由 + `Planner → Executor → Critic` 有界 Round 0–2 补检 + 严格请求者隔离，换版自动 `STALE`）**、**超预算代表性观众反馈聚类与安全 CSP HTML 导出（`REPRESENTATIVE_CLUSTERED` 预算门 + `FOR SHARE` 防旧快照 + `pf_feedback_snapshot` 覆盖率真实披露）**、UP 主名片、多 P 合集选集卡、原地可展开助手（`↗` 直达全页 `/assistant`）、带实时搜索框的弹幕列表抽屉与 `/related` 推荐流；写路径采用 **按视频分片微批合写弹幕（`POST /api/v1/videos/{id}/danmu/batch-ingest`，25ms `SKIP LOCKED` 升序批落盘 + 换版 `STALE_DROPPED` 栅栏 + 有界原子估数免逐次 `COUNT(*)`）**，热点读路径接入 **版本化 Redis 7.4 读穿缓存（`danmu_revision` / `comment_revision` 入 Key 零写后脏读 + `pf.cache.read-through-enabled` 运维开关）**，并支持 **Redis Pub/Sub** 跨 API 节点实时弹幕 SSE（单登录用户单房 2 / 全局 8 并发 429 保护）与客户端 `visibilitychange`/离线暂停 + `BroadcastChannel` 跨标签协调。
 - **四合一创作者中心（`/creator`）与多栏目 UP 主空间（`/space/:userId`）**：创作者中心新增「数据概览」KPI 看板与 **V48 7 日播放/弹幕/评论可切换柱状趋势图（`daily_trend`）**、多 P 合集新建/删除、评论值守（领域事件解耦）、Trace Studio 2.0 与 RBAC/邀请码/**Outbox 死信一键原子重放运维台**；UP 主空间支持在线编辑个人简介、**自定义收藏夹增删与筛选**，完整呈现 7 大栏目。
@@ -113,9 +113,9 @@ flowchart LR
     Hot --> Studio["Trace Studio API (7→2 SQL 合并, P50 4.56 ms)"]
     Meta --> Studio
     Spans --> Studio
-    Studio --> DAG["5 态可拖拽/缩放 SVG DAG (ok/error/skipped/blocked/cached) + 甘特同屏双向联动"]
-    Studio --> Donuts["双 SVG 甜甜圈 (bytes 绘弧 hover 联动 + TTFT/Decode) + 模型配置卡"]
-    Studio --> Ledger["场景/异常筛选 + Call Ledger 明细 + 离线 JSON/JSONL 导入导出"]
+    Studio --> DAG["5 态自适应可拖拽/缩放 SVG DAG (ok/error/skipped/blocked/cached) + 甘特双向悬停联动"]
+    Studio --> Donuts["同轴 30 天 P50/P95 趋势图 + 6 段上下文甜甜圈 + TTFT/后续生成双色一致性诊断 + 模型配置卡"]
+    Studio --> Ledger["场景/异常/安全拦截筛选 + 6 维 A/B 对比 + 实时会话采集 + Call Ledger 与 JSON/JSONL 导入导出"]
 ```
 
 - **Trace Studio 2.0：5 态交互式 DAG + `NOT_EXECUTED` 机器契约 + A/B 对比**：支持「执行顺序 / 父子关系」切换、鼠标拖拽平移/滚轮缩放、显式区分 `ok / error / skipped / blocked / cached` 与同批次熔断后未启动工具的 **`NOT_EXECUTED`（附 `blocked_by` 因果引用）** 状态并与下方甘特时间轴双向联动高亮；提供 **`/api/v1/traces/compare` A/B 双 Trace 对比（`15.9 ms`）**、**`/api/v1/traces/analytics` 近 30 天 P50/P95 聚合（30 样本 `5ms / 11ms`）**、临界路径瓶颈高亮条、脱敏 JSON 检视与「复制诊断摘要」；右侧配备优先按 `bytes` 绘弧的双甜甜圈图、Token 堆叠条、模型配置卡与 Call Ledger 成本账本。
