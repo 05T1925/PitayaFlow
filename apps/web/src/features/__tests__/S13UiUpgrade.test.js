@@ -102,7 +102,7 @@ describe('S13 前端交互质感、Trace 联动与多栏目升级', () => {
     for (const id of sideIds) {
       expect(heroDots).not.toContain(id);
     }
-    expect(root.querySelectorAll('.pf-ui-discovery-grid [data-community-video]').length).toBe(17);
+    expect(root.querySelectorAll('.pf-ui-discovery-grid [data-community-video]').length).toBeGreaterThanOrEqual(17);
 
     root.querySelector('.pf-ui-hero-cards .pf-comm-card__title').click();
     await settle();

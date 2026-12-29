@@ -15,8 +15,18 @@ import {createThemeController} from '../../lib/theme.js';
 import {listenStorageSync, PREF_KEY, SCHEMA_VERSION, subscribe as subscribePrefs} from '../../lib/prefs.js';
 import {CHUNK_SESSION_KEY, URL_IMPORTS_SESSION_KEY} from '../workbench/UploadAndImportPanel.vue';
 import {WATCH_UNDO_STORAGE_KEY} from '../watch/useCommentWatch.js';
-import {DEMO_VIDEOS} from '../demo/demoData.js';
-const demoHeroTarget = [...DEMO_VIDEOS].sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at))[6];
+import {DEMO_LONG_VIDEOS, DEMO_VIDEOS} from '../demo/demoData.js';
+const replacedLegacyIds = new Set(DEMO_LONG_VIDEOS.map(v => v.legacy_demo_id).filter(Boolean));
+const unifiedDemoFeed = [
+  ...DEMO_LONG_VIDEOS,
+  ...DEMO_VIDEOS.filter(v => !replacedLegacyIds.has(v.video_id) && v.video_id !== 'demo-video-blender-sintel'),
+].sort((a, b) => {
+  const longDiff = Number(Boolean(b.long_demo)) - Number(Boolean(a.long_demo));
+  if (longDiff !== 0) return longDiff;
+  const dateDiff = Date.parse(b.published_at || b.created_at || '') - Date.parse(a.published_at || a.created_at || '');
+  return Number.isFinite(dateDiff) && dateDiff !== 0 ? dateDiff : String(b.video_id).localeCompare(String(a.video_id));
+});
+const demoHeroTarget = unifiedDemoFeed[6];
 
 let app;
 

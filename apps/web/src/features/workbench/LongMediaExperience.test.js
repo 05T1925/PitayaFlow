@@ -78,16 +78,19 @@ test('latest long seek survives absent metadata, stale updates and source reset'
   expect(state.accept(media,true)).toBe(2400000);expect(state.pending).toBeNull();
   state.request(media,2500000,2700000);state.reset();expect(state.pending).toBeNull();
 });
-test('workbench streams official source alternatives and falls back only to the matching short preview',async()=>{
+test('workbench prioritizes MP4 over AV1 WebM and keeps full timeline until user opts into matching short preview',async()=>{
   const legacy=DEMO_VIDEOS[0];
   mount(DualPaneWorkbench,{demoMode:true,selectedVideo:mapLongVideo(item(),legacy)});await settle();
   let media=document.querySelector('video');
-  expect([...media.querySelectorAll('source')].map(s=>s.getAttribute('src'))).toEqual(item().stream_sources.map(s=>s.url));
+  expect([...media.querySelectorAll('source')].map(s=>s.getAttribute('src'))).toEqual(['https://example.org/whole.mp4','https://example.org/whole.webm']);
   expect([...media.querySelectorAll('track')].map(s=>s.getAttribute('src'))).toEqual(['/demo-media-long/captions/lc-test.en.vtt','/demo-media-long/captions/lc-test.zh-hans.vtt']);
   expect(document.querySelector('[data-prewritten-badge]').textContent).toContain('预写演示互动');
   fire(media,'error');await settle();
-  media=document.querySelector('video');
+  // Never silently hijacks the 45-minute timeline on transient network error; user can retry or explicitly opt into local preview.
   expect(document.querySelector('[data-original-unavailable]').textContent).toContain('出版方原片暂不可用');
+  expect(document.querySelector('[data-workbench-scrubber]').max).toBe('2700000');
+  document.querySelector('[data-switch-local-preview]').click();await settle();
+  media=document.querySelector('video');
   expect(document.querySelector('[data-original-unavailable]').textContent).toContain('片段预览');
   expect(media.getAttribute('src')).toBe(legacy.playback_url);
   expect(media.querySelectorAll('source')).toHaveLength(0);
@@ -96,8 +99,8 @@ test('unavailable original with no preview never substitutes unrelated media',as
   mount(DualPaneWorkbench,{demoMode:true,selectedVideo:mapLongVideo(item())});await settle();
   fire(document.querySelector('video'),'error');await settle();
   expect(document.querySelector('[data-original-unavailable]').textContent).toContain('出版方原片暂不可用');
-  expect(document.querySelector('[data-original-unavailable]').textContent).not.toContain('片段预览');
-  expect(document.querySelector('video source').getAttribute('src')).toBe(item().stream_sources[0].url);
+  expect(document.querySelector('[data-switch-local-preview]')).toBeNull();
+  expect(document.querySelector('video source').getAttribute('src')).toBe('https://example.org/whole.mp4');
 });
 test('45 minute workbench seeks to 40:00, keeps density stable, pages transcript and changes language',async()=>{
   mount(DualPaneWorkbench,{demoMode:true,selectedVideo:mapLongVideo(item())});await settle();
@@ -152,12 +155,13 @@ test('audio Media Session metadata and chapter actions clean up and unsupported 
   expect(()=>installMediaSession({media,seek,session:null})()).not.toThrow();
 });
 
-test('each source failure is tried before preview fallback',async()=>{
+test('each source failure is tried before showing retry and optional local preview controls',async()=>{
   mount(DualPaneWorkbench,{demoMode:true,selectedVideo:mapLongVideo(item(),DEMO_VIDEOS[0])});await settle();
   const sources=document.querySelectorAll('video source');fire(sources[0],'error');await settle();
   expect(document.querySelector('[data-original-unavailable]')).toBeNull();
   fire(sources[1],'error');await settle();
-  expect(document.querySelector('[data-original-unavailable]').textContent).toContain('片段预览');
+  expect(document.querySelector('[data-original-unavailable]').textContent).toContain('出版方原片暂不可用');
+  expect(document.querySelector('[data-switch-local-preview]')).not.toBeNull();
 });
 test('static authored danmaku remain complete beyond the old 600-item presentation limit',()=>{
   const controller=createDanmuStreamController();

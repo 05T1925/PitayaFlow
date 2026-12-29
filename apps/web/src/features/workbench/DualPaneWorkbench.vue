@@ -2,7 +2,6 @@
 import {computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch} from 'vue';
 import {densityBuckets, storyboardFrame} from '../../lib/long-media.js';
 import {useUnifiedPlayer} from '../../lib/useUnifiedPlayer.js';
-import TranscriptPanel from './TranscriptPanel.vue';
 import Icon from '../../Icon.vue';
 import TimelineTrack from './TimelineTrack.vue';
 import LiveDanmuStage from './LiveDanmuStage.vue';
@@ -306,9 +305,18 @@ function failLongOriginal() {
   if (!source?.rawRef?.long_demo || source.rawRef.is_preview) return false;
   unavailableForId.value = source.id;
   stopPlayback();
-  if (source.rawRef.legacy_preview?.playback_url) previewForId.value = source.id;
-  else playbackError.value = '出版方原片暂不可用';
+  if (!source.rawRef.legacy_preview?.playback_url) {
+    playbackError.value = '出版方原片暂不可用，可稍后点击重试。';
+  }
   return true;
+}
+function switchToLocalPreview() {
+  const source = currentSource.value;
+  if (!source?.rawRef?.long_demo || !source.rawRef.legacy_preview?.playback_url) return;
+  previewForId.value = source.id;
+  unavailableForId.value = source.id;
+  playbackError.value = '';
+  nextTick(() => mediaEl.value?.load?.());
 }
 function onStreamSourceError(url) {
   failedSourceUrls.add(url);
@@ -318,6 +326,7 @@ function onStreamSourceError(url) {
 function retryPlayback() {
   previewForId.value = '';
   unavailableForId.value = '';
+  playbackError.value = '';
   failedSourceUrls.clear();
   refreshTick.value++;
   nextTick(() => mediaEl.value?.load?.());
@@ -742,11 +751,14 @@ const useOnlyRealSources = computed(() => isRealLoggedIn.value && (props.strictR
 
 function mapDemoVideoToSource(video) {
   const chapters = Array.isArray(video.chapters) ? video.chapters : [];
+  const captions = Array.isArray(video.captions) ? video.captions : [];
+  const segments = Array.isArray(video.segments) && video.segments.length ? video.segments : captions;
   return {
     id: video.video_id,
     kind: 'VIDEO',
     mediaKind: video.media_kind === 'MP3' ? 'MP3' : 'MP4',
     title: video.title,
+    description: video.description || video.summary_zh || '',
     subtitle: `${video.author_name || '学习社区'} · ${video.channel_name || '精选课程'}`,
     owner_id: video.owner_id || 201,
     author_name: video.author_name || '学习社区',
@@ -754,6 +766,7 @@ function mapDemoVideoToSource(video) {
     follower_count: Number(video.follower_count) || 0,
     channel_name: video.channel_name || '精选课程',
     cover_url: video.cover_url || null,
+    cover_sprite: video.cover_sprite || null,
     play_count: Number(video.play_count) || 0,
     danmu_count: Number(video.danmu_count) || (video.danmaku?.length || 0),
     like_count: Number(video.like_count) || 0,
@@ -770,11 +783,11 @@ function mapDemoVideoToSource(video) {
     previewUrl: video.preview_url || video.playback_url || null,
     hasAudio: video.has_audio !== false,
     licenseAttribution: video.license_attribution || '',
-    captions: Array.isArray(video.captions) ? video.captions : [],
+    captions,
     chapters,
     keyframes: Array.isArray(video.keyframes) ? video.keyframes : [],
     danmaku: Array.isArray(video.danmaku) ? video.danmaku : [],
-    segments: Array.isArray(video.segments) ? video.segments : [],
+    segments,
     questions: [],
     evidence_report: video.evidence_report || null,
   };
@@ -920,8 +933,11 @@ const SOURCES = computed(() => {
     }
     return list;
   }
-  const sharedVideos = mod.getSharedDemoState().videos || [];
+  const sharedState = mod.getSharedDemoState();
+  const sharedVideos = sharedState.videos || [];
+  const sharedLongVideos = sharedState.longVideos || [];
   const demoInterview = mod.DEMO_INTERVIEW_SESSION;
+  const explicitVideoId = props.selectedVideo?.video_id || selectedSourceId.value || '';
   if (demoInterview && !seen.has(demoInterview.media_id)) {
     seen.add(demoInterview.media_id);
     list.push({
@@ -946,7 +962,9 @@ const SOURCES = computed(() => {
       hasReview: true,
     });
   }
-  if (props.selectedVideo?.video_id && !sharedVideos.some(v => v.video_id === props.selectedVideo.video_id)) {
+  if (props.selectedVideo?.video_id
+    && !sharedLongVideos.some(v => v.video_id === props.selectedVideo.video_id)
+    && !sharedVideos.some(v => v.video_id === props.selectedVideo.video_id)) {
     seen.add(props.selectedVideo.video_id);
     list.push(mapDemoVideoToSource(props.selectedVideo));
   }
@@ -974,7 +992,15 @@ const SOURCES = computed(() => {
       hasReview: true,
     });
   }
+  for (const video of sharedLongVideos) {
+    if (!seen.has(video.video_id)) {
+      seen.add(video.video_id);
+      list.push(mapDemoVideoToSource(video));
+    }
+  }
+  const replacedLegacy = new Set(sharedLongVideos.map(v => v.legacy_demo_id).filter(Boolean));
   for (const video of sharedVideos) {
+    if (replacedLegacy.has(video.video_id) && video.video_id !== explicitVideoId) continue;
     if (!seen.has(video.video_id)) {
       seen.add(video.video_id);
       list.push(mapDemoVideoToSource(video));
@@ -1243,15 +1269,59 @@ async function sendDockedPrompt(explicitText = null) {
       return;
     }
     const isDanmu = /弹幕|高能|讨论最多|几条/i.test(clean);
-    const ch = (src?.chapters || []).find(c => currentMs.value >= (c.start_ms || 0)) || src?.chapters?.[0];
-    const reply = isDanmu
-      ? `《${src?.title || '本课'}》累计装填 ${danmuStream.items.value.length || src?.danmu_count || 0} 条弹幕（观众观点，不代表原片事实）。高能讨论集中在 ${formatStamp(ch?.start_ms || currentMs.value)} 附近。`
-      : `已锚定 ${formatStamp(currentMs.value)}《${ch?.title || src?.title || '当前片段'}》：${ch?.summary || '建议按问题背景→核心机制→量化取舍三段口述复盘。'}`;
+    const chapters = src?.chapters || [];
+    const activeChapter = [...chapters].reverse().find(c => currentMs.value >= (c.start_ms || 0)) || chapters[0];
+    let reply = '';
+    let citations = [];
+    if (isDanmu) {
+      const dmList = danmuStream.items.value || src?.danmaku || [];
+      const dur = Math.max(1, Number(src?.duration_ms) || 1);
+      const buckets = densityBuckets(dmList, dur, 20);
+      let peakIdx = 0;
+      for (let i = 1; i < buckets.length; i += 1) {
+        if (buckets[i] > buckets[peakIdx]) peakIdx = i;
+      }
+      const peakMs = Math.round((peakIdx / 20) * dur);
+      const peakChapter = [...chapters].reverse().find(c => peakMs >= (c.start_ms || 0)) || activeChapter;
+      const sampleQuotes = dmList
+        .filter(d => Math.abs((d.playback_ms || 0) - peakMs) <= dur / 12)
+        .slice(0, 2)
+        .map(d => `「${String(d.text || '').slice(0, 24)}」`)
+        .join('、');
+      reply = `《${src?.title || '本课'}》共装填 ${dmList.length} 条弹幕（观众观点，不写入原片事实）。讨论最密集时段在 ${formatStamp(peakMs)}（${peakChapter?.title || '核心段落'}），代表弹幕：${sampleQuotes || '可点击下方时间胶囊跳回查看'}。`;
+      citations = [{ start_ms: peakMs, text: peakChapter?.title || '弹幕高能时段' }];
+    } else {
+      // 在真实逐字稿与章节摘要中检索与提问最相关的证据句段
+      const tokens = clean.toLowerCase().match(/[a-z0-9_+.-]{2,}|[\u4e00-\u9fff]{2,}/g) || [];
+      const scoredCues = (captionList.value || [])
+        .map(cue => {
+          const hay = String(cue.text || '').toLowerCase();
+          let score = 0;
+          for (const t of tokens) if (hay.includes(t)) score += t.length >= 4 ? 3 : 2;
+          return { cue, score };
+        })
+        .filter(entry => entry.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 3);
+      if (scoredCues.length) {
+        reply = `在《${src?.title || '本片'}》真实逐字稿中命中 ${scoredCues.length} 处相关原话（当前锚点 ${formatStamp(currentMs.value)}）：${scoredCues.map(s => `[${formatStamp(s.cue.start_ms)}] ${String(s.cue.text).slice(0, 56)}`).join('；')}。点击下方时间胶囊可直达回听。`;
+        citations = scoredCues.map(s => ({ start_ms: s.cue.start_ms, text: s.cue.text }));
+      } else {
+        const nearby = (captionList.value || [])
+          .filter(c => Math.abs((c.start_ms || 0) - currentMs.value) <= 35_000)
+          .slice(0, 2);
+        reply = `已锚定 ${formatStamp(currentMs.value)}《${activeChapter?.title || src?.title || '当前片段'}》：${activeChapter?.summary || src?.description || '建议按问题背景→核心机制→量化取舍三段复盘。'}${nearby.length ? ` 附近原话：「${nearby.map(c => c.text).join(' ').slice(0, 90)}…」` : ''}`;
+        citations = [
+          ...(activeChapter ? [{ start_ms: activeChapter.start_ms || 0, text: activeChapter.title }] : []),
+          ...nearby.slice(0, 1).map(c => ({ start_ms: c.start_ms, text: c.text })),
+        ];
+      }
+    }
     dockedMessages.value = [...dockedMessages.value, {
       id: `da-${Date.now() + 1}`,
       role: 'assistant',
       text: reply,
-      citations: ch ? [{ start_ms: ch.start_ms || 0, text: ch.title }] : [],
+      citations,
     }];
   } catch (err) {
     dockedMessages.value = [...dockedMessages.value, {
@@ -1491,9 +1561,14 @@ function onDanmuSent(danmuItem) {
   if (!src || src.id !== danmuItem.video_id || src.source_version !== danmuItem.source_version) return;
   danmuStream.injectLocal(danmuItem);
   if (!src.isReal && props.demoMode) {
-    const video = src.rawRef?.long_demo ? src.rawRef : getLoadedDemoModule()?.getSharedDemoState().videos.find(v => v.video_id === src.id);
+    const video = src.rawRef?.long_demo
+      ? src.rawRef
+      : getLoadedDemoModule()?.getSharedDemoState().videos.find(v => v.video_id === src.id);
     if (video) {
-      video.danmaku.push(danmuItem);
+      if (!video.danmaku.some(d => d.danmu_id === danmuItem.danmu_id)) {
+        video.danmaku.push(danmuItem);
+      }
+      video.danmu_count = video.danmaku.length;
       rememberDemoPosts(video);
     }
   }
@@ -1784,7 +1859,19 @@ defineExpose({ seekTo });
                 </div>
               </div>
               <p v-if="currentSource.rawRef?.long_demo" class="pf-badge pf-badge--neutral" data-prewritten-badge>预写演示互动</p>
-              <p v-if="unavailableForId === currentSource.id" role="alert" data-original-unavailable>出版方原片暂不可用<span v-if="currentSource.rawRef?.is_preview"> · 片段预览</span> <button type="button" @click="retryPlayback">重试原片</button></p>
+              <p v-if="unavailableForId === currentSource.id" class="pf-original-unavailable-bar" role="alert" data-original-unavailable>
+                <span>出版方原片暂不可用<template v-if="currentSource.rawRef?.is_preview"> · 片段预览</template></span>
+                <button type="button" class="btn btn-sm btn-primary" data-retry-original @click="retryPlayback">重试原片</button>
+                <button
+                  v-if="!currentSource.rawRef?.is_preview && currentSource.rawRef?.legacy_preview?.playback_url"
+                  type="button"
+                  class="btn btn-sm btn-ghost"
+                  data-switch-local-preview
+                  @click="switchToLocalPreview"
+                >
+                  切换本地片段预览
+                </button>
+              </p>
               <small v-if="currentSource.licenseAttribution" class="pf-media-license" data-media-license>{{ currentSource.licenseAttribution }}</small>
               <div v-if="activeCaption" class="pf-caption-overlay" data-caption-overlay>
                 <span class="pf-caption-overlay__text">{{ activeCaption.text }}</span>
@@ -1982,6 +2069,10 @@ defineExpose({ seekTo });
               :key="sourceKey"
               :source="currentSource"
               :token="token"
+              :captions="captionList"
+              :caption-tracks="currentSource.captionTracks || []"
+              :caption-language="captionLanguage"
+              @change-caption-language="lang => { captionLanguage = lang; }"
               @seek="seekTo"
               @retry="refreshTick++"
               @open-interview="openInterviewFromCard"
@@ -2068,13 +2159,6 @@ defineExpose({ seekTo });
           </div>
         </div>
 
-        <section v-if="currentSource.rawRef?.long_demo" class="panel panel-compact">
-          <label v-if="currentSource.captionTracks?.length">字幕语言
-            <select v-model="captionLanguage" aria-label="字幕语言"><option v-for="track in currentSource.captionTracks" :key="track.lang" :value="track.lang">{{ track.lang }} · {{ track.label }}</option></select>
-          </label>
-          <p v-if="selectedCaptionTrack" class="muted">{{ selectedCaptionTrack.label }}</p>
-          <TranscriptPanel :captions="captionList" :current-ms="currentMs" @seek="seekTo" />
-        </section>
         <!-- S14 P0 修复：课程播放页左列直挂楼中楼评论区（支持时间码点击跳播、编辑、点赞） -->
         <div ref="commentsSection" tabindex="-1" class="panel panel-compact pf-watch-comments-card" data-watch-comment-section>
           <CommentThread
@@ -2259,6 +2343,17 @@ defineExpose({ seekTo });
             >
               <div class="pf-ui-related-card__thumb">
                 <img v-if="item.cover_url" :src="item.cover_url" :alt="item.title" loading="lazy" />
+                <span
+                  v-else-if="item.cover_sprite?.sprite_url"
+                  class="pf-ui-related-card__sprite"
+                  :style="{
+                    backgroundImage: `url(${item.cover_sprite.sprite_url})`,
+                    backgroundSize: `${item.cover_sprite.sprite_cols * 100}% ${item.cover_sprite.sprite_rows * 100}%`,
+                    backgroundPosition: `${item.cover_sprite.sprite_cols > 1 ? (item.cover_sprite.sprite_col / (item.cover_sprite.sprite_cols - 1)) * 100 : 0}% ${item.cover_sprite.sprite_rows > 1 ? (item.cover_sprite.sprite_row / (item.cover_sprite.sprite_rows - 1)) * 100 : 0}%`,
+                  }"
+                  role="img"
+                  :aria-label="item.title"
+                ></span>
                 <span v-else class="pf-ui-related-card__fallback"><Icon :name="(item.media_kind || item.mediaKind) === 'MP3' ? 'mic' : 'video'" :size="18" /></span>
                 <span class="pf-ui-related-card__dur pf-tabular">{{ formatDuration(item.duration_ms || 0) }}</span>
               </div>
@@ -2295,7 +2390,7 @@ defineExpose({ seekTo });
                 :poster="currentSource.cover_url || undefined"
                 playsinline
                 preload="metadata"
-                crossorigin="anonymous"
+                :crossorigin="mediaCrossOrigin"
                 @loadedmetadata="onMetadata" @seeked="onSeeked"
                 @timeupdate="onMediaTimeUpdate"
                 @play="playing = true"
@@ -2312,7 +2407,7 @@ defineExpose({ seekTo });
                 class="pf-stage-audio"
                 :src="currentSource.streamSources?.length ? undefined : unifiedPlayer.activeSrc.value"
                 preload="metadata"
-                crossorigin="anonymous"
+                :crossorigin="mediaCrossOrigin"
                 @loadedmetadata="onMetadata" @seeked="onSeeked"
                 @timeupdate="onMediaTimeUpdate"
                 @play="playing = true"

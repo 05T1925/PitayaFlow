@@ -1,10 +1,8 @@
 <script setup>
 import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue';
-import {lazyPanel} from '../shared/lazyPanel.js';
-const LongDemoShelf = lazyPanel(() => import('../demo/LongDemoShelf.vue'));
-const longDemoOpen = ref(false);
 import Icon from '../../Icon.vue';
 import {rememberDemoPosts} from '../demo/demoInteractions.js';
+import {resolveStoryboardCell} from '../demo/longDemo.js';
 import {useCommentPages} from './useCommentPages.js';
 import AudioCover from './AudioCover.vue';
 import CommentThread from './CommentThread.vue';
@@ -33,6 +31,7 @@ const emit = defineEmits([
 ]);
 
 const demoModTick = ref(0);
+const demoFormatFilter = ref('all'); // 'all' | 'long' | 'short'
 async function loadDemoState() {
   const loaded = getLoadedDemoModule();
   if (loaded) return loaded.getSharedDemoState();
@@ -88,6 +87,7 @@ function resetFilters() {
   sortBy.value = 'latest';
   searchQuery.value = '';
   feedScope.value = 'all';
+  demoFormatFilter.value = 'all';
   emit('feed-scope-change', 'all');
   syncFilterUrl();
   void loadFeed(false);
@@ -150,6 +150,8 @@ const COVER_THEME_BY_CHANNEL = {
   frontend: { theme: 'fe', tag: 'RENDER · UX', headline: '渲染流水线与状态架构' },
   'frontend-ui': { theme: 'fe', tag: 'WEB · UI', headline: '前端与交互设计' },
   'frontend-eng': { theme: 'fe', tag: 'RENDER · UX', headline: '渲染流水线与状态架构' },
+  animation: { theme: 'algo', tag: 'OPEN · CINEMA', headline: '开源 CG 电影与视听原片' },
+  podcast: { theme: 'iv', tag: 'TECH · PODCAST', headline: '开源社区长音频对谈' },
 };
 
 const bannerImage = computed(() => (props.resolvedTheme === 'dark' ? BANNER_DARK : BANNER_LIGHT));
@@ -229,6 +231,25 @@ function triggerPop(key) {
   popTimers.set(key, timer);
 }
 
+function coverSpriteStyleFor(video) {
+  const hover = hoveredPreview.value[video?.video_id];
+  if (hover?.spriteCell?.sprite_url) {
+    const c = hover.spriteCell;
+    return {
+      backgroundImage: `url(${c.sprite_url})`,
+      backgroundSize: `${c.sprite_cols * 100}% ${c.sprite_rows * 100}%`,
+      backgroundPosition: `${c.sprite_cols > 1 ? (c.sprite_col / (c.sprite_cols - 1)) * 100 : 0}% ${c.sprite_rows > 1 ? (c.sprite_row / (c.sprite_rows - 1)) * 100 : 0}%`,
+    };
+  }
+  const c = video?.cover_sprite;
+  if (!c?.sprite_url) return null;
+  return {
+    backgroundImage: `url(${c.sprite_url})`,
+    backgroundSize: `${c.sprite_cols * 100}% ${c.sprite_rows * 100}%`,
+    backgroundPosition: `${c.sprite_cols > 1 ? (c.sprite_col / (c.sprite_cols - 1)) * 100 : 0}% ${c.sprite_rows > 1 ? (c.sprite_row / (c.sprite_rows - 1)) * 100 : 0}%`,
+  };
+}
+
 function onCoverMouseMove(video, event) {
   if (video.media_kind === 'MP3') return;
   const rect = event.currentTarget?.getBoundingClientRect?.();
@@ -241,9 +262,12 @@ function onCoverMouseMove(video, event) {
   for (const ch of chapters) {
     if (targetMs >= (ch.start_ms || 0)) activeChapter = ch;
   }
+  const spriteCell = video.storyboard
+    ? resolveStoryboardCell(video.storyboard, targetMs)
+    : null;
   hoveredPreview.value = {
     ...hoveredPreview.value,
-    [video.video_id]: { pct, targetMs, chapter: activeChapter || chapters[0] || null },
+    [video.video_id]: { pct, targetMs, chapter: activeChapter || chapters[0] || null, spriteCell },
   };
 }
 
@@ -332,7 +356,8 @@ function scheduleVideoPreview(video) {
     clearVideoPreview();
     return;
   }
-  const source = video?.preview_url || video?.playback_url;
+  // 完整长片只使用本地轻量片段预览（绝不拉取外部大原片）；无本地片段则使用鼠标雪碧图抽帧
+  const source = video?.preview_url || (video?.long_demo ? null : video?.playback_url);
   if (!source || activePreviewId.value === video.video_id) return;
   clearVideoPreview();
   previewTimer = setTimeout(() => {
@@ -349,21 +374,52 @@ function countCommentTree(list) {
   return (list || []).reduce((acc, c) => acc + 1 + (c.replies?.length || 0), 0);
 }
 
+function combinedDemoCatalog(demo) {
+  const longList = Array.isArray(demo?.longVideos) ? demo.longVideos : [];
+  const baseList = Array.isArray(demo?.videos) ? demo.videos : [];
+  if (!longList.length) return baseList;
+  // 以 26 部完整原片为主力，自动去重已被完整长片替代的旧 23s 切片，保留无完整版的特色短片
+  const replacedLegacy = new Set(longList.map(v => v.legacy_demo_id).filter(Boolean));
+  const uniqueShorts = baseList.filter(v => !replacedLegacy.has(v.video_id) && v.video_id !== 'demo-video-blender-sintel');
+  return [...longList, ...uniqueShorts];
+}
+
+function findDemoVideoInState(demo, videoId) {
+  return (demo?.longVideos || []).find(v => v.video_id === videoId)
+    || (demo?.videos || []).find(v => v.video_id === videoId)
+    || null;
+}
+
+const demoCatalogStats = computed(() => {
+  void demoModTick.value;
+  const demo = getLoadedDemoModule()?.getSharedDemoState();
+  const all = combinedDemoCatalog(demo);
+  const longCount = all.filter(v => v.long_demo).length;
+  return { total: all.length, longCount, shortCount: all.length - longCount };
+});
+
 const filteredDemoVideos = computed(() => {
   void demoModTick.value;
   const mod = getLoadedDemoModule();
   const demo = mod?.getSharedDemoState();
   if (!demo?.videos) return [];
+  const pool = combinedDemoCatalog(demo);
   const q = searchQuery.value.trim().toLowerCase();
-  const filtered = demo.videos.filter(v => {
+  const filtered = pool.filter(v => {
+    if (demoFormatFilter.value === 'long' && !v.long_demo) return false;
+    if (demoFormatFilter.value === 'short' && v.long_demo) return false;
     if (feedScope.value === 'following' && !followedAuthors.value.has(v.owner_id)) return false;
     if (activeChannel.value && v.channel_slug !== activeChannel.value) return false;
     return !q || v.title.toLowerCase().includes(q) || String(v.channel_name || '').toLowerCase().includes(q)
-      || String(v.author_name || '').toLowerCase().includes(q);
+      || String(v.author_name || '').toLowerCase().includes(q)
+      || String(v.original_title || '').toLowerCase().includes(q);
   });
   const list = [...filtered];
   if (sortBy.value === 'latest') {
     list.sort((a, b) => {
+      // 默认把完整长片排在推荐前列，再按发布时间倒序
+      const longDiff = Number(Boolean(b.long_demo)) - Number(Boolean(a.long_demo));
+      if (longDiff !== 0) return longDiff;
       const dateDiff = Date.parse(String(b.published_at || b.created_at || '')) - Date.parse(String(a.published_at || a.created_at || ''));
       return Number.isFinite(dateDiff) && dateDiff !== 0 ? dateDiff : String(b.video_id || '').localeCompare(String(a.video_id || ''));
     });
@@ -372,8 +428,8 @@ const filteredDemoVideos = computed(() => {
   } else if (sortBy.value === 'danmu') {
     list.sort((a, b) => (Number(b.danmu_count) || 0) - (Number(a.danmu_count) || 0));
   } else if (sortBy.value === 'hot') {
-    list.sort((a, b) => ((Number(b.play_count) || 0) + (Number(b.danmu_count) || 0) * 3)
-      - ((Number(a.play_count) || 0) + (Number(a.danmu_count) || 0) * 3));
+    list.sort((a, b) => ((Number(b.play_count) || 0) + (Number(b.danmu_count) || 0) * 120)
+      - ((Number(a.play_count) || 0) + (Number(a.danmu_count) || 0) * 120));
   }
   return list;
 });
@@ -403,9 +459,9 @@ function setFeedScope(scope) {
 async function loadTrending() {
   if (props.demoMode) {
     const demo = await loadDemoState();
-    trendingVideos.value = [...demo.videos]
-      .sort((a, b) => ((Number(b.play_count) || 0) + (Number(b.danmu_count) || 0) * 3)
-        - ((Number(a.play_count) || 0) + (Number(a.danmu_count) || 0) * 3))
+    trendingVideos.value = [...combinedDemoCatalog(demo)]
+      .sort((a, b) => ((Number(b.play_count) || 0) + (Number(b.danmu_count) || 0) * 120)
+        - ((Number(a.play_count) || 0) + (Number(a.danmu_count) || 0) * 120))
       .slice(0, 6);
     hotSearches.value = Array.isArray(demo.hotSearches) ? demo.hotSearches.slice(0, 6) : [];
     return;
@@ -461,11 +517,12 @@ async function loadFeed(append = false) {
   try {
     if (props.demoMode) {
       const demo = await loadDemoState();
+      const catalogPool = combinedDemoCatalog(demo);
       if (!followedAuthors.value.size) {
         const nextLiked = new Set(likedIds.value);
         const nextFav = new Set(favoritedIds.value);
         const nextFollow = new Set(followedAuthors.value);
-        for (const v of demo.videos) {
+        for (const v of catalogPool) {
           if (v.liked) nextLiked.add(v.video_id);
           if (v.favorited) nextFav.add(v.video_id);
           if (v.following) nextFollow.add(v.owner_id);
@@ -474,6 +531,10 @@ async function loadFeed(append = false) {
         likedIds.value = nextLiked;
         favoritedIds.value = nextFav;
         followedAuthors.value = nextFollow;
+      } else {
+        for (const v of catalogPool) {
+          v.comment_count = countCommentTree(v.comments);
+        }
       }
       videos.value = filteredDemoVideos.value;
       hasMore.value = false;
@@ -555,10 +616,26 @@ async function loadFeed(append = false) {
 async function loadHistory() {
   if (props.demoMode) {
     const demo = await loadDemoState();
-    historyItems.value = demo.history.map(entry => ({
-      ...entry,
-      source_version: demo.videos.find(video => video.video_id === entry.video_id)?.source_version,
-    }));
+    historyItems.value = demo.history.map(entry => {
+      const matchedLong = (demo.longVideos || []).find(v => v.legacy_demo_id === entry.video_id || v.video_id === entry.video_id);
+      if (matchedLong) {
+        return {
+          ...entry,
+          video_id: matchedLong.video_id,
+          title: matchedLong.title,
+          cover_url: matchedLong.cover_url || entry.cover_url,
+          author_name: matchedLong.author_name,
+          channel_name: matchedLong.channel_name,
+          duration_ms: matchedLong.duration_ms,
+          position_ms: Math.min(matchedLong.duration_ms, Math.round(matchedLong.duration_ms * 0.28)),
+          source_version: matchedLong.source_version,
+        };
+      }
+      return {
+        ...entry,
+        source_version: findDemoVideoInState(demo, entry.video_id)?.source_version,
+      };
+    });
     return;
   }
   if (!props.token) return;
@@ -600,11 +677,11 @@ async function openVideo(video, explicitSort = null) {
   totalActiveComments.value = 0;
   if (props.demoMode) {
     const demo = await loadDemoState();
-    const found = demo.videos.find(v => v.video_id === video.video_id);
-    const fullComments = [...(found?.comments || [])];
+    const found = findDemoVideoInState(demo, video.video_id);
+    const fullComments = [...(found?.comments || video.comments || [])];
     const base = fullComments;
     if ((explicitSort || commentSort.value) === 'hot') {
-      base.sort((a, b) => (Number(b.like_count) || 0) - (Number(a.like_count) || 0));
+      base.sort((a, b) => Number(Boolean(b.is_pinned)) - Number(Boolean(a.is_pinned)) || (Number(b.like_count) || 0) - (Number(a.like_count) || 0));
     }
     if (request !== commentsRequest) return;
     comments.value = base;
@@ -764,7 +841,7 @@ async function onPostComment({ body, parentId, replyToUserId, replyToUsername, o
         comments.value = [created, ...comments.value];
       }
       const demo = await loadDemoState();
-      const demoVideo = demo.videos.find(v => v.video_id === selectedVideo.value.video_id);
+      const demoVideo = findDemoVideoInState(demo, selectedVideo.value.video_id);
       if (demoVideo) { demoVideo.comments = comments.value; rememberDemoPosts(demoVideo); }
       const total = countCommentTree(comments.value);
       totalActiveComments.value = total;
@@ -806,7 +883,7 @@ async function onTogglePin(comment) {
         is_pinned: node.comment_id === comment.comment_id ? nextPinned : false,
       }));
       const demo = await loadDemoState();
-      const demoVideo = demo.videos.find(v => v.video_id === selectedVideo.value.video_id);
+      const demoVideo = findDemoVideoInState(demo, selectedVideo.value.video_id);
       if (demoVideo) { demoVideo.comments = comments.value; rememberDemoPosts(demoVideo); }
       return;
     }
@@ -835,7 +912,7 @@ async function onDeleteComment(commentId) {
     }
     comments.value = nextComments;
     const demo = await loadDemoState();
-    const demoVideo = demo.videos.find(v => v.video_id === selectedVideo.value.video_id);
+    const demoVideo = findDemoVideoInState(demo, selectedVideo.value.video_id);
     if (demoVideo) { demoVideo.comments = nextComments; rememberDemoPosts(demoVideo); }
     const total = countCommentTree(nextComments);
     totalActiveComments.value = total;
@@ -868,7 +945,7 @@ async function onEditComment({commentId, body}) {
       }
     }
     const demo = await loadDemoState();
-    const demoVideo = demo.videos.find(v => v.video_id === selectedVideo.value.video_id);
+    const demoVideo = findDemoVideoInState(demo, selectedVideo.value.video_id);
     if (demoVideo) { demoVideo.comments = comments.value; rememberDemoPosts(demoVideo); }
     return;
   }
@@ -1001,16 +1078,11 @@ onBeforeUnmount(() => {
           <p class="pf-ui-pano-tagline">技术现场，学习日常，还有生活里的好奇心。</p>
         </div>
         <div class="pf-ui-pano-banner__pills pf-tabular">
-          <span>已加载 {{ videos.length }} 件作品</span>
+          <span>已加载 {{ videos.length }} 件作品<template v-if="demoMode && demoCatalogStats.longCount"> · 含 {{ demoCatalogStats.longCount }} 部完整原片</template></span>
         </div>
       </div>
     </div>
 
-    <section v-if="demoMode" aria-label="长片频道入口" class="panel panel-compact">
-      <button type="button" class="btn btn-primary" data-long-demo-entry @click="longDemoOpen = !longDemoOpen">完整长片 · 查看完整版</button>
-      <span class="muted"> 原有短作品为片段预览，完整版保留出版方原始时间轴。</span>
-      <LongDemoShelf v-if="longDemoOpen" @open="emit('open-workbench', $event)" />
-    </section>
     <!-- 2. 现代视频社区经典三区频道导航条：左(动态/推荐圆标) · 中(频道矩阵) · 右(2×2 核心工作流直达) -->
     <div class="pf-ui-bnav-3zone">
       <div class="pf-ui-bnav-left" role="group" aria-label="信息流模式">
@@ -1091,6 +1163,11 @@ onBeforeUnmount(() => {
     <div class="pf-ui-feed-header">
       <div class="pf-ui-feed-header__left">
         <h2 class="pf-ui-feed-heading">{{ feedScope === 'following' ? '已关注 UP 动态' : '为你推荐' }}</h2>
+        <div v-if="demoMode && demoCatalogStats.longCount" class="pf-ui-format-pills" role="group" aria-label="作品时长筛选" data-format-filter>
+          <button type="button" class="pf-ui-sort-pill" :class="{ 'is-active': demoFormatFilter === 'all' }" @click="demoFormatFilter = 'all'; void loadFeed(false)">全部 ({{ demoCatalogStats.total }})</button>
+          <button type="button" class="pf-ui-sort-pill" :class="{ 'is-active': demoFormatFilter === 'long' }" data-long-demo-entry @click="demoFormatFilter = 'long'; void loadFeed(false)">完整原片 ({{ demoCatalogStats.longCount }})</button>
+          <button v-if="demoCatalogStats.shortCount" type="button" class="pf-ui-sort-pill" :class="{ 'is-active': demoFormatFilter === 'short' }" @click="demoFormatFilter = 'short'; void loadFeed(false)">精选短片 ({{ demoCatalogStats.shortCount }})</button>
+        </div>
         <span v-if="searchQuery.trim()" class="pf-ui-active-query-pill" data-active-query-pill>
           <span>关键词：{{ searchQuery.trim() }}</span>
           <button type="button" aria-label="清除搜索筛选" @click="clearSearchQuery">×</button>
@@ -1198,6 +1275,13 @@ onBeforeUnmount(() => {
               loading="eager" fetchpriority="high"
               @error="onCoverError(heroVideo)"
             />
+            <span
+              v-else-if="coverSpriteStyleFor(heroVideo)"
+              class="pf-ui-hero-carousel__sprite"
+              :style="coverSpriteStyleFor(heroVideo)"
+              role="img"
+              :aria-label="heroVideo.title"
+            ></span>
             <AudioCover v-else-if="heroVideo.media_kind === 'MP3'" />
             <video
               v-if="activePreviewId === heroVideo.video_id && (heroVideo.preview_url || heroVideo.playback_url)"
@@ -1299,7 +1383,21 @@ onBeforeUnmount(() => {
               @mousemove="onCoverMouseMove(video, $event)"
               @mouseleave="onCoverMouseLeave(video)"
             >
-              <img v-if="video.cover_url && !coverErrors.has(video.video_id)" :src="video.cover_url" :alt="video.title" class="pf-comm-card__img" loading="eager" decoding="async" @error="onCoverError(video)" />
+              <span
+                v-if="hoveredPreview[video.video_id]?.spriteCell?.sprite_url"
+                class="pf-comm-card__sprite"
+                :style="coverSpriteStyleFor(video)"
+                role="img"
+                :aria-label="video.title"
+              ></span>
+              <img v-else-if="video.cover_url && !coverErrors.has(video.video_id)" :src="video.cover_url" :alt="video.title" class="pf-comm-card__img" loading="eager" decoding="async" @error="onCoverError(video)" />
+              <span
+                v-else-if="coverSpriteStyleFor(video)"
+                class="pf-comm-card__sprite"
+                :style="coverSpriteStyleFor(video)"
+                role="img"
+                :aria-label="video.title"
+              ></span>
               <AudioCover v-else-if="video.media_kind === 'MP3'" />
               <div v-else class="pf-ui-card__cover-fallback">
                 <Icon name="video" :size="24" />
@@ -1322,7 +1420,7 @@ onBeforeUnmount(() => {
               <div class="pf-comm-card__overlay-meta pf-tabular">
                 <span class="pf-comm-card__metric"><Icon name="play" :size="11" />{{ formatCount(video.play_count || 0) }}</span>
                 <span class="pf-comm-card__metric"><Icon name="message" :size="11" />{{ formatCount(video.danmu_count || 0) }}</span>
-                <span class="pf-comm-card__dur">{{ demoMode ? '片段 · ' : '' }}{{ formatDuration(video.duration_ms || 0) }}</span>
+                <span class="pf-comm-card__dur">{{ demoMode && !video.long_demo ? '片段 · ' : '' }}{{ formatDuration(video.duration_ms || 0) }}</span>
               </div>
 
               <div v-if="hoveredPreview[video.video_id]" class="pf-comm-card__preview" aria-hidden="true">
@@ -1420,7 +1518,21 @@ onBeforeUnmount(() => {
             @mousemove="onCoverMouseMove(video, $event)"
             @mouseleave="onCoverMouseLeave(video)"
           >
-            <img v-if="video.cover_url && !coverErrors.has(video.video_id)" :src="video.cover_url" :alt="video.title" class="pf-comm-card__img" loading="lazy" decoding="async" @error="onCoverError(video)" />
+            <span
+              v-if="hoveredPreview[video.video_id]?.spriteCell?.sprite_url"
+              class="pf-comm-card__sprite"
+              :style="coverSpriteStyleFor(video)"
+              role="img"
+              :aria-label="video.title"
+            ></span>
+            <img v-else-if="video.cover_url && !coverErrors.has(video.video_id)" :src="video.cover_url" :alt="video.title" class="pf-comm-card__img" loading="lazy" decoding="async" @error="onCoverError(video)" />
+            <span
+              v-else-if="coverSpriteStyleFor(video)"
+              class="pf-comm-card__sprite"
+              :style="coverSpriteStyleFor(video)"
+              role="img"
+              :aria-label="video.title"
+            ></span>
             <AudioCover v-else-if="video.media_kind === 'MP3'" />
               <div v-else class="pf-ui-card__cover-fallback">
               <Icon name="video" :size="24" />
@@ -1443,7 +1555,7 @@ onBeforeUnmount(() => {
             <div class="pf-comm-card__overlay-meta pf-tabular">
               <span class="pf-comm-card__metric"><Icon name="play" :size="11" />{{ formatCount(video.play_count || 0) }}</span>
               <span class="pf-comm-card__metric"><Icon name="message" :size="11" />{{ formatCount(video.danmu_count || 0) }}</span>
-              <span class="pf-comm-card__dur">{{ demoMode ? '片段 · ' : '' }}{{ formatDuration(video.duration_ms || 0) }}</span>
+              <span class="pf-comm-card__dur">{{ demoMode && !video.long_demo ? '片段 · ' : '' }}{{ formatDuration(video.duration_ms || 0) }}</span>
             </div>
 
             <div v-if="hoveredPreview[video.video_id]" class="pf-comm-card__preview" aria-hidden="true">

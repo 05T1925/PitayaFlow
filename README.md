@@ -19,7 +19,7 @@
 
 ## 界面与架构预览
 
-> 无需登录或部署即可直接在浏览器体验重构后的发现广场、**「完整长片」区（26 部 12.21 小时开放许可完整原片：18 场 FOSDEM 2025 完整技术演讲 17–62 分钟 + 4 部 Blender 开源电影 + 2 期 FSFE 双人播客 MP3 + 2 段中文朗读 MP3，通过出版方多源直链流式播放并支持失败回退至短片，附 27 份同源 WebVTT 字幕、可搜索逐字稿、15 部 Storyboard 悬停预览、60 桶高能曲线与逐条锚定的预写演示互动）+ 26 条短片与独立键盘录音原声样例 + 73 秒三人角色技术面试对话演示音频**、多角色视频 AgentLoop（支持冻结核验与 `PARTIAL` 状态）、14 组全场景流式个人助手、Trace Studio 2.0 与双轨面试复盘台：[打开 GitHub Pages 零登录墙演示站](https://05t1925.github.io/PitayaFlow/)（大原片零入库，普通生产/Docker 构建自动剥离 `demo-media/` 与 `demo-media-long/` 保持零演示包体污染）。
+> 无需登录或部署即可直接在浏览器体验重构后的发现广场：**26 部 12.21 小时开放许可完整原片直出首页**（18 场 FOSDEM 2025 完整技术演讲 17–62 分钟 + 4 部 Blender 开源 CG 电影 + 2 期 FSFE 双人播客 MP3 + 2 段中文朗读 MP3，MP4 优先多源流式直放、27 份同源 WebVTT 字幕、**全部 22/22 部视频长片真实 FFmpeg 雪碧图关键帧墙与音画融合时序卡**、统一精读逐字稿、全程飞行弹幕引擎与可点击时间锚点楼中楼评论）+ 8 条无重复特色实拍/原声短片 + 73 秒三人角色技术面试对话演示音频、多角色视频 AgentLoop（支持冻结核验与 `PARTIAL` 状态）、14 组全场景流式个人助手、Trace Studio 2.0 与双轨面试复盘台：[打开 GitHub Pages 零登录墙演示站](https://05t1925.github.io/PitayaFlow/)（大原片零入库，普通生产/Docker 构建自动剥离 `demo-media/` 与 `demo-media-long/` 保持零演示包体污染）。
 
 <p align="center">
   <img src="docs/assets/workbench-dual-track.svg" alt="PitayaFlow 双轨面试复盘与课程学习工作台" width="100%" />
@@ -169,7 +169,7 @@ docker compose down -v
 
 ### 免登录真实有声交互体验（无需 Docker 或密钥）
 
-- **直接在线体验**：访问 [https://05t1925.github.io/PitayaFlow/](https://05t1925.github.io/PitayaFlow/)（内置「完整长片」26 部 12.21 小时开放许可原片出版方多源流式体验 + 27 份同源 VTT 字幕 + 15 部 Storyboard + 26 条短片/键盘录音样例 + 73 秒三人面试对话音频；短片与长片索引见 `apps/web/public/demo-media/catalog.json`、`ATTRIBUTION.json` 与 `apps/web/public/demo-media-long/index.json`）
+- **直接在线体验**：访问 [https://05t1925.github.io/PitayaFlow/](https://05t1925.github.io/PitayaFlow/)（首页直出 **26 部 12.21 小时开放许可完整原片** + 8 条特色实拍/原声短片 + 73 秒三人面试对话音频，配 27 份同源 VTT 字幕与全部 22 部视频真实 FFmpeg 雪碧图关键帧墙；资源清单见 `apps/web/public/demo-media/catalog.json`、`ATTRIBUTION.json` 与 `apps/web/public/demo-media-long/index.json`）
 - **自部署一键灌入真实演示数据**（启动 Docker 栈后手动执行，支持多讨论者账号池 `--comment-accounts` 与重复执行 100% 幂等跳过）：
   ```bash
   python3 scripts/seed_multimodal_demo.py --api-base http://127.0.0.1:18080 --username <your_user> --password <your_pass>
@@ -189,7 +189,8 @@ docker compose down -v
 
 | 验证维度 | 证据层级与环境 | 实测结果 | 可复现入口 / 报告 |
 | :--- | :--- | :--- | :--- |
-| **真库全栈集成（V58 / S22）** | 真实 Docker MySQL 8.4.13（Flyway **V1–V58**）+ Redis 7.4 + MinIO + FFmpeg 9.1 | **43/43 集成测试类、213/213 PASS（0 跳过）**（含 `S22RealStackJourneyTest` 双账号弹幕断线补齐/换版/反馈一致/版本化缓存与 V1→V58 跨代迁移）；Java 21 全部 **155 类 747 项（728 项实跑通过，0 失败，ArchUnit 9 条 + Checkstyle 0 违规）**；Web **92 文件 568 项 PASS**（普通构建首屏 JS **`160.34 kB` / gzip `52.65 kB`**）；Runtime **132 项 PASS**；`verify:full` **15 passed / 0 failed / 1 skipped (`live`)** | `PF_VERIFY_REQUIRE=integration npm run verify:full` |
+| **S23 全链路完整原片优先体验、全程飞行弹幕与实机闭环** | Vitest 5 + Vite 7 + 真实浏览器两轮桌面（`1440×900`）/ 移动（`390×844`）全链路实机验收（`live_paid_llm_asr_called: false`） | **Web 93 文件 572 项 PASS**（普通构建首屏 JS **`156.82 kB`**）；首页去除大横幅直出 26 部完整原片 + 8 部特色短片（0 `fetch`、自然长尾互动零 0 值）；全部 **22/22 部视频长片**补齐真实 FFmpeg 雪碧图（`6.60 MiB < 8 MiB`）直驱关键帧墙与音画融合时序卡；MP4 优先直放且不静默塌缩回 23s；有状态弹幕引擎按 `--danmu-travel` 全程飞越（实测 `-1193px` 平滑左移未半路卸载）且暂停/播放态自发秒显、评论时间锚点与 `lc-*` 持久化；移动端 `390×844` 播放页遍历 1,526 元素横向溢出 **`0px`** | `npm run web:test && npm run web:build` |
+| **真库全栈集成（V58 / S22）** | 真实 Docker MySQL 8.4.13（Flyway **V1–V58**）+ Redis 7.4 + MinIO + FFmpeg 9.1 | **43/43 集成测试类、213/213 PASS（0 跳过）**（含 `S22RealStackJourneyTest` 双账号弹幕断线补齐/换版/反馈一致/版本化缓存与 V1→V58 跨代迁移）；Java 21 全部 **155 类 747 项（728 项实跑通过，0 失败，ArchUnit 9 条 + Checkstyle 0 违规）**；Web **93 文件 572 项 PASS**；Runtime **132 项 PASS**；`verify:full` **15 passed / 0 failed / 1 skipped (`live`)** | `PF_VERIFY_REQUIRE=integration npm run verify:full` |
 | **S22 78 题长片检索 AB 裁决、双账号一致性与实机闭环** | 26 部 12.21 小时长片实际 8,527 条同源字幕（78 题固定分母、10,000 次配对 Bootstrap + 双侧置换检验，`live_paid_llm_asr_called: false`）+ 真实浏览器桌面/窄屏巡检 | **长片检索三臂实证**：5 分钟窗口两阶段方案（A3）虽提升宽区间 `nDCG@10`（单视频 `0.3555→0.4232`, `p=0.0005`），但核心 `MRR@10` 不显著（`p=0.384 / 0.402`）、定位 `H@5` 回落（单视频 `72.0%→70.7%`，全库 `64.0%→54.7%`）、全库跨片概念 MRR 退化且延迟增至 15–89×，据此克制保留现主线不默认加摘要层（`test_long_retrieval.py` **18/18 PASS**）；**实机修复验证**：外链原片去除 `crossorigin` 解除 18 部 FOSDEM 长片 CORS 阻断（21 分钟 `lc-zgc-onramp` 0 报错 HTTP 206 流畅直播），`390×844` 窄屏遍历 1,040 可见元素横向溢出 **`0px`**；创作中心上线草稿 WebVTT 批量导入与统一播放器内核 | [s22-long-retrieval-eval-2026-12-29.json](evals/reports/s22-long-retrieval-eval-2026-12-29.json) |
 | **S21 26 部 12.21 小时长片、字幕批导、抽帧分账与死锁根治** | 真实 Docker MySQL 8.4.13 (V58) + Redis 7.4 + MinIO + FFmpeg 9.1（同机同库基线 vs 候选配对基准，`live_paid_llm_asr_called: false`） | **26 部长片语料**：12.21 小时（中位 27.9 分钟）、26/26 真实音轨、0 静图化、8,361 条同源字幕（0 越界）；**V57→V58 在线迁移**（11 部长片 4,083 字幕段）**`178 ms`**；**字幕批导**：385 段 **`123.5 ms`（`3,118.1 cues/s`，42.3× 提速 / 42.9× 吞吐）**；**`/captions/page` keyset 游标**：62 分钟 1,266 段 7 页 0 重 0 漏（P50 **`2.85 ms`**）；**长片抽帧**：21 分钟演讲真实最大空档 **`1,140 s → 28.0 s`（缩小 40.7×，48 全真实帧 / 0 补帧）**、62.3 分钟 **`78.0 s → 31.4 s`（120 全真实帧）**；**发评论 AB-BA 死锁**：真栈灌库基线 4 次死锁 → 候选 **`0` 死锁**；147.9 MiB 62 分钟 Range 206 首字节 P50 **`5.65 ms`**；分片上传 **`52.4–56.6 MB/s`** | [s21-long-media-benchmark-2026-12-29.json](evals/reports/s21-long-media-benchmark-2026-12-29.json) · [s21-media-corpus-2026-12-29.json](evals/reports/s21-media-corpus-2026-12-29.json) |
 | **S20 独立 MP3 音频投稿、长课断点处理与指定时段问答** | 真实 Docker MySQL 8.4.13 (V56–V57) + Redis 7.4 + MinIO + FFmpeg 9.1（`live_paid_llm_asr_called: false`） | 原生 MP3 独立投稿与 MP4 共用公开稿件并隔离私有录音；2 小时低码率合成课 6 窗断点转写与全时间轴抽帧；三页问答读取配对 P50 **`296.881 → 181.002 ms`**；21 分钟技术演讲 27 片上传与尾部跳播验证 | [s20-audio-and-learning-2026-12-29.json](evals/reports/s20-audio-and-learning-2026-12-29.json) |

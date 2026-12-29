@@ -4,8 +4,18 @@ import '../demo/demoData.js';
 import CommunityHub from '../community/CommunityHub.vue';
 import DualPaneWorkbench from '../workbench/DualPaneWorkbench.vue';
 import {createDanmuStreamController, parseSseChunk} from '../community/useDanmuStream.js';
-import {DEMO_VIDEOS, DEMO_WATCH_HISTORY} from '../demo/demoData.js';
-const latestDemoVideo = [...DEMO_VIDEOS].sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at))[0];
+import {DEMO_LONG_VIDEOS, DEMO_VIDEOS} from '../demo/demoData.js';
+const replacedLegacyIds = new Set(DEMO_LONG_VIDEOS.map(v => v.legacy_demo_id).filter(Boolean));
+const UNIFIED_DEMO_WORKS = [
+  ...DEMO_LONG_VIDEOS,
+  ...DEMO_VIDEOS.filter(v => !replacedLegacyIds.has(v.video_id) && v.video_id !== 'demo-video-blender-sintel'),
+];
+const latestDemoVideo = [...UNIFIED_DEMO_WORKS].sort((a, b) => {
+  const longDiff = Number(Boolean(b.long_demo)) - Number(Boolean(a.long_demo));
+  if (longDiff !== 0) return longDiff;
+  const dateDiff = Date.parse(b.published_at || b.created_at || '') - Date.parse(a.published_at || a.created_at || '');
+  return Number.isFinite(dateDiff) && dateDiff !== 0 ? dateDiff : String(b.video_id).localeCompare(String(a.video_id));
+})[0];
 
 let app;
 
@@ -54,7 +64,7 @@ afterEach(() => {
 });
 
 describe('Grid + Immersive Feed CommunityHub', () => {
-  test('renders 27 works across 9 channels, hero spotlight, and switches to immersive feed with ArrowDown/ArrowUp', async () => {
+  test('renders unified full-length + short works across 9 channels, hero spotlight, and switches to immersive feed with ArrowDown/ArrowUp', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     const opened = vi.fn();
@@ -64,15 +74,14 @@ describe('Grid + Immersive Feed CommunityHub', () => {
 
     // Four works rotate in the main slot. All others are distinct cards.
     const cards = [...document.querySelectorAll('[data-community-video]')];
-    expect(cards).toHaveLength(23);
+    expect(cards).toHaveLength(UNIFIED_DEMO_WORKS.length - 4);
     expect(document.querySelector('[data-community-hero]')).not.toBeNull();
     expect(document.querySelectorAll('[data-channel-slug]')).toHaveLength(9);
 
-    // Hero primary CTA opens workbench with the catalog-backed resume position.
+    // Hero primary CTA opens workbench with the unified full-length video.
     document.querySelector('[data-hero-study-btn]').click();
     expect(opened).toHaveBeenCalledWith(expect.objectContaining({
       video_id: latestDemoVideo.video_id,
-      resume_ms: DEMO_WATCH_HISTORY.find(item => item.video_id === latestDemoVideo.video_id)?.position_ms || 0,
     }));
 
     // Switch to immersive feed view
@@ -80,13 +89,13 @@ describe('Grid + Immersive Feed CommunityHub', () => {
     await settle();
     expect(document.querySelector('[data-immersive-feed]')).not.toBeNull();
     expect(document.querySelector('[data-community-grid]')).toBeNull();
-    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('1 / 27');
+    expect(document.querySelector('[data-immersive-counter]').textContent).toContain(`1 / ${UNIFIED_DEMO_WORKS.length}`);
     const firstTitle = document.querySelector('[data-immersive-title]').textContent;
 
     // ArrowDown steps to 2nd course
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
     await settle();
-    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('2 / 27');
+    expect(document.querySelector('[data-immersive-counter]').textContent).toContain(`2 / ${UNIFIED_DEMO_WORKS.length}`);
     const secondTitle = document.querySelector('[data-immersive-title]').textContent;
     expect(secondTitle).not.toBe(firstTitle);
 
@@ -94,12 +103,12 @@ describe('Grid + Immersive Feed CommunityHub', () => {
     const commentInput = document.querySelector('[data-comment-input]');
     commentInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
     await settle();
-    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('2 / 27');
+    expect(document.querySelector('[data-immersive-counter]').textContent).toContain(`2 / ${UNIFIED_DEMO_WORKS.length}`);
 
     // ArrowUp returns to 1st course
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
     await settle();
-    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('1 / 27');
+    expect(document.querySelector('[data-immersive-counter]').textContent).toContain(`1 / ${UNIFIED_DEMO_WORKS.length}`);
     expect(document.querySelector('[data-immersive-title]').textContent).toBe(firstTitle);
 
     // Demo mode never issues real network requests

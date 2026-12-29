@@ -281,7 +281,7 @@
         "cue_count": 110
       }
     ],
-    "index_sha256": "6ff71750115ccecd1c930698c79ade2f59bb5b6bfc747a0b1fd4253c1df7ac48",
+    "index_sha256": "5c312c34f7e65ad1374da9c67a6823e026aa2ac21957d91e9d0fdd6c31043cb3",
     "cases_sha256": "5f5a13786fca13e51c2400f5ec161dc70e79c5d17cca450a5aae649c37061d04",
     "requested_cue_count": 8361,
     "current_minus_requested_cues": 166,
@@ -363,7 +363,7 @@
   },
   "modes": {
     "single_video": {
-      "index_build_ms": 584.796667,
+      "index_build_ms": 564.992375,
       "all": {
         "cue_bm25": {
           "answerable_query_count": 75,
@@ -377,8 +377,8 @@
           "hit_rate_at_5": 0.72,
           "hit_rate_at_10": 0.7466666666666667,
           "latency_ms": {
-            "p50": 0.024625,
-            "p95": 0.08697559999999997,
+            "p50": 0.024333,
+            "p95": 0.08159959999999997,
             "sample_count": 225
           },
           "all_planned_cases_zero_credit_sensitivity": {
@@ -404,8 +404,8 @@
           "hit_rate_at_5": 0.68,
           "hit_rate_at_10": 0.8133333333333334,
           "latency_ms": {
-            "p50": 0.322625,
-            "p95": 0.7453419999999998,
+            "p50": 0.303666,
+            "p95": 0.7474161999999998,
             "sample_count": 225
           },
           "all_planned_cases_zero_credit_sensitivity": {
@@ -431,8 +431,8 @@
           "hit_rate_at_5": 0.7066666666666667,
           "hit_rate_at_10": 0.72,
           "latency_ms": {
-            "p50": 0.373084,
-            "p95": 0.6911588,
+            "p50": 0.359125,
+            "p95": 0.6960332,
             "sample_count": 225
           },
           "all_planned_cases_zero_credit_sensitivity": {
@@ -461,8 +461,8 @@
             "hit_rate_at_5": 0.6,
             "hit_rate_at_10": 0.6,
             "latency_ms": {
-              "p50": 0.019167,
-              "p95": 0.05802039999999997,
+              "p50": 0.018417,
+              "p95": 0.054125099999999995,
               "sample_count": 75
             },
             "all_planned_cases_zero_credit_sensitivity": {
@@ -488,8 +488,8 @@
             "hit_rate_at_5": 0.64,
             "hit_rate_at_10": 0.72,
             "latency_ms": {
-              "p50": 0.2945,
-              "p95": 0.578033,
+              "p50": 0.273875,
+              "p95": 0.5554667,
               "sample_count": 75
             },
             "all_planned_cases_zero_credit_sensitivity": {
@@ -515,8 +515,8 @@
             "hit_rate_at_5": 0.6,
             "hit_rate_at_10": 0.6,
             "latency_ms": {
-              "p50": 0.322333,
-              "p95": 0.6043463,
+              "p50": 0.30775,
+              "p95": 0.6014668,
               "sample_count": 75
             },
             "all_planned_cases_zero_credit_sensitivity": {
@@ -544,8 +544,8 @@
             "hit_rate_at_5": 0.56,
             "hit_rate_at_10": 0.64,
             "latency_ms": {
-              "p50": 0.019833,
-              "p95": 0.11670349999999999,
+              "p50": 0.019708,
+              "p95": 0.09652069999999997,
               "sample_count": 75
             },
             "all_planned_cases_zero_credit_sensitivity": {
@@ -571,8 +571,8 @@
             "hit_rate_at_5": 0.48,
             "hit_rate_at_10": 0.72,
             "latency_ms": {
-              "p50": 0.321542,
-              "p95": 0.8329373999999998,
+              "p50": 0.303666,
+              "p95": 0.8850291999999997,
               "sample_count": 75
             },
             "all_planned_cases_zero_credit_sensitivity": {
@@ -598,8 +598,8 @@
             "hit_rate_at_5": 0.6,
             "hit_rate_at_10": 0.6,
             "latency_ms": {
-              "p50": 0.340375,
-              "p95": 0.7081795,
+              "p50": 0.334542,
+              "p95": 0.7060160999999999,
               "sample_count": 75
             },
             "all_planned_cases_zero_credit_sensitivity": {
@@ -627,8 +627,8 @@
             "hit_rate_at_5": 1.0,
             "hit_rate_at_10": 1.0,
             "latency_ms": {
-              "p50": 0.03225,
-              "p95": 0.06394199999999998,
+              "p50": 0.032833,
+              "p95": 0.06154179999999999,
               "sample_count": 75
             },
             "all_planned_cases_zero_credit_sensitivity": {
@@ -654,8 +654,8 @@
             "hit_rate_at_5": 0.92,
             "hit_rate_at_10": 1.0,
             "latency_ms": {
-              "p50": 0.38675,
-              "p95": 0.739842,
+              "p50": 0.405166,
+              "p95": 0.7542163,
               "sample_count": 75
             },
             "all_planned_cases_zero_credit_sensitivity": {
@@ -681,8 +681,8 @@
             "hit_rate_at_5": 0.92,
             "hit_rate_at_10": 0.96,
             "latency_ms": {
-              "p50": 0.49075,
-              "p95": 0.7173500999999999,
+              "p50": 0.462125,
+              "p95": 0.7080544999999999,
               "sample_count": 75
             },
             "all_planned_cases_zero_credit_sensitivity": {
@@ -1773,9 +1773,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.024541,
-                0.019167,
-                0.019541
+                0.02,
+                0.023375,
+                0.018542
               ],
               "ranked_ids": [
                 "lc-zgc-onramp:en:00283",
@@ -1874,9 +1874,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.323917,
-                0.31575,
-                0.317167
+                0.313209,
+                0.370917,
+                0.326084
               ],
               "ranked_ids": [
                 "lc-zgc-onramp:en:00213",
@@ -1975,9 +1975,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.494375,
-                0.474584,
-                0.465792
+                0.490917,
+                0.497042,
+                0.48275
               ],
               "ranked_ids": [
                 "lc-zgc-onramp:en:00213",
@@ -2088,9 +2088,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.01475,
-                0.014916,
-                0.018125
+                0.014625,
+                0.014125,
+                0.014417
               ],
               "ranked_ids": [
                 "lc-zgc-onramp:en:00105",
@@ -2149,9 +2149,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.307334,
-                0.340666,
-                0.343333
+                0.312542,
+                0.302292,
+                0.303666
               ],
               "ranked_ids": [
                 "lc-zgc-onramp:en:00105",
@@ -2250,9 +2250,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.360042,
-                0.402125,
-                0.376459
+                0.3555,
+                0.352166,
+                0.351292
               ],
               "ranked_ids": [
                 "lc-zgc-onramp:en:00105",
@@ -2363,9 +2363,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.030708,
-                0.03225,
-                0.032792
+                0.028958,
+                0.027916,
+                0.028792
               ],
               "ranked_ids": [
                 "lc-zgc-onramp:en:00201",
@@ -2464,9 +2464,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.407,
-                0.392291,
-                0.408708
+                0.435,
+                0.41325,
+                0.412125
               ],
               "ranked_ids": [
                 "lc-zgc-onramp:en:00201",
@@ -2565,9 +2565,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.746167,
-                0.669083,
-                0.670958
+                0.693208,
+                0.698042,
+                0.695334
               ],
               "ranked_ids": [
                 "lc-zgc-onramp:en:00201",
@@ -2678,9 +2678,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.012917,
-                0.015042,
-                0.011709
+                0.011917,
+                0.011792,
+                0.01175
               ],
               "ranked_ids": [
                 "lc-mysql84-booking:en:00165",
@@ -2723,9 +2723,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.346333,
-                0.365041,
-                0.348416
+                0.341792,
+                0.33325,
+                0.334041
               ],
               "ranked_ids": [
                 "lc-mysql84-booking:en:00165",
@@ -2824,9 +2824,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.390458,
-                0.366667,
-                0.349
+                0.359125,
+                0.3455,
+                0.3435
               ],
               "ranked_ids": [
                 "lc-mysql84-booking:en:00165",
@@ -2937,9 +2937,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.024334,
-                0.030084,
-                0.024
+                0.030291,
+                0.02825,
+                0.032708
               ],
               "ranked_ids": [
                 "lc-mysql84-booking:en:00003",
@@ -3038,9 +3038,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.355375,
-                0.351417,
-                0.347916
+                0.367959,
+                0.523083,
+                0.368083
               ],
               "ranked_ids": [
                 "lc-mysql84-booking:en:00003",
@@ -3139,9 +3139,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.418791,
-                0.401625,
-                0.402792
+                0.420958,
+                0.455416,
+                0.399584
               ],
               "ranked_ids": [
                 "lc-mysql84-booking:en:00003",
@@ -3252,9 +3252,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.041333,
-                0.040583,
-                0.04925
+                0.039333,
+                0.038958,
+                0.041042
               ],
               "ranked_ids": [
                 "lc-mysql84-booking:en:00003",
@@ -3353,9 +3353,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.425208,
-                0.466334,
-                0.512583
+                0.409875,
+                0.405166,
+                0.438
               ],
               "ranked_ids": [
                 "lc-mysql84-booking:en:00003",
@@ -3454,9 +3454,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.529542,
-                0.705,
-                0.548958
+                0.507125,
+                0.533833,
+                0.524958
               ],
               "ranked_ids": [
                 "lc-mysql84-booking:en:00003",
@@ -3567,9 +3567,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.1,
-                0.099333,
-                0.101291
+                0.102125,
+                0.105,
+                0.1015
               ],
               "ranked_ids": [
                 "lc-postgres-20y:en:00001",
@@ -3668,9 +3668,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.577583,
-                0.557333,
-                0.579083
+                0.557916,
+                0.554083,
+                0.554417
               ],
               "ranked_ids": [
                 "lc-postgres-20y:en:00001",
@@ -3769,9 +3769,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.604334,
-                0.610209,
-                0.615208
+                0.611417,
+                0.622542,
+                0.626416
               ],
               "ranked_ids": [
                 "lc-postgres-20y:en:00178",
@@ -3882,9 +3882,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.115916,
-                0.12375,
-                0.114167
+                0.116791,
+                0.1205,
+                0.13375
               ],
               "ranked_ids": [
                 "lc-postgres-20y:en:00178",
@@ -3983,9 +3983,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.876833,
-                0.814125,
-                0.792625
+                0.851542,
+                0.831209,
+                0.963166
               ],
               "ranked_ids": [
                 "lc-postgres-20y:en:00178",
@@ -4084,9 +4084,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.707917,
-                0.692958,
-                0.708792
+                0.704916,
+                0.692541,
+                0.708583
               ],
               "ranked_ids": [
                 "lc-postgres-20y:en:00178",
@@ -4197,9 +4197,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.027084,
-                0.027917,
-                0.027542
+                0.028334,
+                0.027667,
+                0.028708
               ],
               "ranked_ids": [
                 "lc-postgres-20y:en:00425",
@@ -4298,9 +4298,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.747542,
-                0.736125,
-                0.736542
+                0.731917,
+                0.761042,
+                0.751291
               ],
               "ranked_ids": [
                 "lc-postgres-20y:en:00009",
@@ -4399,9 +4399,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.690958,
-                0.671167,
-                0.670125
+                0.678167,
+                0.696208,
+                0.731417
               ],
               "ranked_ids": [
                 "lc-postgres-20y:en:00425",
@@ -4512,9 +4512,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.030916,
-                0.032417,
-                0.037
+                0.0325,
+                0.033667,
+                0.031417
               ],
               "ranked_ids": [
                 "lc-go-swiss-maps:en:00040",
@@ -4613,9 +4613,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.200625,
-                0.209166,
-                0.214459
+                0.202458,
+                0.209625,
+                0.202875
               ],
               "ranked_ids": [
                 "lc-go-swiss-maps:en:00040",
@@ -4714,9 +4714,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.286958,
-                0.297833,
-                0.299333
+                0.303541,
+                0.286583,
+                0.324167
               ],
               "ranked_ids": [
                 "lc-go-swiss-maps:en:00040",
@@ -4827,9 +4827,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.044792,
-                0.044708,
-                0.043791
+                0.043709,
+                0.043375,
+                0.042666
               ],
               "ranked_ids": [
                 "lc-go-swiss-maps:en:00006",
@@ -4928,9 +4928,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.244834,
-                0.255125,
-                0.245083
+                0.240125,
+                0.237,
+                0.235375
               ],
               "ranked_ids": [
                 "lc-go-swiss-maps:en:00004",
@@ -5029,9 +5029,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.35175,
-                0.340375,
-                0.335583
+                0.333125,
+                0.3225,
+                0.333333
               ],
               "ranked_ids": [
                 "lc-go-swiss-maps:en:00004",
@@ -5142,9 +5142,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.059458,
-                0.054041,
-                0.053833
+                0.056,
+                0.056417,
+                0.065333
               ],
               "ranked_ids": [
                 "lc-go-swiss-maps:en:00159",
@@ -5243,9 +5243,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.355792,
-                0.336833,
-                0.331
+                0.374792,
+                0.350125,
+                0.412917
               ],
               "ranked_ids": [
                 "lc-go-swiss-maps:en:00159",
@@ -5344,9 +5344,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.437458,
-                0.439166,
-                0.432584
+                0.462125,
+                0.441042,
+                0.479667
               ],
               "ranked_ids": [
                 "lc-go-swiss-maps:en:00072",
@@ -5457,9 +5457,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.016,
-                0.016042,
-                0.019791
+                0.018417,
+                0.015625,
+                0.016042
               ],
               "ranked_ids": [
                 "lc-ydb-distributed:en:00043",
@@ -5558,9 +5558,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.153,
-                0.153042,
-                0.168542
+                0.211084,
+                0.185167,
+                0.152459
               ],
               "ranked_ids": [
                 "lc-ydb-distributed:en:00043",
@@ -5659,9 +5659,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.266333,
-                0.263,
-                0.297083
+                0.30775,
+                0.254458,
+                0.249166
               ],
               "ranked_ids": [
                 "lc-ydb-distributed:en:00043",
@@ -5772,9 +5772,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.0375,
-                0.03625,
-                0.039834
+                0.040666,
+                0.035542,
+                0.035375
               ],
               "ranked_ids": [
                 "lc-ydb-distributed:en:00049",
@@ -5873,9 +5873,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.275916,
-                0.254875,
-                0.274291
+                0.255167,
+                0.2565,
+                0.248542
               ],
               "ranked_ids": [
                 "lc-ydb-distributed:en:00095",
@@ -5974,9 +5974,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.401334,
-                0.410709,
-                0.387791
+                0.372,
+                0.376083,
+                0.371584
               ],
               "ranked_ids": [
                 "lc-ydb-distributed:en:00095",
@@ -6087,9 +6087,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.022667,
-                0.021417,
-                0.0215
+                0.021875,
+                0.021458,
+                0.021625
               ],
               "ranked_ids": [
                 "lc-ydb-distributed:en:00150",
@@ -6188,9 +6188,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.265375,
-                0.263041,
-                0.263334
+                0.261,
+                0.261042,
+                0.263833
               ],
               "ranked_ids": [
                 "lc-ydb-distributed:en:00043",
@@ -6289,9 +6289,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.383666,
-                0.382417,
-                0.383583
+                0.3815,
+                0.382541,
+                0.389083
               ],
               "ranked_ids": [
                 "lc-ydb-distributed:en:00092",
@@ -6402,9 +6402,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.011458,
-                0.012125,
-                0.011084
+                0.011541,
+                0.011,
+                0.010875
               ],
               "ranked_ids": [
                 "lc-yugabyte-pg:en:00318",
@@ -6439,9 +6439,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.320958,
-                0.334584,
-                0.302333
+                0.296625,
+                0.297958,
+                0.295416
               ],
               "ranked_ids": [
                 "lc-yugabyte-pg:en:00318",
@@ -6540,9 +6540,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.414125,
-                0.393542,
-                0.388291
+                0.367625,
+                0.367125,
+                0.375583
               ],
               "ranked_ids": [
                 "lc-yugabyte-pg:en:00318",
@@ -6653,9 +6653,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.012667,
-                0.012583,
-                0.012666
+                0.013209,
+                0.013042,
+                0.015125
               ],
               "ranked_ids": [],
               "metrics": {
@@ -6672,9 +6672,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.3345,
-                0.336792,
-                0.318292
+                0.33275,
+                0.320959,
+                0.328542
               ],
               "ranked_ids": [
                 "lc-yugabyte-pg:en:00134",
@@ -6773,9 +6773,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.142333,
-                0.139333,
-                0.153916
+                0.145709,
+                0.143791,
+                0.144916
               ],
               "ranked_ids": [],
               "metrics": {
@@ -6804,8 +6804,8 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.019458,
-                0.019667,
+                0.024584,
+                0.019917,
                 0.019375
               ],
               "ranked_ids": [
@@ -6833,9 +6833,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.425459,
-                0.428708,
-                0.409667
+                0.451417,
+                0.444042,
+                0.405292
               ],
               "ranked_ids": [
                 "lc-yugabyte-pg:en:00018",
@@ -6934,9 +6934,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.37375,
-                0.3775,
-                0.360375
+                0.429583,
+                0.380167,
+                0.367167
               ],
               "ranked_ids": [
                 "lc-yugabyte-pg:en:00217",
@@ -7047,9 +7047,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.01375,
-                0.011,
-                0.014625
+                0.011166,
+                0.01125,
+                0.011
               ],
               "ranked_ids": [],
               "metrics": {
@@ -7066,9 +7066,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.309875,
-                0.282709,
-                0.266625
+                0.263917,
+                0.259,
+                0.257625
               ],
               "ranked_ids": [
                 "lc-vitess-k8s:en:00002",
@@ -7167,9 +7167,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.136209,
-                0.1225,
-                0.121667
+                0.130583,
+                0.128167,
+                0.125625
               ],
               "ranked_ids": [],
               "metrics": {
@@ -7198,9 +7198,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.013042,
-                0.012708,
-                0.012708
+                0.012917,
+                0.012625,
+                0.012458
               ],
               "ranked_ids": [
                 "lc-vitess-k8s:en:00156",
@@ -7235,9 +7235,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.270875,
-                0.277416,
-                0.261583
+                0.262458,
+                0.258625,
+                0.256209
               ],
               "ranked_ids": [
                 "lc-vitess-k8s:en:00117",
@@ -7336,9 +7336,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.277125,
-                0.26675,
-                0.271833
+                0.268208,
+                0.265834,
+                0.266291
               ],
               "ranked_ids": [
                 "lc-vitess-k8s:en:00117",
@@ -7449,9 +7449,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.026958,
-                0.027458,
-                0.027167
+                0.026875,
+                0.026666,
+                0.035625
               ],
               "ranked_ids": [
                 "lc-vitess-k8s:en:00149",
@@ -7550,9 +7550,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.322625,
-                0.322083,
-                0.325167
+                0.3025,
+                0.30125,
+                0.311416
               ],
               "ranked_ids": [
                 "lc-vitess-k8s:en:00149",
@@ -7651,9 +7651,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.376542,
-                0.407333,
-                0.402833
+                0.372042,
+                0.404792,
+                0.389667
               ],
               "ranked_ids": [
                 "lc-vitess-k8s:en:00149",
@@ -7764,9 +7764,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.008875,
-                0.008791,
-                0.00875
+                0.008375,
+                0.008416,
+                0.008333
               ],
               "ranked_ids": [],
               "metrics": {
@@ -7783,9 +7783,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.318916,
-                0.315917,
-                0.311166
+                0.290084,
+                0.29525,
+                0.288458
               ],
               "ranked_ids": [
                 "lc-spegel-p2p:en:00491",
@@ -7884,9 +7884,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.096708,
-                0.098209,
-                0.103542
+                0.096417,
+                0.096042,
+                0.093834
               ],
               "ranked_ids": [],
               "metrics": {
@@ -7915,9 +7915,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.013833,
-                0.015708,
-                0.013875
+                0.01375,
+                0.0185,
+                0.013917
               ],
               "ranked_ids": [],
               "metrics": {
@@ -7934,9 +7934,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.392458,
-                0.395833,
-                0.389417
+                0.404125,
+                0.387459,
+                0.383208
               ],
               "ranked_ids": [
                 "lc-spegel-p2p:en:00465",
@@ -8035,9 +8035,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.154208,
-                0.164458,
-                0.159625
+                0.15575,
+                0.155541,
+                0.155291
               ],
               "ranked_ids": [],
               "metrics": {
@@ -8066,9 +8066,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.029792,
-                0.029792,
-                0.03075
+                0.038625,
+                0.028958,
+                0.02975
               ],
               "ranked_ids": [
                 "lc-spegel-p2p:en:00333",
@@ -8167,9 +8167,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.487209,
-                0.581625,
-                0.520833
+                0.563375,
+                0.459042,
+                0.491167
               ],
               "ranked_ids": [
                 "lc-spegel-p2p:en:00333",
@@ -8268,9 +8268,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.577375,
-                0.691209,
-                0.573875
+                0.6865,
+                0.569583,
+                0.566708
               ],
               "ranked_ids": [
                 "lc-spegel-p2p:en:00333",
@@ -8381,9 +8381,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.039875,
-                0.039083,
-                0.039166
+                0.040667,
+                0.040584,
+                0.040583
               ],
               "ranked_ids": [
                 "lc-firefox-llm-review:en:00075",
@@ -8482,9 +8482,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.368167,
-                0.3765,
-                0.373666
+                0.382292,
+                0.38175,
+                0.389375
               ],
               "ranked_ids": [
                 "lc-firefox-llm-review:en:00075",
@@ -8583,9 +8583,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.3845,
-                0.369667,
-                0.369334
+                0.3775,
+                0.386209,
+                0.378167
               ],
               "ranked_ids": [
                 "lc-firefox-llm-review:en:00075",
@@ -8696,9 +8696,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.087209,
-                0.08575,
-                0.086042
+                0.078417,
+                0.077209,
+                0.076792
               ],
               "ranked_ids": [
                 "lc-firefox-llm-review:en:00075",
@@ -8797,9 +8797,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.491625,
-                0.481041,
-                0.482709
+                0.474458,
+                0.455959,
+                0.453583
               ],
               "ranked_ids": [
                 "lc-firefox-llm-review:en:00266",
@@ -8898,9 +8898,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.481708,
-                0.490875,
-                0.482542
+                0.508708,
+                0.476792,
+                0.460041
               ],
               "ranked_ids": [
                 "lc-firefox-llm-review:en:00075",
@@ -9011,9 +9011,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.053167,
-                0.052333,
-                0.052791
+                0.055083,
+                0.054292,
+                0.059917
               ],
               "ranked_ids": [
                 "lc-firefox-llm-review:en:00266",
@@ -9112,9 +9112,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.473042,
-                0.47225,
-                0.492708
+                0.499833,
+                0.498083,
+                0.473458
               ],
               "ranked_ids": [
                 "lc-firefox-llm-review:en:00266",
@@ -9213,9 +9213,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.526709,
-                0.511625,
-                0.509959
+                0.549834,
+                0.555625,
+                0.54925
               ],
               "ranked_ids": [
                 "lc-firefox-llm-review:en:00291",
@@ -9326,9 +9326,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.010583,
-                0.01125,
-                0.013625
+                0.010458,
+                0.010333,
+                0.010125
               ],
               "ranked_ids": [],
               "metrics": {
@@ -9345,9 +9345,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.292833,
-                0.50625,
-                0.328875
+                0.291708,
+                0.301792,
+                0.273875
               ],
               "ranked_ids": [
                 "lc-mysql-vector-ai:en:00142",
@@ -9446,9 +9446,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.119166,
-                0.116084,
-                0.112042
+                0.098334,
+                0.097125,
+                0.096042
               ],
               "ranked_ids": [],
               "metrics": {
@@ -9477,9 +9477,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.018833,
-                0.019833,
-                0.019417
+                0.019083,
+                0.020292,
+                0.018208
               ],
               "ranked_ids": [
                 "lc-mysql-vector-ai:en:00016",
@@ -9578,9 +9578,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.374709,
-                0.379042,
-                0.364541
+                0.364458,
+                0.364541,
+                0.357542
               ],
               "ranked_ids": [
                 "lc-mysql-vector-ai:en:00016",
@@ -9679,9 +9679,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.515333,
-                0.515667,
-                0.520042
+                0.517125,
+                0.524542,
+                0.516208
               ],
               "ranked_ids": [
                 "lc-mysql-vector-ai:en:00217",
@@ -9792,9 +9792,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.07175,
-                0.0895,
-                0.068291
+                0.07325,
+                0.080166,
+                0.067292
               ],
               "ranked_ids": [
                 "lc-mysql-vector-ai:en:00229",
@@ -9893,9 +9893,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.626583,
-                0.56025,
-                0.543625
+                0.550834,
+                0.522292,
+                0.510375
               ],
               "ranked_ids": [
                 "lc-mysql-vector-ai:en:00278",
@@ -9994,9 +9994,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.682541,
-                0.65625,
-                0.653167
+                0.697709,
+                0.645417,
+                0.639292
               ],
               "ranked_ids": [
                 "lc-mysql-vector-ai:en:00278",
@@ -10107,9 +10107,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.028167,
-                0.028042,
-                0.027791
+                0.028208,
+                0.027958,
+                0.027708
               ],
               "ranked_ids": [
                 "lc-local-ai-stack:en:00156",
@@ -10208,9 +10208,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.291,
-                0.28325,
-                0.280666
+                0.280208,
+                0.279833,
+                0.271417
               ],
               "ranked_ids": [
                 "lc-local-ai-stack:en:00159",
@@ -10309,9 +10309,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.390542,
-                0.382458,
-                0.4135
+                0.391334,
+                0.385917,
+                0.385958
               ],
               "ranked_ids": [
                 "lc-local-ai-stack:en:00159",
@@ -10422,9 +10422,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.024292,
-                0.025208,
-                0.024959
+                0.025292,
+                0.02475,
+                0.024458
               ],
               "ranked_ids": [
                 "lc-local-ai-stack:en:00137",
@@ -10523,9 +10523,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.34175,
-                0.391292,
-                0.345958
+                0.344,
+                0.32975,
+                0.326583
               ],
               "ranked_ids": [
                 "lc-local-ai-stack:en:00137",
@@ -10624,9 +10624,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.423125,
-                0.480083,
-                0.439042
+                0.4225,
+                0.426208,
+                0.42425
               ],
               "ranked_ids": [
                 "lc-local-ai-stack:en:00137",
@@ -10737,9 +10737,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.046667,
-                0.03625,
-                0.036667
+                0.038375,
+                0.037,
+                0.037333
               ],
               "ranked_ids": [
                 "lc-local-ai-stack:en:00207",
@@ -10838,9 +10838,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.376417,
-                0.38675,
-                0.373375
+                0.391709,
+                0.366166,
+                0.37575
               ],
               "ranked_ids": [
                 "lc-local-ai-stack:en:00204",
@@ -10939,9 +10939,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.524042,
-                0.49075,
-                0.49775
+                0.501375,
+                0.492458,
+                0.508833
               ],
               "ranked_ids": [
                 "lc-local-ai-stack:en:00204",
@@ -11052,9 +11052,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.010917,
-                0.0105,
-                0.010458
+                0.010916,
+                0.010667,
+                0.010333
               ],
               "ranked_ids": [
                 "lc-databases-ai:en:00150",
@@ -11089,9 +11089,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.765958,
-                0.728542,
-                0.749292
+                0.820875,
+                0.729,
+                0.690958
               ],
               "ranked_ids": [
                 "lc-databases-ai:en:00150",
@@ -11190,9 +11190,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.373084,
-                0.383125,
-                0.366583
+                0.367833,
+                0.357042,
+                0.350625
               ],
               "ranked_ids": [
                 "lc-databases-ai:en:00150",
@@ -11303,9 +11303,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.205917,
-                0.125625,
-                0.118541
+                0.102792,
+                0.093833,
+                0.093083
               ],
               "ranked_ids": [
                 "lc-databases-ai:en:00582",
@@ -11404,9 +11404,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                1.212417,
-                1.650333,
-                1.687417
+                1.132292,
+                1.063334,
+                0.998
               ],
               "ranked_ids": [
                 "lc-databases-ai:en:00473",
@@ -11505,9 +11505,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.952167,
-                1.472125,
-                1.147958
+                0.944,
+                1.021708,
+                0.857042
               ],
               "ranked_ids": [
                 "lc-databases-ai:en:00567",
@@ -11618,9 +11618,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.062667,
-                0.059083,
-                0.066917
+                0.048333,
+                0.047042,
+                0.047042
               ],
               "ranked_ids": [
                 "lc-databases-ai:en:01212",
@@ -11719,9 +11719,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                1.131875,
-                1.255041,
-                1.16475
+                0.915,
+                0.933209,
+                0.908917
               ],
               "ranked_ids": [
                 "lc-databases-ai:en:00195",
@@ -11820,9 +11820,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.932666,
-                1.024083,
-                1.109584
+                0.7855,
+                0.765875,
+                0.75075
               ],
               "ranked_ids": [
                 "lc-databases-ai:en:01260",
@@ -11933,9 +11933,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.016125,
-                0.0145,
-                0.014583
+                0.014,
+                0.013792,
+                0.013791
               ],
               "ranked_ids": [],
               "metrics": {
@@ -11952,9 +11952,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.513334,
-                0.489459,
-                0.490042
+                0.457792,
+                0.456083,
+                0.454
               ],
               "ranked_ids": [
                 "lc-browsers-load-web:en:00238",
@@ -12053,9 +12053,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.20675,
-                0.193417,
-                0.192458
+                0.19125,
+                0.190834,
+                0.190208
               ],
               "ranked_ids": [],
               "metrics": {
@@ -12084,9 +12084,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.084875,
-                0.085459,
-                0.0925
+                0.08275,
+                0.082625,
+                0.081958
               ],
               "ranked_ids": [
                 "lc-browsers-load-web:en:00357",
@@ -12185,9 +12185,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.495167,
-                0.507209,
-                0.506458
+                0.51875,
+                0.478458,
+                0.487416
               ],
               "ranked_ids": [
                 "lc-browsers-load-web:en:00357",
@@ -12286,9 +12286,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.588875,
-                0.612792,
-                0.611334
+                0.585,
+                0.576667,
+                0.576084
               ],
               "ranked_ids": [
                 "lc-browsers-load-web:en:00357",
@@ -12399,9 +12399,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.057292,
-                0.054666,
-                0.055542
+                0.054458,
+                0.053417,
+                0.053417
               ],
               "ranked_ids": [
                 "lc-browsers-load-web:en:00238",
@@ -12500,9 +12500,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.538916,
-                0.555791,
-                0.543125
+                0.515,
+                0.528292,
+                0.543375
               ],
               "ranked_ids": [
                 "lc-browsers-load-web:en:00238",
@@ -12601,9 +12601,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.656625,
-                0.616,
-                0.612375
+                0.599333,
+                0.618917,
+                0.636333
               ],
               "ranked_ids": [
                 "lc-browsers-load-web:en:00238",
@@ -12714,9 +12714,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.021916,
-                0.022583,
-                0.0225
+                0.021333,
+                0.021375,
+                0.021375
               ],
               "ranked_ids": [
                 "lc-loaf-api:en:00078",
@@ -12815,9 +12815,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.36375,
-                0.2945,
-                0.261583
+                0.253083,
+                0.264125,
+                0.251291
               ],
               "ranked_ids": [
                 "lc-loaf-api:en:00000",
@@ -12916,9 +12916,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.422042,
-                0.358042,
-                0.350958
+                0.341958,
+                0.339708,
+                0.341958
               ],
               "ranked_ids": [
                 "lc-loaf-api:en:00077",
@@ -13029,9 +13029,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.018167,
-                0.017833,
-                0.017791
+                0.017375,
+                0.01725,
+                0.01725
               ],
               "ranked_ids": [
                 "lc-loaf-api:en:00224",
@@ -13106,9 +13106,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.345083,
-                0.369208,
-                0.367791
+                0.357417,
+                0.352125,
+                0.348959
               ],
               "ranked_ids": [
                 "lc-loaf-api:en:00009",
@@ -13207,9 +13207,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.337792,
-                0.337792,
-                0.338459
+                0.334542,
+                0.332458,
+                0.334959
               ],
               "ranked_ids": [
                 "lc-loaf-api:en:00197",
@@ -13320,9 +13320,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.044084,
-                0.043042,
-                0.043125
+                0.044291,
+                0.041917,
+                0.038292
               ],
               "ranked_ids": [
                 "lc-loaf-api:en:00171",
@@ -13421,9 +13421,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.513625,
-                0.510459,
-                0.518417
+                0.504875,
+                0.465917,
+                0.453583
               ],
               "ranked_ids": [
                 "lc-loaf-api:en:00268",
@@ -13522,9 +13522,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.572667,
-                0.574875,
-                0.549959
+                0.586875,
+                0.493875,
+                0.487792
               ],
               "ranked_ids": [
                 "lc-loaf-api:en:00268",
@@ -13635,9 +13635,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.023542,
-                0.02275,
-                0.022833
+                0.020209,
+                0.021208,
+                0.021583
               ],
               "ranked_ids": [
                 "lc-chromium-speed:en:00042",
@@ -13736,9 +13736,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.352375,
-                0.35325,
-                0.336125
+                0.29425,
+                0.311833,
+                0.311833
               ],
               "ranked_ids": [
                 "lc-chromium-speed:en:00042",
@@ -13837,9 +13837,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.407583,
-                0.397584,
-                0.391125
+                0.366291,
+                0.373708,
+                0.371458
               ],
               "ranked_ids": [
                 "lc-chromium-speed:en:00042",
@@ -13950,9 +13950,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.019583,
-                0.053083,
-                0.021709
+                0.018625,
+                0.018584,
+                0.02025
               ],
               "ranked_ids": [
                 "lc-chromium-speed:en:00178",
@@ -14019,9 +14019,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.424375,
-                0.506917,
-                0.457541
+                0.408417,
+                0.397084,
+                0.382583
               ],
               "ranked_ids": [
                 "lc-chromium-speed:en:00003",
@@ -14120,9 +14120,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.441083,
-                0.54925,
-                0.480583
+                0.426292,
+                0.428458,
+                0.418666
               ],
               "ranked_ids": [
                 "lc-chromium-speed:en:00237",
@@ -14233,9 +14233,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.035667,
-                0.035083,
-                0.034333
+                0.033584,
+                0.03325,
+                0.032833
               ],
               "ranked_ids": [
                 "lc-chromium-speed:en:00060",
@@ -14334,9 +14334,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.553958,
-                0.525583,
-                0.536042
+                0.4995,
+                0.498667,
+                0.498292
               ],
               "ranked_ids": [
                 "lc-chromium-speed:en:00060",
@@ -14435,9 +14435,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.612833,
-                0.583042,
-                0.593292
+                0.550666,
+                0.551417,
+                0.549417
               ],
               "ranked_ids": [
                 "lc-chromium-speed:en:00060",
@@ -14548,9 +14548,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.019041,
-                0.018416,
-                0.019667
+                0.019,
+                0.017459,
+                0.017584
               ],
               "ranked_ids": [
                 "lc-bpftrace-linux:en:00034",
@@ -14649,9 +14649,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.205791,
-                0.213583,
-                0.21575
+                0.249459,
+                0.201125,
+                0.188625
               ],
               "ranked_ids": [
                 "lc-bpftrace-linux:en:00033",
@@ -14750,9 +14750,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.342084,
-                0.342709,
-                0.34675
+                0.361,
+                0.302916,
+                0.298667
               ],
               "ranked_ids": [
                 "lc-bpftrace-linux:en:00033",
@@ -14863,9 +14863,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.027,
-                0.02625,
-                0.025959
+                0.024875,
+                0.024542,
+                0.024125
               ],
               "ranked_ids": [
                 "lc-bpftrace-linux:en:00096",
@@ -14964,9 +14964,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.321542,
-                0.299583,
-                0.301458
+                0.28925,
+                0.298583,
+                0.277042
               ],
               "ranked_ids": [
                 "lc-bpftrace-linux:en:00096",
@@ -15065,9 +15065,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.457042,
-                0.464083,
-                0.430084
+                0.404916,
+                0.405834,
+                0.42875
               ],
               "ranked_ids": [
                 "lc-bpftrace-linux:en:00096",
@@ -15178,9 +15178,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.029542,
-                0.024625,
-                0.031833
+                0.024917,
+                0.024291,
+                0.025167
               ],
               "ranked_ids": [
                 "lc-bpftrace-linux:en:00034",
@@ -15279,9 +15279,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.277083,
-                0.263,
-                0.288166
+                0.26275,
+                0.258958,
+                0.277416
               ],
               "ranked_ids": [
                 "lc-bpftrace-linux:en:00034",
@@ -15380,9 +15380,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.404042,
-                0.389708,
-                0.549959
+                0.394208,
+                0.400625,
+                0.410125
               ],
               "ranked_ids": [
                 "lc-bpftrace-linux:en:00034",
@@ -15493,9 +15493,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.023,
-                0.026917,
-                0.021875
+                0.021958,
+                0.022125,
+                0.021667
               ],
               "ranked_ids": [
                 "lc-mp4-muxer:en:00080",
@@ -15594,9 +15594,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.334084,
-                0.331333,
-                0.313125
+                0.320458,
+                0.313625,
+                0.313791
               ],
               "ranked_ids": [
                 "lc-mp4-muxer:en:00080",
@@ -15695,9 +15695,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.653625,
-                0.604375,
-                0.595291
+                0.607708,
+                0.598792,
+                0.598083
               ],
               "ranked_ids": [
                 "lc-mp4-muxer:en:00080",
@@ -15808,9 +15808,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.031792,
-                0.024959,
-                0.024209
+                0.024375,
+                0.024667,
+                0.024333
               ],
               "ranked_ids": [
                 "lc-mp4-muxer:en:00343",
@@ -15909,9 +15909,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.311583,
-                0.303167,
-                0.295792
+                0.287459,
+                0.282542,
+                0.282917
               ],
               "ranked_ids": [
                 "lc-mp4-muxer:en:00343",
@@ -16010,9 +16010,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.579459,
-                0.604833,
-                0.587625
+                0.572208,
+                0.569375,
+                0.567958
               ],
               "ranked_ids": [
                 "lc-mp4-muxer:en:00100",
@@ -16123,9 +16123,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.042584,
-                0.04175,
-                0.042042
+                0.040375,
+                0.042375,
+                0.042416
               ],
               "ranked_ids": [
                 "lc-mp4-muxer:en:00351",
@@ -16224,9 +16224,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.472708,
-                0.347917,
-                0.347833
+                0.4765,
+                0.345166,
+                0.343
               ],
               "ranked_ids": [
                 "lc-mp4-muxer:en:00351",
@@ -16325,9 +16325,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.654291,
-                0.653458,
-                0.647292
+                0.611625,
+                0.689916,
+                0.636083
               ],
               "ranked_ids": [
                 "lc-mp4-muxer:en:00351",
@@ -16438,9 +16438,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.055,
-                0.064291,
-                0.055333
+                0.054417,
+                0.054,
+                0.053916
               ],
               "ranked_ids": [
                 "lc-memory-allocator:en:00062",
@@ -16539,9 +16539,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.334125,
-                0.412708,
-                0.332584
+                0.311666,
+                0.311125,
+                0.326791
               ],
               "ranked_ids": [
                 "lc-memory-allocator:en:00062",
@@ -16640,9 +16640,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.363542,
-                0.4095,
-                0.364458
+                0.330666,
+                0.332834,
+                0.3535
               ],
               "ranked_ids": [
                 "lc-memory-allocator:en:00062",
@@ -16753,9 +16753,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.015375,
-                0.0155,
-                0.019833
+                0.015167,
+                0.015333,
+                0.016125
               ],
               "ranked_ids": [
                 "lc-memory-allocator:en:00160",
@@ -16798,9 +16798,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.327083,
-                0.328041,
-                0.327416
+                0.322459,
+                0.322875,
+                0.316792
               ],
               "ranked_ids": [
                 "lc-memory-allocator:en:00002",
@@ -16899,9 +16899,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.255625,
-                0.23975,
-                0.2375
+                0.243,
+                0.236584,
+                0.2345
               ],
               "ranked_ids": [
                 "lc-memory-allocator:en:00160",
@@ -17013,8 +17013,8 @@
             "cue_bm25": {
               "elapsed_ms_samples": [
                 0.046375,
-                0.045833,
-                0.054583
+                0.045666,
+                0.045833
               ],
               "ranked_ids": [
                 "lc-memory-allocator:en:00114",
@@ -17113,9 +17113,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.473708,
-                0.4735,
-                0.510375
+                0.473542,
+                0.483375,
+                0.46425
               ],
               "ranked_ids": [
                 "lc-memory-allocator:en:00190",
@@ -17214,9 +17214,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.440417,
-                0.472375,
-                0.493
+                0.454834,
+                0.441875,
+                0.446458
               ],
               "ranked_ids": [
                 "lc-memory-allocator:en:00190",
@@ -17327,9 +17327,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.010708,
                 0.010333,
-                0.010458
+                0.010333,
+                0.010291
               ],
               "ranked_ids": [
                 "lc-sintel:zh-hans:00006"
@@ -17356,9 +17356,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.060917,
-                0.059875,
-                0.059208
+                0.061375,
+                0.059416,
+                0.0585
               ],
               "ranked_ids": [
                 "lc-sintel:zh-hans:00006",
@@ -17457,9 +17457,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.070875,
-                0.06925,
-                0.0725
+                0.071208,
+                0.06875,
+                0.0685
               ],
               "ranked_ids": [
                 "lc-sintel:zh-hans:00006",
@@ -17570,9 +17570,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.020375,
-                0.0195,
-                0.019291
+                0.023792,
+                0.020125,
+                0.019708
               ],
               "ranked_ids": [
                 "lc-sintel:zh-hans:00009",
@@ -17647,9 +17647,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.114417,
-                0.11375,
-                0.113041
+                0.166458,
+                0.126209,
+                0.113542
               ],
               "ranked_ids": [
                 "lc-sintel:en:00021",
@@ -17748,9 +17748,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.160417,
-                0.166,
-                0.156958
+                0.1775,
+                0.169167,
+                0.162542
               ],
               "ranked_ids": [
                 "lc-sintel:zh-hans:00009",
@@ -17861,9 +17861,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.021917,
-                0.021458,
-                0.02175
+                0.029291,
+                0.020375,
+                0.020459
               ],
               "ranked_ids": [
                 "lc-sintel:zh-hans:00006",
@@ -17962,9 +17962,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.10975,
-                0.109125,
-                0.111917
+                0.102666,
+                0.102125,
+                0.102291
               ],
               "ranked_ids": [
                 "lc-sintel:en:00021",
@@ -18063,9 +18063,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.154708,
-                0.153334,
-                0.168542
+                0.144958,
+                0.144625,
+                0.14325
               ],
               "ranked_ids": [
                 "lc-sintel:zh-hans:00006",
@@ -18176,9 +18176,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.009083,
-                0.008916,
-                0.008916
+                0.0085,
+                0.008417,
+                0.008167
               ],
               "ranked_ids": [],
               "metrics": {
@@ -18195,9 +18195,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.073042,
-                0.072459,
-                0.071583
+                0.074084,
+                0.066833,
+                0.066458
               ],
               "ranked_ids": [
                 "lc-tears-of-steel:en:00040",
@@ -18296,9 +18296,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.057708,
-                0.058917,
-                0.057083
+                0.054208,
+                0.053208,
+                0.052458
               ],
               "ranked_ids": [],
               "metrics": {
@@ -18327,9 +18327,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.010709,
-                0.010833,
-                0.010667
+                0.009792,
+                0.009958,
+                0.009834
               ],
               "ranked_ids": [],
               "metrics": {
@@ -18346,9 +18346,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.088375,
-                0.092708,
-                0.087708
+                0.082166,
+                0.081958,
+                0.081375
               ],
               "ranked_ids": [
                 "lc-tears-of-steel:en:00041",
@@ -18447,9 +18447,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.071625,
-                0.070958,
-                0.071083
+                0.066791,
+                0.065709,
+                0.065709
               ],
               "ranked_ids": [],
               "metrics": {
@@ -18478,9 +18478,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.025958,
-                0.024458,
-                0.024625
+                0.024833,
+                0.024333,
+                0.024542
               ],
               "ranked_ids": [
                 "lc-tears-of-steel:en:00019",
@@ -18579,9 +18579,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.136708,
-                0.130292,
-                0.131125
+                0.131542,
+                0.130458,
+                0.130375
               ],
               "ranked_ids": [
                 "lc-tears-of-steel:en:00072",
@@ -18680,9 +18680,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.206875,
-                0.212625,
-                0.200875
+                0.209625,
+                0.201625,
+                0.201542
               ],
               "ranked_ids": [
                 "lc-tears-of-steel:en:00019",
@@ -18793,9 +18793,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.02475,
-                0.02725,
-                0.022458
+                0.021333,
+                0.021542,
+                0.023917
               ],
               "ranked_ids": [
                 "lc-elephants-dream:en:00069",
@@ -18894,9 +18894,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.099083,
-                0.098625,
-                0.092333
+                0.087042,
+                0.087,
+                0.100792
               ],
               "ranked_ids": [
                 "lc-elephants-dream:en:00069",
@@ -18995,9 +18995,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.2295,
-                0.166,
-                0.169584
+                0.150417,
+                0.149542,
+                0.15725
               ],
               "ranked_ids": [
                 "lc-elephants-dream:en:00069",
@@ -19108,9 +19108,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.014833,
-                0.014583,
-                0.014667
+                0.014667,
+                0.014417,
+                0.014583
               ],
               "ranked_ids": [],
               "metrics": {
@@ -19127,9 +19127,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.114709,
-                0.118833,
-                0.118875
+                0.112208,
+                0.1145,
+                0.109625
               ],
               "ranked_ids": [
                 "lc-elephants-dream:en:00028",
@@ -19229,8 +19229,8 @@
             "window5m_two_stage": {
               "elapsed_ms_samples": [
                 0.095708,
-                0.102791,
-                0.095
+                0.107541,
+                0.09375
               ],
               "ranked_ids": [],
               "metrics": {
@@ -19259,9 +19259,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.031167,
-                0.030709,
-                0.02975
+                0.030834,
+                0.030875,
+                0.030334
               ],
               "ranked_ids": [
                 "lc-elephants-dream:en:00046",
@@ -19360,8 +19360,8 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.152083,
-                0.14,
+                0.13875,
+                0.144125,
                 0.13525
               ],
               "ranked_ids": [
@@ -19461,9 +19461,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.218417,
-                0.212334,
-                0.20675
+                0.207459,
+                0.207083,
+                0.205875
               ],
               "ranked_ids": [
                 "lc-elephants-dream:en:00029",
@@ -19574,9 +19574,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.008291,
-                0.008334,
-                0.008334
+                0.008125,
+                0.008042,
+                0.007958
               ],
               "ranked_ids": [],
               "metrics": {
@@ -19593,9 +19593,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.044292,
-                0.044542,
-                0.044625
+                0.044042,
+                0.043584,
+                0.043958
               ],
               "ranked_ids": [],
               "metrics": {
@@ -19612,9 +19612,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.061334,
-                0.052375,
-                0.052667
+                0.052,
+                0.051792,
+                0.051292
               ],
               "ranked_ids": [],
               "metrics": {
@@ -19643,9 +19643,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.00775,
-                0.007708,
-                0.007583
+                0.007042,
+                0.006917,
+                0.006959
               ],
               "ranked_ids": [],
               "metrics": {
@@ -19662,9 +19662,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.05075,
-                0.042833,
-                0.050291
+                0.044625,
+                0.038292,
+                0.038875
               ],
               "ranked_ids": [],
               "metrics": {
@@ -19681,9 +19681,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.052708,
-                0.058083,
-                0.050625
+                0.04725,
+                0.04575,
+                0.045542
               ],
               "ranked_ids": [],
               "metrics": {
@@ -19712,9 +19712,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.008458,
-                0.008375,
-                0.008416
+                0.00775,
+                0.007625,
+                0.007708
               ],
               "ranked_ids": [],
               "metrics": {
@@ -19731,9 +19731,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.048166,
-                0.049125,
-                0.051
+                0.043916,
+                0.04325,
+                0.043083
               ],
               "ranked_ids": [],
               "metrics": {
@@ -19750,9 +19750,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.05675,
-                0.072125,
-                0.056583
+                0.051125,
+                0.051166,
+                0.05125
               ],
               "ranked_ids": [],
               "metrics": {
@@ -19781,9 +19781,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.010792,
-                0.01,
-                0.009875
+                0.010083,
+                0.011042,
+                0.010792
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp028:en:00019"
@@ -19810,9 +19810,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.203042,
-                0.177625,
-                0.178042
+                0.178,
+                0.17725,
+                0.188292
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp028:en:00019",
@@ -19911,9 +19911,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.147625,
-                0.137584,
-                0.1365
+                0.139167,
+                0.140333,
+                0.147416
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp028:en:00019",
@@ -20024,9 +20024,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.013625,
-                0.020541,
-                0.013458
+                0.01475,
+                0.013875,
+                0.013583
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp028:en:00072",
@@ -20069,9 +20069,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.222291,
-                0.222709,
-                0.229083
+                0.220625,
+                0.223083,
+                0.216625
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp028:en:00056",
@@ -20170,9 +20170,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.254917,
-                0.256209,
-                0.286417
+                0.259125,
+                0.261083,
+                0.253959
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp028:en:00061",
@@ -20283,9 +20283,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.022292,
-                0.02175,
-                0.021209
+                0.021625,
+                0.021458,
+                0.021833
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp028:en:00029",
@@ -20336,9 +20336,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.332375,
-                0.31475,
-                0.321708
+                0.314208,
+                0.32575,
+                0.391292
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp028:en:00025",
@@ -20437,9 +20437,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.333917,
-                0.328625,
-                0.316584
+                0.318625,
+                0.339667,
+                0.313042
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp028:en:00025",
@@ -20550,9 +20550,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.030875,
-                0.030334,
-                0.030834
+                0.030959,
+                0.04525,
+                0.031959
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp029:en:00049",
@@ -20651,9 +20651,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.193125,
-                0.193041,
-                0.191875
+                0.213708,
+                0.196834,
+                0.216542
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp029:en:00049",
@@ -20752,9 +20752,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.322333,
-                0.328375,
-                0.320708
+                0.300541,
+                0.380959,
+                0.391458
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp029:en:00049",
@@ -20865,9 +20865,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.009334,
-                0.00925,
-                0.00925
+                0.008709,
+                0.008625,
+                0.008709
               ],
               "ranked_ids": [],
               "metrics": {
@@ -20884,9 +20884,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.149917,
-                0.148292,
-                0.148084
+                0.136834,
+                0.137833,
+                0.138167
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp029:en:00012",
@@ -20985,9 +20985,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.081167,
-                0.08025,
-                0.080833
+                0.075416,
+                0.074417,
+                0.07975
               ],
               "ranked_ids": [],
               "metrics": {
@@ -21016,9 +21016,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.029292,
-                0.028667,
-                0.029291
+                0.028791,
+                0.028167,
+                0.028625
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp029:en:00131",
@@ -21117,9 +21117,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.255792,
-                0.267125,
-                0.303292
+                0.248917,
+                0.247416,
+                0.245
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp029:en:00131",
@@ -21218,9 +21218,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.319042,
-                0.431917,
-                0.333583
+                0.319708,
+                0.313583,
+                0.314334
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp029:en:00131",
@@ -21331,9 +21331,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.015416,
-                0.015542,
-                0.015458
+                0.015583,
+                0.015333,
+                0.01525
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00010",
@@ -21432,9 +21432,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.088,
-                0.088666,
-                0.087291
+                0.093542,
+                0.087709,
+                0.086334
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00011",
@@ -21533,9 +21533,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.136416,
-                0.135875,
-                0.134542
+                0.137417,
+                0.13625,
+                0.141083
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00011",
@@ -21646,9 +21646,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.019041,
-                0.018625,
-                0.018583
+                0.018958,
+                0.018708,
+                0.018667
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00041",
@@ -21747,9 +21747,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.113917,
-                0.111875,
-                0.111167
+                0.1155,
+                0.111625,
+                0.1115
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00025",
@@ -21848,9 +21848,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.164833,
-                0.18,
-                0.163584
+                0.166,
+                0.16675,
+                0.164667
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00025",
@@ -21961,8 +21961,8 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.018416,
-                0.018167,
+                0.018,
+                0.018208,
                 0.018041
               ],
               "ranked_ids": [
@@ -22038,9 +22038,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.126917,
-                0.125375,
-                0.126
+                0.125958,
+                0.126958,
+                0.1255
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00038",
@@ -22139,9 +22139,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.179042,
-                0.179125,
-                0.177792
+                0.181375,
+                0.18,
+                0.178625
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00038",
@@ -22252,9 +22252,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.031,
-                0.03575,
-                0.036291
+                0.030917,
+                0.030792,
+                0.030417
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00021",
@@ -22353,9 +22353,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.180166,
-                0.194,
-                0.184417
+                0.180167,
+                0.180167,
+                0.17875
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00035",
@@ -22454,9 +22454,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.253167,
-                0.264875,
-                0.257375
+                0.252833,
+                0.25175,
+                0.251875
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00035",
@@ -22567,9 +22567,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.030125,
-                0.035792,
-                0.035792
+                0.030083,
+                0.029583,
+                0.029333
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00075",
@@ -22668,9 +22668,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.181208,
-                0.162041,
-                0.160542
+                0.159125,
+                0.158583,
+                0.161209
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00031",
@@ -22769,9 +22769,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.261,
-                0.255208,
-                0.246666
+                0.233542,
+                0.244666,
+                0.240917
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00092",
@@ -22882,9 +22882,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.045208,
-                0.044209,
-                0.044584
+                0.044584,
+                0.043541,
+                0.044042
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00095",
@@ -22983,9 +22983,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                0.216209,
-                0.202458,
-                0.207666
+                0.204709,
+                0.200834,
+                0.202708
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00008",
@@ -23084,9 +23084,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                0.311459,
-                0.292583,
-                0.291584
+                0.291584,
+                0.292125,
+                0.298416
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00008",
@@ -23188,7 +23188,7 @@
       ]
     },
     "global_26_videos": {
-      "index_build_ms": 615.6636249999998,
+      "index_build_ms": 554.2602920000004,
       "all": {
         "cue_bm25": {
           "answerable_query_count": 75,
@@ -23202,8 +23202,8 @@
           "hit_rate_at_5": 0.64,
           "hit_rate_at_10": 0.6933333333333334,
           "latency_ms": {
-            "p50": 0.067792,
-            "p95": 0.34010019999999974,
+            "p50": 0.056292,
+            "p95": 0.35698379999999985,
             "sample_count": 225
           },
           "all_planned_cases_zero_credit_sensitivity": {
@@ -23229,8 +23229,8 @@
           "hit_rate_at_5": 0.5466666666666666,
           "hit_rate_at_10": 0.6666666666666666,
           "latency_ms": {
-            "p50": 13.864833,
-            "p95": 20.5652662,
+            "p50": 12.373875,
+            "p95": 17.3098168,
             "sample_count": 225
           },
           "all_planned_cases_zero_credit_sensitivity": {
@@ -23256,8 +23256,8 @@
           "hit_rate_at_5": 0.5466666666666666,
           "hit_rate_at_10": 0.5866666666666667,
           "latency_ms": {
-            "p50": 6.047292,
-            "p95": 9.7658664,
+            "p50": 5.529917,
+            "p95": 8.576533999999999,
             "sample_count": 225
           },
           "all_planned_cases_zero_credit_sensitivity": {
@@ -23286,8 +23286,8 @@
             "hit_rate_at_5": 0.6,
             "hit_rate_at_10": 0.6,
             "latency_ms": {
-              "p50": 0.052416,
-              "p95": 0.34467929999999997,
+              "p50": 0.041875,
+              "p95": 0.26894199999999996,
               "sample_count": 75
             },
             "all_planned_cases_zero_credit_sensitivity": {
@@ -23313,8 +23313,8 @@
             "hit_rate_at_5": 0.56,
             "hit_rate_at_10": 0.6,
             "latency_ms": {
-              "p50": 11.177916,
-              "p95": 15.644300099999997,
+              "p50": 9.050583,
+              "p95": 14.4600669,
               "sample_count": 75
             },
             "all_planned_cases_zero_credit_sensitivity": {
@@ -23340,8 +23340,8 @@
             "hit_rate_at_5": 0.52,
             "hit_rate_at_10": 0.52,
             "latency_ms": {
-              "p50": 4.566958,
-              "p95": 7.1530207,
+              "p50": 4.083084,
+              "p95": 6.3388288,
               "sample_count": 75
             },
             "all_planned_cases_zero_credit_sensitivity": {
@@ -23369,8 +23369,8 @@
             "hit_rate_at_5": 0.44,
             "hit_rate_at_10": 0.56,
             "latency_ms": {
-              "p50": 0.0575,
-              "p95": 0.1904544,
+              "p50": 0.048959,
+              "p95": 0.19968309999999995,
               "sample_count": 75
             },
             "all_planned_cases_zero_credit_sensitivity": {
@@ -23396,8 +23396,8 @@
             "hit_rate_at_5": 0.36,
             "hit_rate_at_10": 0.52,
             "latency_ms": {
-              "p50": 13.357833,
-              "p95": 18.6722749,
+              "p50": 12.228541,
+              "p95": 15.9953329,
               "sample_count": 75
             },
             "all_planned_cases_zero_credit_sensitivity": {
@@ -23423,8 +23423,8 @@
             "hit_rate_at_5": 0.36,
             "hit_rate_at_10": 0.36,
             "latency_ms": {
-              "p50": 6.047292,
-              "p95": 9.3827126,
+              "p50": 5.443209,
+              "p95": 8.0948411,
               "sample_count": 75
             },
             "all_planned_cases_zero_credit_sensitivity": {
@@ -23452,8 +23452,8 @@
             "hit_rate_at_5": 0.88,
             "hit_rate_at_10": 0.92,
             "latency_ms": {
-              "p50": 0.129,
-              "p95": 0.3378706999999999,
+              "p50": 0.116917,
+              "p95": 0.4684210999999997,
               "sample_count": 75
             },
             "all_planned_cases_zero_credit_sensitivity": {
@@ -23479,8 +23479,8 @@
             "hit_rate_at_5": 0.72,
             "hit_rate_at_10": 0.88,
             "latency_ms": {
-              "p50": 16.419958,
-              "p95": 21.995354399999997,
+              "p50": 15.005834,
+              "p95": 19.6658169,
               "sample_count": 75
             },
             "all_planned_cases_zero_credit_sensitivity": {
@@ -23506,8 +23506,8 @@
             "hit_rate_at_5": 0.76,
             "hit_rate_at_10": 0.88,
             "latency_ms": {
-              "p50": 7.655583,
-              "p95": 10.3788705,
+              "p50": 7.100625,
+              "p95": 9.113658199999998,
               "sample_count": 75
             },
             "all_planned_cases_zero_credit_sensitivity": {
@@ -24598,9 +24598,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.068542,
-                0.047167,
-                0.052625
+                0.039416,
+                0.047,
+                0.03075
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00025",
@@ -24699,9 +24699,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                16.6205,
-                15.133875,
-                15.307875
+                11.282459,
+                9.479208,
+                9.819375
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00031",
@@ -24800,9 +24800,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                6.715875,
-                6.179917,
-                6.693667
+                5.344708,
+                5.576,
+                2.973834
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00031",
@@ -24913,9 +24913,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.049,
-                0.035791,
-                0.041416
+                0.04475,
+                0.02725,
+                0.035208
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00041",
@@ -25014,9 +25014,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                15.869667,
-                14.886375,
-                15.847208
+                10.22325,
+                12.173417,
+                11.336
               ],
               "ranked_ids": [
                 "lc-zgc-onramp:en:00107",
@@ -25115,9 +25115,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                7.421917,
-                7.0545,
-                7.722375
+                6.216334,
+                3.438917,
+                6.176
               ],
               "ranked_ids": [
                 "lc-zgc-onramp:en:00105",
@@ -25228,9 +25228,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.129042,
-                0.133125,
-                0.140625
+                0.116917,
+                0.103916,
+                0.138458
               ],
               "ranked_ids": [
                 "lc-zgc-onramp:en:00201",
@@ -25329,9 +25329,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                19.598667,
-                19.202875,
-                16.813208
+                14.934875,
+                14.2325,
+                15.014083
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp028:en:00019",
@@ -25430,9 +25430,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                10.152208,
-                8.78075,
-                8.983875
+                8.343541,
+                8.027792,
+                7.090792
               ],
               "ranked_ids": [
                 "lc-zgc-onramp:en:00201",
@@ -25543,9 +25543,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.074083,
-                0.034209,
-                0.029875
+                0.031292,
+                0.034167,
+                0.028041
               ],
               "ranked_ids": [
                 "lc-mysql84-booking:en:00165",
@@ -25644,9 +25644,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                14.506667,
-                14.124583,
-                12.290084
+                12.047875,
+                11.592083,
+                10.863334
               ],
               "ranked_ids": [
                 "lc-mysql84-booking:en:00165",
@@ -25745,9 +25745,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                6.987083,
-                6.237125,
-                3.964625
+                5.849417,
+                6.165958,
+                5.048958
               ],
               "ranked_ids": [
                 "lc-mysql84-booking:en:00165",
@@ -25858,9 +25858,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.048458,
-                0.055583,
-                0.0455
+                0.046209,
+                0.035917,
+                0.049166
               ],
               "ranked_ids": [
                 "lc-mysql-vector-ai:en:00013",
@@ -25959,9 +25959,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                11.492084,
-                12.453583,
-                13.681541
+                12.373875,
+                10.231292,
+                14.290333
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00104",
@@ -26060,9 +26060,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                6.08775,
-                4.8625,
-                5.426542
+                6.044209,
+                3.516916,
+                5.802791
               ],
               "ranked_ids": [
                 "lc-mysql84-booking:en:00003",
@@ -26173,9 +26173,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.080917,
-                0.081584,
-                0.081167
+                0.104209,
+                0.092042,
+                0.09825
               ],
               "ranked_ids": [
                 "lc-mysql84-booking:en:00003",
@@ -26274,9 +26274,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                15.124625,
-                15.5255,
-                14.848791
+                16.440125,
+                15.044541,
+                13.89775
               ],
               "ranked_ids": [
                 "lc-mysql84-booking:en:00003",
@@ -26375,9 +26375,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                6.834166,
-                7.19175,
-                7.449375
+                7.886375,
+                6.406583,
+                6.687084
               ],
               "ranked_ids": [
                 "lc-mysql84-booking:en:00003",
@@ -26488,9 +26488,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                1.197,
-                1.446792,
-                1.148792
+                1.247833,
+                1.539458,
+                0.990459
               ],
               "ranked_ids": [
                 "lc-postgres-20y:en:00001",
@@ -26589,9 +26589,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                11.638,
-                12.404166,
-                12.537875
+                9.990833,
+                10.917458,
+                7.78075
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp028:en:00019",
@@ -26690,9 +26690,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                4.566958,
-                4.805125,
-                4.535292
+                4.236709,
+                4.148583,
+                4.335042
               ],
               "ranked_ids": [
                 "lc-postgres-20y:en:00178",
@@ -26803,9 +26803,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                1.390084,
-                1.396791,
-                1.311667
+                1.42575,
+                1.210292,
+                1.179625
               ],
               "ranked_ids": [
                 "lc-postgres-20y:en:00178",
@@ -26904,9 +26904,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                19.223292,
-                20.570791,
-                21.702708
+                15.517666,
+                17.093458,
+                17.3995
               ],
               "ranked_ids": [
                 "lc-postgres-20y:en:00178",
@@ -27005,9 +27005,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                9.741375,
-                9.811042,
-                10.892333
+                9.302083,
+                8.063291,
+                9.769792
               ],
               "ranked_ids": [
                 "lc-postgres-20y:en:00178",
@@ -27118,9 +27118,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.153333,
-                0.123709,
-                0.12775
+                0.125375,
+                0.106792,
+                0.131833
               ],
               "ranked_ids": [
                 "lc-yugabyte-pg:en:00121",
@@ -27219,9 +27219,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                24.50075,
-                23.88675,
-                22.4505
+                16.923125,
+                18.01925,
+                20.759583
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp028:en:00145",
@@ -27320,9 +27320,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                13.858292,
-                10.91825,
-                10.844125
+                8.5155,
+                9.841583,
+                10.04375
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00080",
@@ -27433,9 +27433,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.072084,
-                0.102667,
-                0.0775
+                0.169459,
+                0.091208,
+                0.056417
               ],
               "ranked_ids": [
                 "lc-go-swiss-maps:en:00040",
@@ -27534,9 +27534,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                9.55375,
-                10.010375,
-                11.597791
+                10.522958,
+                6.6215,
+                6.286834
               ],
               "ranked_ids": [
                 "lc-go-swiss-maps:en:00040",
@@ -27635,9 +27635,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                4.463209,
-                4.7025,
-                4.201916
+                3.317292,
+                4.040084,
+                2.778209
               ],
               "ranked_ids": [
                 "lc-go-swiss-maps:en:00040",
@@ -27748,9 +27748,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.189792,
-                0.192,
-                0.152291
+                0.192083,
+                0.192583,
+                0.21625
               ],
               "ranked_ids": [
                 "lc-go-swiss-maps:en:00006",
@@ -27849,9 +27849,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                12.782042,
-                11.149,
-                12.832875
+                12.292625,
+                12.551625,
+                11.39225
               ],
               "ranked_ids": [
                 "lc-go-swiss-maps:en:00004",
@@ -27950,9 +27950,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                5.948167,
-                4.954,
-                5.22625
+                5.747916,
+                4.726,
+                5.443209
               ],
               "ranked_ids": [
                 "lc-go-swiss-maps:en:00004",
@@ -28063,9 +28063,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.251291,
-                0.212917,
-                0.243083
+                0.277833,
+                0.200458,
+                0.228125
               ],
               "ranked_ids": [
                 "lc-go-swiss-maps:en:00159",
@@ -28164,9 +28164,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                17.920625,
-                18.839708,
-                18.5485
+                17.178583,
+                16.39725,
+                15.380791
               ],
               "ranked_ids": [
                 "lc-go-swiss-maps:en:00159",
@@ -28265,9 +28265,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                8.069958,
-                8.461333,
-                9.263667
+                5.884167,
+                7.852667,
+                6.926959
               ],
               "ranked_ids": [
                 "lc-go-swiss-maps:en:00159",
@@ -28378,9 +28378,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.0495,
-                0.052416,
-                0.050583
+                0.0535,
+                0.045291,
+                0.051709
               ],
               "ranked_ids": [
                 "lc-ydb-distributed:en:00043",
@@ -28479,9 +28479,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                6.372125,
-                7.4725,
-                5.244
+                5.05725,
+                6.347458,
+                4.488833
               ],
               "ranked_ids": [
                 "lc-ydb-distributed:en:00043",
@@ -28580,9 +28580,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                2.730666,
-                2.423291,
-                1.2765
+                3.044875,
+                1.285042,
+                0.961125
               ],
               "ranked_ids": [
                 "lc-ydb-distributed:en:00043",
@@ -28693,9 +28693,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.09475,
-                0.112959,
-                0.102666
+                0.086292,
+                0.079125,
+                0.097
               ],
               "ranked_ids": [
                 "lc-yugabyte-pg:en:00031",
@@ -28794,9 +28794,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                11.642791,
-                12.18525,
-                13.127417
+                10.143375,
+                7.289417,
+                10.905875
               ],
               "ranked_ids": [
                 "lc-ydb-distributed:en:00116",
@@ -28895,9 +28895,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                4.672458,
-                4.979,
-                6.186541
+                3.778583,
+                1.9395,
+                4.407625
               ],
               "ranked_ids": [
                 "lc-ydb-distributed:en:00116",
@@ -29008,9 +29008,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.055875,
-                0.046458,
-                0.047917
+                0.040875,
+                0.0435,
+                0.048416
               ],
               "ranked_ids": [
                 "lc-sintel:zh-hans:00000",
@@ -29109,9 +29109,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                15.067292,
-                14.446916,
-                16.290917
+                9.643125,
+                14.076125,
+                9.810458
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00038",
@@ -29210,9 +29210,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                6.594875,
-                7.490375,
-                6.810291
+                3.01575,
+                5.969459,
+                5.247583
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00023",
@@ -29323,9 +29323,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.043209,
-                0.042166,
-                0.034583
+                0.04,
+                0.034042,
+                0.033417
               ],
               "ranked_ids": [
                 "lc-databases-ai:en:00916",
@@ -29424,9 +29424,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                12.306,
-                11.023709,
-                11.001291
+                8.338375,
+                8.974541,
+                8.952209
               ],
               "ranked_ids": [
                 "lc-yugabyte-pg:en:00318",
@@ -29525,9 +29525,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                5.40275,
-                5.406208,
-                2.893792
+                3.331,
+                4.33675,
+                2.110458
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00098",
@@ -29638,9 +29638,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.028292,
-                0.032625,
-                0.031417
+                0.028209,
+                0.023958,
+                0.029709
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00041",
@@ -29739,9 +29739,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                13.490375,
-                10.228791,
-                13.523916
+                11.220041,
+                8.819375,
+                12.027291
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00025",
@@ -29840,9 +29840,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                5.502375,
-                4.078,
-                5.274042
+                4.891042,
+                2.1935,
+                5.358208
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00025",
@@ -29953,9 +29953,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.04575,
-                0.049666,
-                0.047542
+                0.037959,
+                0.037958,
+                0.0405
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00041",
@@ -30054,9 +30054,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                17.551291,
-                16.897875,
-                16.17125
+                15.656083,
+                15.48,
+                17.3115
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00108",
@@ -30155,9 +30155,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                7.655583,
-                8.436541,
-                9.796208
+                5.413417,
+                8.03325,
+                8.619
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00108",
@@ -30268,9 +30268,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.033541,
-                0.028542,
-                0.024833
+                0.031084,
+                0.0345,
+                0.028833
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00065",
@@ -30369,9 +30369,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                12.290666,
-                13.864833,
-                10.628333
+                14.074,
+                14.514375,
+                13.807292
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00065",
@@ -30470,9 +30470,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                5.216584,
-                5.113583,
-                3.789875
+                5.895209,
+                6.309625,
+                4.971583
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00079",
@@ -30583,9 +30583,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.028834,
-                0.024333,
-                0.036958
+                0.028,
+                0.025541,
+                0.036333
               ],
               "ranked_ids": [
                 "lc-mp4-muxer:en:00187",
@@ -30660,9 +30660,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                11.877875,
-                12.497709,
-                12.164625
+                13.776209,
+                13.759333,
+                13.454083
               ],
               "ranked_ids": [
                 "lc-mp4-muxer:en:00016",
@@ -30761,9 +30761,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                6.073417,
-                3.822125,
-                6.338959
+                6.831417,
+                6.700291,
+                6.734958
               ],
               "ranked_ids": [
                 "lc-mysql84-booking:en:00090",
@@ -30874,9 +30874,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.07475,
-                0.058667,
-                0.068375
+                0.084542,
+                0.059375,
+                0.083875
               ],
               "ranked_ids": [
                 "lc-vitess-k8s:en:00149",
@@ -30975,9 +30975,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                14.925417,
-                14.268417,
-                13.0435
+                14.321417,
+                14.513792,
+                14.729709
               ],
               "ranked_ids": [
                 "lc-vitess-k8s:en:00149",
@@ -31076,9 +31076,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                6.044333,
-                6.012417,
-                6.705667
+                7.132,
+                6.490209,
+                7.100625
               ],
               "ranked_ids": [
                 "lc-vitess-k8s:en:00149",
@@ -31189,9 +31189,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.042542,
-                0.037458,
-                0.029292
+                0.040208,
+                0.035625,
+                0.030416
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00024",
@@ -31290,9 +31290,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                10.562375,
-                9.145625,
-                8.119333
+                12.369417,
+                10.174708,
+                11.948375
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00032",
@@ -31391,9 +31391,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                3.972875,
-                4.1675,
-                2.71575
+                4.101916,
+                4.115583,
+                2.298167
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00024",
@@ -31504,9 +31504,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.034458,
-                0.028417,
-                0.035625
+                0.034042,
+                0.028958,
+                0.032542
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00041",
@@ -31557,9 +31557,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                13.357833,
-                12.313209,
-                13.321375
+                15.564542,
+                14.959792,
+                15.293917
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00100",
@@ -31658,9 +31658,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                6.639583,
-                5.276291,
-                6.573209
+                6.441542,
+                6.834,
+                6.202583
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00100",
@@ -31771,9 +31771,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.178084,
-                0.133959,
-                0.166959
+                0.162458,
+                0.164916,
+                0.167
               ],
               "ranked_ids": [
                 "lc-go-swiss-maps:en:00025",
@@ -31872,9 +31872,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                14.244333,
-                17.342041,
-                15.745625
+                20.323875,
+                20.993542,
+                19.525917
               ],
               "ranked_ids": [
                 "lc-databases-ai:en:00630",
@@ -31973,9 +31973,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                7.903,
-                7.427458,
-                8.636375
+                8.708625,
+                8.307375,
+                8.829833
               ],
               "ranked_ids": [
                 "lc-spegel-p2p:en:00333",
@@ -32086,9 +32086,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.103,
-                0.114166,
-                0.08825
+                0.09875,
+                0.111542,
+                0.114333
               ],
               "ranked_ids": [
                 "lc-firefox-llm-review:en:00075",
@@ -32187,9 +32187,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                9.086542,
-                10.776375,
-                9.018208
+                13.900083,
+                13.437333,
+                13.2045
               ],
               "ranked_ids": [
                 "lc-firefox-llm-review:en:00075",
@@ -32288,9 +32288,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                4.339834,
-                5.337583,
-                5.133083
+                6.341542,
+                6.337666,
+                5.529917
               ],
               "ranked_ids": [
                 "lc-firefox-llm-review:en:00075",
@@ -32401,9 +32401,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.158083,
-                0.132833,
-                0.143583
+                0.173958,
+                0.151166,
+                0.139333
               ],
               "ranked_ids": [
                 "lc-firefox-llm-review:en:00181",
@@ -32502,9 +32502,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                11.9965,
-                13.025083,
-                13.441083
+                13.6805,
+                12.0595,
+                12.341959
               ],
               "ranked_ids": [
                 "lc-firefox-llm-review:en:00181",
@@ -32603,9 +32603,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                5.6975,
-                5.021041,
-                6.101209
+                5.984209,
+                5.4735,
+                5.226083
               ],
               "ranked_ids": [
                 "lc-firefox-llm-review:en:00075",
@@ -32716,9 +32716,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.149833,
-                0.131458,
-                0.129
+                0.124625,
+                0.135167,
+                0.134917
               ],
               "ranked_ids": [
                 "lc-mysql-vector-ai:en:00181",
@@ -32817,9 +32817,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                14.869375,
-                15.644292,
-                14.167625
+                15.212292,
+                14.270625,
+                16.699541
               ],
               "ranked_ids": [
                 "lc-mysql-vector-ai:en:00181",
@@ -32918,9 +32918,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                5.386417,
-                7.550083,
-                7.67075
+                7.252958,
+                7.89125,
+                7.104542
               ],
               "ranked_ids": [
                 "lc-firefox-llm-review:en:00299",
@@ -33031,9 +33031,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.029875,
-                0.027041,
-                0.034375
+                0.025583,
+                0.028667,
+                0.024209
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00065",
@@ -33132,9 +33132,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                7.229792,
-                7.685667,
-                9.1835
+                5.950875,
+                9.026125,
+                7.95125
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00065",
@@ -33233,9 +33233,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                4.121542,
-                3.250416,
-                2.922541
+                3.465583,
+                3.392459,
+                2.909625
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00014",
@@ -33346,9 +33346,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.049541,
-                0.108959,
-                0.052542
+                0.0525,
+                0.046375,
+                0.054542
               ],
               "ranked_ids": [
                 "lc-databases-ai:en:00067",
@@ -33447,9 +33447,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                11.754,
-                12.186042,
-                12.120458
+                10.603791,
+                7.740666,
+                12.036917
               ],
               "ranked_ids": [
                 "lc-databases-ai:en:00067",
@@ -33548,9 +33548,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                5.390375,
-                3.728625,
-                5.302583
+                5.646292,
+                4.145792,
+                5.659041
               ],
               "ranked_ids": [
                 "lc-firefox-llm-review:en:00048",
@@ -33661,9 +33661,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.327833,
-                0.275583,
-                0.361292
+                0.350083,
+                0.303209,
+                0.436709
               ],
               "ranked_ids": [
                 "lc-mysql-vector-ai:en:00229",
@@ -33762,9 +33762,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                15.600875,
-                16.541291,
-                15.676416
+                15.664292,
+                17.303084,
+                13.546667
               ],
               "ranked_ids": [
                 "lc-mysql-vector-ai:en:00278",
@@ -33863,9 +33863,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                7.096375,
-                8.763209,
-                8.303667
+                7.7995,
+                7.859167,
+                8.532334
               ],
               "ranked_ids": [
                 "lc-mysql-vector-ai:en:00278",
@@ -33976,9 +33976,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.141291,
-                0.140666,
-                0.110334
+                0.097541,
+                0.11,
+                0.086416
               ],
               "ranked_ids": [
                 "lc-spegel-p2p:en:00157",
@@ -34077,9 +34077,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                7.681,
-                9.850542,
-                10.79475
+                7.194125,
+                8.400459,
+                6.829083
               ],
               "ranked_ids": [
                 "lc-chromium-speed:en:00104",
@@ -34178,9 +34178,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                4.037542,
-                4.352875,
-                2.918875
+                4.007459,
+                4.111958,
+                1.583208
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00065",
@@ -34291,9 +34291,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.095583,
-                0.074417,
-                0.08325
+                0.119083,
+                0.097916,
+                0.091542
               ],
               "ranked_ids": [
                 "lc-local-ai-stack:en:00137",
@@ -34392,9 +34392,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                15.755833,
-                14.194791,
-                15.460542
+                12.350167,
+                14.203042,
+                14.433084
               ],
               "ranked_ids": [
                 "lc-local-ai-stack:en:00137",
@@ -34493,9 +34493,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                6.928959,
-                4.14075,
-                6.412083
+                6.46725,
+                5.871875,
+                6.5015
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00027",
@@ -34606,9 +34606,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.15275,
-                0.133458,
-                0.160542
+                0.140583,
+                0.160667,
+                0.151625
               ],
               "ranked_ids": [
                 "lc-local-ai-stack:en:00164",
@@ -34707,9 +34707,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                15.383958,
-                15.490541,
-                14.034917
+                10.86475,
+                15.374167,
+                13.296083
               ],
               "ranked_ids": [
                 "lc-databases-ai:en:00057",
@@ -34808,9 +34808,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                5.77275,
-                6.949291,
-                7.11375
+                6.169208,
+                6.923375,
+                6.903291
               ],
               "ranked_ids": [
                 "lc-local-ai-stack:en:00204",
@@ -34921,9 +34921,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.030333,
-                0.026916,
-                0.023417
+                0.030834,
+                0.026417,
+                0.033834
               ],
               "ranked_ids": [
                 "lc-databases-ai:en:00150",
@@ -35022,9 +35022,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                11.816625,
-                10.115833,
-                13.216916
+                12.504416,
+                11.603625,
+                10.643334
               ],
               "ranked_ids": [
                 "lc-databases-ai:en:00150",
@@ -35123,9 +35123,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                5.458,
-                6.468875,
-                4.251166
+                5.86875,
+                5.6105,
+                4.403
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00026",
@@ -35236,9 +35236,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.183458,
-                0.178334,
-                0.1575
+                0.153459,
+                0.149,
+                0.154458
               ],
               "ranked_ids": [
                 "lc-databases-ai:en:00582",
@@ -35337,9 +35337,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                18.296583,
-                15.763916,
-                16.557042
+                14.966458,
+                14.215958,
+                16.605834
               ],
               "ranked_ids": [
                 "lc-databases-ai:en:00473",
@@ -35438,9 +35438,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                8.10425,
-                8.1985,
-                7.200583
+                7.304625,
+                4.995958,
+                8.168458
               ],
               "ranked_ids": [
                 "lc-databases-ai:en:00567",
@@ -35551,9 +35551,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.2785,
-                0.2365,
-                0.282792
+                0.542416,
+                0.327084,
+                0.279791
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00041",
@@ -35652,9 +35652,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                15.771208,
-                17.65175,
-                16.540292
+                17.497917,
+                19.084916,
+                17.521084
               ],
               "ranked_ids": [
                 "lc-mysql-vector-ai:en:00013",
@@ -35753,9 +35753,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                6.480875,
-                8.179167,
-                8.311083
+                8.178541,
+                8.934458,
+                7.99075
               ],
               "ranked_ids": [
                 "lc-mysql-vector-ai:en:00013",
@@ -35866,9 +35866,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.053917,
-                0.054417,
-                0.062125
+                0.056834,
+                0.052375,
+                0.049375
               ],
               "ranked_ids": [
                 "lc-sintel:zh-hans:00009",
@@ -35967,9 +35967,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                15.179,
-                16.578375,
-                16.429292
+                15.223416,
+                15.311,
+                15.969417
               ],
               "ranked_ids": [
                 "lc-firefox-llm-review:en:00075",
@@ -36068,9 +36068,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                7.702084,
-                7.183792,
-                7.139833
+                5.765292,
+                7.738625,
+                5.641292
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00090",
@@ -36181,9 +36181,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.161541,
-                0.153875,
-                0.1555
+                0.166041,
+                0.155416,
+                0.1355
               ],
               "ranked_ids": [
                 "lc-browsers-load-web:en:00357",
@@ -36282,9 +36282,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                15.687834,
-                18.4125,
-                15.873916
+                12.768084,
+                12.305709,
+                12.3615
               ],
               "ranked_ids": [
                 "lc-browsers-load-web:en:00349",
@@ -36383,9 +36383,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                7.754667,
-                7.284584,
-                9.29
+                6.821834,
+                6.631209,
+                6.749625
               ],
               "ranked_ids": [
                 "lc-browsers-load-web:en:00349",
@@ -36496,9 +36496,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.135792,
-                0.137458,
-                0.125583
+                0.2065,
+                0.110708,
+                0.114959
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00065",
@@ -36597,9 +36597,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                18.253875,
-                18.833833,
-                18.073333
+                14.517917,
+                15.005834,
+                13.660125
               ],
               "ranked_ids": [
                 "lc-browsers-load-web:en:00238",
@@ -36698,9 +36698,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                7.362833,
-                7.489958,
-                7.851916
+                5.03875,
+                7.543041,
+                6.328667
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00103",
@@ -36811,9 +36811,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.059042,
-                0.078791,
-                0.047292
+                0.05725,
+                0.041875,
+                0.030458
               ],
               "ranked_ids": [
                 "lc-loaf-api:en:00078",
@@ -36912,9 +36912,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                9.496542,
-                9.129916,
-                8.663875
+                8.595208,
+                5.612791,
+                6.265084
               ],
               "ranked_ids": [
                 "lc-loaf-api:en:00000",
@@ -37013,9 +37013,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                4.342459,
-                4.229209,
-                3.600333
+                2.910584,
+                3.87275,
+                1.688875
               ],
               "ranked_ids": [
                 "lc-loaf-api:en:00078",
@@ -37126,9 +37126,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.057208,
-                0.069625,
-                0.066416
+                0.0445,
+                0.048959,
+                0.04425
               ],
               "ranked_ids": [
                 "lc-loaf-api:en:00224",
@@ -37227,9 +37227,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                16.249041,
-                16.555958,
-                15.897375
+                12.286875,
+                10.12025,
+                12.926875
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00079",
@@ -37328,9 +37328,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                7.130167,
-                6.639375,
-                6.4035
+                5.858041,
+                5.075042,
+                5.247834
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00079",
@@ -37441,9 +37441,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.082625,
-                0.110584,
-                0.088542
+                0.07525,
+                0.069875,
+                0.078
               ],
               "ranked_ids": [
                 "lc-loaf-api:en:00171",
@@ -37542,9 +37542,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                21.295625,
-                21.169375,
-                21.1075
+                15.020375,
+                16.442458,
+                15.035042
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00076",
@@ -37643,9 +37643,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                9.57775,
-                9.771583,
-                9.743
+                7.885708,
+                8.764,
+                8.587584
               ],
               "ranked_ids": [
                 "lc-loaf-api:en:00268",
@@ -37756,9 +37756,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.069,
-                0.08325,
-                0.058375
+                0.050583,
+                0.063083,
+                0.048125
               ],
               "ranked_ids": [
                 "lc-chromium-speed:en:00042",
@@ -37857,9 +37857,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                13.190084,
-                11.955792,
-                12.529292
+                8.961917,
+                9.004834,
+                6.649458
               ],
               "ranked_ids": [
                 "lc-chromium-speed:en:00003",
@@ -37958,9 +37958,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                5.150833,
-                5.598375,
-                4.54625
+                4.126209,
+                4.904041,
+                2.416125
               ],
               "ranked_ids": [
                 "lc-chromium-speed:en:00042",
@@ -38071,9 +38071,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.06575,
-                0.072666,
-                0.058292
+                0.055834,
+                0.0365,
+                0.056292
               ],
               "ranked_ids": [
                 "lc-chromium-speed:en:00178",
@@ -38172,9 +38172,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                15.551083,
-                15.659958,
-                16.117917
+                12.76025,
+                11.544084,
+                13.063667
               ],
               "ranked_ids": [
                 "lc-chromium-speed:en:00003",
@@ -38273,9 +38273,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                7.053625,
-                7.028292,
-                7.212
+                6.316791,
+                4.620667,
+                6.287292
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00025",
@@ -38386,9 +38386,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.214292,
-                0.23525,
-                0.247041
+                0.203542,
+                0.206417,
+                0.223542
               ],
               "ranked_ids": [
                 "lc-chromium-speed:en:00060",
@@ -38487,9 +38487,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                20.09975,
-                20.543167,
-                21.139833
+                14.251917,
+                17.195875,
+                19.99225
               ],
               "ranked_ids": [
                 "lc-chromium-speed:en:00060",
@@ -38588,9 +38588,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                9.66425,
-                10.113875,
-                10.328958
+                8.3505,
+                9.531792,
+                9.549042
               ],
               "ranked_ids": [
                 "lc-chromium-speed:en:00060",
@@ -38701,9 +38701,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.068417,
-                0.057208,
-                0.047208
+                0.055417,
+                0.054083,
+                0.038709
               ],
               "ranked_ids": [
                 "lc-bpftrace-linux:en:00034",
@@ -38802,9 +38802,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                11.763666,
-                10.982958,
-                10.374042
+                9.2195,
+                10.216125,
+                6.618583
               ],
               "ranked_ids": [
                 "lc-bpftrace-linux:en:00071",
@@ -38903,9 +38903,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                5.054875,
-                4.997833,
-                3.202583
+                5.059209,
+                4.352208,
+                2.203209
               ],
               "ranked_ids": [
                 "lc-bpftrace-linux:en:00033",
@@ -39016,9 +39016,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.091709,
-                0.085916,
-                0.075208
+                0.074416,
+                0.088959,
+                0.090584
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00065",
@@ -39117,9 +39117,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                17.58025,
-                17.825417,
-                18.934833
+                15.972958,
+                15.324208,
+                15.895292
               ],
               "ranked_ids": [
                 "lc-bpftrace-linux:en:00096",
@@ -39218,9 +39218,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                7.411833,
-                7.747084,
-                9.599042
+                7.812875,
+                7.523792,
+                8.248959
               ],
               "ranked_ids": [
                 "lc-bpftrace-linux:en:00096",
@@ -39331,9 +39331,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.082583,
-                0.074875,
-                0.067
+                0.081917,
+                0.07325,
+                0.070416
               ],
               "ranked_ids": [
                 "lc-bpftrace-linux:en:00034",
@@ -39432,9 +39432,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                15.401166,
-                16.556917,
-                13.457042
+                13.9265,
+                14.068792,
+                13.089834
               ],
               "ranked_ids": [
                 "lc-bpftrace-linux:en:00034",
@@ -39533,9 +39533,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                7.553458,
-                7.355125,
-                6.249917
+                5.431416,
+                5.625042,
+                7.226208
               ],
               "ranked_ids": [
                 "lc-bpftrace-linux:en:00034",
@@ -39646,9 +39646,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.067375,
-                0.063458,
-                0.072375
+                0.063667,
+                0.062042,
+                0.05625
               ],
               "ranked_ids": [
                 "lc-mp4-muxer:en:00080",
@@ -39747,9 +39747,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                14.433833,
-                13.095208,
-                13.985459
+                14.436792,
+                13.096416,
+                13.179542
               ],
               "ranked_ids": [
                 "lc-mp4-muxer:en:00080",
@@ -39848,9 +39848,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                7.795125,
-                7.585917,
-                6.464666
+                8.011917,
+                7.207625,
+                4.788625
               ],
               "ranked_ids": [
                 "lc-mp4-muxer:en:00080",
@@ -39961,9 +39961,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.034375,
-                0.054292,
-                0.047875
+                0.041958,
+                0.041167,
+                0.053958
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00041",
@@ -40062,9 +40062,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                11.807833,
-                13.935208,
-                13.135583
+                8.932084,
+                10.901333,
+                10.87275
               ],
               "ranked_ids": [
                 "lc-mp4-muxer:en:00031",
@@ -40163,9 +40163,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                4.297708,
-                4.439583,
-                5.573041
+                5.333625,
+                3.472625,
+                5.3705
               ],
               "ranked_ids": [
                 "lc-mp4-muxer:en:00100",
@@ -40276,9 +40276,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.120833,
-                0.143041,
-                0.129125
+                0.126167,
+                0.129875,
+                0.131166
               ],
               "ranked_ids": [
                 "lc-mp4-muxer:en:00351",
@@ -40377,9 +40377,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                14.36525,
-                16.358375,
-                16.619625
+                12.514167,
+                13.76775,
+                13.425334
               ],
               "ranked_ids": [
                 "lc-mp4-muxer:en:00351",
@@ -40478,9 +40478,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                4.285875,
-                7.809917,
-                7.550209
+                6.456334,
+                6.81925,
+                6.353083
               ],
               "ranked_ids": [
                 "lc-mp4-muxer:en:00351",
@@ -40591,9 +40591,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.308958,
-                0.348208,
-                0.318
+                0.231875,
+                0.275417,
+                0.266167
               ],
               "ranked_ids": [
                 "lc-memory-allocator:en:00062",
@@ -40692,9 +40692,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                13.410125,
-                12.554833,
-                13.439916
+                9.050583,
+                7.358583,
+                7.949458
               ],
               "ranked_ids": [
                 "lc-memory-allocator:en:00062",
@@ -40793,9 +40793,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                4.685416,
-                4.876625,
-                5.576084
+                4.646125,
+                4.227667,
+                4.083084
               ],
               "ranked_ids": [
                 "lc-memory-allocator:en:00062",
@@ -40906,9 +40906,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.067792,
-                0.054666,
-                0.062583
+                0.051458,
+                0.06675,
+                0.057208
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00041",
@@ -41007,9 +41007,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                13.768583,
-                14.069584,
-                16.204375
+                7.762958,
+                11.58025,
+                12.657209
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00041",
@@ -41108,9 +41108,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                6.107459,
-                4.294166,
-                6.841
+                4.117542,
+                4.191041,
+                4.667458
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00100",
@@ -41221,9 +41221,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.218834,
-                0.184542,
-                0.222958
+                0.187333,
+                0.158042,
+                0.168041
               ],
               "ranked_ids": [
                 "lc-memory-allocator:en:00114",
@@ -41322,9 +41322,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                23.838917,
-                21.800292,
-                21.401625
+                16.423917,
+                18.168167,
+                17.176042
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp028:en:00115",
@@ -41423,9 +41423,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                10.495333,
-                9.865041,
-                9.415125
+                5.396625,
+                8.228,
+                6.927958
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00105",
@@ -41536,9 +41536,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.022584,
-                0.027042,
-                0.031084
+                0.020584,
+                0.015417,
+                0.013292
               ],
               "ranked_ids": [
                 "lc-sintel:zh-hans:00006",
@@ -41589,9 +41589,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                11.444125,
-                11.878,
-                11.725625
+                6.623084,
+                6.281958,
+                9.28725
               ],
               "ranked_ids": [
                 "lc-sintel:zh-hans:00006",
@@ -41690,9 +41690,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                4.650416,
-                4.553709,
-                4.427541
+                3.970333,
+                3.618459,
+                1.454166
               ],
               "ranked_ids": [
                 "lc-sintel:zh-hans:00006",
@@ -41803,9 +41803,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.054208,
-                0.0575,
-                0.055625
+                0.048667,
+                0.051334,
+                0.057583
               ],
               "ranked_ids": [
                 "lc-sintel:zh-hans:00009",
@@ -41904,9 +41904,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                18.153125,
-                18.381166,
-                18.55975
+                15.862,
+                14.590541,
+                16.047541
               ],
               "ranked_ids": [
                 "lc-local-ai-stack:en:00094",
@@ -42005,9 +42005,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                7.816,
-                8.276458,
-                8.001375
+                7.136334,
+                4.593625,
+                7.011042
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00105",
@@ -42118,9 +42118,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.101458,
-                0.058333,
-                0.064625
+                0.052375,
+                0.056709,
+                0.076334
               ],
               "ranked_ids": [
                 "lc-sintel:zh-hans:00006",
@@ -42219,9 +42219,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                15.482833,
-                15.238083,
-                12.634417
+                13.445167,
+                14.351958,
+                13.652333
               ],
               "ranked_ids": [
                 "lc-memory-allocator:en:00081",
@@ -42320,9 +42320,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                5.754375,
-                6.531125,
-                6.715167
+                4.859875,
+                5.986375,
+                6.514375
               ],
               "ranked_ids": [
                 "lc-sintel:zh-hans:00006",
@@ -42433,9 +42433,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.024,
-                0.022416,
-                0.019875
+                0.031459,
+                0.026917,
+                0.028834
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00065",
@@ -42534,9 +42534,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                7.156208,
-                11.177916,
-                10.02475
+                9.743125,
+                9.091125,
+                7.424375
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00015",
@@ -42635,9 +42635,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                3.991709,
-                3.595167,
-                1.543417
+                3.722625,
+                3.078375,
+                2.783666
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00031",
@@ -42748,9 +42748,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.025042,
-                0.01875,
-                0.02825
+                0.018666,
+                0.017125,
+                0.027917
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00041",
@@ -42825,9 +42825,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                10.9765,
-                7.299167,
-                11.034542
+                11.028125,
+                7.28625,
+                10.966709
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00051",
@@ -42926,9 +42926,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                5.596875,
-                2.923791,
-                5.513375
+                4.159209,
+                2.191834,
+                5.451333
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00051",
@@ -43039,9 +43039,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.650833,
-                0.527042,
-                0.728334
+                0.719625,
+                0.583709,
+                0.638375
               ],
               "ranked_ids": [
                 "lc-tears-of-steel:en:00068",
@@ -43140,9 +43140,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                16.871167,
-                15.999917,
-                14.321083
+                15.320084,
+                16.646667,
+                16.179916
               ],
               "ranked_ids": [
                 "lc-tears-of-steel:en:00068",
@@ -43241,9 +43241,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                7.762542,
-                7.882625,
-                7.985792
+                6.932625,
+                7.206542,
+                7.404458
               ],
               "ranked_ids": [
                 "lc-tears-of-steel:en:00019",
@@ -43354,9 +43354,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.063958,
-                0.047542,
-                0.04
+                0.051167,
+                0.044708,
+                0.059334
               ],
               "ranked_ids": [
                 "lc-elephants-dream:en:00069",
@@ -43455,9 +43455,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                8.930875,
-                7.38275,
-                6.790583
+                6.1955,
+                7.5435,
+                8.234625
               ],
               "ranked_ids": [
                 "lc-elephants-dream:en:00069",
@@ -43556,9 +43556,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                3.11625,
-                3.6625,
-                1.402917
+                3.678542,
+                2.568375,
+                3.119584
               ],
               "ranked_ids": [
                 "lc-elephants-dream:en:00069",
@@ -43669,9 +43669,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.059625,
-                0.041833,
-                0.050708
+                0.052208,
+                0.041625,
+                0.049584
               ],
               "ranked_ids": [
                 "lc-sintel:zh-hans:00006",
@@ -43770,9 +43770,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                13.091,
-                11.233375,
-                13.750709
+                11.309584,
+                13.059292,
+                13.517583
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00104",
@@ -43871,9 +43871,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                6.642,
-                4.019583,
-                5.903875
+                5.605667,
+                3.362125,
+                5.757458
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00042",
@@ -43984,9 +43984,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.050292,
-                0.052416,
-                0.047042
+                0.0435,
+                0.046541,
+                0.0485
               ],
               "ranked_ids": [
                 "lc-elephants-dream:en:00046",
@@ -44085,9 +44085,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                13.696417,
-                14.946625,
-                12.190583
+                8.442041,
+                13.172167,
+                11.306542
               ],
               "ranked_ids": [
                 "lc-elephants-dream:en:00029",
@@ -44186,9 +44186,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                4.672125,
-                5.384084,
-                5.971709
+                4.182209,
+                5.149042,
+                7.016584
               ],
               "ranked_ids": [
                 "lc-elephants-dream:en:00029",
@@ -44299,9 +44299,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.015166,
-                0.014833,
-                0.018792
+                0.011958,
+                0.014167,
+                0.010416
               ],
               "ranked_ids": [
                 "lc-sintel:zh-hans:00000",
@@ -44336,9 +44336,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                10.132416,
-                7.059417,
-                10.031416
+                8.390625,
+                7.477167,
+                6.073417
               ],
               "ranked_ids": [
                 "lc-mysql-vector-ai:en:00201",
@@ -44437,9 +44437,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                4.163792,
-                3.842042,
-                3.329875
+                3.750625,
+                3.518167,
+                1.499084
               ],
               "ranked_ids": [
                 "lc-sintel:zh-hans:00000",
@@ -44550,9 +44550,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.02,
-                0.013208,
-                0.018666
+                0.015,
+                0.009708,
+                0.018
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00006"
@@ -44579,9 +44579,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                11.470708,
-                7.003792,
-                11.674208
+                7.917584,
+                7.750125,
+                10.302291
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00006",
@@ -44680,9 +44680,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                3.346792,
-                3.728917,
-                4.626292
+                4.347166,
+                1.493167,
+                3.934792
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00006",
@@ -44793,9 +44793,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.017084,
-                0.027708,
-                0.0155
+                0.012708,
+                0.028541,
+                0.012459
               ],
               "ranked_ids": [],
               "metrics": {
@@ -44812,9 +44812,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                7.499083,
-                10.863833,
-                10.359
+                7.922209,
+                9.675167,
+                5.898834
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00018",
@@ -44913,9 +44913,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                2.417416,
-                3.29,
-                3.67775
+                1.898917,
+                2.780709,
+                3.242584
               ],
               "ranked_ids": [],
               "metrics": {
@@ -44944,9 +44944,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.017875,
-                0.020625,
-                0.018458
+                0.017834,
+                0.019833,
+                0.018333
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00096",
@@ -44981,9 +44981,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                7.59475,
-                10.648125,
-                7.067125
+                6.70025,
+                8.220166,
+                7.279333
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00006",
@@ -45082,9 +45082,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                4.960917,
-                5.052,
-                3.656791
+                2.591333,
+                4.481417,
+                3.737417
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp028:en:00019",
@@ -45195,9 +45195,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.04625,
-                0.029833,
-                0.039708
+                0.039375,
+                0.029625,
+                0.038
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00041",
@@ -45296,9 +45296,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                10.077334,
-                8.67825,
-                12.33725
+                8.924666,
+                8.340084,
+                12.228541
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00074",
@@ -45397,9 +45397,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                5.431333,
-                3.21725,
-                5.002458
+                4.594584,
+                3.131334,
+                4.758125
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00092",
@@ -45510,9 +45510,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.120958,
-                0.116584,
-                0.120875
+                0.096834,
+                0.106291,
+                0.114291
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp028:en:00029",
@@ -45611,9 +45611,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                18.051375,
-                17.626041,
-                16.17075
+                14.293375,
+                16.299334,
+                17.059292
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp028:en:00025",
@@ -45712,9 +45712,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                7.378666,
-                8.020875,
-                7.769542
+                5.412334,
+                7.106417,
+                7.829875
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp028:en:00025",
@@ -45825,9 +45825,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.343167,
-                0.189917,
-                0.194875
+                0.188709,
+                0.148542,
+                0.15975
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp029:en:00049",
@@ -45926,9 +45926,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                11.286542,
-                12.97075,
-                11.462792
+                9.096917,
+                10.946334,
+                10.883625
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp029:en:00049",
@@ -46027,9 +46027,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                5.356334,
-                5.770916,
-                5.207583
+                3.820042,
+                4.360125,
+                2.0605
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp029:en:00049",
@@ -46140,9 +46140,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.03125,
-                0.0465,
-                0.025417
+                0.023292,
+                0.017125,
+                0.026666
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00003",
@@ -46241,9 +46241,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                10.604292,
-                9.996375,
-                11.236416
+                7.31075,
+                7.72925,
+                9.9225
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00003",
@@ -46342,9 +46342,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                3.476,
-                4.24575,
-                3.99475
+                4.391334,
+                1.975458,
+                3.876292
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00075",
@@ -46455,9 +46455,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.157041,
-                0.147625,
-                0.20775
+                0.172583,
+                0.14525,
+                0.358709
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp029:en:00131",
@@ -46556,9 +46556,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                17.0125,
-                17.9835,
-                17.99025
+                12.869167,
+                15.998125,
+                13.04675
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp029:en:00131",
@@ -46657,9 +46657,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                7.270584,
-                9.124292,
-                7.977666
+                6.949667,
+                7.351583,
+                7.71025
               ],
               "ranked_ids": [
                 "lc-fsfe-sfp029:en:00131",
@@ -46770,9 +46770,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.038125,
-                0.033333,
-                0.0335
+                0.029167,
+                0.035833,
+                0.028083
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00010",
@@ -46871,9 +46871,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                9.444,
-                6.887375,
-                7.775958
+                6.533542,
+                5.772625,
+                9.2255
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00011",
@@ -46972,9 +46972,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                3.60425,
-                3.820584,
-                2.585334
+                3.394375,
+                2.440708,
+                2.505792
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00011",
@@ -47085,9 +47085,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.060875,
-                0.040584,
-                0.044375
+                0.03175,
+                0.028084,
+                0.039125
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00041",
@@ -47186,9 +47186,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                10.86125,
-                10.057667,
-                12.341208
+                10.61675,
+                6.682916,
+                10.357708
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00010",
@@ -47287,9 +47287,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                5.196125,
-                4.356625,
-                4.099708
+                4.437125,
+                2.146917,
+                3.852083
               ],
               "ranked_ids": [
                 "lc-calltoarms-03:zh:00049",
@@ -47400,9 +47400,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.035375,
-                0.043041,
-                0.043125
+                0.029709,
+                0.034792,
+                0.038459
               ],
               "ranked_ids": [
                 "lc-sintel:zh-hans:00000",
@@ -47501,9 +47501,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                12.17675,
-                13.323292,
-                16.544958
+                11.324791,
+                12.774667,
+                12.510167
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00076",
@@ -47602,9 +47602,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                5.748875,
-                5.992958,
-                5.511709
+                2.052792,
+                5.530542,
+                5.894708
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00077",
@@ -47715,9 +47715,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.055417,
-                0.050959,
-                0.057583
+                0.038334,
+                0.039375,
+                0.038792
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00021",
@@ -47816,9 +47816,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                14.565417,
-                16.706583,
-                15.046333
+                9.075583,
+                8.505167,
+                7.900959
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00035",
@@ -47917,9 +47917,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                5.889667,
-                5.653875,
-                5.715834
+                4.561459,
+                4.484916,
+                2.928916
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00035",
@@ -48030,9 +48030,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.116833,
-                0.065083,
-                0.059167
+                0.039167,
+                0.03525,
+                0.048
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00065",
@@ -48131,9 +48131,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                16.724792,
-                12.881208,
-                12.170167
+                9.577417,
+                7.17375,
+                9.81075
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00040",
@@ -48232,9 +48232,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                7.912541,
-                6.047292,
-                4.479958
+                3.623625,
+                1.470209,
+                2.976166
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00071",
@@ -48345,9 +48345,9 @@
           "arms": {
             "cue_bm25": {
               "elapsed_ms_samples": [
-                0.072,
-                0.068208,
-                0.076708
+                0.072083,
+                0.061875,
+                0.055
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00095",
@@ -48446,9 +48446,9 @@
             },
             "cue_hybrid_rrf": {
               "elapsed_ms_samples": [
-                15.503958,
-                16.419958,
-                17.902541
+                12.544167,
+                14.1855,
+                12.551333
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00005",
@@ -48547,9 +48547,9 @@
             },
             "window5m_two_stage": {
               "elapsed_ms_samples": [
-                7.19725,
-                7.382208,
-                7.726875
+                4.230166,
+                6.056417,
+                5.92875
               ],
               "ranked_ids": [
                 "lc-calltoarms-09:zh:00005",
