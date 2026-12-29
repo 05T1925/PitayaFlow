@@ -16,7 +16,7 @@ import {listenStorageSync, PREF_KEY, SCHEMA_VERSION, subscribe as subscribePrefs
 import {CHUNK_SESSION_KEY, URL_IMPORTS_SESSION_KEY} from '../workbench/UploadAndImportPanel.vue';
 import {WATCH_UNDO_STORAGE_KEY} from '../watch/useCommentWatch.js';
 import {DEMO_VIDEOS} from '../demo/demoData.js';
-const demoHeroTarget = [...DEMO_VIDEOS].sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at))[2];
+const demoHeroTarget = [...DEMO_VIDEOS].sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at))[6];
 
 let app;
 
@@ -225,7 +225,7 @@ describe('No-login ?demo=1 interactive replay in App.vue', () => {
       expect(document.querySelector(`[data-hero-pick="${demoHeroTarget.video_id}"]`)).not.toBeNull();
     });
 
-    // Select the 3rd demo video (AI 工程) in hero carousel and click "立即精读"
+    // Select the third carousel item and start playback
     document.querySelector(`[data-hero-pick="${demoHeroTarget.video_id}"]`).click();
     await settle();
 

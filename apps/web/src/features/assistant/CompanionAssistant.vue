@@ -1,6 +1,7 @@
 <script setup>
 import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
+import {citationTarget, verifiedTarget} from './citationTarget.js';
 import MemoryManagerPanel from './MemoryManagerPanel.vue';
 import {formatStamp} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
@@ -16,7 +17,7 @@ const props = defineProps({
   activeSourceVersion: { type: Number, default: 1 },
 });
 
-const emit = defineEmits(['seek', 'open-trace', 'open-full-assistant']);
+const emit = defineEmits(['seek', 'open-video', 'open-trace', 'open-full-assistant']);
 
 const open = ref(false);
 const minimized = ref(false);
@@ -25,6 +26,7 @@ const promptText = ref('');
 const sending = ref(false);
 const errorText = ref('');
 const activeSessionId = ref('');
+let activeRequest = null;
 const messages = ref([
   {
     id: 'welcome',
@@ -113,6 +115,25 @@ function onKeydown(event) {
   }
 }
 
+async function openCitation(cite) {
+  if (props.demoMode || !props.token) {
+    emit('seek', cite.startMs || 0);
+    return;
+  }
+  const sid = activeSessionId.value;
+  const token = props.token;
+  try {
+    const target = await verifiedTarget(cite, sid, token);
+    if (sid !== activeSessionId.value || token !== props.token) return;
+    if (!target) errorText.value = '无法确认引用来源，请重新提问。';
+    else emit('open-video', target);
+  } catch (err) {
+    if (sid !== activeSessionId.value || token !== props.token) return;
+    if (err?.status === 404) clearContext();
+    errorText.value = '引用来源已更新或暂不可用，请重新查询。';
+  }
+}
+
 async function sendPrompt(text = promptText.value) {
   const clean = String(text || '').trim();
   if (!clean || sending.value) return;
@@ -120,15 +141,15 @@ async function sendPrompt(text = promptText.value) {
   messages.value.push({ id: `u-${Date.now()}`, role: 'user', text: clean });
   promptText.value = '';
   sending.value = true;
+  const request = new AbortController();
+  const {signal} = request;
+  activeRequest = request;
   try {
     if (!props.demoMode && props.token) {
-      const history = messages.value
-        .filter(m => m.id !== 'welcome' && !m.isError)
-        .slice(-7, -1)
-        .map(m => ({ role: m.role, content: m.text }));
       try {
         const res = await apiJson('/companion/chat', {
           token: props.token,
+          signal,
           method: 'POST',
           body: {
             message: clean,
@@ -136,11 +157,13 @@ async function sendPrompt(text = promptText.value) {
             source_version: props.activeVideoId ? Math.max(1, Number(props.activeSourceVersion) || 1) : null,
             media_id: props.activeMediaId || null,
             played_ms: Math.max(0, Number(props.playedMs) || 0),
-            history,
+            // Only the server can verify a persisted turn and its evidence scope.
+            history: [],
             session_id: activeSessionId.value || null,
             persist: true,
           },
         });
+        if (signal.aborted) return;
         if (res?.session_id) activeSessionId.value = res.session_id;
         const cites = Array.isArray(res?.citations) ? res.citations : [];
         const mems = Array.isArray(res?.memories) ? res.memories : [];
@@ -151,6 +174,7 @@ async function sendPrompt(text = promptText.value) {
           text: String(res?.reply || '已检索当前上下文证据。'),
           attemptId: res?.attempt_id || null,
           citations: cites.slice(0, 3).map(h => ({
+            ...h,
             id: h.id || h.document_id,
             startMs: Number.isFinite(h.start_ms) ? h.start_ms : 0,
             stamp: Number.isFinite(h.start_ms) ? formatStamp(h.start_ms) : '',
@@ -160,7 +184,8 @@ async function sendPrompt(text = promptText.value) {
         });
         return;
       } catch (companionErr) {
-        if (companionErr?.status === 401 || companionErr?.status === 403) throw companionErr;
+        if (signal.aborted) return;
+        if (companionErr?.status >= 400 && companionErr.status < 500) throw companionErr;
       }
 
       let hybrid = null;
@@ -168,6 +193,7 @@ async function sendPrompt(text = promptText.value) {
       if (props.activeVideoId) {
         hybrid = await apiJson('/retrieval/hybrid', {
           token: props.token,
+          signal,
           method: 'POST',
           body: {
             video_id: props.activeVideoId,
@@ -180,11 +206,13 @@ async function sendPrompt(text = promptText.value) {
       } else {
         routed = await apiJson('/evidence/route', {
           token: props.token,
+          signal,
           method: 'POST',
           body: { prompt: clean, mode: null },
         });
       }
 
+      if (signal.aborted) return;
       if (hybrid) {
         const hits = Array.isArray(hybrid.video_hits) ? hybrid.video_hits : [];
         const mems = Array.isArray(hybrid.guarded_memories) ? hybrid.guarded_memories : [];
@@ -252,6 +280,7 @@ async function sendPrompt(text = promptText.value) {
       memories: ['主攻 Java 后端与 Agent 工程架构，优先关注量化压测指标与一致性边界'],
     });
   } catch (err) {
+    if (signal.aborted) return;
     errorText.value = `检索或分析请求失败：${String(err?.message || err)}`;
     messages.value.push({
       id: `a-err-${Date.now() + 1}`,
@@ -263,16 +292,32 @@ async function sendPrompt(text = promptText.value) {
       memories: [],
     });
   } finally {
-    sending.value = false;
+    if (activeRequest === request) {
+      activeRequest = null;
+      sending.value = false;
+    }
   }
 }
 
-watch(() => [props.activeVideoId, props.activeMediaId], () => {
+function clearContext() {
+  activeRequest?.abort();
+  activeRequest = null;
+  sending.value = false;
   activeSessionId.value = '';
-});
+  messages.value = messages.value.slice(0, 1);
+  promptText.value = '';
+  errorText.value = '';
+  activeTab.value = 'chat';
+}
+
+watch(() => [props.activeVideoId, props.activeMediaId, props.activeSourceVersion, props.token, props.demoMode],
+  clearContext, {flush: 'sync'});
 
 onMounted(() => document.addEventListener('keydown', onKeydown));
-onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
+onBeforeUnmount(() => {
+  activeRequest?.abort();
+  document.removeEventListener('keydown', onKeydown);
+});
 </script>
 
 <template>
@@ -387,7 +432,8 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
                   <button
                     type="button"
                     class="pf-cite-jump"
-                    @click="emit('seek', cite.startMs || 0)"
+                    :disabled="!demoMode && !!token && (!activeSessionId || !citationTarget(cite))"
+                    @click="openCitation(cite)"
                   >
                     <span v-if="cite.stamp" class="pf-badge pf-badge--brand pf-tabular">{{ cite.stamp }}</span>
                     <span>「{{ cite.text }}」</span>

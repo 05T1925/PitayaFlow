@@ -1,4 +1,5 @@
 /* Demo data is intentionally derived from the checked-in media catalog. */
+import {restoreDemoPosts} from './demoInteractions.js';
 import catalog from '../../../public/demo-media/catalog.json';
 import {registerDemoModule} from './demoLoader.js';
 import {DEMO_ASSISTANT_THREADS as AUTHENTIC_ASSISTANT_THREADS} from './demoAssistantThreads.js';
@@ -8,6 +9,9 @@ export function demoMediaUrl(file) { return file ? DEMO_MEDIA_BASE + 'demo-media
 
 export const AUDIENCE_OPINION_DISCLAIMER = '以下内容汇总自观众弹幕与评论，仅代表观众观点与疑问，不代表原片事实，不污染视频事实库或个人面试数据。';
 export const DEMO_CHANNELS = [
+  {slug: 'study-life', name: '学习日常', description: '动手实验和学习记录', sort_order: 7},
+  {slug: 'science', name: '科学探索', description: '机械、影像与自然科学', sort_order: 8},
+  {slug: 'life-notes', name: '生活随笔', description: '见闻、环境原声和生活思考', sort_order: 9},
   {slug: 'interview-prep', name: '面试复盘', description: '模拟面试拆解、逐题复盘与 STAR 表达训练', sort_order: 1},
   {slug: 'system-design', name: '系统设计', description: '分布式一致性、高并发架构与容量规划', sort_order: 2},
   {slug: 'algorithms', name: '算法精讲', description: '数据结构、图论与动态规划题型梳理', sort_order: 3},
@@ -27,16 +31,17 @@ function mapCatalogVideo(item) {
   const playbackUrl = demoMediaUrl(item.file);
   const captions = (item.captions || []).map(mapCatalogCaption);
   const keyframes = (item.keyframes || []).map(frame => ({...frame, start_ms: Number(frame.start_ms), sprite_url: demoMediaUrl(frame.sprite_file || item.keyframe_sprite), sprite_index: Number(frame.sprite_index), sprite_count: Number(frame.sprite_count || 3), source_version: Number(frame.source_version || item.source_version || 1)}));
-  const danmaku = (item.danmaku || []).map(entry => ({...entry, video_id: item.video_id, source_version: Number(item.source_version || 1), playback_ms: Math.max(0, Math.min(Number(item.duration_ms), Number(entry.playback_ms) || 0))}));
-  const comments = (item.comments || []).map(comment => ({...comment, video_id: item.video_id}));
+  const danmaku = (item.danmaku || []).map(entry => ({...entry, origin: 'PRE_AUTHORED_DEMO', video_id: item.video_id, source_version: Number(item.source_version || 1), playback_ms: Math.max(0, Math.min(Number(item.duration_ms), Number(entry.playback_ms) || 0))}));
+  const authoredComment = comment => ({...comment, video_id: item.video_id, origin: 'PRE_AUTHORED_DEMO', replies: (comment.replies || []).map(authoredComment)});
+  const comments = (item.comments || []).map(authoredComment);
   return {
     ...item,
     channel_name: CHANNEL_NAMES.get(item.channel_slug) || item.channel_slug,
     created_at: item.published_at,
     cover_url: coverUrl,
     playback_url: playbackUrl,
-    preview_url: playbackUrl,
-    media_kind: 'MP4',
+    preview_url: item.media_kind === 'MP3' ? null : playbackUrl,
+    media_kind: item.media_kind || 'MP4',
     has_audio: item.media_streams?.has_audio === true,
     // Keep a small, deterministic interaction state for the offline demo.
     following: Number(item.owner_id) === 201 || Number(item.owner_id) === 202,
@@ -97,7 +102,8 @@ const ids = DEMO_VIDEOS.map(video => video.video_id);
 export const DEMO_SERIES = [
   {series_id: 'demo-series-backend', owner_id: DEMO_VIDEOS[0]?.owner_id || 201, author_name: DEMO_VIDEOS[0]?.author_name || '技术演讲作者', title: '后端系统与数据库工程精选', description: '从运行时、数据库到分布式存储的真实原声作品。', video_ids: ids.slice(0, 7)},
   {series_id: 'demo-series-platform', owner_id: DEMO_VIDEOS[7]?.owner_id || 202, author_name: DEMO_VIDEOS[7]?.author_name || '平台工程作者', title: '平台工程与开发者工具', description: '浏览器、平台、工具链与本地 AI 工程实践。', video_ids: ids.slice(7, 14)},
-  {series_id: 'demo-series-science', owner_id: DEMO_VIDEOS[14]?.owner_id || 203, author_name: DEMO_VIDEOS[14]?.author_name || '科学影像作者', title: '科学影像与视听叙事', description: '科学家原声与开源 CG 原片组成的视听合集。', video_ids: ids.slice(14)},
+  {series_id: 'demo-series-science', owner_id: DEMO_VIDEOS[14]?.owner_id || 203, author_name: DEMO_VIDEOS[14]?.author_name || '科学影像作者', title: '科学影像与视听叙事', description: '科学家原声与开源 CG 原片组成的视听合集。', video_ids: ids.slice(14, 20)},
+  {series_id: 'demo-series-field-notes', owner_id: DEMO_VIDEOS[20].owner_id, author_name: DEMO_VIDEOS[20].author_name, title: '身边的声音', description: '从机械键盘、蒸汽机到草地上的风，听一段真实的现场声。', video_ids: ids.slice(20)},
 ];
 export const DEMO_HOT_SEARCHES = [{query: 'ZGC 延迟解除映射', score: 98}, {query: 'MySQL 8.4 升级', score: 92}, {query: '分布式数据库', score: 88}, {query: '本地 AI 工程', score: 82}, {query: '浏览器性能', score: 76}];
 function historyEntry(video, ratio, completed = false) { if (!video) return null; return {video_id: video.video_id, source_version: video.source_version, title: video.title, cover_url: video.cover_url, author_name: video.author_name, channel_name: video.channel_name, position_ms: completed ? video.duration_ms : Math.round(video.duration_ms * ratio), duration_ms: video.duration_ms, completed, available: true, updated_at: video.published_at}; }
@@ -174,7 +180,13 @@ export const DEMO_MEMORIES = [
 export const DEMO_ASSISTANT_THREADS = AUTHENTIC_ASSISTANT_THREADS;
 export function createDemoState() { return structuredClone({channels: DEMO_CHANNELS, interview: DEMO_INTERVIEW_SESSION, videos: DEMO_VIDEOS, series: DEMO_SERIES, hotSearches: DEMO_HOT_SEARCHES, history: DEMO_WATCH_HISTORY, watchPortal: DEMO_WATCH_PORTAL, watchItems: DEMO_WATCH_ITEMS, feedbackReports: DEMO_FEEDBACK_REPORTS, traces: DEMO_TRACES, assistantThreads: DEMO_ASSISTANT_THREADS, activeTasks: DEMO_ACTIVE_TASKS, memories: DEMO_MEMORIES}); }
 let sharedDemoInstance = null;
-export function getSharedDemoState() { if (!sharedDemoInstance) sharedDemoInstance = createDemoState(); return sharedDemoInstance; }
+export function getSharedDemoState() {
+  if (!sharedDemoInstance) {
+    sharedDemoInstance = createDemoState();
+    sharedDemoInstance.videos.forEach(restoreDemoPosts);
+  }
+  return sharedDemoInstance;
+}
 export function resetSharedDemoState() { sharedDemoInstance = null; }
 registerDemoModule({
   DEMO_CHANNELS,
@@ -195,3 +207,10 @@ registerDemoModule({
   resetSharedDemoState,
 });
 export default DEMO_VIDEOS;
+
+export async function findDemoVideo(id) {
+  const existing = getSharedDemoState().videos.find(v => v.video_id === id);
+  if (existing || !id.startsWith('lc-')) return existing;
+  const {findLongVideo} = await import('./longDemo.js');
+  return findLongVideo(id, DEMO_VIDEOS);
+}

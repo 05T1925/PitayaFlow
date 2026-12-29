@@ -24,8 +24,15 @@ describe('S17 captions', () => {
   });
 
   it('contains an independent sentence track for every course and nine interview segments', () => {
-    expect(DEMO_VIDEOS).toHaveLength(20);
-    for (const video of DEMO_VIDEOS) {
+    const courses = DEMO_VIDEOS.filter(video => video.audio_source !== 'ORIGINAL_AMBIENT');
+    expect(courses).toHaveLength(20);
+    const ambient = DEMO_VIDEOS.filter(video => video.audio_source === 'ORIGINAL_AMBIENT');
+    expect(ambient).toHaveLength(7);
+    for (const video of ambient) {
+      expect(video.captions).toEqual([]);
+      expect(video.segments).toEqual([]);
+    }
+    for (const video of courses) {
       expect(video.captions.length).toBeGreaterThanOrEqual(3);
       expect(video.captions.every(item => item.segment_id && item.end_ms > item.start_ms && item.text !== video.chapters[0]?.title)).toBe(true);
     }

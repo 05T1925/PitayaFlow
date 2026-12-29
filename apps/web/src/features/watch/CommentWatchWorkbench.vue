@@ -2,6 +2,7 @@
 import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
 import {formatDateTime} from '../../lib/format.js';
+import FeedbackCounts from './FeedbackCounts.vue';
 import {useCommentWatch} from './useCommentWatch.js';
 import {AUDIENCE_OPINION_DISCLAIMER} from '../shared/disclaimers.js';
 
@@ -108,7 +109,7 @@ const undoProgressPct = computed(() => {
 
 const selectablePendingIds = computed(() =>
   watchState.filteredItems.value
-    .filter(item => item.status === 'PENDING' && item.lane !== 'GUARD_BLOCKED')
+    .filter(item => !item.needs_review && item.status === 'PENDING' && item.lane !== 'GUARD_BLOCKED')
     .slice(0, 100)
     .map(item => item.item_id),
 );
@@ -189,7 +190,7 @@ function onKeydown(event) {
   const active = focusedItem.value;
   if (!active || watchState.busy.value) return;
   if (key === 'a') {
-    if (active.status !== 'PENDING' || active.lane === 'GUARD_BLOCKED') return;
+    if (active.needs_review || active.status !== 'PENDING' || active.lane === 'GUARD_BLOCKED') return;
     const reply = watchState.draftMap.value[active.item_id];
     if (!reply?.trim()) return;
     event.preventDefault();
@@ -302,7 +303,7 @@ onBeforeUnmount(() => {
     <p v-if="watchState.loading.value" role="status" class="muted">正在载入评论…</p>
     <div v-else-if="!watchState.portal.value.videos.length && !watchState.errorText.value" class="panel pf-empty-inline">
       <strong>还没有已发布的视频</strong>
-      <p class="muted">发布课程后，观众的新评论会出现在这里。私有资料不会进入值守列表。</p>
+      <p class="muted">发布作品后，观众的新评论会出现在这里。私有资料不会进入值守列表。</p>
     </div>
     <div v-if="watchState.selectedVideoId.value" class="pf-watch-layout">
       <section class="panel pf-watch-inbox" aria-label="评论分流审核队列">
@@ -378,7 +379,7 @@ onBeforeUnmount(() => {
               <input
                 type="checkbox"
                 :checked="watchState.selectedIds.value.includes(item.item_id)"
-                :disabled="item.status !== 'PENDING' || item.lane === 'GUARD_BLOCKED' || (watchState.selectedIds.value.length >= 100 && !watchState.selectedIds.value.includes(item.item_id))"
+                :disabled="item.needs_review || item.status !== 'PENDING' || item.lane === 'GUARD_BLOCKED' || (watchState.selectedIds.value.length >= 100 && !watchState.selectedIds.value.includes(item.item_id))"
                 :aria-label="`勾选评论 ${item.item_id}`"
                 @change="toggleSelect(item.item_id)"
               />
@@ -403,7 +404,7 @@ onBeforeUnmount(() => {
                 {{ STATUS_ZH[item.status] || item.status }}
               </span>
               <span
-                v-if="draftSourceMeta(item)"
+                v-if="!item.needs_review && draftSourceMeta(item)"
                 class="pf-badge"
                 :class="draftSourceMeta(item).tone"
                 :data-draft-source="draftSourceMeta(item).code"
@@ -430,6 +431,10 @@ onBeforeUnmount(() => {
             </div>
 
             <p class="pf-watch-card__body">{{ item.comment_body }}</p>
+            <small v-if="item.comment_revision" class="muted pf-tabular">原评论 v{{ item.comment_revision }}</small>
+            <p v-if="item.needs_review && item.status === 'PENDING'" class="message" role="status" data-review-required>
+              草稿无法对应当前原文。请先重新拟稿，再核对回复。
+            </p>
 
             <div v-if="item.lane !== 'GUARD_BLOCKED'" class="pf-watch-card__draft">
               <label class="field">
@@ -438,7 +443,7 @@ onBeforeUnmount(() => {
                   v-model="watchState.draftMap.value[item.item_id]"
                   rows="2"
                   maxlength="1000"
-                  :disabled="item.status !== 'PENDING'"
+                  :disabled="item.needs_review || item.status !== 'PENDING' || watchState.regeneratingId.value === item.item_id"
                   placeholder="输入或修改回复内容…"
                   @input="watchState.markManualDraftEdit(item.item_id)"
                 ></textarea>
@@ -447,13 +452,13 @@ onBeforeUnmount(() => {
                 <button
                   type="button"
                   class="btn btn-primary btn-sm"
-                  :disabled="watchState.busy.value || !watchState.draftMap.value[item.item_id]?.trim()"
+                  :disabled="item.needs_review || watchState.busy.value || !!watchState.regeneratingId.value || !watchState.draftMap.value[item.item_id]?.trim()"
                   @click="watchState.executeBatch('APPROVE', [item.item_id], watchState.draftMap.value[item.item_id])"
                 >
                   发布此条回复
                 </button>
                 <button
-                  v-if="item.lane === 'NEEDS_REPLY'"
+                  v-if="item.needs_review || item.lane === 'NEEDS_REPLY'"
                   type="button"
                   class="btn btn-sm"
                   :disabled="watchState.busy.value || watchState.regeneratingId.value === item.item_id"
@@ -477,6 +482,9 @@ onBeforeUnmount(() => {
             </p>
           </article>
         </div>
+        <button v-if="watchState.nextCursor.value" class="btn btn-ghost btn-sm" type="button"
+                :disabled="watchState.paging.value || watchState.busy.value" data-load-watch-items
+                @click="watchState.loadMoreItems()">加载更多值守记录</button>
       </section>
 
       <!-- 创作者观众反馈报告面板 -->
@@ -484,7 +492,7 @@ onBeforeUnmount(() => {
         <div class="panel-head">
           <div>
             <h3>创作者观众反馈报告</h3>
-            <p class="muted">当前版本的弹幕和评论各取最近 500 条，排除作者本人。弹幕按播放时间分组，评论显示发布时间。</p>
+            <p class="muted">排除作者本人和已删除的内容。发言超出预算时，按主题选取代表样本。</p>
           </div>
           <button
             type="button"
@@ -504,12 +512,12 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div v-if="watchState.feedbackReport.value" class="pf-feedback-body">
+        <p v-if="watchState.feedbackReport.value?.status === 'CORRUPT'" role="alert">报告快照校验失败，请重新生成。</p>
+        <div v-else-if="watchState.feedbackReport.value" class="pf-feedback-body">
+          <FeedbackCounts :report="watchState.feedbackReport.value" />
           <div class="pf-feedback-stats pf-tabular">
-            <span>课程 v{{ watchState.feedbackReport.value.source_version }}</span>
+            <span>作品 v{{ watchState.feedbackReport.value.source_version }}</span>
             <span v-if="watchState.feedbackReport.value.created_at">{{ formatDateTime(watchState.feedbackReport.value.created_at) }} 生成</span>
-            <span>采样弹幕 {{ watchState.feedbackReport.value.total_danmu }} 条</span>
-            <span>评论 {{ watchState.feedbackReport.value.total_comments }} 条</span>
             <span>疑问聚类 {{ watchState.feedbackReport.value.question_clusters?.length || 0 }} 组</span>
           </div>
 
@@ -523,6 +531,7 @@ onBeforeUnmount(() => {
                 <span class="pf-badge" :class="cluster.source === 'DANMU' ? 'pf-badge--accent' : 'pf-badge--neutral'">
                   {{ cluster.source === 'DANMU' ? `弹幕热点 ${cluster.timestamp_label}` : '评论区疑问' }}
                 </span>
+                <strong v-if="cluster.topic">{{ cluster.topic }}</strong>
                 <span class="muted pf-tabular">{{ cluster.question_count }} 条疑问 · {{ cluster.participant_count }} 位观众</span>
               </div>
               <ul class="pf-plain-list">
@@ -530,12 +539,13 @@ onBeforeUnmount(() => {
                   <code v-if="cluster.source === 'DANMU' && q.timestamp_label" class="pf-tabular">[{{ q.timestamp_label }}]</code>
                   <small v-else-if="q.sent_at" class="muted">发布于 {{ formatDateTime(q.sent_at) }}</small>
                   「{{ q.text }}」
+                  <small v-if="typeof q.reply_count === 'number'" class="muted">楼内回复 {{ q.reply_count }}</small>
                 </li>
               </ul>
             </li>
           </ul>
         </div>
-        <p v-else class="muted">暂无有效报告。课程换源或观众评论被删除后，请重新生成。</p>
+        <p v-else class="muted">暂无有效报告。换源、修改或删除评论后，请重新生成。</p>
       </aside>
     </div>
 

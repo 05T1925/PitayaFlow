@@ -1,19 +1,22 @@
 # apps/web 前端（Vue 3 + Vite）
 
-PitayaFlow Web 前端：融合单场面试复盘三栏工作台、左右双栏联动工作台、学习社区（精选焦点 + 沉浸刷课）、实时弹幕舞台、创作者评论值守收件箱与 Trace Studio。采用**自研轻量 history 路由**（不依赖 `vue-router`），构建产物为纯静态 SPA。
+PitayaFlow Web 前端：融合单场面试复盘三栏工作台、左右双栏联动工作台、学习社区（精选焦点 + 沉浸播放）、实时弹幕舞台、创作者评论值守收件箱与 Trace Studio。采用**自研轻量 history 路由**（不依赖 `vue-router`），构建产物为纯静态 SPA。
+
+公开播放复用作品 ID。播放器按 `media_kind` 创建音频或视频元素。MP3 不启动悬浮视频，也不展示画面工具。静态构建按作品生成带路径前缀的播放页，预加载播放器与目录模块。面试专属面板和非默认标签按需加载，普通部署不生成样例媒体目录。
 
 ## 路由（9 条，[`src/router.js`](src/router.js) 为唯一事实来源）
 
-支持深链刷新恢复、浏览器前进/后退，以及 `?demo=1`（或 `?demo` / `?demo=true`）免登录合成体验模式（与真实登录会话严格隔离）：
+支持深链刷新恢复、浏览器前进/后退，以及 `?demo=1`（或 `?demo` / `?demo=true`）免登录体验模式（与真实登录会话严格隔离）：
 
 | 路径 | 视图 | 说明 |
 | --- | --- | --- |
-| `/login` | 登录与体验入口 | 已登录访问跳转 `/library`；提供免登录进入合成体验入口 |
+| `/login` | 登录与体验入口 | 已登录访问跳转 `/library`；提供免登录进入原声视频与合成面试体验入口 |
 | `/library` | 私有媒体库 | 上传/筛选私有媒体、进入单场复盘；未知路径默认回落至此 |
 | `/sessions/:mediaId` | 单场三栏复盘工作台 | 场次 / 回听与转写修订 / 题界、复盘报告、材料、练习与导出；播放器 sticky 同屏 |
 | `/runs/:attemptId` | 单次运行追踪 | 只读运行时间线（owner 鉴权） |
-| `/videos` | 公开视频与学习卡 | 作者草稿、讲解转写、视频内搜索、视频问答、弹幕与手写学习卡（`VideoLearning.vue`） |
-| `/community` | 学习社区广场 | 6 频道筛选、16:9 精选焦点横幅、网格与「沉浸刷课」双视图、点赞/收藏/关注/楼中楼评论与真实播放续播 |
+| `/videos` | 投稿与学习卡 | 独立 MP3 或 MP4 草稿、讲解转写、站内搜索、限定时段问答、弹幕与手写学习卡（`VideoLearning.vue`） |
+| `/watch/:videoId?t=3` | 观看或收听 | 支持时间分享、历史弹幕回补、评论分页与可选字幕。静态站按目录中的作品生成入口，保留构建时的子路径前缀 |
+| `/community` | 学习社区广场 | 按分区筛选、16:9 精选焦点横幅、网格与「沉浸播放」双视图、点赞/收藏/关注/楼中楼评论与真实播放续播 |
 | `/workbench` | 双栏联动工作台 | 左栏播放器 + 声波进度 + 实时弹幕舞台；右栏结构化报告（含练习 Diff、材料摘录抽屉、**面试缺口联动公开课飞轮**与增量复用披露）、实时弹幕、**L1+L2 两级证据核验**、分片上传与链接导入；课程模式内嵌原文检索、引用问答、**V38 双模式分章课程笔记**（本地抽取 / 可选受控模型模式、单章修订与 Markdown 导出）及间隔复习学习卡（双向回跳面试原题） |
 | `/creator/watch` | 创作者评论值守 | 5 通道分流、安全守卫徽章、`MODEL_GENERATED / TEMPLATE_FALLBACK / MANUAL_EDITED` 来源标注、单条重拟、`J/K/A/I/Z` 快捷键、10 秒可撤销批处理与观众反馈报告 |
 | `/traces` | Trace Studio 诊断台 | 运行列表、**预算三账/调用账本/Outbox 健康摘要**、**六阶段耗时瀑布图（缺失保持诚实“未记录”）**、结构化 span 时间线、上下文占比环形图、模型槽位/推理等级与实测首 Token/用量（`demoMode` 严守零网络请求） |
@@ -34,7 +37,7 @@ PitayaFlow Web 前端：融合单场面试复盘三栏工作台、左右双栏�
 | `src/features/trace/` | Trace Studio 视图与上下文占比可视化（`TraceStudioView.vue`、`ContextDonut.vue`） |
 | `src/features/assistant/` | 伴随助手（`CompanionAssistant.vue`）与宿主守卫个人记忆面板（`MemoryManagerPanel.vue`） |
 | `src/features/tasks/` | 跨页活跃任务条与后台分离控制（`TaskOverviewBar.vue`、`useTaskOverview.js`） |
-| `src/features/demo/` | 合成演示数据与顶部提示条（`demoData.js`、`DemoBanner.vue`） |
+| `src/features/demo/` | 原声视频与键盘录音、合成面试、标签页内的模拟互动和顶部提示条（`demoData.js`、`DemoBanner.vue`） |
 | `src/lib/` | 跨页共享纯函数：五态标签、导出（含 `course-notes-export.js`）、摘要、练习 Diff、弹幕轨道/幂等发送、错误码映射、SSE 重试退避、主题与 `pf-prefs` 偏好 |
 | `src/ui/tokens.css` | **唯一**设计令牌源（Editorial 暖纸感亮色 / 高对比暗黑双套令牌、字号/间距/圆角/动效） |
 | `public/media-auth-sw.js` | 同源 Service Worker 媒体鉴权注入 |
@@ -115,3 +118,30 @@ npm run verify:quick   # 根目录离线全套门禁
 - 顶栏任务条当前为快照轮询，单场转写与实时弹幕流采用 SSE；
 - 跨标签页偏好未接 `storage` 实时同步，需刷新对齐；
 - 未覆盖 Firefox / Safari / 真机兼容验证，生产 CDN 静态托管形态未实测。
+
+
+## S21 完整长片静态演示
+
+发现页的「完整长片」入口按需加载索引，原有短作品继续保留并标明「片段」。长片播放复用双栏工作台；刷新 `/watch/lc-…` 时，静态构建会生成对应深链 HTML。自建服务仍使用原有后端播放和业务 API。
+
+离线生成（不下载原片、不请求外部服务）：
+
+```bash
+node scripts/build_long_demo_index.mjs
+node --test apps/web/src/lib/long-demo-generator.node-test.mjs
+npx vitest run --config apps/web/vite.config.js apps/web/src/features/workbench/LongMediaExperience.test.js
+npm run web:test
+VITE_STATIC_DEMO=1 npm run web:build
+```
+
+生成器读取语料清单、互动文件与人设配置，以及离线探测、字幕和已就绪的 storyboard 产物。互动逐项调用 `scripts/check_corpus_interactions.py` 校验，缺失或不合格的条目列入 `demo-media-long/index.json` 的 `skipped` 并打印原因。静态目录 `apps/web/public/demo-media-long/` 不包含原片大文件与本机路径，只包含索引、字幕与可选缩略图；预算为 6 MiB，超预算优先删除 storyboard 页；普通生产构建会自动剥离 `demo-media/` 与 `demo-media-long/`。
+
+时长优先取媒体探测结果；探测尚未就绪时，按同源字幕末尾加 30 秒估算，并以 `duration_origin: TRANSCRIPT_ESTIMATE` 和卡片「字幕估算」标明。`raw.seconds` 是下载耗时，不用于片长。播放取得媒体元数据后使用播放器实际时长。未知字幕来源不冒充出版方；机器转写、本机识别均显示「未经人工校对」。本机 Whisper 输出也会规范成同源 `<id>.<lang>.vtt`。
+
+播放器直接用出版方的 `<source>` 列表选择编码，同源 `<track>` 支持字幕语言切换。搜索逐字稿每页最多 60 条；时间码、章节、弹幕和进度条共用 seek 入口，元数据到达前保留最新目标，旧时间事件不能覆盖新目标。章节分段与 storyboard 悬停预览沿原片时间轴定位；缺失或因预算舍弃的缩略图显示「暂无缩略图」。
+
+原片失败时明确显示「出版方原片暂不可用」；仅有对应 `legacy_demo_id` 短片时回退并标为「片段预览」，同时切换到短片自己的时间轴与字幕。完整预写互动及观众人设均为演示数据，显示「预写演示互动」，不代表真实发言或原片事实。模板弹幕默认关闭；`enableTemplateDemo: true` 仅供显式测试。
+
+静态模式以完整预写弹幕计算 60 桶密度；自建服务调用带 `sourceVersion` 的 `/api/v1/community/videos/{id}/danmu/density?buckets=60`，失败或版本不符时显示「局部估算」。评论与回复保留点赞、置顶和时间码跳转，超过 280 字折叠，可插入当前时间。音频使用原生 `<audio>`，支持章节、逐字稿和可选 Media Session，组件切换时释放系统媒体操作。
+
+本轮验证属于离线单测与静态构建；未联网验证出版方的 CORS、Range、可达性、浏览器实际解码和系统锁屏控件。静态原片可用性取决于出版方与访问网络，不能把单测通过描述成线上流式播放已验收。

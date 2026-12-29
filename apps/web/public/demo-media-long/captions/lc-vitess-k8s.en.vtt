@@ -1,0 +1,714 @@
+WEBVTT
+
+NOTE Migrating Massive MySQL to Vitess Kubernetes Clusters | PUBLISHER_MACHINE_TRANSCRIPT | https://video.fosdem.org/2025/ua2114/fosdem-2025-4759-migrating-massive-aurora-and-mysql-databases-to-vitess-kubernetes-clusters-with-near-zero-downtime.vtt
+
+00:00:00.000 --> 00:00:17.220
+So, we are going to talk about Vites which is a different approach to creating cloud
+
+00:00:17.220 --> 00:00:23.600
+native than you have seen before and we are taking an approach of explaining how you
+
+00:00:23.600 --> 00:00:33.480
+can migrate massive databases into Vites to flesh out the architecture of Vites.
+
+00:00:33.480 --> 00:00:38.240
+My name is Roy Thnak, I am a core maintainer of Vites for the last five years, I work
+
+00:00:38.240 --> 00:00:40.840
+at Nanick's scale along with the Mathias.
+
+00:00:40.840 --> 00:00:45.320
+I am a CS, I work also at Tanstier, I am in customer engineering, so whatever he builds.
+
+00:00:45.320 --> 00:00:50.040
+I get to implement.
+
+00:00:50.040 --> 00:00:58.800
+So, Vites was created at YouTube in around 2010 when people felt the need to distribute
+
+00:00:58.800 --> 00:01:06.100
+lots of cat videos, they were running out of bandwidth, so they built Vites on top of
+
+00:01:06.100 --> 00:01:10.320
+my SQL, so this is a very different architecture from what you have seen before, it uses
+
+00:01:10.320 --> 00:01:14.280
+my SQL as the storage layer, so they are not reinventing the storage layer, you get all
+
+00:01:14.280 --> 00:01:18.840
+the benefits of my SQL and fill in the gaps that are needed to make it into massively
+
+00:01:18.840 --> 00:01:21.840
+scalable database.
+
+00:01:21.840 --> 00:01:31.200
+It is a graduated CNCF project, it is open source, so I will go in the next slide over
+
+00:01:31.200 --> 00:01:39.240
+what makes it cloud native since it is a cloud native room, so Vites was built from scratch
+
+00:01:39.280 --> 00:01:46.520
+to work on Googleborg, which is the predecessor of which is inspiration for Docker and
+
+00:01:46.520 --> 00:01:54.520
+Kubernetes, so it was built to be cloud native from ground up, and we will see what that
+
+00:01:54.520 --> 00:02:02.360
+means soon, it is in supposed to massively scalable, so that is given highly available, and
+
+00:02:02.360 --> 00:02:07.400
+one of the core principles was that it has to be my SQL compatible, so that my apps should
+
+00:02:07.480 --> 00:02:13.680
+be able to talk to it like it is a regular my SQL database, underneath you can have several
+
+00:02:13.680 --> 00:02:19.520
+databases, they can be vertically scale, meaning you have lots of your databases across my
+
+00:02:19.520 --> 00:02:27.640
+SQL databases, or horizontally shared it, where one table 6, one row will be a one
+
+00:02:27.640 --> 00:02:33.320
+shot, but the rows are distributed across multiple my SQL databases, that gives the
+
+00:02:33.320 --> 00:02:40.320
+massive scale, that is one of the key things of it is the horizontal charting, and
+
+00:02:40.320 --> 00:02:45.840
+because it gives you a single connection, the entire database underneath is seen as a logical
+
+00:02:45.840 --> 00:02:51.440
+database, you still get a single connection string, so database frameworks like Rails,
+
+00:02:51.440 --> 00:02:59.440
+Larawail or ORM tools, everything just work WordPress for example, a lot of very large users
+
+00:02:59.440 --> 00:03:03.960
+just to give you a flavor that it is actually running on massive scale, most of a slacks
+
+00:03:03.960 --> 00:03:11.560
+traffic runs on Wittes, by runs on Wittes, Hub sort square cache, Americans were here
+
+00:03:11.560 --> 00:03:18.640
+who use square cache, that is entirely on Wittes, Shopify and some gaming companies, so
+
+00:03:18.640 --> 00:03:25.360
+it runs at really high scale, planet scale itself, where we work for run managed Wittes,
+
+00:03:25.360 --> 00:03:30.800
+and we have, I know, several hundred thousand my SQL servers for across clients, and
+
+00:03:30.800 --> 00:03:35.240
+the largest customer we have has probably right now two six shots, we are going to move
+
+00:03:35.240 --> 00:03:43.960
+to 500 to 12 shots, so it is pretty massive, so since the cloud native data room, let's
+
+00:03:43.960 --> 00:03:50.080
+devroom, let's see what is meant by cloud native, and why Wittes, what are the principles
+
+00:03:50.080 --> 00:03:55.160
+that we used to make Wittes cloud native, so Microsoft is oriented design, all the
+
+00:03:55.160 --> 00:04:00.600
+components that I use will see it soon, the different components, they are decoupled,
+
+00:04:00.600 --> 00:04:08.560
+they communicate to each other over GRPC APIs, so you can containerize each of these within
+
+00:04:08.560 --> 00:04:15.760
+a Kubernetes container, for example, and so you can scale it vertically by making each container
+
+00:04:15.760 --> 00:04:21.600
+through hardware of the problem if it's, you know, you need more performance, or horizontally
+
+00:04:21.680 --> 00:04:29.520
+sharded, horizontally add more of these components, so what that lets you do is you can leverage
+
+00:04:29.520 --> 00:04:34.240
+commodity hardware, so I think a sunny talked about price performance, and that's really
+
+00:04:34.240 --> 00:04:38.640
+important in cloud because you are running these massive number of instances, you need
+
+00:04:38.640 --> 00:04:45.200
+them to be replicated, so you want to cut costs, so when you are able to use commodity hardware
+
+00:04:46.120 --> 00:04:54.400
+and shard, so horizontally sharding, you spread your the cost across the database bandwidth
+
+00:04:54.400 --> 00:05:02.600
+across multiple my SQL servers, and you can leverage cloud scaling, cloud allow you to add
+
+00:05:02.600 --> 00:05:08.000
+new instances, drop new instances, very fast, so when you want to upscale, for example, around
+
+00:05:08.080 --> 00:05:13.360
+thanksgiving event or you know black Friday, we have many clients who will just ramp it up
+
+00:05:14.080 --> 00:05:18.800
+two, four times, and then bring it down immediately afterwards, and witness allows all that
+
+00:05:18.800 --> 00:05:25.440
+very quickly, you will see how that is done, high availability is done, so we are using my
+
+00:05:25.440 --> 00:05:32.320
+SQL, so we get the benefits of my SQL, the replication and semi-sync, and on top of that,
+
+00:05:32.320 --> 00:05:37.600
+we have orchestrator, which is a cluster manager, which looks at all the instances that
+
+00:05:37.680 --> 00:05:42.320
+are going on, there is a health check that is going on, on everything that is running, and
+
+00:05:42.320 --> 00:05:47.360
+if like a primary fails and you cannot write, it will promote a replica automatically,
+
+00:05:49.680 --> 00:05:54.800
+Kubernetes integration there is a Wittis operator, which has the IDs for all the different
+
+00:05:54.800 --> 00:06:00.480
+components that we are Wittis components, so you can use just Kubernetes regular Kubernetes
+
+00:06:00.560 --> 00:06:07.840
+for scaling, self-healing, give declarative information on how you want to cluster to be,
+
+00:06:07.840 --> 00:06:16.320
+and Kubernetes will create it for you, global availability, so there is a concept of availability
+
+00:06:16.320 --> 00:06:23.200
+zones similar to AWS, so you can have your clusters spread across different zones,
+
+00:06:23.280 --> 00:06:30.080
+you can also be on different cloud providers, so there are users who really need it, I mean,
+
+00:06:30.080 --> 00:06:39.520
+who want it because they want really don't want downtime at all, so I am just going to explain
+
+00:06:39.520 --> 00:06:44.720
+the architecture, so we have very little time in general, but I want to give a flavor of what
+
+00:06:44.800 --> 00:06:53.200
+Wittis is, and what does all this magic, and using an example of user real user, it was
+
+00:06:53.200 --> 00:07:01.520
+a massive user who why they wanted to move from RDS to us, to Wittis, so they started scaling,
+
+00:07:01.520 --> 00:07:05.760
+they reached the limits of their vertical scaling, you couldn't get bigger instances,
+
+00:07:07.680 --> 00:07:10.560
+they tried manual sharding, manual sharding is hard for anyone who has tried it,
+
+00:07:11.440 --> 00:07:16.640
+they had costs were getting really high because you are using these top to the line instances,
+
+00:07:17.520 --> 00:07:24.720
+and they wanted more control over when to upgrade, when some of the configuration options were not
+
+00:07:24.720 --> 00:07:32.080
+available, this is specific to one user, there are different reasons people do, just giving a flavor
+
+00:07:32.080 --> 00:07:38.400
+of it, Wittis was important because it was my SQL compatible, horizontal sharding was one of the
+
+00:07:38.480 --> 00:07:46.400
+key reasons they adopted it, because then they could use cheaper hardware mentioned before,
+
+00:07:46.400 --> 00:07:52.080
+and the high availability features, another feature which is for schema change, right, when you
+
+00:07:52.080 --> 00:07:58.560
+want a DDLs, your tables keep changing, you are developing all the time, so the time it takes
+
+00:08:00.080 --> 00:08:06.080
+for a schema to be changed, you cannot run it directly on like a 400 terabyte database,
+
+00:08:06.800 --> 00:08:10.960
+because it will just take hours and days, and you cannot it will bring down your system,
+
+00:08:10.960 --> 00:08:18.240
+so you have the system like ghost and online schema change tools, so Wittis has something
+
+00:08:18.240 --> 00:08:26.720
+online DDL which is built on top of the old orchestrator, that does the distributors schema changes,
+
+00:08:26.720 --> 00:08:32.400
+and there is one of the reasons why this customer used switch to Wittis, so
+
+00:08:33.360 --> 00:08:41.520
+I am now going to move to see it, sort of animation of what are the steps involved in
+
+00:08:41.520 --> 00:08:50.320
+migrating to Wittis, this is the initial stage, right, and we will just using it, so first thing
+
+00:08:50.320 --> 00:08:58.640
+you do is you set up a Wittis cluster, so everything in orange is a Wittis component,
+
+00:08:59.520 --> 00:09:05.680
+normally you have like many of them, like Wittigates, okay, I will go into each of them step by step,
+
+00:09:06.800 --> 00:09:13.840
+so XCD is the topology service that we use for coordinating between all the components
+
+00:09:14.800 --> 00:09:25.280
+and my SQL of course, right, so initial focus will is on the external key space that's here,
+
+00:09:25.840 --> 00:09:31.840
+so a key space is a logical database within Wittis terminology, Wittigablet is a component that
+
+00:09:31.840 --> 00:09:41.520
+controls the database, the my SQL instance, so Wittis components never talk directly to my SQL,
+
+00:09:41.520 --> 00:09:47.440
+they talk via Wittigablets, there are many features in Wittigablets, one which we are going to be
+
+00:09:47.440 --> 00:09:55.200
+looking at right now is about how it does migration and replication, but it's also used for
+
+00:09:56.160 --> 00:10:07.840
+connection pulling, query caching, a protecting against bad queries, etc, so here the database is external,
+
+00:10:07.840 --> 00:10:13.840
+right, it's ideas, so we call it a unmanaged tablet, it doesn't bring down, when Wittigablet
+
+00:10:13.840 --> 00:10:17.840
+comes out, it doesn't look at the health of RDS, it expects it to be up, so it's not controlling
+
+00:10:17.840 --> 00:10:23.840
+RDS, but it's used so that the other components can talk to RDS, all it needs is a connection
+
+00:10:23.840 --> 00:10:33.600
+string to the RDS cluster, now there are workflows within Wittis, which are launched on the
+
+00:10:34.880 --> 00:10:41.120
+control plane, so this is a control plane demon, there are command line and Ui and GRPC
+
+00:10:41.120 --> 00:10:47.680
+APIs available, so you start something called a move tables workflow, which moves all the tables
+
+00:10:47.760 --> 00:10:57.920
+from RDS into Wittis, now realize that this is happening at scale and the system is online,
+
+00:10:57.920 --> 00:11:04.560
+right, so we have users running at millions of QPS and terabytes of data, so it doesn't happen
+
+00:11:04.640 --> 00:11:12.640
+like instantly, it takes days, sometimes hours, days for the whole thing to happen, so,
+
+00:11:14.720 --> 00:11:21.600
+right, so we let's say the user, this is a very simple case, but I'm just talking to two
+
+00:11:21.600 --> 00:11:30.880
+shots, just to show that it's a shattered architecture, so you tell us take a table, which has auto
+
+00:11:31.040 --> 00:11:37.520
+increment ID, now what you do is you hash the ID and the space 64 bit space of that,
+
+00:11:37.520 --> 00:11:44.000
+split into two and say okay, first half goes into minus 80, so 0 to minus 80, 0 to 0, and the other
+
+00:11:44.000 --> 00:11:49.200
+is going to be other shots, so a very simple basic sharding scheme I'm explaining here, and we need
+
+00:11:49.200 --> 00:11:56.640
+to do this when the data comes in, so the originally RDS is not sharded, so we run like sometimes
+
+00:11:56.720 --> 00:12:02.080
+we are moving, now we are moving something to 32 shots, it's not this one, so several terabytes
+
+00:12:02.080 --> 00:12:07.040
+are going into different 32 shots, so that's filtering is happening, okay, we'll see by how
+
+00:12:07.040 --> 00:12:17.040
+the time, so, right, so we start the workflow and data, the app is still talking to RDS, nothing
+
+00:12:17.040 --> 00:12:24.720
+is changed, but there are these workflows, processes, there are started on each of these
+
+00:12:24.800 --> 00:12:36.560
+shards, which is pulling data through this and filtering out the, is asking only for those
+
+00:12:37.920 --> 00:12:45.360
+rows that should reside on this, right, and this VT tablet makes the calls to RDS, it converts it
+
+00:12:45.440 --> 00:12:56.960
+into internal objects called V events and they talk on GAPC, now the copy is eventually consistent,
+
+00:12:56.960 --> 00:13:00.960
+before we, I mean of course, it has to be consistent when we switch, but initially we do what's
+
+00:13:00.960 --> 00:13:11.600
+got a copy face, where we do bulk copies of tables, right, so we take each table, select chunks
+
+00:13:11.680 --> 00:13:19.120
+of it using snapshots and these are all sent to the target, here you get the V events,
+
+00:13:19.840 --> 00:13:31.040
+which are then converted into SQL and the queries are applied on the mySQL database, and at
+
+00:13:31.040 --> 00:13:37.840
+this time there is still load, right, those rights are happening and the corrosi of copied
+
+00:13:38.160 --> 00:13:45.520
+changed, so mySQL has something of bin logs, I'm not sure how many of you are aware of it,
+
+00:13:45.520 --> 00:13:53.040
+but people know what bin logs are streaming, okay, so essentially it's a transaction log of all
+
+00:13:53.040 --> 00:14:01.600
+the rights that are happening, right, that's provided by mySQL itself, so we tail the bin logs
+
+00:14:01.760 --> 00:14:07.920
+and those are also processed along with this copy face, once you have copied all the tables,
+
+00:14:09.600 --> 00:14:22.240
+so this happens really fast because yeah, so we copy it, then tail it and at some point you will see
+
+00:14:22.240 --> 00:14:30.000
+that we have reached, we are very close to where the RDS clusters, so we call it the V replication
+
+00:14:30.880 --> 00:14:38.400
+we replicate the module we use for this, so the log is very low, we can now switch, so typically
+
+00:14:38.400 --> 00:14:43.120
+you can switch all traffic or you can say first switch just the reads and reads are specified by
+
+00:14:44.240 --> 00:14:50.080
+you can specify at replica to a database and it will go do reads or if you are the separate
+
+00:14:50.080 --> 00:14:54.080
+connection string for reads, you would only change that to point to bit as, this is the time
+
+00:14:54.080 --> 00:15:01.520
+when you point to bit as, all rights are still happening into RDS, right, because there are some
+
+00:15:01.520 --> 00:15:08.240
+I'm not going to go to into detail because of time, but there are these we call it routing rules
+
+00:15:08.240 --> 00:15:13.040
+which are in the topology which are created when the workflow is created and so we take it
+
+00:15:13.040 --> 00:15:17.840
+knows all the VT gets there are typically hundreds of VT gets running if you have millions of transactions,
+
+00:15:18.400 --> 00:15:23.760
+so it knows and it only pulls does reads selects from here, DMLs are going there,
+
+00:15:24.960 --> 00:15:34.400
+you can at any time just reworked and the replication continues or at some point you say fine
+
+00:15:34.400 --> 00:15:41.200
+now I want to write switch rights, so rights which reads and writes are all happening from
+
+00:15:41.440 --> 00:15:48.560
+bit as, however we also run a reverse replication scheme into RDS so all changes are
+
+00:15:48.560 --> 00:15:54.800
+tailored again from binlocks, set back to RDS, this is a safety feature that if so if you want to
+
+00:15:54.800 --> 00:15:58.640
+try it out something does not work, you are not provisioned your bit as in half or whatever you
+
+00:15:58.640 --> 00:16:04.560
+just want to try so you want to switch back you can easily reward everything back and so
+
+00:16:04.640 --> 00:16:16.720
+so that is one of the key features that gives you comfort that you have that you can move
+
+00:16:16.720 --> 00:16:22.880
+in or out of it as and we also have tools like VDF which do rho by rho comparisons for snapshots
+
+00:16:22.880 --> 00:16:28.880
+at a particular point in time and to do actual comparisons to tell you that it is all copied
+
+00:16:28.880 --> 00:16:40.640
+so I think I will so when you are using everything is fine you just work flow complete and
+
+00:16:40.640 --> 00:16:45.920
+then you can deprovision your RDS and you are fully in return at this point so this is the point
+
+00:16:46.000 --> 00:17:00.480
+of the return so Matthias will now talk about some actual migration that we do and what changes
+
+00:17:00.480 --> 00:17:08.080
+and what special things we need to do for larger customers. Thank you RIT. So in the example
+
+00:17:08.080 --> 00:17:14.240
+that RIT was showing you only show one RDS instance typically that would be your writer your primary
+
+00:17:14.880 --> 00:17:20.160
+in many cases when you have a very busy system you don't want to copy from your writer because
+
+00:17:20.160 --> 00:17:27.040
+that takes all your rights and you want to copy from a replica. If you want to copy from a replica
+
+00:17:27.040 --> 00:17:32.080
+what is important is that you have global transaction IDs enabled in my scale because otherwise
+
+00:17:32.080 --> 00:17:38.400
+it is very hard to synchronize when you want to do the cover to the new instance with global
+
+00:17:38.400 --> 00:17:44.480
+transaction IDs that is just waiting for the transaction ID that you see at the beginning
+
+00:17:44.480 --> 00:17:50.240
+when you start the process wait until that ends up on your target system and then you can do
+
+00:17:50.240 --> 00:17:58.240
+the switching easily. RIT also talked about fee events that are the events that are coming from
+
+00:17:58.240 --> 00:18:03.760
+the binary logs and in order to process those into SQL you need to have the binary log
+
+00:18:03.760 --> 00:18:09.120
+formats that you row and the binary log image that you fold so you get all the rows in the
+
+00:18:09.120 --> 00:18:16.160
+all the fields in the the bin log event so you can easily convert. RIT also talked about the two
+
+00:18:16.160 --> 00:18:24.080
+phases quickly the copy phase of the migration and then the catch up phase so the copy phase is
+
+00:18:24.080 --> 00:18:29.200
+basically where it runs a long running select like select star from table and start streaming
+
+00:18:29.200 --> 00:18:37.200
+that to your other site by default it runs for one hour and then after one hour a catch up phase
+
+00:18:37.200 --> 00:18:41.920
+reading the binary logs is started and all the delta that were processed in the binary logs
+
+00:18:41.920 --> 00:18:47.760
+of the row to the already copied will be applied any events that are targeting a row that you
+
+00:18:47.760 --> 00:18:53.760
+did not copy yet can be dropped because we will copy those rows later and you will copy the state
+
+00:18:53.840 --> 00:19:01.760
+that are in attack point in time. We do throttle the copy phase because if you have a long running
+
+00:19:01.760 --> 00:19:06.560
+select in my SQL your history list length will start building that's what my skill needs to
+
+00:19:06.560 --> 00:19:13.760
+guarantee the MVCC constraints and so by default if your history list length is one million
+
+00:19:13.760 --> 00:19:21.360
+over one million we do not start a new copy phase we will finish the current copy phase but we will
+
+00:19:21.440 --> 00:19:26.320
+not start a new one until the history list length has dropped below same thing if you're copying
+
+00:19:26.320 --> 00:19:31.920
+from a replica if your source replica is more than 12 hours behind we will not start a new copy
+
+00:19:31.920 --> 00:19:36.080
+phase we will wait until replication lag drops and then we will start a new copy phase.
+
+00:19:38.480 --> 00:19:46.400
+Special case when you have a row of my SQL for Amazon as your source database there are no binary
+
+00:19:46.400 --> 00:19:56.320
+logs on a row or a replica just no not possible to enable so what we do for that if we need to
+
+00:19:56.320 --> 00:20:01.200
+copy from a very busy row or a cluster we cannot use the row or a replica we set up a secondary
+
+00:20:01.200 --> 00:20:09.840
+cluster that does binary log replication from the original cluster and then you use the primary
+
+00:20:09.840 --> 00:20:14.160
+of that cluster because that again is the only instance that has binary logs because it's
+
+00:20:14.160 --> 00:20:21.680
+replicates the binary log from your original cluster it rides binary log itself and that is
+
+00:20:21.680 --> 00:20:29.760
+what we then use to connect our replica tablet to the copying the good thing about the test as a
+
+00:20:29.760 --> 00:20:38.560
+source this is something we came up with for a customer that had a own premise in their own
+
+00:20:38.560 --> 00:20:44.240
+data center with us running and they wanted to move into the cloud and they wanted to do this
+
+00:20:44.240 --> 00:20:49.920
+not by stopping everything on source and starting everything in the cloud because they were
+
+00:20:49.920 --> 00:20:56.640
+doing transactions and business and stopping everything would be bad for business so we came
+
+00:20:56.640 --> 00:21:05.360
+up with a chart by chart relations strategy important here is that you have the same
+
+00:21:05.360 --> 00:21:16.240
+charting scheme for source and target database key space sorry because we then met them one to one
+
+00:21:16.240 --> 00:21:23.440
+and we can then migrate them one by one you need to have the flag there enable partial key space
+
+00:21:23.440 --> 00:21:28.720
+migrations on VT gate during the migration after migration you can leave that one out again
+
+00:21:28.720 --> 00:21:33.680
+because that does a little bit of overhead on the VT gate level because it needs to
+
+00:21:33.680 --> 00:21:40.880
+barge more things and it also briefly touched on routing rules for this special case
+
+00:21:42.080 --> 00:21:46.800
+we have introduced something called chart routing rules so we can then create a routing rule
+
+00:21:46.800 --> 00:21:52.080
+per chart like you can say like chart dash 80 like the one in the example that the road hit
+
+00:21:52.080 --> 00:21:57.920
+showed earlier will now start going to the cloud fittest and not the own premise fittest
+
+00:21:58.880 --> 00:22:08.640
+but the other chart will still go to the own premise fittest and we executed this recently
+
+00:22:08.640 --> 00:22:15.120
+with a customer up to 256 that's not a hard limit that's just a number of charts that they were
+
+00:22:15.120 --> 00:22:24.000
+running at that point in time after you do the chart by chart migration it's not just the complete
+
+00:22:24.000 --> 00:22:29.360
+command like normally you would complete and it would clean up everything in this case of chart
+
+00:22:29.360 --> 00:22:34.480
+by chart you have to do so many opinions afterwards just to be aware there is documentation for this
+
+00:22:34.480 --> 00:22:40.080
+also on the VTests documentation website so if you want to read more definitely go there
+
+00:22:42.240 --> 00:22:50.960
+and then another type of migration that we are currently working on is a multi-talent what
+
+00:22:50.960 --> 00:22:57.680
+do I mean with multi-talent that is when you have a set of tables per customer of yours
+
+00:22:57.680 --> 00:23:02.480
+per tenant like if you have each of your customers being a tenant in your environment
+
+00:23:04.320 --> 00:23:09.760
+they have a set of tables and then your business grows and you start off with maybe a thousand
+
+00:23:09.760 --> 00:23:14.800
+customers or thousand tenants let's say you have a hundred tables so you have a hundred thousand
+
+00:23:14.800 --> 00:23:19.120
+tables if you go to a hundred thousand customers you have ten million tables in your database
+
+00:23:19.200 --> 00:23:31.360
+which is not so great for my skill so we were facing facing this and then I was talking to
+
+00:23:31.360 --> 00:23:37.120
+Rohit and we came up with this multi-talent migration so what we do to each of the tables we add a
+
+00:23:37.120 --> 00:23:44.720
+unique identifier identifying the tenant like can be an ID like customer ID starting at one
+
+00:23:45.280 --> 00:23:51.760
+counting upwards and then all your all your queries should include that where
+
+00:23:51.760 --> 00:23:59.360
+condition where your customer ID or whatever equals the the ID of what you do and then in your
+
+00:24:00.880 --> 00:24:07.360
+Fiskima which is what Fitas use uses to identify where the chart are
+
+00:24:08.320 --> 00:24:12.880
+you add an identification the multi-talent spec here and then you say this
+
+00:24:13.840 --> 00:24:18.880
+fields like your tenant ID customer ID and this is the type of the field and then to your
+
+00:24:18.880 --> 00:24:26.560
+move tables command you add a tenant ID value when you create it and at that point in time all
+
+00:24:26.560 --> 00:24:31.840
+your V replication queries will have an extra wear condition so it's always filters on that tenant ID
+
+00:24:31.840 --> 00:24:39.200
+so you can then again do the cutting forward and backwards per tenant without needing to do the
+
+00:24:39.200 --> 00:24:45.440
+one big bang for everything and this can merge hundreds or thousands or hundreds of thousands of
+
+00:24:45.440 --> 00:24:53.440
+schemas into one chart of TASKee space and for this we also introduce a special kind of routing rules
+
+00:24:53.440 --> 00:24:59.520
+because if you would have normally you would have routing rules per table and that is going to
+
+00:24:59.520 --> 00:25:04.720
+expose very quickly if you have a lot of tenants and a lot of tables per tenant so we basically
+
+00:25:04.720 --> 00:25:11.920
+added something called key space routing rules that we can route your queries per tenant
+
+00:25:11.920 --> 00:25:20.400
+back and forth into the Vitas yeah and then what you best do in this case is chart your Vitas
+
+00:25:20.400 --> 00:25:26.400
+cluster on that same tenant ID field so then you can spread out your different tenants across
+
+00:25:26.400 --> 00:25:36.160
+multiple charts and not overload one database server again some members we ran thousands of
+
+00:25:36.160 --> 00:25:43.200
+your replication imports the ones that are that Roy talked about earlier in Salserv mode so
+
+00:25:44.000 --> 00:25:49.920
+basically if you sign up for Plan scale and you want to import data that's a V replication stream
+
+00:25:50.000 --> 00:25:56.720
+is what happens under the hood and examples we have imported for customer in Salserv mode
+
+00:25:56.720 --> 00:26:04.480
+64 terabytes into 16 charts without much issues and we do multiples of multiple millions of
+
+00:26:04.480 --> 00:26:13.120
+QPSs across multiple Vitas clusters at Plan scale just last weekend we were working on a
+
+00:26:13.920 --> 00:26:19.760
+multi terabyte data set copy from a short from a Aurora cluster into a shortest Vitas and we
+
+00:26:19.760 --> 00:26:27.040
+observed speeds in more than one billion rows per hour in copying those databases so we copied the
+
+00:26:27.040 --> 00:26:34.640
+entire data set basically over one weekend which was pretty cool the multi tenant migration that I
+
+00:26:34.640 --> 00:26:40.640
+was talking about were currently executing with a customer that has hundreds of thousands of tenants
+
+00:26:40.640 --> 00:26:46.960
+on multiple Aurora clusters and total size there is about 250 terabytes which we are migrating into
+
+00:26:47.680 --> 00:26:55.600
+128 charts currently and we're basically going from nine million tables per Aurora source to 90
+
+00:26:55.600 --> 00:27:02.880
+to a shortest Vitas so imagine the online DDL you would need to do to manage nine million tables per
+
+00:27:02.880 --> 00:27:09.600
+cluster now you just need to manage 90 tables in the shortest Vitas and Vitas takes care of the
+
+00:27:09.680 --> 00:27:15.120
+entire online DDL and then you have some case studies here the Shardbush Hector migration
+
+00:27:15.120 --> 00:27:22.640
+we posted a case study of the cash app migration for square they did over 400 charts in total
+
+00:27:23.520 --> 00:27:30.640
+Shardbush hard successfully without downtime and additional case studies are also available on the
+
+00:27:30.720 --> 00:27:39.680
+website and that was any questions no time for questions unfortunately
+
+00:27:43.360 --> 00:27:47.360
+all right so Josh are you I don't know what we're Josh

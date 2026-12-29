@@ -1,13 +1,17 @@
 <script setup>
-import {computed, ref} from 'vue';
+import {computed, ref, watch} from 'vue';
+import FeedbackCounts from '../watch/FeedbackCounts.vue';
+import {downloadFeedbackReport} from '../watch/feedbackReport.js';
 import Icon from '../../Icon.vue';
 import {apiJson} from '../shared/apiClient.js';
-import {formatStamp} from '../../lib/format.js';
+import {formatDateTime, formatStamp} from '../../lib/format.js';
 
 const props = defineProps({
   videoId: { type: String, default: '' },
   token: { type: String, default: '' },
   demoMode: { type: Boolean, default: false },
+  sourceVersion: { type: Number, default: null },
+  isOwner: { type: Boolean, default: false },
   isReal: { type: Boolean, default: false },
   items: { type: Array, default: () => [] },
   currentMs: { type: Number, default: 0 },
@@ -18,7 +22,16 @@ const emit = defineEmits(['seek']);
 const busy = ref(false);
 const notice = ref('');
 const errorText = ref('');
-const reportItems = ref([]);
+const report = ref(null);
+const canReview = computed(() => props.isOwner && props.isReal && !props.demoMode && !!props.token);
+let generation = 0;
+watch(() => [props.videoId, props.sourceVersion, props.token, canReview.value], () => {
+  generation += 1;
+  report.value = null;
+  notice.value = '';
+  errorText.value = '';
+  busy.value = false;
+});
 const THEMES = [
   { key: 'clarity', label: '讲解清晰度', terms: ['清晰', '明白', '解释', '看懂', '清楚'] },
   { key: 'pace', label: '节奏与密度', terms: ['太快', '太慢', '节奏', '密度', '跟不上'] },
@@ -27,15 +40,23 @@ const THEMES = [
 ];
 
 function normalizeItems(source = props.items) {
-  return (Array.isArray(source) ? source : []).map((item, index) => ({
+  return (Array.isArray(source) ? source : []).filter(item => item?.status !== 'DELETED').map((item, index) => ({
     id: item?.danmu_id || item?.comment_id || item?.id || 'feedback-' + (index + 1),
     text: String(item?.text || item?.body || item?.content || '').trim(),
-    playbackMs: Math.max(0, Number(item?.playback_ms ?? item?.timestamp_ms ?? item?.start_ms ?? 0) || 0),
+    playbackMs: item?.comment_id ? null : item?.playback_ms ?? item?.timestamp_ms ?? item?.start_ms ?? null,
   })).filter(item => item.text);
 }
 
-const rows = computed(() => normalizeItems(reportItems.value.length ? reportItems.value : props.items));
+const rows = computed(() => normalizeItems(report.value
+  ? report.value.question_clusters.flatMap(cluster => cluster.quotes || []) : props.items));
+const timedRows = computed(() => rows.value.filter(row => Number.isFinite(row.playbackMs) && row.playbackMs >= 0));
 const clusters = computed(() => {
+  if (report.value) {
+    return report.value.question_clusters.map((group, index) => ({
+      key: index, label: [group.topic || (group.source === 'DANMU' ? '弹幕提问' : '评论提问'), group.timestamp_label].filter(Boolean).join(' · '),
+      count: group.question_count, participants: group.participant_count, items: normalizeItems(group.quotes || []),
+    }));
+  }
   const matchedIds = new Set();
   const base = THEMES.map(theme => {
     const matched = rows.value.filter(item => theme.terms.some(term => item.text.includes(term)));
@@ -63,18 +84,17 @@ const clusters = computed(() => {
 const metrics = computed(() => {
   const total = rows.value.length;
   const uniqueThemes = clusters.value.filter(item => item.count > 0).length;
-  const active = rows.value.filter(item => item.playbackMs <= Math.max(0, props.currentMs) + 30_000).length;
   return [
-    { label: '反馈总量', value: total },
+    { label: report.value ? '代表引文' : '已载入讨论', value: total },
     { label: '主题数量', value: uniqueThemes },
-    { label: '已播放覆盖', value: total ? Math.round((active / total) * 100) + '%' : '0%' },
-    { label: '时间锚点', value: rows.value.filter(item => item.playbackMs > 0).length },
+    { label: '时间锚点', value: timedRows.value.length },
+    { label: '已播放至', value: formatStamp(props.currentMs) },
   ];
 });
 const distribution = computed(() => {
   const max = Math.max(1, Number(props.maxMs) || rows.value.reduce((latest, item) => Math.max(latest, item.playbackMs), 0));
   const buckets = Array.from({length: 12}, (_, index) => ({ index, count: 0, startMs: Math.round((index / 12) * max) }));
-  for (const item of rows.value) {
+  for (const item of timedRows.value) {
     buckets[Math.min(11, Math.floor((item.playbackMs / max) * 12))].count += 1;
   }
   const peak = Math.max(1, ...buckets.map(item => item.count));
@@ -87,27 +107,21 @@ function escapeHtml(value) {
 }
 function reportHtml() {
   const cards = clusters.value.map(cluster => {
-    const quotes = cluster.items.map(item => '<blockquote>' + escapeHtml(item.text) + ' <a href="#t-' + item.playbackMs + '">' + escapeHtml(formatStamp(item.playbackMs)) + '</a></blockquote>').join('');
+    const quotes = cluster.items.map(item => '<blockquote>' + escapeHtml(item.text)
+      + (item.playbackMs === null ? '' : ' · ' + escapeHtml(formatStamp(item.playbackMs))) + '</blockquote>').join('');
     return '<section><h2>' + escapeHtml(cluster.label) + ' <small>' + cluster.count + ' 条</small></h2>' + quotes + '</section>';
   }).join('');
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'"><title>观众反馈洞察</title><style>body{font:15px/1.6 system-ui,sans-serif;max-width:900px;margin:32px auto;padding:0 18px;color:#1f2937}section{border-top:1px solid #d1d5db;padding:16px 0}blockquote{margin:8px 0;padding:8px 12px;border-left:3px solid #0f766e;background:#f0fdfa}small{color:#64748b}</style></head><body><h1>观众反馈洞察</h1><p>观点仅供反馈分析，不构成视频事实。</p>${cards}</body></html>`;
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'"><title>观众反馈洞察</title><style>body{font:15px/1.6 system-ui,sans-serif;max-width:900px;margin:32px auto;padding:0 18px;color:#1f2937}section{border-top:1px solid #d1d5db;padding:16px 0}blockquote{margin:8px 0;padding:8px 12px;border-left:3px solid #0f766e;background:#f0fdfa}small{color:#64748b}</style></head><body><h1>观众反馈洞察 · 模拟互动</h1><p>观点仅供反馈分析，不构成视频事实。</p>${cards}</body></html>`;
 }
 async function exportReport() {
+  const request = generation;
   busy.value = true;
   notice.value = '';
   errorText.value = '';
   try {
-    if (props.isReal && props.token && !props.demoMode && props.videoId) {
-      const response = await fetch('/api/v1/videos/' + encodeURIComponent(props.videoId) + '/watch/feedback-report/export.html', { headers: { Authorization: 'Bearer ' + props.token }, cache: 'no-store' });
-      if (!response.ok) throw new Error('HTTP ' + response.status);
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = 'audience-feedback-' + props.videoId + '.html';
-      anchor.click();
-      URL.revokeObjectURL(url);
-    } else {
+    if (canReview.value) {
+      await downloadFeedbackReport(report.value, props.token);
+    } else if (props.demoMode) {
       const blob = new Blob([reportHtml()], {type: 'text/html;charset=utf-8'});
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
@@ -116,25 +130,41 @@ async function exportReport() {
       anchor.click();
       URL.revokeObjectURL(url);
     }
-    notice.value = '已生成离线反馈洞察 HTML 报告。';
+    if (request === generation) notice.value = '已生成离线反馈洞察 HTML 报告。';
   } catch (error) {
-    errorText.value = String(error?.message || error);
+    if (request !== generation) return;
+    if (error?.status === 404 || error?.status === 409) {
+      report.value = null;
+      errorText.value = '当前报告已失效，请重新生成。';
+    } else {
+      errorText.value = String(error?.message || error);
+    }
   } finally {
-    busy.value = false;
+    if (request === generation) busy.value = false;
   }
 }
 async function refreshReport() {
-  if (!props.isReal || !props.token || !props.videoId) return;
+  if (!canReview.value || !props.videoId) return;
+  const request = ++generation;
   busy.value = true;
+  notice.value = '';
+  errorText.value = '';
+  report.value = null;
   try {
     const result = await apiJson('/creator/watch/videos/' + encodeURIComponent(props.videoId) + '/feedback-report', {token: props.token});
-    const nextItems = result?.items || result?.feedback || result?.danmu || result?.comments;
-    if (Array.isArray(nextItems)) reportItems.value = nextItems;
-    notice.value = '已刷新观众反馈报告。';
+    if (request !== generation) return;
+    if (result.video_id !== props.videoId || (props.sourceVersion !== null && result.source_version !== props.sourceVersion)
+        || result.status !== 'READY' || !result.report_id || !result.snapshot_id || !Array.isArray(result.question_clusters)) {
+      throw new Error('反馈快照无效，请到评论值守重新生成。');
+    }
+    report.value = result;
+    notice.value = '正在查看作者报告，生成于 ' + formatDateTime(result.created_at);
   } catch (error) {
-    errorText.value = String(error?.message || error);
+    if (request === generation) {
+      errorText.value = error.status === 404 ? '当前版本暂无有效报告，请到评论值守生成。' : String(error?.message || error);
+    }
   } finally {
-    busy.value = false;
+    if (request === generation) busy.value = false;
   }
 }
 </script>
@@ -142,10 +172,23 @@ async function refreshReport() {
 <template>
   <section class="pf-audience-feedback" data-audience-feedback-panel>
     <div class="pf-opinion-disclaimer" role="note"><Icon name="info" :size="15" /><span>观众弹幕与评论是独立观点反馈，不会自动写入视频事实证据层。</span></div>
-    <header class="pf-subcard__head"><div><h3>观众反馈洞察</h3><p class="muted">按时间分布与主题聚类回看反馈，点击时间码可直跳播放器。</p></div><div class="pf-inline-actions"><button type="button" class="btn btn-ghost btn-sm" :disabled="busy" @click="refreshReport"><Icon name="refresh" :size="14" />刷新</button><button type="button" class="btn btn-primary btn-sm" :disabled="busy" @click="exportReport"><Icon name="download" :size="14" />导出 HTML</button></div></header>
+    <header class="pf-subcard__head">
+      <div>
+        <h3>观众反馈洞察</h3>
+        <p class="muted">{{ report ? '按报告主题查看代表引文。' : '根据当前已加载的公开讨论归类。' }}点击弹幕时间码回看原片。</p>
+      </div>
+      <div v-if="canReview || demoMode" class="pf-inline-actions">
+        <button v-if="canReview" type="button" class="btn btn-ghost btn-sm" :disabled="busy"
+                data-refresh-feedback @click="refreshReport"><Icon name="refresh" :size="14" />刷新作者报告</button>
+        <button v-if="report || demoMode" type="button" class="btn btn-primary btn-sm" :disabled="busy"
+                data-export-feedback @click="exportReport"><Icon name="download" :size="14" />导出 HTML</button>
+      </div>
+    </header>
+    <FeedbackCounts v-if="report" :report="report" />
+    <p v-if="report && !clusters.length" class="muted">这份报告未发现明显的观众疑问。</p>
     <p v-if="notice" class="message alert-success" role="status">{{ notice }}</p><p v-if="errorText" class="message alert-error" role="alert">{{ errorText }}</p>
     <div class="pf-overview-kpis pf-tabular" data-audience-feedback-metrics><div v-for="item in metrics" :key="item.label" class="panel panel-compact pf-kpi-card"><span>{{ item.label }}</span><strong>{{ item.value }}</strong></div></div>
-    <div class="pf-feedback-distribution" role="list" aria-label="反馈时间分布"><button v-for="bucket in distribution" :key="bucket.index" type="button" class="pf-feedback-distribution__bar" :style="{height: bucket.height + '%'}" :title="formatStamp(bucket.startMs) + ' · ' + bucket.count + ' 条'" @click="seek(bucket.startMs)"><span v-if="bucket.count">{{ bucket.count }}</span></button></div>
-    <div class="pf-feedback-clusters"><article v-for="cluster in clusters" :key="cluster.key" class="panel panel-compact pf-feedback-cluster"><header><h4>{{ cluster.label }}</h4><span class="pf-badge pf-badge--neutral pf-tabular">{{ cluster.count }} 条 · {{ cluster.ratio }}%</span></header><blockquote v-for="item in cluster.items" :key="item.id"><p>{{ item.text }}</p><button type="button" class="pf-time-pill pf-tabular" @click="seek(item.playbackMs)">{{ formatStamp(item.playbackMs) }}</button></blockquote><p v-if="!cluster.items.length" class="muted">暂无匹配反馈</p></article></div>
+    <div v-if="timedRows.length" class="pf-feedback-distribution" role="list" aria-label="反馈时间分布"><button v-for="bucket in distribution" :key="bucket.index" type="button" class="pf-feedback-distribution__bar" :style="{height: bucket.height + '%'}" :title="formatStamp(bucket.startMs) + ' · ' + bucket.count + ' 条'" @click="seek(bucket.startMs)"><span v-if="bucket.count">{{ bucket.count }}</span></button></div>
+    <div class="pf-feedback-clusters"><article v-for="cluster in clusters" :key="cluster.key" class="panel panel-compact pf-feedback-cluster"><header><h4>{{ cluster.label }}</h4><span class="pf-badge pf-badge--neutral pf-tabular">{{ cluster.count }} 条 · {{ report ? cluster.participants + ' 位观众' : cluster.ratio + '%' }}</span></header><blockquote v-for="item in cluster.items" :key="item.id"><p>{{ item.text }}</p><button v-if="item.playbackMs !== null" type="button" class="pf-time-pill pf-tabular" @click="seek(item.playbackMs)">{{ formatStamp(item.playbackMs) }}</button></blockquote><p v-if="!cluster.items.length" class="muted">暂无匹配反馈</p></article></div>
   </section>
 </template>

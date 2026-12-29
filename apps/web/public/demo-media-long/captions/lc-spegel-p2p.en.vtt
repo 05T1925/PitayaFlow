@@ -1,0 +1,1611 @@
+WEBVTT
+
+NOTE P2P Image Sharing in Kubernetes with Spegel | PUBLISHER_MACHINE_TRANSCRIPT | https://video.fosdem.org/2025/ud2218a/fosdem-2025-4934-cache-me-if-you-can-p2p-image-sharing-in-kubernetes-with-spegel.vtt
+
+00:00:00.000 --> 00:00:12.000
+Perfect, can everybody hear me?
+
+00:00:12.000 --> 00:00:13.000
+Oh, great.
+
+00:00:13.000 --> 00:00:16.000
+Thank you all for coming for the first presentation.
+
+00:00:16.000 --> 00:00:19.000
+It's always a bit nervous to be first out.
+
+00:00:19.000 --> 00:00:22.000
+But this is a presentation about this big end,
+
+00:00:22.000 --> 00:00:27.000
+which is a project that I've been working on for the last 83 years.
+
+00:00:28.000 --> 00:00:31.000
+So quickly about me, my name is Phil Plain.
+
+00:00:31.000 --> 00:00:34.000
+I'm Swedish and Finnish, living in Berlin.
+
+00:00:34.000 --> 00:00:36.000
+I'm the creator of Spiegel.
+
+00:00:36.000 --> 00:00:41.000
+I used to also be a Quarming Caner of a project called Flux
+
+00:00:41.000 --> 00:00:44.000
+that does like continuous delivery for Kubernetes.
+
+00:00:44.000 --> 00:00:47.000
+Sadly, I had to this morning edit these slides
+
+00:00:47.000 --> 00:00:50.000
+because I got laid off from work
+
+00:00:50.000 --> 00:00:52.000
+so I don't have a employer on my slides anymore.
+
+00:00:52.000 --> 00:00:55.000
+So if anybody out there is hiring,
+
+00:00:55.000 --> 00:00:58.000
+just like a shameless plug to reach out.
+
+00:00:58.000 --> 00:01:01.000
+So yeah, let's get into it.
+
+00:01:01.000 --> 00:01:05.000
+So just a quick introduction where we are today
+
+00:01:05.000 --> 00:01:10.000
+and give you a background of what we're going to be talking about.
+
+00:01:10.000 --> 00:01:15.000
+So in typical container environments,
+
+00:01:15.000 --> 00:01:20.000
+we've come to the point where running highly available clusters
+
+00:01:20.000 --> 00:01:24.000
+is become relatively simple at least.
+
+00:01:24.000 --> 00:01:27.000
+It's not that big of a challenging more to run workloads
+
+00:01:27.000 --> 00:01:30.000
+that are distributed, running in multiple replicas.
+
+00:01:30.000 --> 00:01:33.000
+We're probably not managing VMs anymore.
+
+00:01:33.000 --> 00:01:38.000
+So we've created a new type of bottleneck,
+
+00:01:38.000 --> 00:01:42.000
+which is distributing the actual application workloads
+
+00:01:42.000 --> 00:01:49.000
+to the runtime instead of basically having the problem of
+
+00:01:49.000 --> 00:01:52.000
+like scaling the actual application workload.
+
+00:01:52.000 --> 00:01:56.000
+Now about distributing the actual image.
+
+00:01:56.000 --> 00:01:59.000
+There are some challenges in these types of situations
+
+00:01:59.000 --> 00:02:01.000
+because obviously what we're doing is we're running some sort of
+
+00:02:01.000 --> 00:02:06.000
+image registry that Kubernetes cluster is pulling from.
+
+00:02:06.000 --> 00:02:10.000
+So there's a challenge of availability of making sure
+
+00:02:10.000 --> 00:02:12.000
+that is always available.
+
+00:02:12.000 --> 00:02:16.000
+There is no point of having this cluster that can scale to
+
+00:02:16.000 --> 00:02:19.000
+10,000 nodes if you can't pull down the image
+
+00:02:19.000 --> 00:02:20.000
+and the action will run.
+
+00:02:20.000 --> 00:02:23.000
+There's also a question of speed.
+
+00:02:23.000 --> 00:02:25.000
+So we're seeing, especially now, in these
+
+00:02:25.000 --> 00:02:29.000
+damages of AI models, speed becomes a critical point
+
+00:02:29.000 --> 00:02:31.000
+when your images are growing constantly because you're putting
+
+00:02:31.000 --> 00:02:33.000
+large machine learning models in them.
+
+00:02:33.000 --> 00:02:35.000
+But also cost.
+
+00:02:35.000 --> 00:02:40.000
+So pulling images from public registries is something
+
+00:02:40.000 --> 00:02:43.000
+that actually includes a pretty large cost at
+
+00:02:43.000 --> 00:02:46.000
+the end of the day if you're cloud-built.
+
+00:02:46.000 --> 00:02:48.000
+So that, I'm the wild.
+
+00:02:48.000 --> 00:02:50.000
+We see this as like rate limits.
+
+00:02:50.000 --> 00:02:52.000
+I think most people have experienced the great limits
+
+00:02:52.000 --> 00:02:55.000
+with like Docker Hub out there probably.
+
+00:02:55.000 --> 00:02:59.000
+The Kubernetes registry does some sort of like IP
+
+00:02:59.000 --> 00:03:02.000
+rate limiting, especially if you're running workloads
+
+00:03:02.000 --> 00:03:04.000
+and perks in a cloud for somewhere reason.
+
+00:03:04.000 --> 00:03:06.000
+There's like a lot of like rate limiting going on
+
+00:03:06.000 --> 00:03:08.000
+with their IPs.
+
+00:03:08.000 --> 00:03:12.000
+Outages is very common and this isn't like
+
+00:03:12.000 --> 00:03:15.000
+this like to any rate issue provider out there at all.
+
+00:03:15.000 --> 00:03:17.000
+I think all of them have had outages at one point
+
+00:03:17.000 --> 00:03:18.000
+another.
+
+00:03:18.000 --> 00:03:20.000
+Like Docker Hub, get a container registry used to be
+
+00:03:20.000 --> 00:03:22.000
+like last year, used to be down a couple of times
+
+00:03:22.000 --> 00:03:23.000
+about a year.
+
+00:03:23.000 --> 00:03:26.000
+Quay, but even like private cloud providers like
+
+00:03:26.000 --> 00:03:30.000
+ACR, ACR also have their own outages.
+
+00:03:30.000 --> 00:03:33.000
+VanWitz are pretty limited, especially
+
+00:03:33.000 --> 00:03:34.000
+Docker Hub.
+
+00:03:34.000 --> 00:03:37.000
+I think limits to like 100 megabits a second when
+
+00:03:37.000 --> 00:03:39.000
+you're downloading images.
+
+00:03:39.000 --> 00:03:41.000
+But also we're seeing image removals.
+
+00:03:41.000 --> 00:03:43.000
+I think it was like a year or two ago.
+
+00:03:43.000 --> 00:03:45.000
+Quay was like cleaning up a lot of their images
+
+00:03:45.000 --> 00:03:47.000
+and we're actually like removing a lot of tags,
+
+00:03:47.000 --> 00:03:50.000
+which like caused like a couple of outages
+
+00:03:50.000 --> 00:03:52.000
+actually where people are explicitly
+
+00:03:52.000 --> 00:03:55.000
+depending on these images being like available
+
+00:03:55.000 --> 00:03:58.000
+and then just like over like a night or two
+
+00:03:58.000 --> 00:04:00.000
+like just like disappeared.
+
+00:04:00.000 --> 00:04:03.000
+So like the two options that we really have
+
+00:04:03.000 --> 00:04:05.000
+or that most people have is like their
+
+00:04:05.000 --> 00:04:08.000
+copying images to a private registry.
+
+00:04:08.000 --> 00:04:10.000
+So what they're doing is they're running their own
+
+00:04:10.000 --> 00:04:12.000
+registry and then they're saying, okay, we're just going to
+
+00:04:12.000 --> 00:04:14.000
+define all the images that we need.
+
+00:04:14.000 --> 00:04:16.000
+If they're a public or a private and we're going to
+
+00:04:16.000 --> 00:04:18.000
+move them over here and put them there.
+
+00:04:18.000 --> 00:04:19.000
+And that's going to be safe.
+
+00:04:19.000 --> 00:04:21.000
+We're going to have control over this.
+
+00:04:21.000 --> 00:04:24.000
+Or you're building some sort of like pull through cash.
+
+00:04:24.000 --> 00:04:27.000
+For example, harbor where you're
+
+00:04:27.000 --> 00:04:30.000
+pointing all your configuring all your nodes
+
+00:04:30.000 --> 00:04:32.000
+basically to pull through a mirror cash
+
+00:04:32.000 --> 00:04:34.000
+as you're getting the image for the first time.
+
+00:04:34.000 --> 00:04:36.000
+It catches it and then makes it available
+
+00:04:36.000 --> 00:04:38.000
+locally for you.
+
+00:04:39.000 --> 00:04:42.000
+The first one kind of depends on the fact that
+
+00:04:42.000 --> 00:04:44.000
+you're not going to have an outage with your
+
+00:04:44.000 --> 00:04:45.000
+registry.
+
+00:04:45.000 --> 00:04:47.000
+So you're kind of just like shifting the
+
+00:04:47.000 --> 00:04:50.000
+bottleneck and dependencies closer to home
+
+00:04:50.000 --> 00:04:53.000
+but they're still a risk of like you're
+
+00:04:53.000 --> 00:04:55.000
+really nice cluster not being a little
+
+00:04:55.000 --> 00:04:58.000
+scale because you're now managing your own
+
+00:04:58.000 --> 00:04:59.000
+registry.
+
+00:04:59.000 --> 00:05:00.000
+The other one is kind of like a best
+
+00:05:00.000 --> 00:05:02.000
+effort thing where it becomes a
+
+00:05:02.000 --> 00:05:04.000
+problem because you're not really like
+
+00:05:04.000 --> 00:05:06.000
+defining what images
+
+00:05:06.000 --> 00:05:08.000
+you're actually want to cash until you
+
+00:05:08.000 --> 00:05:10.000
+actually pull them down.
+
+00:05:10.000 --> 00:05:12.000
+Both of these kind of created like a
+
+00:05:12.000 --> 00:05:14.000
+management overhead where you're having to
+
+00:05:14.000 --> 00:05:16.000
+deal with defining what images do we need
+
+00:05:16.000 --> 00:05:19.000
+where they're coming from and constantly
+
+00:05:19.000 --> 00:05:21.000
+having to like clear up images that you
+
+00:05:21.000 --> 00:05:22.000
+no longer need.
+
+00:05:22.000 --> 00:05:24.000
+So like upgrading versions for example.
+
+00:05:24.000 --> 00:05:26.000
+And obviously there's like a very
+
+00:05:26.000 --> 00:05:28.000
+noticeable cost if you're running this
+
+00:05:28.000 --> 00:05:31.000
+at like a large end of a scale.
+
+00:05:31.000 --> 00:05:34.000
+So just some quick background I realize
+
+00:05:34.000 --> 00:05:37.000
+when I present this before that not everybody
+
+00:05:37.000 --> 00:05:39.000
+is like very into the OCI world.
+
+00:05:39.000 --> 00:05:41.000
+So it comes a lot helpful to just give
+
+00:05:41.000 --> 00:05:43.000
+some like some quick background like how
+
+00:05:43.000 --> 00:05:46.000
+OCI images and artifacts work.
+
+00:05:46.000 --> 00:05:49.000
+So like the image spec that is public on
+
+00:05:49.000 --> 00:05:51.000
+get up kind of defines like how a OCI
+
+00:05:51.000 --> 00:05:53.000
+artifact or like what we maybe know is a
+
+00:05:53.000 --> 00:05:54.000
+Docker image.
+
+00:05:54.000 --> 00:05:57.000
+How it is structured and defined.
+
+00:05:57.000 --> 00:06:03.000
+So basically the top level of a
+
+00:06:03.000 --> 00:06:06.000
+OCI image is what is called an index for
+
+00:06:06.000 --> 00:06:07.000
+the most part.
+
+00:06:07.000 --> 00:06:08.000
+It could be a manifest.
+
+00:06:08.000 --> 00:06:11.000
+These are all basically JSON files that
+
+00:06:11.000 --> 00:06:15.000
+reference other components of the image
+
+00:06:15.000 --> 00:06:17.000
+spec.
+
+00:06:17.000 --> 00:06:20.000
+What we have and what basically happens is that
+
+00:06:20.000 --> 00:06:23.000
+in the index you define all the
+
+00:06:23.000 --> 00:06:27.000
+manifests that are part of the image.
+
+00:06:27.000 --> 00:06:29.000
+These are reference through
+
+00:06:29.000 --> 00:06:32.000
+Digests which are hashes of the
+
+00:06:32.000 --> 00:06:34.000
+manifest file that you're actually
+
+00:06:34.000 --> 00:06:35.000
+referencing.
+
+00:06:35.000 --> 00:06:38.000
+And there can be like circular
+
+00:06:38.000 --> 00:06:40.000
+recursive referencing basically also.
+
+00:06:40.000 --> 00:06:43.000
+So if a good example of this is
+
+00:06:43.000 --> 00:06:45.000
+showing a probability to sum it.
+
+00:06:45.000 --> 00:06:48.000
+So this is like the index file for
+
+00:06:48.000 --> 00:06:49.000
+spagan itself.
+
+00:06:49.000 --> 00:06:52.000
+It has a list of manifests and then
+
+00:06:52.000 --> 00:06:54.000
+it has like digest.
+
+00:06:54.000 --> 00:06:56.000
+So we can like click at the digest and see
+
+00:06:56.000 --> 00:07:01.000
+like the manifest for for the
+
+00:07:01.000 --> 00:07:04.000
+AMD 64 build off spagan and then
+
+00:07:04.000 --> 00:07:06.000
+it in itself references a bunch of
+
+00:07:06.000 --> 00:07:07.000
+layers and it has sizes.
+
+00:07:07.000 --> 00:07:09.000
+So like this is like basically a
+
+00:07:09.000 --> 00:07:11.000
+mercury that is being created and this is like
+
+00:07:11.000 --> 00:07:14.000
+how OCI images are composed by these
+
+00:07:14.000 --> 00:07:16.000
+sets of references.
+
+00:07:16.000 --> 00:07:18.000
+Let's see here.
+
+00:07:18.000 --> 00:07:21.000
+This is not going to go full screen.
+
+00:07:21.000 --> 00:07:24.000
+Maybe loading.
+
+00:07:24.000 --> 00:07:25.000
+Maybe we shouldn't have done that.
+
+00:07:25.000 --> 00:07:27.000
+Oh, there we go.
+
+00:07:27.000 --> 00:07:29.000
+Perfect.
+
+00:07:29.000 --> 00:07:30.000
+Great.
+
+00:07:30.000 --> 00:07:32.000
+The second part we should be aware of is
+
+00:07:32.000 --> 00:07:33.000
+the distribution spec.
+
+00:07:33.000 --> 00:07:36.000
+So this is what defines like how clients are
+
+00:07:36.000 --> 00:07:39.000
+pulling images from a registry.
+
+00:07:39.000 --> 00:07:42.000
+What the distribution spec allows you to do is
+
+00:07:42.000 --> 00:07:45.000
+you can implement parts of the spec.
+
+00:07:45.000 --> 00:07:47.000
+So that's kind of what we're going to be focusing on.
+
+00:07:47.000 --> 00:07:49.000
+We're talking to like pushing in these types of things.
+
+00:07:49.000 --> 00:07:51.000
+We're only going to look at how a client pulls
+
+00:07:51.000 --> 00:07:53.000
+an image from a registry.
+
+00:07:53.000 --> 00:07:55.000
+So there are like basically three end points.
+
+00:07:55.000 --> 00:07:57.000
+You have to like implement v2,
+
+00:07:57.000 --> 00:07:59.000
+select v2 and it's basically to like tell the client
+
+00:07:59.000 --> 00:08:01.000
+that is supports it.
+
+00:08:01.000 --> 00:08:03.000
+Then there is like an end point to fetch
+
+00:08:03.000 --> 00:08:05.000
+manifest contents.
+
+00:08:05.000 --> 00:08:09.000
+The reference there is basically a tag or a digest.
+
+00:08:09.000 --> 00:08:11.000
+This only works for a manifest but what basically happens
+
+00:08:11.000 --> 00:08:13.000
+when you pull by tag it actually just resolves
+
+00:08:13.000 --> 00:08:16.000
+the tag to a digest and then returns the digest content.
+
+00:08:16.000 --> 00:08:18.000
+And then it is there is an end point to get
+
+00:08:18.000 --> 00:08:21.000
+the blocks content, which is like the layers
+
+00:08:21.000 --> 00:08:25.000
+of the actual binary data that creates the operating system
+
+00:08:25.000 --> 00:08:27.000
+that you're running.
+
+00:08:27.000 --> 00:08:31.000
+So this is basically like what you need to implement
+
+00:08:31.000 --> 00:08:34.000
+a read-only registry.
+
+00:08:34.000 --> 00:08:39.000
+It's like kind of simple actually which surprised me.
+
+00:08:39.000 --> 00:08:46.000
+So back in, I tried to look this up and I couldn't find it.
+
+00:08:46.000 --> 00:08:49.000
+But this was probably back in like 2018
+
+00:08:49.000 --> 00:08:51.000
+some time around there.
+
+00:08:51.000 --> 00:08:55.000
+It was a while ago considering that
+
+00:08:55.000 --> 00:08:57.000
+this was back when Kubernetes was still running
+
+00:08:57.000 --> 00:08:59.000
+like Docker as it's like a container run time
+
+00:08:59.000 --> 00:09:01.000
+in our community.
+
+00:09:01.000 --> 00:09:05.000
+I was adding me up listening to a
+
+00:09:05.000 --> 00:09:07.000
+pretty large company I'm not going to call them out.
+
+00:09:07.000 --> 00:09:11.000
+Talk about a 1am outage that they had.
+
+00:09:11.000 --> 00:09:13.000
+We're Docker hub went down.
+
+00:09:13.000 --> 00:09:15.000
+And at the same time they're seeing
+
+00:09:15.000 --> 00:09:16.000
+an influx in customers.
+
+00:09:16.000 --> 00:09:18.000
+I don't know why it 1am but it was probably
+
+00:09:18.000 --> 00:09:20.000
+in another time zone.
+
+00:09:20.000 --> 00:09:23.000
+But basically they couldn't scale their clusters
+
+00:09:23.000 --> 00:09:26.000
+because they had critical dependencies on images
+
+00:09:26.000 --> 00:09:27.000
+from Docker hub.
+
+00:09:27.000 --> 00:09:30.000
+So he was trying to send a solution about
+
+00:09:30.000 --> 00:09:32.000
+how he solved this.
+
+00:09:32.000 --> 00:09:33.000
+And it was basically him
+
+00:09:33.000 --> 00:09:36.000
+as a staging into a old node that had the images
+
+00:09:36.000 --> 00:09:38.000
+running Docker export.
+
+00:09:38.000 --> 00:09:42.000
+And then SEPing the exported tar
+
+00:09:42.000 --> 00:09:45.000
+to the new node that was scaling up.
+
+00:09:45.000 --> 00:09:47.000
+And then as a cluster was scaling up he was just like
+
+00:09:47.000 --> 00:09:50.000
+continuously like SEPing the images to the new
+
+00:09:50.000 --> 00:09:53.000
+nodes and then basically importing them.
+
+00:09:53.000 --> 00:09:55.000
+And it worked.
+
+00:09:55.000 --> 00:09:59.000
+Like even if it's like a very dirty solution.
+
+00:09:59.000 --> 00:10:03.000
+It kind of got them out of that kind of scenario.
+
+00:10:03.000 --> 00:10:08.000
+But it really planned to seed in my head about
+
+00:10:08.000 --> 00:10:14.000
+while having a physical person wake up at eight
+
+00:10:14.000 --> 00:10:19.000
+1am doing this work kind of as crazy.
+
+00:10:19.000 --> 00:10:25.000
+It grew from a technology standpoint that
+
+00:10:25.000 --> 00:10:28.000
+why aren't we always doing this?
+
+00:10:28.000 --> 00:10:32.000
+If we could automate this type of process we'd actually
+
+00:10:32.000 --> 00:10:37.000
+remove a critical dependency towards something external.
+
+00:10:37.000 --> 00:10:40.000
+And it kind of like start barking
+
+00:10:40.000 --> 00:10:43.000
+and trying to understand how does this work?
+
+00:10:43.000 --> 00:10:44.000
+How does Docker export work?
+
+00:10:44.000 --> 00:10:46.000
+Like where are the images coming from?
+
+00:10:46.000 --> 00:10:49.000
+At this time I was like basically varying you within
+
+00:10:49.000 --> 00:10:52.000
+the OCI specification.
+
+00:10:52.000 --> 00:10:56.000
+So I really didn't really understand everything.
+
+00:10:56.000 --> 00:10:59.000
+But like I had a couple of other questions.
+
+00:10:59.000 --> 00:11:01.000
+And so it was like okay so images.
+
+00:11:01.000 --> 00:11:03.000
+How are they stored in container D?
+
+00:11:03.000 --> 00:11:06.000
+Like where are they getting pulled from when we're
+
+00:11:06.000 --> 00:11:07.000
+exporting images?
+
+00:11:07.000 --> 00:11:09.000
+As I talked before about registries.
+
+00:11:09.000 --> 00:11:11.000
+Like is it possible to implement my own registry?
+
+00:11:11.000 --> 00:11:15.000
+Or is like Docker hub like the only alternative out there?
+
+00:11:15.000 --> 00:11:18.000
+Then it was just like I was thinking about mirroring.
+
+00:11:18.000 --> 00:11:21.000
+So how are mirror configurations and
+
+00:11:21.000 --> 00:11:23.000
+continuity configured and like what are the possibilities
+
+00:11:23.000 --> 00:11:24.000
+around there?
+
+00:11:24.000 --> 00:11:27.000
+And then obviously like discovery because like my idea is
+
+00:11:27.000 --> 00:11:29.000
+basically okay if I want to do this at scale
+
+00:11:29.000 --> 00:11:32.000
+I'd need to like have some sort of component that does
+
+00:11:32.000 --> 00:11:38.000
+discovery and like to basically find which nodes
+
+00:11:38.000 --> 00:11:41.000
+has which images.
+
+00:11:41.000 --> 00:11:45.000
+Eventually the solution I came up with is the project
+
+00:11:45.000 --> 00:11:48.000
+that I've been working out for a while now called Spiegel.
+
+00:11:48.000 --> 00:11:52.000
+It basically allows Kubernetes nodes to pull images
+
+00:11:52.000 --> 00:11:54.000
+from each other.
+
+00:11:54.000 --> 00:11:57.000
+It also has like a nice fallback solution where if the
+
+00:11:57.000 --> 00:12:00.000
+image doesn't exist anywhere in the cluster it basically
+
+00:12:00.000 --> 00:12:03.000
+just falls back to pulling from the original registry.
+
+00:12:03.000 --> 00:12:06.000
+So this is as I like to call it a
+
+00:12:06.000 --> 00:12:09.000
+stateless OCI registry.
+
+00:12:09.000 --> 00:12:11.000
+And that kind of is like a juxtaposition of like
+
+00:12:11.000 --> 00:12:13.000
+people like this isn't really right.
+
+00:12:13.000 --> 00:12:18.000
+But like they'll kind of explain a bit more about that.
+
+00:12:18.000 --> 00:12:21.000
+But through the benchmarks that I've built what we're
+
+00:12:21.000 --> 00:12:25.000
+basically seeing is an up to 80% improvement in image
+
+00:12:25.000 --> 00:12:26.000
+full times.
+
+00:12:26.000 --> 00:12:30.000
+There are obviously scenarios that are sub-optional
+
+00:12:30.000 --> 00:12:34.000
+for Spiegel but like I've built a it's also open source
+
+00:12:34.000 --> 00:12:38.000
+a benchmarking tool so you can compare your different
+
+00:12:38.000 --> 00:12:42.000
+pull performances.
+
+00:12:42.000 --> 00:12:46.000
+So the major breakthrough that really allow me to build
+
+00:12:46.000 --> 00:12:52.000
+Spiegel is I realized that container D when it pulls
+
+00:12:52.000 --> 00:12:58.000
+an image actually stores the uncompressed layers on disk.
+
+00:12:58.000 --> 00:13:03.000
+So this is disk space that is always used in any type of
+
+00:13:03.000 --> 00:13:04.000
+container environment.
+
+00:13:04.000 --> 00:13:07.000
+So the images have always existed in the cluster.
+
+00:13:07.000 --> 00:13:10.000
+So in all of these outages we're basically going,
+
+00:13:10.000 --> 00:13:12.000
+oh we can't pull from this registry.
+
+00:13:12.000 --> 00:13:15.000
+Basically there's somewhere in the cluster most likely
+
+00:13:15.000 --> 00:13:18.000
+your images have already existed.
+
+00:13:18.000 --> 00:13:22.000
+These are stored in yeah in valid container D.
+
+00:13:22.000 --> 00:13:26.000
+Just as like the file names are the hashes or the digest.
+
+00:13:26.000 --> 00:13:30.000
+Basically there is like some other trickery that you have to do
+
+00:13:30.000 --> 00:13:33.000
+to like talk to container D to get like the names of the images
+
+00:13:33.000 --> 00:13:37.000
+and like the tags but that's like pretty easy to solve.
+
+00:13:37.000 --> 00:13:40.000
+But this basically means that Spiegel can like piggyback
+
+00:13:40.000 --> 00:13:42.000
+on top of container D. It doesn't have to.
+
+00:13:42.000 --> 00:13:45.000
+It's not doing any type of storage.
+
+00:13:45.000 --> 00:13:48.000
+It's not doing any type of like cleanup.
+
+00:13:48.000 --> 00:13:51.000
+In Kubernetes garbage collection is triggered automatically
+
+00:13:51.000 --> 00:13:53.000
+on disk pressure.
+
+00:13:53.000 --> 00:13:57.000
+So you're basically really just acting as a proxy
+
+00:13:57.000 --> 00:14:00.000
+to serve content that is already there.
+
+00:14:00.000 --> 00:14:05.000
+And that's kind of like the cool thing of like there is no state at all.
+
+00:14:05.000 --> 00:14:09.000
+So the architecture is actually very simple.
+
+00:14:09.000 --> 00:14:14.000
+On each node that you run in the cluster you're running Spiegel.
+
+00:14:14.000 --> 00:14:23.000
+It basically runs a OCI registry that is available in localhost.
+
+00:14:23.000 --> 00:14:29.000
+Container D is configured basically as it has a mirror configured.
+
+00:14:29.000 --> 00:14:34.000
+So when you try to pull an image the first registry that it tries is not the upstream
+
+00:14:34.000 --> 00:14:37.000
+registry is actually localhost.
+
+00:14:37.000 --> 00:14:42.000
+Spiegel will then receive this request and try to discover another node
+
+00:14:42.000 --> 00:14:47.000
+in the cluster that has this layer that's being requested.
+
+00:14:47.000 --> 00:14:49.000
+And just proxy the request.
+
+00:14:49.000 --> 00:14:52.000
+That's like all it does.
+
+00:14:53.000 --> 00:14:58.000
+And in simplicity Spiegel is really just like three different components.
+
+00:14:58.000 --> 00:15:00.000
+So it's the registry.
+
+00:15:00.000 --> 00:15:03.000
+It's the routing or discovery mechanism.
+
+00:15:03.000 --> 00:15:07.000
+And it is the advertising mechanism.
+
+00:15:07.000 --> 00:15:09.000
+So and it's core sense.
+
+00:15:09.000 --> 00:15:12.000
+It isn't really more than that.
+
+00:15:12.000 --> 00:15:18.000
+Content discovery was probably the hardest part in figuring out how to implement these types of things.
+
+00:15:19.000 --> 00:15:23.000
+I this is not my background in like these types of distributed systems.
+
+00:15:23.000 --> 00:15:28.000
+But as some might like recognize and like the the diagrams and everything.
+
+00:15:28.000 --> 00:15:30.000
+This looks very much like the torrent.
+
+00:15:30.000 --> 00:15:32.000
+And that's basically what it is.
+
+00:15:32.000 --> 00:15:39.000
+It's a bunch of clients advertising content that they have to other clients that want to discover it.
+
+00:15:39.000 --> 00:15:44.000
+After some reading you kind of figure out that nearly.
+
+00:15:45.000 --> 00:15:53.000
+Most of these solutions today use an algorithm called cademlia, which is like a implementation of a distributed hash table.
+
+00:15:53.000 --> 00:15:57.000
+There is a really nice product called libp to p.
+
+00:15:57.000 --> 00:16:01.000
+That is used in like IPFS and some other things.
+
+00:16:01.000 --> 00:16:02.000
+Shout out to these guys.
+
+00:16:02.000 --> 00:16:05.000
+They have a really good implementation of cademlia and go.
+
+00:16:05.000 --> 00:16:10.000
+So it comes it was really like this is doing most of the heavy lifting.
+
+00:16:10.000 --> 00:16:12.000
+I am not smart enough to implement this myself.
+
+00:16:12.000 --> 00:16:15.000
+So very happy that somebody else did it.
+
+00:16:15.000 --> 00:16:23.000
+But basically what happens is it's basically looking at all the content locally in this and advertising it on to like the distributed hash table.
+
+00:16:23.000 --> 00:16:32.000
+And then as a request for coming in basically there's a look up done on the distributed hash table to like find the content.
+
+00:16:32.000 --> 00:16:41.000
+There's some compatibility issues mostly it's based it's dependent on like how the container de default configuration is.
+
+00:16:42.000 --> 00:16:48.000
+It works in a case it works in a case you just need like do some minor configuration changes not that bad.
+
+00:16:48.000 --> 00:16:53.000
+Currently it's embedded into both the k3s and rk2.
+
+00:16:53.000 --> 00:17:01.000
+So these are like embedded features they don't run as containers actually use import as big as a library into k3s.
+
+00:17:01.000 --> 00:17:10.000
+And it basically is it's from my perspective honestly a better solution than running it on top as a container.
+
+00:17:10.000 --> 00:17:11.000
+Sorry.
+
+00:17:11.000 --> 00:17:14.000
+So use cases.
+
+00:17:14.000 --> 00:17:22.000
+So when I built this I was working on another company running Kubernetes clusters for like large customers.
+
+00:17:22.000 --> 00:17:25.000
+So we used it mostly as a best there for cash.
+
+00:17:25.000 --> 00:17:39.000
+One thing that I've realized and that's like the major user of this project are home libraries kind of makes me happy but like the majority of users out there are using this to avoid a doctor hub's rate limiting.
+
+00:17:39.000 --> 00:17:47.000
+Which is like as if anybody's run like a small cluster at home is kind of like the major pain point where you just like I don't.
+
+00:17:47.000 --> 00:17:58.000
+I'm just doing this for fun I maybe don't want to pay for a subscription to pull an image but because you're restarting your nodes or trying something at home you're just like constantly getting rate limited.
+
+00:17:58.000 --> 00:18:04.000
+Yeah, so there's a lot of people they're using this as like a just like a small hobby project really or like just for their hobby projects.
+
+00:18:04.000 --> 00:18:09.000
+But also I'm seeing this talk people using this in air gap environments.
+
+00:18:09.000 --> 00:18:16.000
+I've received information that people are trying to run this on trains which is interesting.
+
+00:18:16.000 --> 00:18:22.000
+But also like there's there's people using these types of projects or this project to distribute AM models.
+
+00:18:22.000 --> 00:18:33.000
+So especially in situations where you're running large AM models and you want to like not pull these models from like a external registry you can basically because it's like private local.
+
+00:18:33.000 --> 00:18:43.000
+Like private local networking you can basically distribute these models a lot quicker internally.
+
+00:18:43.000 --> 00:18:46.000
+Okay, I will.
+
+00:18:46.000 --> 00:18:52.000
+Quickly talk about challenges and then maybe we can do questions.
+
+00:18:52.000 --> 00:18:59.000
+So the challenges that I'm currently working on is mostly about like topology or writing.
+
+00:18:59.000 --> 00:19:06.000
+There's like a lot of like problems and they're not problems for challenges and can only have because can only is only aware of like the larger network.
+
+00:19:06.000 --> 00:19:11.000
+It doesn't understand like networking topology and regions and these types of things.
+
+00:19:11.000 --> 00:19:17.000
+So there is some research work that that's out there that is trying to like.
+
+00:19:17.000 --> 00:19:25.000
+Nudge networks into like choosing the physically closer nodes compared to more distant nodes.
+
+00:19:25.000 --> 00:19:30.000
+But it's actually it seems like a very complicated thing and but it's like there's some work that being on there.
+
+00:19:30.000 --> 00:19:32.000
+Fair load balancing is nothing.
+
+00:19:32.000 --> 00:19:36.000
+It turns out it's very difficult to do.
+
+00:19:36.000 --> 00:19:44.000
+Implement load balancing algorithms on distributed systems where you don't even know the peers that you're going to route to before you get the request.
+
+00:19:44.000 --> 00:19:55.000
+So it becomes like a very interesting problem of calculating bandwidth and not basically overloading a single peer in your cluster.
+
+00:19:55.000 --> 00:20:04.000
+And then there's like some challenges in how goes HB coffee performance works in proxies basically everything is done in like user space.
+
+00:20:04.000 --> 00:20:08.000
+You're basically copying memory back and forth between like a response and a request.
+
+00:20:08.000 --> 00:20:12.000
+So there's like a lot of challenges there and like how.
+
+00:20:12.000 --> 00:20:20.000
+Like there is some performance degradation when running through a proxy compared to like hitting a registry immediately.
+
+00:20:20.000 --> 00:20:26.000
+I think there have some more things here but we can skip these.
+
+00:20:26.000 --> 00:20:28.000
+Thank you very much.
+
+00:20:28.000 --> 00:20:39.000
+If you have any questions we can ask them here.
+
+00:20:39.000 --> 00:20:41.000
+You can reach me by email also.
+
+00:20:41.000 --> 00:20:45.000
+My username at most platforms is Filippaba.
+
+00:20:45.000 --> 00:20:49.000
+Here's a link to the website and also to get a repo.
+
+00:20:49.000 --> 00:20:51.000
+There's a QR code there if you want to scan it.
+
+00:20:51.000 --> 00:20:53.000
+But we can start with questions maybe.
+
+00:20:53.000 --> 00:20:54.000
+Yes.
+
+00:20:54.000 --> 00:20:55.000
+I think for the talk.
+
+00:20:55.000 --> 00:20:57.000
+It's very interesting in sounds very useful.
+
+00:20:57.000 --> 00:20:59.000
+I was wondering if there is.
+
+00:20:59.000 --> 00:21:07.000
+I was wondering if there is an authentication mechanism or how does it work in general with the authentication.
+
+00:21:07.000 --> 00:21:17.000
+So currently it is completely unauthenticated because it's within your own private network.
+
+00:21:17.000 --> 00:21:21.000
+So the aspect of like.
+
+00:21:21.000 --> 00:21:25.000
+There are obviously security concerns.
+
+00:21:25.000 --> 00:21:33.000
+What you're kind of relying on is the fact that you can't modify the existing like mercury.
+
+00:21:33.000 --> 00:21:37.000
+So like if you're pulling images by digest reference.
+
+00:21:37.000 --> 00:21:43.000
+What you're getting back because the client will always validate the digest to the content it's getting.
+
+00:21:43.000 --> 00:21:45.000
+Can't be modified.
+
+00:21:45.000 --> 00:21:47.000
+Obviously if you're pulling by tag.
+
+00:21:47.000 --> 00:21:49.000
+You're trusting the upstream registry.
+
+00:21:49.000 --> 00:21:52.000
+K3S implement TLS.
+
+00:21:52.000 --> 00:21:55.000
+So it has like some it has it.
+
+00:21:55.000 --> 00:21:58.000
+We've worked together to add some additional authentication features.
+
+00:21:58.000 --> 00:22:01.000
+Out of the box bigum doesn't it's something I've looked at.
+
+00:22:01.000 --> 00:22:09.000
+It's very complicated to like generate certificates and a distributed workflow that is stateless.
+
+00:22:09.000 --> 00:22:11.000
+It's kind of if somebody wants to help with that.
+
+00:22:11.000 --> 00:22:13.000
+I'd love to have help.
+
+00:22:13.000 --> 00:22:14.000
+Yeah.
+
+00:22:14.000 --> 00:22:15.000
+Hello.
+
+00:22:15.000 --> 00:22:16.000
+Thank you.
+
+00:22:16.000 --> 00:22:17.000
+Oh.
+
+00:22:17.000 --> 00:22:18.000
+I'm.
+
+00:22:18.000 --> 00:22:19.000
+Speak out of the manager.
+
+00:22:19.000 --> 00:22:21.000
+The end user.
+
+00:22:21.000 --> 00:22:23.000
+I could not imagine.
+
+00:22:23.000 --> 00:22:26.000
+When we discover and the ability.
+
+00:22:26.000 --> 00:22:27.000
+For example.
+
+00:22:27.000 --> 00:22:28.000
+Sorry.
+
+00:22:28.000 --> 00:22:30.000
+How does it manage the end user?
+
+00:22:30.000 --> 00:22:32.000
+If we need to.
+
+00:22:32.000 --> 00:22:34.000
+Did it this image is in the plus.
+
+00:22:34.000 --> 00:22:36.000
+Or even the cabinet's crystal.
+
+00:22:36.000 --> 00:22:38.000
+Oh, it's bigger.
+
+00:22:38.000 --> 00:22:40.000
+Yeah. So so basically.
+
+00:22:40.000 --> 00:22:43.000
+Image layer image advertising is done with a TL.
+
+00:22:43.000 --> 00:22:45.000
+So there's like a time to live.
+
+00:22:45.000 --> 00:22:49.000
+What happens is if a so it's bigger doesn't.
+
+00:22:49.000 --> 00:22:50.000
+Remove any images.
+
+00:22:50.000 --> 00:22:53.000
+So that would be up to the garbage collector to do that.
+
+00:22:53.000 --> 00:22:55.000
+When an image is removed.
+
+00:22:55.000 --> 00:22:57.000
+It's going to be stopped to be advertised eventually.
+
+00:22:57.000 --> 00:23:01.000
+The time to live is going to invalidate the advertised key.
+
+00:23:01.000 --> 00:23:06.000
+What happens is if you could end up in a situation where.
+
+00:23:06.000 --> 00:23:08.000
+The images removed from disk.
+
+00:23:08.000 --> 00:23:10.000
+But the time to live has an expired.
+
+00:23:10.000 --> 00:23:11.000
+If what happens.
+
+00:23:11.000 --> 00:23:13.000
+It's just like it gets a four or four back.
+
+00:23:13.000 --> 00:23:15.000
+And they just tries to expire.
+
+00:23:15.000 --> 00:23:17.000
+So that's basically what happens.
+
+00:23:17.000 --> 00:23:19.000
+Yeah.
+
+00:23:19.000 --> 00:23:20.000
+I'm happy.
+
+00:23:20.000 --> 00:23:22.000
+Have you considered running it.
+
+00:23:22.000 --> 00:23:24.000
+The the other way around.
+
+00:23:24.000 --> 00:23:29.000
+You said that you have implemented it to circumvent.
+
+00:23:29.000 --> 00:23:32.000
+Limit rate limiting and stuff like that.
+
+00:23:32.000 --> 00:23:36.000
+But still you mentioned that there's one like overbearing one single
+
+00:23:36.000 --> 00:23:38.000
+node that has to serve too many images.
+
+00:23:38.000 --> 00:23:43.000
+Which is one of the things that I've had a question about when when you started.
+
+00:23:43.000 --> 00:23:46.000
+And now I was thinking is there possibility to switch around.
+
+00:23:46.000 --> 00:23:49.000
+I mean, if you don't have a problem with rate limiting.
+
+00:23:49.000 --> 00:23:52.000
+Could this be something to have more of a resilience increase.
+
+00:23:52.000 --> 00:23:55.000
+If you have a risk placement for the cluster where you.
+
+00:23:55.000 --> 00:24:00.000
+Debut default pull the image and only if like this connection does not work.
+
+00:24:00.000 --> 00:24:04.000
+It's like jumps to to speak a land then gets from another node.
+
+00:24:04.000 --> 00:24:07.000
+So you run doesn't or run into this issue.
+
+00:24:07.000 --> 00:24:10.000
+You can you can hear yes do this and container.
+
+00:24:10.000 --> 00:24:13.000
+Configure like mirror configuration.
+
+00:24:13.000 --> 00:24:14.000
+You could actually add.
+
+00:24:14.000 --> 00:24:18.000
+The mirror the original registry as the first mirror.
+
+00:24:18.000 --> 00:24:21.000
+And then have container default back if that mirror fails.
+
+00:24:21.000 --> 00:24:23.000
+That is that is 100% of possibility.
+
+00:24:23.000 --> 00:24:26.000
+I still think that like you probably want to serve it internally.
+
+00:24:26.000 --> 00:24:30.000
+Like it's it's mostly like a load balancing question of.
+
+00:24:30.000 --> 00:24:34.000
+Like the the rate limiting internal thing has mostly to do with.
+
+00:24:34.000 --> 00:24:38.000
+situations where one node has an image and then you spin up.
+
+00:24:38.000 --> 00:24:41.000
+200 more replicas and they all just go.
+
+00:24:41.000 --> 00:24:45.000
+Give me the image and there there has to be some sort of like because.
+
+00:24:46.000 --> 00:24:53.000
+From a from a sort of perspective it's like it would be more beneficial for.
+
+00:24:53.000 --> 00:24:58.000
+The request to queue because as each image is they are each node is getting pulled.
+
+00:24:58.000 --> 00:25:03.000
+It's actually helping in in the cluster of distributing that image.
+
+00:25:03.000 --> 00:25:08.000
+So like but we don't want is like the whole thundering herd problem where 200 clients all come.
+
+00:25:08.000 --> 00:25:10.000
+We we want some sort of like organization.
+
+00:25:10.000 --> 00:25:12.000
+I think that it could be solved.
+
+00:25:12.000 --> 00:25:16.000
+So I like I prefer to solve that rather than just go pull from the external registry.
+
+00:25:16.000 --> 00:25:17.000
+I just don't.
+
+00:25:17.000 --> 00:25:21.000
+I don't know the right words for this type of problem.
+
+00:25:21.000 --> 00:25:22.000
+It's kind of my yeah.
+
+00:25:22.000 --> 00:25:23.000
+Yeah thank you very much.
+
+00:25:29.000 --> 00:25:30.000
+Question up there.
+
+00:25:30.000 --> 00:25:31.000
+I've got a quick question.
+
+00:25:31.000 --> 00:25:35.000
+You said that you're using a harbour for image as a back end.
+
+00:25:35.000 --> 00:25:39.000
+Did you reconsider different things like a result project.
+
+00:25:39.000 --> 00:25:40.000
+Sorry what?
+
+00:25:40.000 --> 00:25:44.000
+Did you try a result project for that instead of harbour?
+
+00:25:44.000 --> 00:25:49.000
+Yeah so like all running all these like thoughts, harbour or like the distribution,
+
+00:25:49.000 --> 00:25:56.000
+registry whatever they're like multiple of these like types of registries that kind of solve these types of problems.
+
+00:25:56.000 --> 00:25:58.000
+But they they're all stateful.
+
+00:25:58.000 --> 00:26:03.000
+That you all you like in these types of solutions you're basically having to like run something that has
+
+00:26:03.000 --> 00:26:06.000
+state that is using disk and that's kind of like the challenge.
+
+00:26:10.000 --> 00:26:12.000
+Hi.
+
+00:26:12.000 --> 00:26:15.000
+First of all thanks for the things ready to talk.
+
+00:26:15.000 --> 00:26:18.000
+I was wondering about what about latest stack.
+
+00:26:18.000 --> 00:26:19.000
+How are you dealing with that?
+
+00:26:19.000 --> 00:26:21.000
+What's latest stack?
+
+00:26:21.000 --> 00:26:23.000
+It's on request.
+
+00:26:23.000 --> 00:26:25.000
+Yes.
+
+00:26:25.000 --> 00:26:26.000
+That is a problem.
+
+00:26:26.000 --> 00:26:27.000
+There is in the FAQ.
+
+00:26:27.000 --> 00:26:29.000
+I have document how to solve this.
+
+00:26:29.000 --> 00:26:37.000
+If you're only pulling by latest yes you will basically lock in a single version of that latest.
+
+00:26:37.000 --> 00:26:39.000
+You can't update it.
+
+00:26:39.000 --> 00:26:46.000
+There are projects like Kate's digester that like runs the muting web hook and resolves the latest tag for you and then
+
+00:26:46.000 --> 00:26:48.000
+append the digest.
+
+00:26:48.000 --> 00:26:51.000
+That's kind of the solution you have to go to.
+
+00:26:51.000 --> 00:26:56.000
+I will not preach about my opinions about using reusing tags.
+
+00:26:56.000 --> 00:27:03.000
+Do you have experience with which non-image blocks can be stored locally?
+
+00:27:03.000 --> 00:27:04.000
+I'm here by the way.
+
+00:27:05.000 --> 00:27:14.000
+If you have all of us or something where some at the station is attached in the OCI image structure would contain the cache.
+
+00:27:14.000 --> 00:27:17.000
+Anything of that or would be done to pull that?
+
+00:27:17.000 --> 00:27:20.000
+Not like non-doctor image.
+
+00:27:20.000 --> 00:27:24.000
+This is like I skipped one of those slides but it was basically.
+
+00:27:24.000 --> 00:27:27.000
+Container D is coming with like OCI volumes.
+
+00:27:27.000 --> 00:27:30.000
+Soon hopefully there's like a there's a PR for it.
+
+00:27:30.000 --> 00:27:37.000
+That's going to raise like the ability to run like to like mount OCI artifacts as volumes into a container.
+
+00:27:37.000 --> 00:27:40.000
+When that comes it will work.
+
+00:27:46.000 --> 00:27:48.000
+Maybe I'm running out of time.
+
+00:27:48.000 --> 00:27:52.000
+I don't want to mess up somebody else.
+
+00:27:52.000 --> 00:27:55.000
+Just checking this in one more question maybe.
+
+00:27:55.000 --> 00:27:56.000
+Okay.
+
+00:27:56.000 --> 00:27:57.000
+Who was this?
+
+00:27:57.000 --> 00:27:58.000
+I think he was it.
+
+00:27:58.000 --> 00:28:01.000
+We can we can talk in the corridor otherwise.
+
+00:28:01.000 --> 00:28:02.000
+I think he was.
+
+00:28:02.000 --> 00:28:04.000
+Then the rest you can ask afterwards.
+
+00:28:04.000 --> 00:28:11.000
+Hey, uh, I was just wondering is it there anyway to use it outside of Kubernetes?
+
+00:28:11.000 --> 00:28:17.000
+Let's say with part which pulls OCI images for Mac VMs which are quite big for instance.
+
+00:28:17.000 --> 00:28:18.000
+Wait, where?
+
+00:28:18.000 --> 00:28:22.000
+There's a protocol taught which runs maximum Mac VMs.
+
+00:28:22.000 --> 00:28:23.000
+Oh yeah.
+
+00:28:23.000 --> 00:28:27.000
+I know that there are people running this in Nomad.
+
+00:28:27.000 --> 00:28:31.000
+Like if as long as you're running container D it should work.
+
+00:28:31.000 --> 00:28:39.000
+There is like a slight requirement in like how you do the bootstrapping of like the distributed hash table.
+
+00:28:39.000 --> 00:28:43.000
+If you want to have support for something that isn't no matter Kubernetes,
+
+00:28:43.000 --> 00:28:48.000
+I'd happily work with you and like try to figure stuff out.
+
+00:28:48.000 --> 00:28:49.000
+Great.
+
+00:28:49.000 --> 00:28:50.000
+Cool.
+
+00:28:50.000 --> 00:28:51.000
+Thank you.
+
+00:28:51.000 --> 00:28:52.000
+Thank you very much.
+
+00:28:52.000 --> 00:29:02.000
+Here we go.
+
+00:29:02.000 --> 00:29:07.000
+All right, so I'm making up.
+
+00:29:07.000 --> 00:29:17.000
+Thank you.
+
+00:29:37.000 --> 00:29:47.000
+Thank you.
+
+00:29:47.000 --> 00:29:56.000
+Thank you.
+
+00:29:56.000 --> 00:29:58.000
+Thank you.
+
+00:29:58.000 --> 00:30:01.000
+Thank you.
+
+00:30:07.000 --> 00:30:10.000
+Thank you.

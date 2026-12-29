@@ -1,0 +1,1158 @@
+WEBVTT
+
+NOTE Making Sense of the Long Animation Frames (LoAF) API | PUBLISHER_MACHINE_TRANSCRIPT | https://video.fosdem.org/2025/ua2220/fosdem-2025-6376-making-sense-of-the-long-animation-frames-loaf-api.vtt
+
+00:00:00.000 --> 00:00:19.720
+How many of you have heard of the long animation frame or low-FAPI?
+
+00:00:19.720 --> 00:00:20.960
+A few.
+
+00:00:20.960 --> 00:00:28.080
+How many of you ship JavaScript on your web pages?
+
+00:00:28.080 --> 00:00:32.520
+Are you going to have an interesting conversation?
+
+00:00:32.520 --> 00:00:39.160
+So I've been working in helping people measure the speed of their sites for, oh god, 12 years
+
+00:00:39.160 --> 00:00:41.920
+I think, it's all I do.
+
+00:00:41.920 --> 00:00:48.920
+And one of the things I found is it's really tempting to measure or focus on measuring what's
+
+00:00:48.920 --> 00:00:51.200
+easy to measure.
+
+00:00:51.200 --> 00:00:55.360
+You know, if we can measure it, we can do something about it.
+
+00:00:55.360 --> 00:01:03.400
+And often, what we really need to focus on is the things that are difficult to measure.
+
+00:01:03.400 --> 00:01:10.920
+Robin tells a lot, I was going to say endlessly, but that's probably very generous about
+
+00:01:10.920 --> 00:01:12.480
+networking.
+
+00:01:12.480 --> 00:01:19.080
+And we can measure what's happening over the network in lab environments, using dev tools,
+
+00:01:19.080 --> 00:01:22.200
+or web-page tests, or similar products.
+
+00:01:22.200 --> 00:01:27.120
+And we can also use APIs like resource timing to measure some of that network activity
+
+00:01:27.120 --> 00:01:31.000
+in the browser as we deliver content to our visitors.
+
+00:01:31.000 --> 00:01:39.240
+So we've got a pretty good handle on what's going on from a network point of view.
+
+00:01:39.240 --> 00:01:44.720
+Other things are kind of a bit more difficult.
+
+00:01:44.720 --> 00:01:51.120
+And JavaScript has been traditionally more difficult.
+
+00:01:51.120 --> 00:02:01.040
+As time has gone past, we've ended up shipping more and more JavaScript to people visiting
+
+00:02:01.040 --> 00:02:02.640
+our pages.
+
+00:02:02.640 --> 00:02:04.880
+We've built rich applications.
+
+00:02:04.880 --> 00:02:10.000
+Some of those are our client-side rendered, some are web pages full of marketing tags.
+
+00:02:10.000 --> 00:02:17.400
+And overall, the matter scripts we're delivering has grown over time.
+
+00:02:17.400 --> 00:02:23.760
+And the challenge with a script is, it's not like an image.
+
+00:02:23.760 --> 00:02:27.680
+You download an image, you render it on the page.
+
+00:02:27.680 --> 00:02:32.160
+With scripts, there's more than just download size to consider.
+
+00:02:32.160 --> 00:02:38.680
+We have to think about what happens when that script actually gets to run on our vests
+
+00:02:38.680 --> 00:02:47.760
+as a device, whether it's iPhone 15 or 16, which are fast devices, or a crappy $40 Android
+
+00:02:47.760 --> 00:02:48.760
+device.
+
+00:02:48.760 --> 00:02:51.040
+So you have to think about that.
+
+00:02:51.040 --> 00:02:57.000
+And a while ago, it's about a decade.
+
+00:02:57.000 --> 00:03:00.640
+Somebody said you don't need to worry about JavaScript size.
+
+00:03:00.640 --> 00:03:05.280
+What you have to do is ship one less image, one less jpeg, and you can add more JavaScript
+
+00:03:05.280 --> 00:03:08.560
+to your page.
+
+00:03:08.560 --> 00:03:17.560
+I think they would, having talked in the bad it, they wouldn't make that statement today.
+
+00:03:17.560 --> 00:03:22.280
+Because have you ever seen a jpeg that can do this?
+
+00:03:22.280 --> 00:03:27.720
+And this is, I don't know, 200 bytes.
+
+00:03:27.720 --> 00:03:31.560
+To save you reading it, what it does is add to three second delay every time you try
+
+00:03:31.560 --> 00:03:34.160
+and move your mouse.
+
+00:03:34.200 --> 00:03:40.560
+So, tiny bit of code, you can destroy the experience of your view of this stuff.
+
+00:03:40.560 --> 00:03:46.360
+And it's a bit of a silly example, but we get real world equivalents.
+
+00:03:46.360 --> 00:03:53.800
+Five or six years ago, I was working with a US company who had, they built their own clients
+
+00:03:53.800 --> 00:03:56.000
+I'd rendering framework.
+
+00:03:56.000 --> 00:03:59.000
+And they were using mutation observers.
+
+00:03:59.000 --> 00:04:04.040
+And as the page was being constructed, mutation observers were running for so long that
+
+00:04:04.040 --> 00:04:07.640
+the browser stopped making network requests for two seconds.
+
+00:04:07.640 --> 00:04:14.640
+So, it's easy to screw up your page with JavaScript.
+
+00:04:14.640 --> 00:04:21.240
+And we may not really see it because it's on our visit as device.
+
+00:04:21.240 --> 00:04:28.640
+And we come across all sorts of situations where scripts, running on a page,
+
+00:04:28.640 --> 00:04:33.920
+can get an interfere with somebody tries to scroll smoothly, or as they try to interact.
+
+00:04:33.920 --> 00:04:42.920
+And we don't, or up until 18 months ago, we've not really had any way to understand what's
+
+00:04:42.920 --> 00:04:44.920
+going on.
+
+00:04:44.920 --> 00:04:47.920
+We tried to measure it once before.
+
+00:04:47.920 --> 00:04:55.560
+The long-tax API, which is only in Chromium browsers, was an attempt to try and measure
+
+00:04:55.560 --> 00:04:59.120
+how busy our main thread was.
+
+00:04:59.120 --> 00:05:06.600
+What the long-task API does is generate an entry in the performance timeline for every
+
+00:05:06.600 --> 00:05:09.680
+main thread task that's over 50 milliseconds.
+
+00:05:09.680 --> 00:05:15.600
+And if you use the Chrome DevTools, it's the, when you profile a page, it's the ones that
+
+00:05:15.600 --> 00:05:20.240
+have that red hashing over the top.
+
+00:05:20.240 --> 00:05:25.600
+So we had this API, it could tell us when there were tasks over 50 milliseconds.
+
+00:05:25.600 --> 00:05:29.960
+We could report it back in analytics, and we're using monitoring tools.
+
+00:05:29.960 --> 00:05:36.840
+So we can understand how much time of visitors spent waiting for long tasks.
+
+00:05:36.840 --> 00:05:42.880
+And we have this in our products, some of our competitors have it as well.
+
+00:05:42.880 --> 00:05:49.040
+And the next biggest question we always get from customers is, okay, so what's causing
+
+00:05:49.040 --> 00:05:51.720
+these long tasks?
+
+00:05:51.720 --> 00:05:52.920
+Because we want to go fix them.
+
+00:05:52.920 --> 00:05:56.200
+We want to make others experience better.
+
+00:05:56.200 --> 00:06:03.360
+And the harsh reality is we don't know, because the API doesn't tell us.
+
+00:06:03.360 --> 00:06:08.200
+We get a start time when we get a duration, so we can tell when it happened, how long
+
+00:06:08.200 --> 00:06:19.440
+it lasted for, but in attribution, we get absolutely nothing of use, which kind of makes
+
+00:06:19.440 --> 00:06:26.560
+me sad, because I care deeply about making people's experiences better.
+
+00:06:26.560 --> 00:06:36.600
+Fortunately, about 18 months ago, you and a half, perhaps a bit more bit less.
+
+00:06:36.600 --> 00:06:42.440
+The Chrome team proposed something called the Long Animation for AMZ API, or LOWAF, you
+
+00:06:42.440 --> 00:06:45.440
+will hear it referred to.
+
+00:06:45.440 --> 00:06:53.760
+And it takes a slightly different approach to measuring long tasks on the May thread.
+
+00:06:53.760 --> 00:06:57.240
+What it does is it measures it from a visual perspective.
+
+00:06:57.240 --> 00:07:11.880
+So when the browser starts to render a frame to the page, it tracks how many times, or how
+
+00:07:11.880 --> 00:07:15.560
+long a frame, how much longer than 50 milliseconds of frame is?
+
+00:07:15.560 --> 00:07:21.800
+So we're trying to render frames at 60 frames per second to give a smooth experience.
+
+00:07:21.800 --> 00:07:29.880
+And what LOWAF does is notify us when frames are starting to be longer than 50 milliseconds.
+
+00:07:29.880 --> 00:07:32.280
+And in DevTools terms, you can think of it this way.
+
+00:07:32.280 --> 00:07:35.960
+We have the start of the frame where we pass the HTML.
+
+00:07:35.960 --> 00:07:41.560
+In this case, where it's passing HTML, this one's quite long, because it's the
+
+00:07:41.640 --> 00:07:43.000
+start of a page.
+
+00:07:43.000 --> 00:07:48.800
+And then the end of it is when the browser actually starts to paint.
+
+00:07:48.800 --> 00:07:57.280
+It's not quite when the frame is presented to this, but it's getting there.
+
+00:07:57.280 --> 00:08:01.560
+And it's a very big Chromey in-base browsers right now.
+
+00:08:01.560 --> 00:08:04.080
+It's certainly Chrome and Edge.
+
+00:08:04.080 --> 00:08:09.240
+It's not available in Safari or Firefox.
+
+00:08:09.240 --> 00:08:10.440
+It may or may not come to them.
+
+00:08:10.440 --> 00:08:14.280
+There are some challenges, because there's Robin talked about the network stack being
+
+00:08:14.280 --> 00:08:16.120
+different in browsers.
+
+00:08:16.120 --> 00:08:23.480
+How browsers track what work they're doing internally varies enormously as well.
+
+00:08:23.480 --> 00:08:26.080
+And there are two ways you can factor data.
+
+00:08:26.080 --> 00:08:30.720
+You can, if you've got Chrome open in front of you, you can type these in a console.
+
+00:08:30.720 --> 00:08:36.560
+So you can either query it from the former timeline, like you can, with many other types
+
+00:08:36.560 --> 00:08:42.440
+of performance data, or you can register a performance as a driver, and the browser will
+
+00:08:42.440 --> 00:08:48.040
+fire an event off whenever one of these entries is created.
+
+00:08:48.040 --> 00:08:51.360
+And this is what we get in a live entry.
+
+00:08:51.360 --> 00:08:58.480
+And you can see straight away, it's a lot more richer than what we've gone for long tasks.
+
+00:08:58.480 --> 00:09:06.120
+We can see when the frame started and how long it took to paint it on the screen.
+
+00:09:06.120 --> 00:09:11.600
+You'll notice the duration here is one and a half seconds, and that's because for this
+
+00:09:11.600 --> 00:09:15.200
+example, I chose the first long frame on a page.
+
+00:09:15.200 --> 00:09:21.600
+So it's point-frame, somebody starts to navigate to a page, so it loads URL to the point where
+
+00:09:21.600 --> 00:09:27.520
+it first starts to play content, and that's normally quite long.
+
+00:09:27.520 --> 00:09:32.000
+You'll notice there are way more decimal places than we need.
+
+00:09:32.000 --> 00:09:35.480
+So quite often you can truncate decimal places to remove them.
+
+00:09:35.480 --> 00:09:43.640
+So we find out, at the highest level, when we try to paint this frame, how long it took.
+
+00:09:43.640 --> 00:09:50.000
+We can see how long the visitor was blocked, how long they weren't able to interact
+
+00:09:50.000 --> 00:09:57.080
+for, and blocking duration is basically all the long tasks you take into the long tasks
+
+00:09:57.080 --> 00:10:02.360
+that were in the frame, you take 50 milliseconds from them, and you add them up.
+
+00:10:02.360 --> 00:10:09.160
+We can see when the browser actually wanted to start displaying this frame to the visitor.
+
+00:10:09.160 --> 00:10:14.880
+So we get to understand, OK, this was some work done to create the frame, this is when
+
+00:10:14.880 --> 00:10:22.320
+we want to do things like styling and rendering and layout, and in that we can begin to understand
+
+00:10:22.320 --> 00:10:26.120
+our style sheets, our styles flowing down our page.
+
+00:10:26.520 --> 00:10:35.560
+If the visitor interacts, so tries to click on something tap, while the frame is being presented,
+
+00:10:35.560 --> 00:10:39.640
+we get a timestamp, so we can tell whether somebody tried to interact with this point.
+
+00:10:39.640 --> 00:10:48.200
+And lastly, but not least, any script that executes during that frame, that executes
+
+00:10:48.200 --> 00:10:56.040
+the longer than five milliseconds we get some data on, and we'll dig into that in a moment.
+
+00:10:56.040 --> 00:11:02.280
+Even just looking at long animation frames on the run without even getting to scripts,
+
+00:11:02.280 --> 00:11:07.000
+we get some useful information on our visitors' experience.
+
+00:11:07.000 --> 00:11:12.120
+We can see how many frames we're delaying, so how smooth our visitors' experience is
+
+00:11:12.120 --> 00:11:13.840
+if they try to interact.
+
+00:11:13.840 --> 00:11:17.640
+We can get something approximate to a frame rate.
+
+00:11:17.640 --> 00:11:23.640
+We can see how long of visitors might have to wait when they go to interact.
+
+00:11:23.720 --> 00:11:28.120
+We can see the worst case for how long it might take for them to get a response.
+
+00:11:28.120 --> 00:11:37.200
+So we get some good, just general, high-level information on what others experience is.
+
+00:11:37.200 --> 00:11:44.040
+But the bit I am really most interested in, and I know plenty of other people are as well,
+
+00:11:44.040 --> 00:11:48.560
+is what they tell us about the scripts, the executes.
+
+00:11:48.560 --> 00:12:00.880
+And again, contrasting with the long task example, we get a much richer set of data.
+
+00:12:00.880 --> 00:12:03.880
+We can tell when that script started, the executing.
+
+00:12:03.880 --> 00:12:07.480
+We can tell how long it executed for.
+
+00:12:07.480 --> 00:12:14.520
+We can tell whether it's forcing style and layout, so if it's querying the dimensions
+
+00:12:14.560 --> 00:12:21.960
+and an element on the page, or querying the CSS properties, and forcing the browser
+
+00:12:21.960 --> 00:12:28.840
+to do a style and layout calculations before it can return that information.
+
+00:12:28.840 --> 00:12:31.160
+We can actually tell how long it took to pass the script.
+
+00:12:31.160 --> 00:12:39.080
+The difference between the start time and the execution start is the cost of actually
+
+00:12:39.080 --> 00:12:42.040
+passing the JavaScript compiling it.
+
+00:12:42.040 --> 00:12:49.960
+We can see where it gets stock, making synchronous Ajax requests.
+
+00:12:49.960 --> 00:12:54.360
+So we get a lot of rich information about this script.
+
+00:12:54.360 --> 00:12:57.880
+We can also tell why the script is executed.
+
+00:12:57.880 --> 00:13:02.200
+In this case, it was an event listener that was listening to on message.
+
+00:13:02.200 --> 00:13:03.520
+It could be a click handler.
+
+00:13:03.520 --> 00:13:08.040
+It could just be a classic script that's embedded in the page.
+
+00:13:08.040 --> 00:13:11.960
+So we can understand why this script was executed.
+
+00:13:11.960 --> 00:13:21.320
+And then, lastly, but not least, we can understand what the script it was.
+
+00:13:21.320 --> 00:13:28.000
+We get the source URL for most scripts, we'll come on to a few exceptions.
+
+00:13:28.000 --> 00:13:30.960
+We get a source function name, which is the entry point.
+
+00:13:30.960 --> 00:13:36.360
+So when you think it's the top of the point where you call the script, you can't see what's
+
+00:13:36.360 --> 00:13:37.360
+underneath.
+
+00:13:37.360 --> 00:13:40.600
+You can't see the other calls that were made.
+
+00:13:40.600 --> 00:13:44.600
+There's something called the JS Profiling API that allows you to do that, but I generally
+
+00:13:44.600 --> 00:13:45.600
+slow data.
+
+00:13:45.600 --> 00:13:47.680
+But we can see where it was entered.
+
+00:13:47.680 --> 00:13:54.200
+In this case, the script is modified, so the entry point isn't actually that useful,
+
+00:13:54.200 --> 00:13:59.320
+but we can tell what's script was responsible for this.
+
+00:13:59.320 --> 00:14:07.160
+And pages will generate many, many entries.
+
+00:14:07.160 --> 00:14:14.920
+I tested this page on Chrome with no CPUs throttling, Chrome with four times slow down,
+
+00:14:14.920 --> 00:14:17.560
+Chrome with six times slow down.
+
+00:14:17.560 --> 00:14:25.520
+And we get more data, the longer the page is taken to load in this case.
+
+00:14:25.520 --> 00:14:29.920
+If I use the slower network connection, it would likely change again, because if somebody
+
+00:14:29.920 --> 00:14:37.200
+set up a timer that's being pulled every 100 milliseconds, the longer it takes that page
+
+00:14:37.200 --> 00:14:41.640
+load, the more times that time is going to run.
+
+00:14:41.640 --> 00:14:45.360
+So we get lots and lots of data.
+
+00:14:45.360 --> 00:14:51.880
+But fortunately, it's really easy to aggregate.
+
+00:14:51.880 --> 00:14:54.960
+In this case, all ideas aggregated by source URL.
+
+00:14:54.960 --> 00:15:00.800
+So I can see, while this page is loading, I can see which scripts on the page are taking
+
+00:15:00.800 --> 00:15:04.400
+the time.
+
+00:15:04.400 --> 00:15:09.680
+Some of the self-adjusted bundles are taking time.
+
+00:15:09.680 --> 00:15:15.760
+There's a run product from Dinospace.
+
+00:15:15.760 --> 00:15:19.640
+There's Google Tag Manager, there's Content Square.
+
+00:15:19.640 --> 00:15:28.200
+And we can begin to understand which scripts are having the most impact on our visitors
+
+00:15:28.200 --> 00:15:32.680
+in their own devices.
+
+00:15:32.680 --> 00:15:38.120
+And it can help us answer these sorts of questions.
+
+00:15:38.120 --> 00:15:44.840
+And if we can answer these sorts of questions, we can make choices about what we need to do
+
+00:15:44.840 --> 00:15:47.640
+to improve our visitors experience.
+
+00:15:48.560 --> 00:15:59.360
+The big question that I think is going to help answer is, we'll give us better information
+
+00:15:59.360 --> 00:16:01.640
+on third-party tags.
+
+00:16:01.640 --> 00:16:06.040
+We all think our site is fast, and then somebody from marketing goes and adds a load of
+
+00:16:06.040 --> 00:16:09.280
+third-party tags and it gets really slow.
+
+00:16:09.320 --> 00:16:16.160
+It's a classic developer meme, and it's a very mixed picture.
+
+00:16:16.160 --> 00:16:18.520
+That is true for some sites.
+
+00:16:18.520 --> 00:16:24.720
+I can show you newspaper publishers where third-party tags are absolutely their problem.
+
+00:16:24.720 --> 00:16:31.120
+I can show you next-JS built sites, such as Selfridges, where actually next-JS is a framework
+
+00:16:31.120 --> 00:16:39.880
+if they're problem, and it will allow us to measure this in the wild to understand
+
+00:16:39.880 --> 00:16:45.520
+what is the cost of frameworks, what is the cost of some of these tags.
+
+00:16:45.520 --> 00:16:54.880
+And the other thing it can really help with is measuring interactions.
+
+00:16:54.880 --> 00:17:01.160
+So who's heard of INP or interactions in next-party?
+
+00:17:01.160 --> 00:17:07.680
+One of the challenges with interactions in next-party is we know somebody's having a slow
+
+00:17:07.680 --> 00:17:11.280
+interaction, but we don't know why.
+
+00:17:11.280 --> 00:17:17.920
+And what INP is doing is measuring from the point somebody interacts in the page, in this
+
+00:17:17.920 --> 00:17:25.240
+case, clicking on the search button on kayak, to the point where the next frame has
+
+00:17:25.240 --> 00:17:26.240
+presented.
+
+00:17:26.240 --> 00:17:32.480
+In kayak's case, it's the frame that changes the color of the search button.
+
+00:17:32.480 --> 00:17:41.240
+So we can kind of measure how smooth somebody's experience is using INP, but we can
+
+00:17:41.280 --> 00:17:49.200
+tell people, and we do tell people, we can list the elements people interacting with.
+
+00:17:49.200 --> 00:17:54.400
+So you can see which elements have the worst INP, but at the moment we can't tell them
+
+00:17:54.400 --> 00:17:56.400
+why.
+
+00:17:56.400 --> 00:18:03.320
+And there are three phases to INP, there's some interactions, and then we may have
+
+00:18:03.320 --> 00:18:08.560
+to wait before our event handler runs, because there's something else running on the
+
+00:18:08.560 --> 00:18:11.240
+browser's main thread.
+
+00:18:11.240 --> 00:18:19.640
+Then our event handler runs and does whatever work we're aiming to do in response, and
+
+00:18:19.640 --> 00:18:27.480
+then we present the result of the interaction to the VISTA.
+
+00:18:27.480 --> 00:18:31.600
+And the way I like to think about it, it's like this.
+
+00:18:31.600 --> 00:18:39.080
+So input delay is largely beyond our control, whereas what happens in processing time
+
+00:18:39.080 --> 00:18:43.120
+and presentation delay is about what we do in our event handler and what we're trying
+
+00:18:43.120 --> 00:18:46.280
+to update the screen to be.
+
+00:18:46.280 --> 00:18:51.000
+And we can use their tools to debug through interactions, you can go to DevTools, you go
+
+00:18:51.000 --> 00:18:57.760
+to pause panel, you can start recording, you can click on whatever element you want to interact
+
+00:18:57.760 --> 00:19:05.200
+with in the page, stop the trace, and it Chrome will give you a view of what happened
+
+00:19:05.200 --> 00:19:07.600
+during that interaction.
+
+00:19:07.600 --> 00:19:17.160
+The other task is kind of more problematic, because we don't know what's running when
+
+00:19:17.160 --> 00:19:21.040
+somebody interacts when I visit this in the wild interact.
+
+00:19:21.040 --> 00:19:23.600
+It depends when they interact.
+
+00:19:23.600 --> 00:19:28.280
+So if I load a page and before that page is loaded, I'm trying to open the menu, there
+
+00:19:28.280 --> 00:19:32.160
+will probably be some scripts running to do with construct in the page.
+
+00:19:32.160 --> 00:19:36.120
+But we don't know because we can't see.
+
+00:19:36.120 --> 00:19:47.120
+And what lower and its script attribution allows us to do is begin to identify which scripts
+
+00:19:47.120 --> 00:19:50.320
+are causing an issue for us.
+
+00:19:50.320 --> 00:19:57.200
+Here I've just mapped an example of some long animation frame entries, let's say JavaScript
+
+00:19:57.200 --> 00:19:58.200
+underneath.
+
+00:19:58.200 --> 00:20:02.400
+And we can match these scripts up to the different phase.
+
+00:20:02.400 --> 00:20:10.320
+So first of all, we're only interested in long animation frames that finish within our
+
+00:20:10.320 --> 00:20:13.920
+INP window.
+
+00:20:13.920 --> 00:20:20.280
+This last lower from the end confused me for a very long time is how could I have another
+
+00:20:20.280 --> 00:20:25.080
+frame when I haven't shown the current one.
+
+00:20:25.080 --> 00:20:32.120
+But what happens in a browser is the browser does the work, it does layout styling, it paints,
+
+00:20:32.120 --> 00:20:37.840
+and then it sends the frame off to the GPU to be painted onto the screen.
+
+00:20:37.840 --> 00:20:42.080
+And at the point it goes to the GPU, the main thread is free again.
+
+00:20:42.080 --> 00:20:47.440
+So the main thread can then pick up whatever tasks are next in its queue while it waits
+
+00:20:47.520 --> 00:20:53.440
+to the GPU present the frame that's just being built.
+
+00:20:53.440 --> 00:20:58.960
+So because we're only interested in the last finish within our INP window, we can get rid
+
+00:20:58.960 --> 00:21:01.280
+of that.
+
+00:21:01.280 --> 00:21:08.960
+And then we need to look at the beginning because in this case, the visitor interacted
+
+00:21:08.960 --> 00:21:12.800
+while some other script was running.
+
+00:21:12.800 --> 00:21:18.600
+And this script was running before the interacted.
+
+00:21:18.600 --> 00:21:23.840
+But we're only interested in the portion that overlaps.
+
+00:21:23.840 --> 00:21:32.200
+So we can truncated off and just look at these scripts and the portion of the first
+
+00:21:32.200 --> 00:21:37.480
+script that happened during INP.
+
+00:21:37.480 --> 00:21:43.400
+And using this, we can map it to the time, using the time stamps, we can map them to
+
+00:21:43.400 --> 00:21:44.400
+the phase of the INP.
+
+00:21:44.400 --> 00:21:50.480
+So we can see that in this case, the first four scripts were actually running when
+
+00:21:50.480 --> 00:21:52.360
+the visitors are trying to interact.
+
+00:21:52.360 --> 00:22:00.800
+So they slow our interaction down and prior to low-f we had no way of seeing them.
+
+00:22:00.800 --> 00:22:06.720
+And then we can see this last one, the selfish is up on click.
+
+00:22:06.720 --> 00:22:09.760
+That's actually our event handler.
+
+00:22:09.760 --> 00:22:14.240
+And we can see the duration column that that took 12 milliseconds on the rest of it took
+
+00:22:14.240 --> 00:22:15.760
+about 150 milliseconds.
+
+00:22:15.760 --> 00:22:23.480
+So they waited for 150 milliseconds before we actually did an R event held around.
+
+00:22:23.480 --> 00:22:30.080
+They can script-inspire, speech, and help us answer some really good questions.
+
+00:22:30.080 --> 00:22:36.000
+We can look across all our interactions and see what scripts are affecting them.
+
+00:22:36.000 --> 00:22:40.480
+Classic case, I'm working with French newspaper.
+
+00:22:40.480 --> 00:22:46.520
+And they have an on-click handler from Google Tag Manager, and there's also one in their
+
+00:22:46.520 --> 00:22:50.600
+Facebook script that runs every time somebody clicks on the page.
+
+00:22:50.600 --> 00:22:52.800
+Anywhere.
+
+00:22:52.800 --> 00:22:55.960
+And it's part of the common standard behavior.
+
+00:22:55.960 --> 00:22:59.080
+And that contributes to slow interaction.
+
+00:22:59.080 --> 00:23:02.600
+But they have no real way of measuring that at the moment.
+
+00:23:02.600 --> 00:23:08.480
+We can find our slowest interaction handler across the whole page.
+
+00:23:08.480 --> 00:23:16.440
+We can begin to understand which scripts are having a negative experience.
+
+00:23:16.440 --> 00:23:19.920
+But there are gaps in the data.
+
+00:23:19.920 --> 00:23:24.120
+Today there are gaps in the data, there are less gaps in the data than there were six
+
+00:23:24.120 --> 00:23:25.120
+months ago.
+
+00:23:25.120 --> 00:23:29.280
+There are still gaps.
+
+00:23:29.280 --> 00:23:33.520
+As I showed earlier, the entry points might be modified function names.
+
+00:23:33.520 --> 00:23:38.240
+In this case, they were all empty.
+
+00:23:38.240 --> 00:23:44.080
+This happens a bit more often than I would like.
+
+00:23:44.080 --> 00:23:49.760
+It's a particular problem where a script is injected using a tag manager's surprising
+
+00:23:49.760 --> 00:23:51.240
+enough.
+
+00:23:51.240 --> 00:23:55.640
+Sometimes we don't get source URLs.
+
+00:23:55.640 --> 00:24:02.840
+An example I've seen recently is an event handler being injected by GTM.
+
+00:24:02.840 --> 00:24:06.760
+We don't get the source URL for the script entry.
+
+00:24:06.760 --> 00:24:09.120
+We don't get a function for it.
+
+00:24:09.120 --> 00:24:12.920
+If I put the same event handler directly in the page, we get all the data.
+
+00:24:12.920 --> 00:24:18.000
+But via GTM, we don't.
+
+00:24:18.000 --> 00:24:24.680
+Some things deliberately do not have script timing entries at the moment.
+
+00:24:24.680 --> 00:24:30.240
+We don't get any script timing information for extensions because many as a piece of
+
+00:24:30.240 --> 00:24:37.120
+JavaScript running on a web page has no rights to know what extensions you've been installed.
+
+00:24:37.120 --> 00:24:43.080
+Garbage collection is another common place where we get long tasks and we don't get any
+
+00:24:43.080 --> 00:24:45.440
+attribution for them.
+
+00:24:45.440 --> 00:24:53.520
+I'm hoping that we may get opaque attribution for them.
+
+00:24:53.520 --> 00:25:00.400
+I don't need to know what script costs are delay or what extension costs are delay,
+
+00:25:00.400 --> 00:25:04.560
+but it would be good to know that it was an extension in a course of the delay.
+
+00:25:04.560 --> 00:25:13.480
+If I get some data from the field that says it was an extension that costs this delay,
+
+00:25:13.520 --> 00:25:16.000
+I can choose not to investigate that any further.
+
+00:25:16.000 --> 00:25:21.160
+It's something about the business environment that I have no control of.
+
+00:25:21.160 --> 00:25:28.080
+The other thing to know is timing or what is referred to as a course.
+
+00:25:28.080 --> 00:25:36.360
+If or when we could time things on the web very accurately, we could use timing attacks
+
+00:25:36.360 --> 00:25:41.880
+to discover things about visitors and their browsers that we had no rights and no.
+
+00:25:41.880 --> 00:25:50.120
+In the case of long animation frames, I think they're a course into 8 milliseconds and I think
+
+00:25:50.120 --> 00:25:52.920
+the scripts are a course and it's about 4 milliseconds.
+
+00:25:52.920 --> 00:26:01.240
+Just a fuzzy bit added to the script so you can't time things completely accurately.
+
+00:26:01.240 --> 00:26:09.680
+There's also some slightly weird things about the way dev tools treat interactions.
+
+00:26:09.680 --> 00:26:16.680
+If you've ever profiled an interaction in dev tools, you should be, you've probably seen
+
+00:26:16.680 --> 00:26:24.360
+the pointer interaction that's in the yellow bar across the top and it's supposed to represent
+
+00:26:24.360 --> 00:26:25.360
+ion piece.
+
+00:26:25.360 --> 00:26:31.360
+We have the front-wester which is input delay, we have the pointer event running which is
+
+00:26:31.360 --> 00:26:38.480
+processing time and the end-wester is a presentation delay.
+
+00:26:38.480 --> 00:26:47.560
+I was looking at this data in JSON and couldn't quite follow it so I decided to visualise
+
+00:26:47.560 --> 00:26:58.560
+it and one of the things Chrome does and webvitals.js does this as part of its attribution
+
+00:26:58.560 --> 00:27:08.160
+is if or the event handle has run in the same frame than it merges them together from a
+
+00:27:08.160 --> 00:27:09.680
+timing point of view.
+
+00:27:09.680 --> 00:27:16.120
+It starts input delay when the VISTA is interacted.
+
+00:27:16.120 --> 00:27:23.360
+It starts processing time at the first processing time for the events.
+
+00:27:23.360 --> 00:27:31.040
+In this case it's that top blue line which is the pointer down event and then it carries
+
+00:27:31.040 --> 00:27:39.800
+on measuring processing time until the last, until the latest end point for processing
+
+00:27:39.800 --> 00:27:47.240
+time for all the event handle is so in this case it's the click which is in the middle
+
+00:27:47.240 --> 00:27:56.640
+row and they merge them together and in this case there's a point of down, there's a
+
+00:27:56.640 --> 00:28:02.320
+point up, there's a touch start, there's probably a touch end and there's a click.
+
+00:28:02.320 --> 00:28:10.320
+There's some validity for merging them together but when we map the event handle
+
+00:28:10.320 --> 00:28:21.360
+is mapping a touch start to processing time seems a reasonable thing to do.
+
+00:28:21.360 --> 00:28:29.560
+My only challenge is that if you do the same interaction but your timing isn't quite the
+
+00:28:29.560 --> 00:28:37.000
+same then the event handle is an event timing information gets split across multiple
+
+00:28:37.000 --> 00:28:39.000
+fronts.
+
+00:28:39.000 --> 00:28:47.880
+The difference between this devsource trace and the previous one is I held my finger on the
+
+00:28:47.880 --> 00:28:56.880
+menu icon for an infinitesimal tiny little bit longer of time but what we can see is
+
+00:28:56.880 --> 00:29:07.000
+that our interactions have been split across three phones.
+
+00:29:07.000 --> 00:29:15.160
+In the previous one touch start would be associated with processing time and this one
+
+00:29:15.160 --> 00:29:25.040
+touch start is associated with input delay for the click event so I'm not completely convinced
+
+00:29:25.040 --> 00:29:30.160
+about Chrome's approach to this.
+
+00:29:30.160 --> 00:29:32.440
+This stuff took me a while to figure out.
+
+00:29:32.440 --> 00:29:41.080
+To me quite a few weeks of looking at this API to understand what was going on initially
+
+00:29:41.080 --> 00:29:43.520
+I tried visualizing the data.
+
+00:29:43.520 --> 00:29:52.000
+Get a punch Jason, convert it into SVG, put it on a page and you get a chart that looks like
+
+00:29:52.000 --> 00:29:53.000
+this.
+
+00:29:53.000 --> 00:30:00.440
+In this case the yellow lines are the long animation frames the pink is the script execution.
+
+00:30:00.440 --> 00:30:07.760
+I quickly ran into problems with this because although I could tell the long animation frames
+
+00:30:07.840 --> 00:30:08.760
+how long they were.
+
+00:30:08.760 --> 00:30:10.840
+I could see the script running within them.
+
+00:30:10.840 --> 00:30:13.120
+This is the view I'm used to.
+
+00:30:13.120 --> 00:30:20.720
+I couldn't match the visualization to what I was used to seeing on the main thread.
+
+00:30:20.720 --> 00:30:29.480
+Couldn't match it up to these core stacks of JavaScript functions so it became quite hard
+
+00:30:29.480 --> 00:30:31.480
+for me to understand what's going on.
+
+00:30:31.480 --> 00:30:40.680
+And around this time the Chrome DevSource team had a call me about something related and
+
+00:30:40.680 --> 00:30:50.800
+they said, oh, if you tried this API and with this API what we can do is we can annotate
+
+00:30:50.800 --> 00:30:51.800
+the DevSource timeline.
+
+00:30:51.800 --> 00:30:54.440
+We can add our own data to it.
+
+00:30:54.440 --> 00:30:58.000
+So I create an extension in this case.
+
+00:30:58.080 --> 00:31:03.360
+This is the long animation frames, creates a performance measure and that performance measure
+
+00:31:03.360 --> 00:31:08.960
+is displayed as one of those blocks in the DevTools timeline.
+
+00:31:08.960 --> 00:31:11.960
+Looks like this.
+
+00:31:11.960 --> 00:31:22.040
+And immediately I was able to start to understand how the lower fentry is lined up with
+
+00:31:22.080 --> 00:31:31.160
+the main thread work, how the scripts themselves lined up with or the script attribution
+
+00:31:31.160 --> 00:31:36.640
+lined up with the scripts on the main thread and could also get to see things like
+
+00:31:36.640 --> 00:31:42.600
+how much rendering, how much time we're spending in style and layout calculations, which
+
+00:31:42.600 --> 00:31:46.480
+is quite a lot.
+
+00:31:46.480 --> 00:31:50.760
+The extensions there, if anybody wants to play with it, you have to load it as an unpack
+
+00:31:50.800 --> 00:31:59.200
+extension, but it allows you to start visualizing love for yourself.
+
+00:31:59.200 --> 00:32:10.040
+And within half a day of actually starting to use it, I actually found some Chromebooks.
+
+00:32:10.040 --> 00:32:20.440
+So it's a lot to be said in starting to visualize data in familiar places and familiar tools.
+
+00:32:21.000 --> 00:32:29.880
+And this case, lower scripts, lower wasn't picking up scripts with from promised
+
+00:32:29.880 --> 00:32:32.760
+handles being resolved.
+
+00:32:32.760 --> 00:32:38.840
+So fans of bugs got it fixed, got the API improved.
+
+00:32:38.840 --> 00:32:44.760
+And Kisham guessed it, I really like the animation frames, I like the fact we are going
+
+00:32:44.760 --> 00:32:52.760
+to get to a point where we can see the impact of our scripts in our visitors'
+
+00:32:52.760 --> 00:32:56.760
+browsers and what impact they're having on their experience.
+
+00:32:56.760 --> 00:33:01.880
+We get a real insight into the code we're shipping and how it runs and how it varies
+
+00:33:01.880 --> 00:33:06.400
+for different people in different places on different devices.
+
+00:33:07.360 --> 00:33:15.040
+I'm working with a customer at the moment and they track large contentful paint.
+
+00:33:15.040 --> 00:33:22.240
+And depending on where they run their advertising campaigns, large contentful paint changes.
+
+00:33:22.240 --> 00:33:29.360
+There, I can always tell when they've run a marketing campaign targeting the UAE,
+
+00:33:29.440 --> 00:33:36.080
+because in the UAE network connectivity is not great and everybody uses
+
+00:33:37.120 --> 00:33:41.840
+low-ish cost Android phones and often a web view.
+
+00:33:41.840 --> 00:33:48.160
+And they're shipping lots of JavaScript, but they have no idea of what that JavaScript is costing
+
+00:33:48.160 --> 00:33:56.480
+them in market terms in the UAE. So it will give us an insight into the runtime costs of the
+
+00:33:56.480 --> 00:34:01.680
+JavaScript we ship and start allowing us to identify the problem scripts because we can have
+
+00:34:01.680 --> 00:34:06.560
+conversations about them, we can have conversations about should we carry on using this framework,
+
+00:34:06.560 --> 00:34:12.720
+we can have conversations with our marketing people about no this marketing tag really is causing
+
+00:34:12.720 --> 00:34:20.240
+our visitors a problem and damaging their overall experience.
+
+00:34:20.560 --> 00:34:26.960
+I kind of feel like I've just scratched the surface a little bit when you're looking at this
+
+00:34:26.960 --> 00:34:33.680
+deeply. I think beyond just looking at script timing, it's quite a lot else
+
+00:34:33.680 --> 00:34:41.440
+that love can tell us. We can start perhaps to understand what work the browser's
+
+00:34:41.440 --> 00:34:48.480
+having to do before it presents that first set of initial content to a visitor so first
+
+00:34:48.480 --> 00:34:53.680
+contentful paint or where the scripts are delaying our large content for paint.
+
+00:34:56.080 --> 00:35:01.440
+I mentioned it on one of the earlier slides, but how much time was spending
+
+00:35:02.400 --> 00:35:09.920
+doing layout and styling is largely invisible at the moment. Where we have scripts that
+
+00:35:09.920 --> 00:35:17.600
+say injector style sheet and causes the whole page to be re-styled. We don't see that.
+
+00:35:18.640 --> 00:35:25.360
+We can kind of see what the overhead of script compilation will be and how much synchronous work
+
+00:35:26.160 --> 00:35:33.280
+our scripts are doing. So although I focused on looking at what the straightforward
+
+00:35:34.240 --> 00:35:42.240
+impact of script execution is, I think this API has a lot more to tell us. If you want to
+
+00:35:42.240 --> 00:35:52.400
+dig into it further, the W3C spec is a bit dry reading that covers it in detail,
+
+00:35:52.400 --> 00:35:59.600
+NDN has a good article on it and of course this stuff on Chrome developers. There's a copy of
+
+00:35:59.680 --> 00:36:07.360
+these slides that are already uploaded onto the phos then page, but you can either ask me
+
+00:36:07.920 --> 00:36:22.160
+any questions now or if you have any questions later on you can find me on Blizz Gay. Thank you.

@@ -1,9 +1,10 @@
 <script setup>
 import {computed, nextTick, onBeforeUnmount, onMounted, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
+import {citationTarget, sessionPath, verifiedTarget} from './citationTarget.js';
 import MemoryManagerPanel from './MemoryManagerPanel.vue';
 import {formatDateTime, formatStamp} from '../../lib/format.js';
-import {apiJson} from '../shared/apiClient.js';
+import {apiJson, apiRequest} from '../shared/apiClient.js';
 import {parseSseChunk} from '../community/useDanmuStream.js';
 import {loadDemoModule} from '../demo/demoLoader.js';
 
@@ -32,6 +33,7 @@ const loadingSessions = ref(false);
 const errorText = ref('');
 const showMemoryPanel = ref(false);
 const boundVideoId = ref(props.initialVideoId || '');
+const sessionSourceVersion = ref(null);
 const boundMediaId = ref(props.initialMediaId || '');
 const availableVideos = ref([]);
 const threadElRef = ref(null);
@@ -44,6 +46,7 @@ const renameInputRef = ref(null);
 const composerInputRef = ref(null);
 let activeStreamController = null;
 let sessionRequestSeq = 0;
+const loadingThread = ref(false);
 let assistantThreadsPromise = null;
 
 function toDemoSessionRows(threads) {
@@ -156,7 +159,7 @@ async function copyMessageText(msg) {
 }
 
 function applyClarificationOption(opt) {
-  if (opt?.video_id) boundVideoId.value = opt.video_id;
+  if (opt?.video_id) switchCourse(opt.video_id);
   void sendPrompt(opt?.prompt || opt?.label || '继续回答刚才的问题');
 }
 
@@ -290,6 +293,33 @@ function markdownBlocks(text) {
   return blocks;
 }
 
+function markUnavailable(sid) {
+  sessions.value = sessions.value.map(item => item.session_id === sid
+    ? {session_id: sid, source_available: false} : item);
+  startNewSession();
+  errorText.value = '原课程、证据或媒体已更新或不可用。请重新提问。';
+}
+
+async function openCitation(cite) {
+  if (props.demoMode || !props.token) {
+    emit('open-video', cite.media_id ? {mediaId: cite.media_id, startMs: cite.start_ms}
+      : {videoId: cite.video_id || boundVideoId.value, startMs: cite.start_ms});
+    return;
+  }
+  const request = sessionRequestSeq;
+  const sid = activeSessionId.value;
+  try {
+    const target = await verifiedTarget(cite, sid, props.token);
+    if (request !== sessionRequestSeq || sid !== activeSessionId.value) return;
+    if (!target) errorText.value = '无法确认引用来源，请重新提问。';
+    else emit('open-video', target);
+  } catch (err) {
+    if (request !== sessionRequestSeq) return;
+    if (err?.status === 404) markUnavailable(sid);
+    else errorText.value = '暂时无法核实引用来源，请稍后重试。';
+  }
+}
+
 function openInlineTimestamp(token) {
   if (token?.kind !== 'time' || !Number.isFinite(token.ms)) return;
   if (boundMediaId.value) {
@@ -318,20 +348,12 @@ function toggleToolsFor(msgId) {
   expandedTools.value = next;
 }
 
-async function loadVideoChoices() {
-  if (props.demoMode || !props.token) {
-    const pack = await loadDemoPack(undefined, {waitForAssistant: false});
-    availableVideos.value = pack.videos || [];
-    if (!boundVideoId.value && availableVideos.value.length) {
-      boundVideoId.value = availableVideos.value[0].video_id;
-    }
-    return;
-  }
+async function loadVideoChoices(initSeq) {
   try {
     const res = await apiJson('/community/feed?limit=24', { token: props.token });
-    availableVideos.value = Array.isArray(res?.items) ? res.items : [];
+    if (sessionRequestSeq === initSeq) availableVideos.value = Array.isArray(res?.items) ? res.items : [];
   } catch {
-    availableVideos.value = [];
+    if (sessionRequestSeq === initSeq) availableVideos.value = [];
   }
 }
 
@@ -368,30 +390,25 @@ async function initSessions() {
     }
     const [res] = await Promise.all([
       apiJson('/companion/sessions', { token: props.token }),
-      loadVideoChoices(),
+      loadVideoChoices(initSeq),
     ]);
+    if (sessionRequestSeq !== initSeq) return;
     sessions.value = Array.isArray(res?.items) ? res.items : [];
-    if (sessions.value.length && !activeSessionId.value) {
-      await selectSession(sessions.value[0].session_id, {closeMemoryPanel: false});
+    const available = sessions.value.find(item => item.source_available === true);
+    if (available && !activeSessionId.value && !boundVideoId.value && !boundMediaId.value && !messages.value.length) {
+      await selectSession(available.session_id, {closeMemoryPanel: false});
     }
   } catch (err) {
-    errorText.value = String(err?.message || err);
+    if (sessionRequestSeq === initSeq) errorText.value = String(err?.message || err);
   } finally {
-    loadingSessions.value = false;
+    if (sessionRequestSeq === initSeq) loadingSessions.value = false;
   }
 }
 
 async function selectSession(sid, {closeMemoryPanel = true} = {}) {
-  const requestSeq = ++sessionRequestSeq;
-  abortActiveStream();
-  mobileRailOpen.value = false;
-  if (closeMemoryPanel) showMemoryPanel.value = false;
-  confirmDeleteId.value = '';
-  renamingSessionId.value = '';
+  resetThread(closeMemoryPanel);
+  const requestSeq = sessionRequestSeq;
   activeSessionId.value = sid;
-  boundVideoId.value = '';
-  boundMediaId.value = '';
-  errorText.value = '';
   if (props.demoMode || !props.token) {
     const found = sessions.value.find(s => s.session_id === sid);
     if (requestSeq !== sessionRequestSeq) return;
@@ -401,26 +418,58 @@ async function selectSession(sid, {closeMemoryPanel = true} = {}) {
     scrollToBottom();
     return;
   }
+  loadingThread.value = true;
   try {
-    const res = await apiJson('/companion/sessions/' + encodeURIComponent(sid), { token: props.token });
+    const res = await apiJson(sessionPath(sid), {token: props.token});
     if (requestSeq !== sessionRequestSeq) return;
+    if (res?.session_id !== sid || res.source_available !== true
+        || (res.video_id && (!Number.isSafeInteger(res.source_version) || res.source_version < 1
+          || !Number.isSafeInteger(res.evidence_revision) || res.evidence_revision < 1))) {
+      markUnavailable(sid);
+      return;
+    }
+    sessionSourceVersion.value = res.video_id ? res.source_version : null;
     messages.value = Array.isArray(res?.messages) ? res.messages : [];
     if (res?.video_id) boundVideoId.value = res.video_id;
     if (res?.media_id) boundMediaId.value = res.media_id;
     scrollToBottom();
   } catch (err) {
+    if (requestSeq !== sessionRequestSeq) return;
+    if (err?.status === 404) {
+      markUnavailable(sid);
+      return;
+    }
+    activeSessionId.value = '';
     errorText.value = String(err?.message || err);
+  } finally {
+    if (requestSeq === sessionRequestSeq) loadingThread.value = false;
   }
 }
 
 function startNewSession() {
+  resetThread(true);
+}
+
+function switchCourse(videoId) {
+  if (videoId === boundVideoId.value) return;
+  startNewSession();
+  boundVideoId.value = videoId;
+}
+
+function resetThread(closeMemoryPanel) {
   ++sessionRequestSeq;
   abortActiveStream();
+  loadingThread.value = false;
+  loadingSessions.value = false;
+  sending.value = false;
+  streamingStage.value = '';
+  promptText.value = '';
   mobileRailOpen.value = false;
-  showMemoryPanel.value = false;
+  if (closeMemoryPanel) showMemoryPanel.value = false;
   confirmDeleteId.value = '';
   renamingSessionId.value = '';
   activeSessionId.value = '';
+  sessionSourceVersion.value = null;
   boundVideoId.value = '';
   boundMediaId.value = '';
   messages.value = [];
@@ -520,26 +569,22 @@ async function sendRealStream(payload, draftMsg) {
   const controller = new AbortController();
   activeStreamController = controller;
   try {
-    const response = await fetch('/api/v1/companion/chat/stream', {
+    const response = await apiRequest('/companion/chat/stream', {
+      token: props.token,
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${props.token}`,
-        'Content-Type': 'application/json',
-        Accept: 'text/event-stream',
-      },
-      body: JSON.stringify(payload),
-      cache: 'no-store',
+      headers: {Accept: 'text/event-stream'},
+      body: payload,
       signal: controller.signal,
     });
-    if (!response.ok || !response.body || typeof response.body.getReader !== 'function') {
-      return null;
-    }
+    controller.signal.throwIfAborted();
+    if (!response.body?.getReader) throw new Error('未收到对话流');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let carry = '';
     let finalResult = null;
     while (true) {
       const { value, done } = await reader.read();
+      controller.signal.throwIfAborted();
       if (done) break;
       const text = typeof value === 'string' ? value : decoder.decode(value, { stream: true });
       const parsed = parseSseChunk(text, carry);
@@ -560,6 +605,7 @@ async function sendRealStream(payload, draftMsg) {
         }
       }
     }
+    if (typeof finalResult?.reply !== 'string' || !finalResult.reply.trim()) throw new Error('未收到完整的对话结果');
     return finalResult;
   } finally {
     if (activeStreamController === controller) {
@@ -571,7 +617,8 @@ async function sendRealStream(payload, draftMsg) {
 async function sendPrompt(raw = promptText.value) {
   const slash = slashCommandFor(raw);
   const clean = String(slash?.prompt || raw || '').trim();
-  if (!clean || sending.value) return;
+  if (!clean || sending.value || loadingThread.value) return;
+  const requestSeq = sessionRequestSeq;
   showMemoryPanel.value = false;
   errorText.value = '';
   promptText.value = '';
@@ -587,14 +634,13 @@ async function sendPrompt(raw = promptText.value) {
   streamingStage.value = STAGE_LABELS.security_guard;
   try {
     if (!props.demoMode && props.token) {
-      const history = messages.value.slice(-7, -1).map(m => ({ role: m.role, content: m.content }));
       const payload = {
         message: clean,
         video_id: boundVideoId.value || null,
-        source_version: boundVideoId.value ? Math.max(1, Number(activeVideoMeta.value?.source_version) || 1) : null,
+        source_version: boundVideoId.value ? (sessionSourceVersion.value ?? activeVideoMeta.value?.source_version ?? null) : null,
         media_id: boundMediaId.value || null,
         played_ms: 0,
-        history,
+        history: [],
         session_id: activeSessionId.value || null,
         persist: true,
       };
@@ -614,28 +660,22 @@ async function sendPrompt(raw = promptText.value) {
       };
       messages.value = [...messages.value, draftMsg];
       const reactiveDraft = messages.value[messages.value.length - 1];
-      let res = null;
-      let abortedByUser = false;
+      let res;
       try {
         res = await sendRealStream(payload, reactiveDraft);
-      } catch (streamErr) {
-        if (streamErr?.name === 'AbortError') {
-          abortedByUser = true;
+      } catch (err) {
+        if (requestSeq !== sessionRequestSeq) return;
+        // The server may have persisted this turn before we lost the final event.
+        messages.value = messages.value.filter(m => m !== reactiveDraft);
+        if (err?.name === 'AbortError') {
+          errorText.value = '已停止接收回答。请刷新会话核对服务端结果。';
         } else {
-          res = null;
+          errorText.value = '本轮结果未确认，请刷新会话核对。没有自动重复提交。' + String(err?.message || '');
         }
-      }
-      if (abortedByUser) {
-        reactiveDraft.content = reactiveDraft.content
-          ? `${reactiveDraft.content}\n\n（已停止生成）`
-          : '已手动停止本轮生成。';
-        reactiveDraft.generation_mode = 'CANCELLED_BY_USER';
-        scrollToBottom();
         return;
       }
-      if (!res) {
-        res = await apiJson('/companion/chat', { token: props.token, method: 'POST', body: payload });
-      }
+      if (requestSeq !== sessionRequestSeq) return;
+      if (res?.video_id === boundVideoId.value && res.source_version) sessionSourceVersion.value = res.source_version;
       if (res?.session_id && res.session_id !== activeSessionId.value) {
         activeSessionId.value = res.session_id;
         void initSessions();
@@ -656,6 +696,7 @@ async function sendPrompt(raw = promptText.value) {
 
     // Demo deterministic rich replay
     const pack = await loadDemoPack(undefined, {waitForAssistant: false});
+    if (requestSeq !== sessionRequestSeq) return;
     const vid = activeVideoMeta.value || pack.videos?.[0];
     const isDanmu = /弹幕|高能|讨论最多|几条/i.test(clean);
     const isMem = /记得|记忆|偏好|目标/i.test(clean);
@@ -750,16 +791,32 @@ async function sendPrompt(raw = promptText.value) {
       }
     }
   } catch (err) {
-    errorText.value = String(err?.message || err);
+    if (requestSeq === sessionRequestSeq) errorText.value = String(err?.message || err);
   } finally {
-    sending.value = false;
-    streamingStage.value = '';
+    if (requestSeq === sessionRequestSeq) {
+      sending.value = false;
+      streamingStage.value = '';
+    }
   }
 }
 
-watch(() => props.initialVideoId, v => { if (v) boundVideoId.value = v; });
+watch(() => [props.token, props.demoMode, props.initialVideoId, props.initialMediaId], () => {
+  startNewSession();
+  boundVideoId.value = props.initialVideoId;
+  boundMediaId.value = props.initialMediaId;
+  sessions.value = [];
+  sessionSearch.value = '';
+  availableVideos.value = [];
+  savedSuggestionKeys.value = new Set();
+  expandedTools.value = new Set();
+  renameDraft.value = '';
+  void initSessions();
+});
 onMounted(() => { void initSessions(); });
-onBeforeUnmount(() => { abortActiveStream(); });
+onBeforeUnmount(() => {
+  ++sessionRequestSeq;
+  abortActiveStream();
+});
 </script>
 
 <template>
@@ -818,13 +875,14 @@ onBeforeUnmount(() => { abortActiveStream(); });
               class="pf-session-btn"
               :class="{ 'is-active': activeSessionId === sess.session_id && !showMemoryPanel }"
               :data-assistant-session="sess.session_id"
+              :disabled="sess.source_available === false"
               @click="selectSession(sess.session_id)"
               @dblclick.stop="beginRename(sess)"
             >
-              <strong>{{ sess.title }}</strong>
-              <small class="pf-tabular">{{ sess.message_count }} 条 · {{ formatDateTime(sess.updated_at).slice(5, 16) }}</small>
+              <strong>{{ sess.source_available === false ? '来源已更新或不可用' : sess.title }}</strong>
+              <small v-if="sess.source_available !== false" class="pf-tabular">{{ sess.message_count }} 条 · {{ formatDateTime(sess.updated_at).slice(5, 16) }}</small>
             </button>
-            <button type="button" class="pf-session-act" aria-label="重命名会话" title="重命名" @click.stop="beginRename(sess)">✎</button>
+            <button v-if="sess.source_available !== false" type="button" class="pf-session-act" aria-label="重命名会话" title="重命名" @click.stop="beginRename(sess)">✎</button>
             <button
               v-if="confirmDeleteId === sess.session_id"
               type="button"
@@ -903,7 +961,7 @@ onBeforeUnmount(() => { abortActiveStream(); });
                     <template v-for="(token, tokenIdx) in tokens" :key="tokenIdx">
                       <strong v-if="token.kind === 'bold'">{{ token.text }}</strong>
                       <code v-else-if="token.kind === 'code'">{{ token.text }}</code>
-                      <button v-else-if="token.kind === 'time'" type="button" class="pf-inline-timestamp" @click="openInlineTimestamp(token)">{{ token.text }}</button>
+                      <button v-else-if="token.kind === 'time' && (demoMode || !props.token)" type="button" class="pf-inline-timestamp" @click="openInlineTimestamp(token)">{{ token.text }}</button>
                       <span v-else>{{ token.text }}</span>
                     </template>
                   </li>
@@ -912,7 +970,7 @@ onBeforeUnmount(() => { abortActiveStream(); });
                   <template v-for="(token, tokenIdx) in block.tokens" :key="tokenIdx">
                     <strong v-if="token.kind === 'bold'">{{ token.text }}</strong>
                     <code v-else-if="token.kind === 'code'">{{ token.text }}</code>
-                    <button v-else-if="token.kind === 'time'" type="button" class="pf-inline-timestamp" @click="openInlineTimestamp(token)">{{ token.text }}</button>
+                    <button v-else-if="token.kind === 'time' && (demoMode || !props.token)" type="button" class="pf-inline-timestamp" @click="openInlineTimestamp(token)">{{ token.text }}</button>
                     <span v-else>{{ token.text }}</span>
                   </template>
                 </p>
@@ -924,9 +982,8 @@ onBeforeUnmount(() => { abortActiveStream(); });
                 <button
                   type="button"
                   class="pf-cite-jump"
-                  @click="emit('open-video', c.media_id
-                    ? { mediaId: c.media_id, startMs: c.start_ms || 0 }
-                    : { videoId: c.video_id || boundVideoId, startMs: c.start_ms || 0 })"
+                  :disabled="!demoMode && !!props.token && (!activeSessionId || !citationTarget(c))"
+                  @click="openCitation(c)"
                 >
                   <span class="pf-badge pf-badge--accent pf-tabular">{{ formatStamp(c.start_ms || 0) }}</span>
                   <span>「{{ c.text }}」</span>
@@ -1030,8 +1087,9 @@ onBeforeUnmount(() => { abortActiveStream(); });
           ></textarea>
           <div class="pf-assistant-composer__foot">
             <div class="pf-assistant-ctx-meta">
-              <select v-model="boundVideoId" class="pf-assistant-ctx-select" aria-label="切换绑定课程上下文" data-assistant-context-select>
+              <select :value="boundVideoId" @change="switchCourse($event.target.value)" class="pf-assistant-ctx-select" aria-label="切换绑定课程上下文" data-assistant-context-select>
                 <option value="">全局知识与个人记忆</option>
+                <option v-if="boundVideoId && !activeVideoMeta" :value="boundVideoId">会话绑定课程</option>
                 <option v-for="v in availableVideos" :key="v.video_id" :value="v.video_id">
                   课程：{{ String(v.title || v.video_id).slice(0, 22) }}
                 </option>
@@ -1048,7 +1106,7 @@ onBeforeUnmount(() => { abortActiveStream(); });
               >
                 停止生成
               </button>
-              <button type="submit" class="btn btn-primary btn-sm" :disabled="sending || !promptText.trim()" data-assistant-composer-send>
+              <button type="submit" class="btn btn-primary btn-sm" :disabled="sending || loadingThread || !promptText.trim()" data-assistant-composer-send>
                 <Icon name="send" :size="14" />{{ sending ? '生成中…' : '发送' }}
               </button>
             </div>

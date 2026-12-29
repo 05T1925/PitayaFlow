@@ -8,6 +8,7 @@ import {apiJson} from '../shared/apiClient.js';
 
 const props = defineProps({
   source: { type: Object, required: true },
+  positionMs: { type: Number, default: 0 },
   token: { type: String, default: '' },
 });
 const emit = defineEmits(['seek', 'retry', 'open-interview', 'open-course']);
@@ -21,6 +22,7 @@ const notesAnchorRef = ref(null);
 const cardsAnchorRef = ref(null);
 const scriptAnchorRef = ref(null);
 const studyView = ref('transcript');
+const audioOnly = computed(() => props.source.mediaKind === 'MP3');
 const contextLoading = ref(false);
 const contextError = ref('');
 const contextItems = ref([]);
@@ -55,14 +57,16 @@ const fusionRows = computed(() => {
 
 watch(query, () => { visible.value = 30; });
 
-async function loadContext() {
+async function loadContext(signal) {
+  contextLoading.value = false;
   contextError.value = '';
   contextItems.value = [];
   contextCoverage.value = { asr: Boolean(props.source.segments?.length), keyframe: Boolean(contextFrames.value.length), ocr: false };
-  if (!props.source.isReal || !props.token || !props.source.id) return;
+  if (audioOnly.value || !props.source.isReal || !props.token || !props.source.id) return;
   contextLoading.value = true;
   try {
-    const result = await apiJson(`/videos/${encodeURIComponent(props.source.id)}/context`, { token: props.token });
+    const result = await apiJson(`/videos/${encodeURIComponent(props.source.id)}/context`, { token: props.token, signal });
+    if (signal.aborted) return;
     const rows = Array.isArray(result?.items) ? result.items : Array.isArray(result?.timeline) ? result.timeline : [];
     contextItems.value = rows.map((row, index) => ({
       id: row.id || row.segment_id || `context-${index + 1}`,
@@ -77,19 +81,25 @@ async function loadContext() {
       ocr: result?.coverage?.ocr === true || contextItems.value.some(row => row.frame?.ocr_text || row.ocr_text),
     };
   } catch (error) {
-    contextError.value = String(error?.message || error);
+    if (!signal.aborted) contextError.value = String(error?.message || error);
   } finally {
-    contextLoading.value = false;
+    if (!signal.aborted) contextLoading.value = false;
   }
 }
-watch(() => [props.source.id, props.source.isReal, props.token], () => { void loadContext(); }, { immediate: true });
+watch(() => [props.source.id, props.source.source_version, props.source.isReal, props.token], (_, __, cleanup) => {
+  studyView.value = 'transcript';
+  const controller = new AbortController();
+  cleanup(() => controller.abort());
+  void loadContext(controller.signal);
+}, { immediate: true });
 
 function findText(question) {
   query.value = question;
   nextTick(() => search.value?.select());
 }
-function jumpToSection(elRef) {
-  elRef?.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+function jumpToSection(element) {
+  // Template expressions have already unwrapped the element ref.
+  element?.scrollIntoView?.({ block: 'start' });
 }
 </script>
 
@@ -97,7 +107,7 @@ function jumpToSection(elRef) {
   <section class="pf-study" data-workbench-panel="report">
     <header class="pf-report-banner">
       <div>
-        <h3>课程原文 <small>视频 v{{ source.source_version }}</small></h3>
+        <h3>课程原文 <small>{{ audioOnly ? '音频' : '视频' }} v{{ source.source_version }}</small></h3>
         <p class="muted">搜索讲解，点击时间回看。观众评论与弹幕单独展示。</p>
       </div>
     </header>
@@ -106,12 +116,12 @@ function jumpToSection(elRef) {
       {{ source.loadError }} <button class="btn btn-sm" @click="$emit('retry')">重试</button>
     </p>
     <template v-else>
-      <div class="pf-view-switch pf-inline-actions" role="tablist" aria-label="课程内容视图" data-course-study-subtabs>
+      <div v-if="!audioOnly" class="pf-view-switch pf-inline-actions" role="tablist" aria-label="课程内容视图" data-course-study-subtabs>
         <button type="button" class="pf-view-switch__btn" :class="{ 'is-active': studyView === 'transcript' }" :aria-selected="studyView === 'transcript'" role="tab" @click="studyView = 'transcript'">精读原文</button>
         <button type="button" class="pf-view-switch__btn" :class="{ 'is-active': studyView === 'fusion' }" :aria-selected="studyView === 'fusion'" role="tab" data-study-fusion-tab @click="studyView = 'fusion'">音画融合时序卡</button>
         <span class="pf-badge pf-badge--neutral" data-multimodal-coverage>ASR · 关键帧 · OCR</span>
       </div>
-      <section v-if="studyView === 'fusion'" class="pf-subcard pf-fusion-timeline" data-audio-visual-fusion>
+      <section v-if="!audioOnly && studyView === 'fusion'" class="pf-subcard pf-fusion-timeline" data-audio-visual-fusion>
         <header class="pf-subcard__head">
           <div><h4>音画融合时序卡</h4><p class="muted">语音原文、关键帧与 OCR 线索按时间对齐，点击任意卡片跳播。</p></div>
           <span v-if="contextLoading" class="muted" role="status">正在加载音画上下文…</span>
@@ -137,7 +147,7 @@ function jumpToSection(elRef) {
           <button type="button" class="pf-ui-study-anchor-pill" @click="jumpToSection(scriptAnchorRef)">讲解原文 ({{ matches.length }})</button>
         </nav>
         <template v-if="source.isReal && token">
-          <div ref="qaAnchorRef"><VideoQa :video="source.rawRef" :token="token" @seek="$emit('seek', $event)" @search="findText" /></div>
+          <div ref="qaAnchorRef"><VideoQa :key="source.id + '-' + source.source_version" :video="source.rawRef" :position-ms="positionMs" :token="token" @seek="$emit('seek', $event)" @search="findText" /></div>
           <div ref="notesAnchorRef"><CourseNotesPanel :video="source.rawRef" :token="token" @seek="$emit('seek', $event)" @card-created="cardsPanel?.refresh()" /></div>
           <div ref="cardsAnchorRef"><LearningCards ref="cardsPanel" :video="source.rawRef" :token="token" :segments="source.segments" @seek="$emit('seek', $event)" @open-interview="emit('open-interview', $event)" @open-course="emit('open-course', $event)" /></div>
         </template>

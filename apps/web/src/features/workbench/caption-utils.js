@@ -88,13 +88,14 @@ export function formatCaptionMarkdown(captions, title = '字幕引用笔记') {
   return lines.join('\n') + (rows.length ? '\n' : '');
 }
 
-export function buildTimestampShareUrl(baseUrl, {videoId = '', mediaId = '', startMs = 0} = {}) {
+export function buildTimestampShareUrl(baseUrl, {videoId = '', mediaId = '', startMs = 0, basePath = import.meta.env.BASE_URL} = {}) {
   const raw = String(baseUrl || '');
   const isRelative = raw.startsWith('/') && !raw.startsWith('//');
   const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'http://localhost';
   const url = new URL(raw || '/', origin);
-  if (videoId) url.pathname = '/watch/' + encodeURIComponent(videoId);
-  else if (mediaId) url.pathname = '/workbench/' + encodeURIComponent(mediaId);
+  const prefix = String(basePath || '/').replace(/\/+$/, '');
+  if (videoId) url.pathname = prefix + '/watch/' + encodeURIComponent(videoId);
+  else if (mediaId) url.pathname = prefix + '/workbench/' + encodeURIComponent(mediaId);
   const targetMs = Math.max(0, Math.round(Number(startMs) || 0));
   if (targetMs > 0) url.searchParams.set('t', String(Math.floor(targetMs / 1000)));
   else url.searchParams.delete('t');

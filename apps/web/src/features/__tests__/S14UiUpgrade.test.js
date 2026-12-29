@@ -45,7 +45,7 @@ describe('S14 UI P0 fixes, Cinema polish, Trace 2.0, Assistant 2.0 & Memory 2.0'
     await settle();
 
     const select = root.querySelector('[data-workbench-source-select]');
-    const courseOpt = [...select.querySelectorAll('option')].find(o => o.textContent.includes('[课程]'));
+    const courseOpt = [...select.querySelectorAll('option')].find(o => o.textContent.includes('[视频]'));
     expect(courseOpt).toBeTruthy();
     select.value = courseOpt.value;
     select.dispatchEvent(new Event('change', { bubbles: true }));

@@ -88,6 +88,14 @@ const draftText = ref('');
 const sending = ref(false);
 const sendError = ref('');
 let pendingSend = null;
+let binding = 0;
+watch(() => [props.videoId, props.sourceVersion, props.token, props.demoMode], () => {
+  binding += 1;
+  pendingSend = null;
+  sending.value = false;
+  draftText.value = '';
+  sendError.value = '';
+});
 let resizeObserver = null;
 
 function persistDanmuPrefs() {
@@ -183,9 +191,11 @@ const filteredPool = computed(() => {
   const timeVisible = visibleAt([...map.values()], props.currentMs, { lead: 1500, trail: DANMAKU_TRAIL_MS });
   const visibleMap = new Map(timeVisible.map(item => [item.danmu_id, item]));
   for (const live of (props.liveQueue || []).slice(-10)) {
-    if (!passesFilters(live)) continue;
+    // A live event keeps the sender's timestamp, even for a viewer at a different position.
+    if (!passesFilters(live) || live.playback_ms > props.currentMs + 1500 ||
+        live.playback_ms < props.currentMs - DANMAKU_TRAIL_MS) continue;
     if (!visibleMap.has(live.danmu_id)) {
-      visibleMap.set(live.danmu_id, { ...live, playback_ms: props.currentMs });
+      visibleMap.set(live.danmu_id, live);
     }
   }
   return densityCap([...visibleMap.values()], densityMeta.value.cap);
@@ -217,9 +227,9 @@ const statusBadge = computed(() => {
     return { label: `弹幕重连中 · 已装填 ${props.items.length} 条`, tone: 'warn' };
   }
   if (props.connectionStatus === 'demo') {
-    return { label: `${viewerCount} 人正在看，已装填 ${props.items.length} 条弹幕`, tone: 'demo' };
+    return { label: `模拟互动 · ${props.items.length} 条弹幕`, tone: 'demo' };
   }
-  return { label: `${viewerCount} 人正在看，已装填 ${props.items.length} 条弹幕`, tone: 'neutral' };
+  return { label: `本地已载入 ${props.items.length} 条弹幕`, tone: 'neutral' };
 });
 
 const canSend = computed(() => Boolean((props.demoMode || !props.isReal) || props.token));
@@ -249,6 +259,7 @@ async function submitDanmu() {
     return;
   }
 
+  const ticket = binding;
   sending.value = true;
   try {
     const send = prepareDanmuSend(pendingSend, {
@@ -263,6 +274,7 @@ async function submitDanmu() {
       method: 'POST',
       body: { ...danmuBody(send), color: colorHex, mode },
     });
+    if (ticket !== binding) return;
     pendingSend = null;
     draftText.value = '';
     emit('sent', {
@@ -278,10 +290,11 @@ async function submitDanmu() {
       is_live: true,
     });
   } catch (err) {
+    if (ticket !== binding) return;
     if (!retryableDanmuFailure(err)) pendingSend = null;
     sendError.value = String(err?.message || err);
   } finally {
-    sending.value = false;
+    if (ticket === binding) sending.value = false;
   }
 }
 </script>
@@ -337,7 +350,7 @@ async function submitDanmu() {
         </div>
 
         <span class="pf-danmu-disclaimer-pill" data-danmu-disclaimer>
-          <Icon name="info" :size="11" />弹幕为观众观点，不写入原片事实
+          <span v-if="demoMode || items.some(i => i.origin === 'PRE_AUTHORED_DEMO')" data-prewritten-badge>预写演示互动 · </span><Icon name="info" :size="11" />弹幕为观众观点，不写入原片事实
         </span>
       </div>
     </div>

@@ -504,10 +504,11 @@ describe('CommunityHub', () => {
     mount(CommunityHub, { token: '', demoMode: true });
     await settle();
 
-    expect(document.querySelectorAll('[data-community-video]')).toHaveLength(16);
-    // Card comment count matches actual comment tree total (2 top-level + 1 reply = 3)
+    expect(document.querySelectorAll('[data-community-video]')).toHaveLength(23);
+    // The page initially presents the latest video, independently of catalog order.
+    const featured = [...DEMO_VIDEOS].sort((a,b) => Date.parse(b.published_at) - Date.parse(a.published_at))[0];
     expect(document.querySelector(`[data-card-comment-count="${demoPrimaryVideo.video_id}"]`).textContent).toContain(String(demoPrimaryVideo.comment_count));
-    expect(document.querySelector('[data-comment-total]').textContent).toBe(String(demoPrimaryVideo.comment_count));
+    expect(document.querySelector('[data-comment-total]').textContent).toBe(String(featured.comment_count));
 
     // Filter to system-design channel (4 demo courses in S13)
     document.querySelector('[data-channel-slug="system-design"]').click();
@@ -620,7 +621,7 @@ describe('CommunityHub', () => {
     mount(CommunityHub, { token: 'accidental-token', demoMode: true });
     await settle();
 
-    expect(document.querySelectorAll('[data-community-video]')).toHaveLength(16);
+    expect(document.querySelectorAll('[data-community-video]')).toHaveLength(23);
     document.querySelector(`[data-like-btn="${demoPrimaryVideo.video_id}"]`).click();
     document.querySelector(`[data-fav-btn="${demoPrimaryVideo.video_id}"]`).click();
     document.querySelector('[data-follow-btn]').click();

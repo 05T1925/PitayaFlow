@@ -46,22 +46,31 @@ describe('S16 real media playback and interaction', () => {
     vi.useRealTimers();
   });
 
-  it('uses 20 unique real covers, voiced MP4 sources, dense danmaku, and threaded comments', () => {
-    expect(DEMO_VIDEOS).toHaveLength(20);
+  it('uses 26 unique real covers, original MP4 and MP3 sources, dense danmaku, and threaded comments', () => {
+    expect(DEMO_VIDEOS).toHaveLength(27);
+    expect(DEMO_VIDEOS.filter(item => item.media_kind === 'MP3')).toHaveLength(1);
     const covers = new Set();
     let danmakuTotal = 0;
     let commentTotal = 0;
     for (const video of DEMO_VIDEOS) {
-      expect(video.cover_url).toMatch(/\.jpg$/);
-      expect(video.cover_url).toBe(demoMediaUrl(video.cover_url.split('/').at(-1)));
-      expect(video.cover_url).not.toContain('data:image/svg+xml');
-      expect(video.playback_url).toMatch(/\.mp4$/);
-      expect(video.preview_url).toBe(video.playback_url);
-      expect(video.media_kind).toBe('MP4');
+      if (video.media_kind === 'MP3') {
+        expect(video.playback_url).toMatch(/\/model-f\.mp3$/);
+        expect(video.cover_url).toBe('');
+        expect(video.preview_url).toBeNull();
+        expect(video.keyframes).toEqual([]);
+      } else {
+        expect(video.cover_url).toMatch(/\.jpg$/);
+        expect(video.cover_url).toBe(demoMediaUrl(video.cover_url.split('/').at(-1)));
+        expect(video.cover_url).not.toContain('data:image/svg+xml');
+        expect(video.playback_url).toMatch(/\.mp4$/);
+        expect(video.preview_url).toBe(video.playback_url);
+        expect(video.media_kind).toBe('MP4');
+        covers.add(video.cover_url);
+      }
       expect(video.has_audio).toBe(true);
       expect(video.license_attribution).toBeTruthy();
-      covers.add(video.cover_url);
-      expect(video.danmaku.length).toBeGreaterThanOrEqual(4);
+      const ambient = video.audio_source === 'ORIGINAL_AMBIENT';
+      expect(video.danmaku.length).toBeGreaterThanOrEqual(ambient ? 2 : 4);
       for (const item of video.danmaku) {
         expect(item.playback_ms).toBeGreaterThanOrEqual(0);
         expect(item.playback_ms).toBeLessThanOrEqual(video.duration_ms);
@@ -69,7 +78,7 @@ describe('S16 real media playback and interaction', () => {
         expect(['white', 'gold', 'cyan', 'pink', 'green']).toContain(item.color);
       }
       danmakuTotal += video.danmaku.length;
-      expect(video.comments.length).toBeGreaterThanOrEqual(3);
+      expect(video.comments.length).toBeGreaterThanOrEqual(ambient ? 1 : 3);
       expect(video.comments.every(comment => comment.body && comment.replies?.length)).toBe(true);
       commentTotal += countCommentNodes(video.comments);
       for (const chapter of video.chapters) {
@@ -83,9 +92,9 @@ describe('S16 real media playback and interaction', () => {
         expect(keyframe.start_ms).toBeLessThanOrEqual(video.duration_ms);
       }
     }
-    expect(covers).toHaveLength(20);
-    expect(danmakuTotal).toBe(118);
-    expect(commentTotal).toBe(180);
+    expect(covers).toHaveLength(26);
+    expect(danmakuTotal).toBe(137);
+    expect(commentTotal).toBe(194);
   });
 
   it('keeps the interview MP3 and exact nine segment boundaries', () => {

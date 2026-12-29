@@ -1,6 +1,6 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {createApp, nextTick} from 'vue';
-import '../demo/demoData.js';
+import {DEMO_VIDEOS} from '../demo/demoData.js';
 import DualPaneWorkbench from '../workbench/DualPaneWorkbench.vue';
 import {CHUNK_SESSION_KEY, URL_IMPORTS_SESSION_KEY} from '../workbench/UploadAndImportPanel.vue';
 import {createHash, webcrypto} from 'node:crypto';
@@ -48,6 +48,45 @@ afterEach(() => {
 });
 
 describe('DualPaneWorkbench', () => {
+  test('MP3 keeps the public playback and discussion URLs, with no video-only actions or frame requests', async () => {
+    const fetchMock = vi.fn(async url => jsonResponse(url.includes('segments?') || url.includes('/learning-cards') ? [] : {items: []}));
+    vi.stubGlobal('fetch', fetchMock);
+    mountWorkbench({demoMode: false, strictReal: true, token: 'viewer', playerReady: true,
+      selectedVideo: {video_id: 'sound', media_kind: 'MP3', title: '乡野录音', source_version: 3, duration_ms: 90_000, resume_ms: 4100}});
+    await settle();
+    const audio = document.querySelector('audio');
+    expect(audio.getAttribute('src')).toBe('/api/v1/videos/sound/play?sourceVersion=3');
+    expect(document.querySelector('video')).toBeNull();
+    expect(document.querySelector('[data-public-audio]').textContent).toContain('乡野录音');
+    expect(document.querySelector('[data-workbench-snapshot]')).toBeNull();
+    expect(document.querySelector('[aria-label="画中画"]')).toBeNull();
+    expect(document.querySelector('[data-workbench-tab="keyframes"]')).toBeNull();
+    expect(document.querySelector('[data-study-fusion-tab]')).toBeNull();
+    expect(document.querySelector('[data-workbench-tab="danmu"]')).not.toBeNull();
+    audio.dispatchEvent(new Event('loadedmetadata'));
+    expect(audio.currentTime).toBe(4.1);
+    document.querySelector('[data-public-audio] button').click();
+    expect(audio.play).toHaveBeenCalled();
+    const urls = fetchMock.mock.calls.map(([url]) => url);
+    expect(urls.some(url => url.includes('/videos/sound/comments'))).toBe(true);
+    expect(urls.some(url => url.includes('/media/') || url.includes('/context') || url.includes('/keyframes'))).toBe(false);
+  });
+
+  test('the independent keyboard recording is not a synthetic movie or private interview', async () => {
+    const sample = DEMO_VIDEOS.find(item => item.video_id === 'demo-video-model-f');
+    expect(sample?.media_kind).toBe('MP3');
+    mountWorkbench({selectedVideo: {...sample, resume_ms: 3000}});
+    await settle();
+    const audio = document.querySelector('[data-workbench-player] audio');
+    expect(audio.getAttribute('src')).toBe(sample.playback_url);
+    audio.dispatchEvent(new Event('loadedmetadata'));
+    expect(audio.currentTime).toBe(3);
+    expect(document.querySelector('[data-public-audio]')).not.toBeNull();
+    expect(document.querySelector('[data-jump-comments]')).not.toBeNull();
+    expect(document.querySelector('[data-workbench-tab="keyframes"]')).toBeNull();
+    expect(document.querySelector('video')).toBeNull();
+  });
+
   test('S6 card and interview navigation events remain wired through the parent views', () => {
     const workbench = readFileSync(resolve(import.meta.dirname, '../workbench/DualPaneWorkbench.vue'), 'utf8');
     const learning = readFileSync(resolve(import.meta.dirname, '../../VideoLearning.vue'), 'utf8');
@@ -158,7 +197,7 @@ describe('DualPaneWorkbench', () => {
     document.querySelector('[data-workbench-tab="evidence"]').click();
     await settle();
 
-    expect(document.querySelector('[data-metric="citationMatchRate"]').textContent).toContain('100%');
+    await vi.waitFor(() => expect(document.querySelector('[data-metric="citationMatchRate"]')?.textContent).toContain('100%'));
     expect(document.querySelector('[data-metric="claimBindingRate"]').textContent).toContain('100%');
     expect(document.querySelector('[data-metric="claimEvidenceSupportRate"]').textContent).toContain('20%');
     expect(document.querySelector('[data-reason-code="PLANNING_ONLY"]')).not.toBeNull();

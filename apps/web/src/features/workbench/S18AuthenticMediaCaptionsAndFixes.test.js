@@ -29,17 +29,23 @@ afterEach(() => {
 });
 
 describe('S18 authentic media catalog contract', () => {
-  test('has 20 independent voiced MP4 works, exact durations, aligned captions, and three-frame sprites', () => {
-    expect(DEMO_VIDEOS).toHaveLength(20);
-    expect(new Set(DEMO_VIDEOS.map(video => video.video_id)).size).toBe(20);
-    expect(new Set(DEMO_VIDEOS.map(video => video.playback_url)).size).toBe(20);
+  test('has 27 independent original-sound works, exact durations, aligned captions, and three-frame sprites', () => {
+    expect(DEMO_VIDEOS).toHaveLength(27);
+    expect(new Set(DEMO_VIDEOS.map(video => video.video_id)).size).toBe(27);
+    expect(new Set(DEMO_VIDEOS.map(video => video.playback_url)).size).toBe(27);
 
     const danmakuTexts = [];
     let captionCount = 0;
     for (const video of DEMO_VIDEOS) {
-      expect(video.playback_url).toMatch(/\.mp4$/);
+      const soundOnly = video.media_kind === 'MP3';
+      expect(video.playback_url).toMatch(soundOnly ? /\.mp3$/ : /\.mp4$/);
       expect(video.duration_ms).toBeGreaterThan(0);
-      expect(video.media_streams).toMatchObject({video_width: 640, video_height: 360, has_audio: true});
+      const portrait = ['demo-video-sawmill', 'demo-video-cat-lesson'].includes(video.video_id);
+      expect(video.media_streams.has_audio).toBe(true);
+      if (!soundOnly) {
+        expect([video.media_streams.video_width, video.media_streams.video_height])
+          .toEqual(portrait ? [360, 640] : [640, 360]);
+      }
       captionCount += video.captions.length;
       for (const caption of video.captions) {
         expect(caption.start_ms).toBeGreaterThanOrEqual(0);
@@ -47,7 +53,7 @@ describe('S18 authentic media catalog contract', () => {
         expect(caption.end_ms).toBeGreaterThan(caption.start_ms);
         expect(caption.original_text).toBeTruthy();
       }
-      expect(video.keyframes.map(frame => frame.sprite_index)).toEqual([0, 1, 2]);
+      expect(video.keyframes.map(frame => frame.sprite_index)).toEqual(soundOnly ? [] : [0, 1, 2]);
       for (const frame of video.keyframes) {
         expect(frame.sprite_url).toMatch(/-kf\.jpg$/);
         expect(frame.sprite_count).toBe(3);
@@ -61,7 +67,7 @@ describe('S18 authentic media catalog contract', () => {
       }
     }
     expect(captionCount).toBe(108);
-    expect(danmakuTexts).toHaveLength(118);
+    expect(danmakuTexts).toHaveLength(137);
     expect(new Set(danmakuTexts).size).toBe(danmakuTexts.length);
   });
 

@@ -1,11 +1,12 @@
 <script>
 import {CHUNK_SESSION_KEY,URL_IMPORTS_SESSION_KEY} from '../../lib/storage-keys.js';
-export const CHUNK_SIZE_BYTES = 5 * 1024 * 1024;
+export {CHUNK_SIZE_BYTES} from '../../lib/chunk-upload.js';
 export {CHUNK_SESSION_KEY,URL_IMPORTS_SESSION_KEY};
 </script>
 
 <script setup>
 import {computed, ref, watch} from 'vue';
+import {CHUNK_SIZE_BYTES, DEFAULT_UPLOAD_LIMITS, fileManifest, transferChunks, uploadLimits} from '../../lib/chunk-upload.js';
 import Icon from '../../Icon.vue';
 import {apiJson, readSessionJson, removeSessionKey, writeSessionJson} from '../shared/apiClient.js';
 
@@ -60,7 +61,7 @@ function visibilityLabel(visibility) {
 function persistUploadSession(session) {
   uploadSession.value = session;
   if (props.demoMode || !props.token) return;
-  if (session) writeSessionJson(CHUNK_SESSION_KEY, { upload_id: session.upload_id });
+  if (session && session.status !== 'COMPLETED') writeSessionJson(CHUNK_SESSION_KEY, { upload_id: session.upload_id });
   else removeSessionKey(CHUNK_SESSION_KEY);
 }
 
@@ -70,17 +71,11 @@ function onFileSelected(event) {
   uploadMessage.value = '';
 }
 
-async function fileManifest(file, signal) {
-  if (!globalThis.crypto?.subtle) throw new Error('需要 HTTPS 或 localhost 才能安全校验文件。');
-  const digests = new Uint8Array(Math.ceil(file.size / CHUNK_SIZE_BYTES) * 32);
-  for (let offset = 0, i = 0; offset < file.size; offset += CHUNK_SIZE_BYTES, i++) {
-    signal.throwIfAborted();
-    const part = await file.slice(offset, offset + CHUNK_SIZE_BYTES).arrayBuffer();
-    digests.set(new Uint8Array(await crypto.subtle.digest('SHA-256', part)), i * 32);
-  }
-  const manifest = new Uint8Array(await crypto.subtle.digest('SHA-256', digests));
-  return Array.from(manifest, n => n.toString(16).padStart(2, '0')).join('');
-}
+const limits = ref(DEFAULT_UPLOAD_LIMITS);
+const maxMiB = computed(() => limits.value.chunked_bytes / 1024 ** 2);
+const formatNames = computed(() => limits.value.private_formats.join(' / '));
+const acceptFormats = computed(() => limits.value.private_formats.map(kind => '.' + kind.toLowerCase()).join(','));
+const limitsNotice = ref('');
 
 let lifetime;
 async function startOrResumeChunkUpload() {
@@ -90,15 +85,15 @@ async function startOrResumeChunkUpload() {
   uploadMessage.value = '';
   const file = uploadFile.value;
   if (!file) {
-    uploadError.value = '请先选择一个本地音视频文件（WAV / MP4）。';
+    uploadError.value = '请先选择一个本地音视频文件。';
     return;
   }
-  if (!/\.(wav|mp4)$/i.test(file.name)) {
-    uploadError.value = '请选择 WAV 或 MP4 文件。';
+  if (!limits.value.private_formats.includes(file.name.split('.').at(-1).toUpperCase())) {
+    uploadError.value = '请选择 ' + formatNames.value + ' 文件。';
     return;
   }
-  if (file.size < 1 || file.size > 32 * 1024 ** 2) {
-    uploadError.value = '请选择非空且不超过 32 MiB 的文件。';
+  if (file.size < 1 || file.size > limits.value.chunked_bytes) {
+    uploadError.value = '请选择非空且不超过 ' + maxMiB.value + ' MiB 的文件。';
     return;
   }
   uploadBusy.value = true;
@@ -129,19 +124,19 @@ async function startOrResumeChunkUpload() {
     const manifest = await fileManifest(file, signal);
     signal.throwIfAborted();
     uploadMessage.value = '';
-    if (session?.status === 'OPEN') {
+    if (['OPEN', 'MERGING'].includes(session?.status)) {
       session = await apiJson(`/uploads/sessions/${encodeURIComponent(session.upload_id)}`, { token: props.token, signal });
       signal.throwIfAborted();
       persistUploadSession(session);
-      if (session.manifest_sha256 !== manifest || session.total_size !== file.size || session.chunk_size !== CHUNK_SIZE_BYTES) {
+      if (session.public_title || session.manifest_sha256 !== manifest || session.total_size !== file.size || session.chunk_size !== CHUNK_SIZE_BYTES) {
         throw new Error('文件内容与暂存分片不一致，或旧会话缺少校验信息。请重新选择原文件，或取消旧会话后重新上传。');
       }
-      if (session.status === 'COMPLETED') {
+      if (session.status === 'COMPLETED' && session.media_id) {
         uploadMessage.value = '已找回上次完成的私有上传。';
         emit('imported', { kind: 'chunk', session });
         return;
       }
-      if (session.status !== 'OPEN') throw new Error('上传会话状态已变化，请刷新查看。');
+      if (!['OPEN', 'MERGING'].includes(session.status)) throw new Error('上传会话状态已变化，请刷新查看。');
     } else {
       session = await apiJson('/uploads/sessions', {
         token: props.token, signal,
@@ -159,27 +154,12 @@ async function startOrResumeChunkUpload() {
       if (session.manifest_sha256 !== manifest) throw new Error('服务端未确认文件摘要，请取消旧会话后重试。');
     }
 
-    const receivedSet = new Set(session.received_chunks || []);
-    const chunkSize = Number(session.chunk_size) || CHUNK_SIZE_BYTES;
-    const totalChunks = Number(session.total_chunks) || 1;
-    sendingParts.value = true;
-    for (let index = 0; index < totalChunks; index += 1) {
-      if (receivedSet.has(index)) continue;
-      const slice = file.slice(index * chunkSize, Math.min(file.size, (index + 1) * chunkSize));
-      const buffer = await slice.arrayBuffer();
-      signal.throwIfAborted();
-      if (cancelRequested.value) break;
-      session = await apiJson(`/uploads/sessions/${encodeURIComponent(session.upload_id)}/chunks/${index}`, {
-        token: props.token, signal,
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/octet-stream' },
-        body: buffer,
-      });
-      signal.throwIfAborted();
-      persistUploadSession(session);
-      if (cancelRequested.value) break;
+    if (session.status === 'OPEN') {
+      sendingParts.value = true;
+      session = await transferChunks({token: props.token, signal, file, session, onProgress: persistUploadSession,
+        cancelled: () => cancelRequested.value});
+      sendingParts.value = false;
     }
-    sendingParts.value = false;
     if (cancelRequested.value) {
       await discardSession(session, signal);
       return;
@@ -385,7 +365,14 @@ watch([() => props.token, () => props.demoMode], async ([token, demo], _previous
   imports.value = [];
   importEnabled.value = demo && !token;
   importAvailability.value = demo ? '体验模式仅模拟导入，文件和链接均不会发送。' : '正在检查导入服务…';
+  limits.value = DEFAULT_UPLOAD_LIMITS;
+  limitsNotice.value = '';
   if (demo || !token) return;
+  void uploadLimits(token, signal).then(value => {
+    if (!signal.aborted) limits.value = value;
+  }).catch(() => {
+    if (!signal.aborted) limitsNotice.value = '暂时无法读取实例配置，以下为默认上限，实际以服务端校验为准。';
+  });
   void fetchCapabilities(signal);
   void refreshImports(signal);
   const cachedUpload = readSessionJson(CHUNK_SESSION_KEY, null);
@@ -393,7 +380,12 @@ watch([() => props.token, () => props.demoMode], async ([token, demo], _previous
   uploadBusy.value = true;
   try {
     const fresh = await apiJson(`/uploads/sessions/${encodeURIComponent(cachedUpload.upload_id)}`, { token, signal });
-    if (!signal.aborted) persistUploadSession(fresh);
+    if (signal.aborted) return;
+    persistUploadSession(fresh.public_title ? null : fresh);
+    if (!fresh.public_title && fresh.status === 'COMPLETED' && fresh.media_id) {
+      uploadMessage.value = '已找回上次完成的私有上传。';
+      emit('imported', { kind: 'chunk', session: fresh });
+    }
   } catch (err) {
     if (!signal.aborted && err?.status === 404) persistUploadSession(null);
     else if (!signal.aborted) uploadError.value = '暂时无法恢复分片进度，请刷新后重试。';
@@ -407,17 +399,18 @@ watch([() => props.token, () => props.demoMode], async ([token, demo], _previous
   <section class="pf-import-stack" aria-label="分片上传与私有链接导入" data-upload-import-panel>
     <article class="pf-subcard">
       <div class="pf-subcard__head">
-        <h4><Icon name="upload" :size="15" />私有媒体分片上传（最大 32 MiB）</h4>
+        <h4><Icon name="upload" :size="15" />私有媒体分片上传（最大 {{ maxMiB }} MiB）</h4>
         <span class="pf-badge pf-badge--neutral">私有存储 · 自动校验</span>
       </div>
-      <p class="muted">仅保存到私有媒体库，不能用于发布课程。支持含音轨的 WAV 和 MP4，最长 60 分钟，转写限 40 分钟。24 小时内重新选择原文件，校验后续传。</p>
+      <p v-if="limitsNotice" role="status">{{ limitsNotice }}</p>
+      <p class="muted">仅保存到私有媒体库，不能用于公开投稿。支持 {{ formatNames }}，最长 {{ limits.duration_ms / 60000 }} 分钟，转写限 {{ limits.private_asr_ms / 60000 }} 分钟。24 小时内重新选择原文件，校验后续传。</p>
       <div class="pf-inline-actions">
         <label class="btn btn-sm upload-btn">
-          <Icon name="file" :size="15" />{{ uploadFile ? uploadFile.name : '选择 WAV / MP4 文件' }}
-          <input type="file" accept="audio/wav,video/mp4,.wav,.mp4" :disabled="uploadBusy" @change="onFileSelected" />
+          <Icon name="file" :size="15" />{{ uploadFile ? uploadFile.name : '选择私有音视频' }}
+          <input type="file" :accept="acceptFormats" :disabled="uploadBusy" @change="onFileSelected" />
         </label>
-        <button type="button" class="btn btn-primary btn-sm" :disabled="uploadBusy || !uploadFile || ['MERGING', 'EXPIRED'].includes(uploadSession?.status)" @click="startOrResumeChunkUpload">
-          <Icon name="upload" :size="15" />{{ uploadSession?.status === 'OPEN' ? '继续断点上传' : '开始分片上传' }}
+        <button type="button" class="btn btn-primary btn-sm" :disabled="uploadBusy || !uploadFile || uploadSession?.status === 'EXPIRED'" @click="startOrResumeChunkUpload">
+          <Icon name="upload" :size="15" />{{ uploadSession?.status === 'MERGING' ? '重新确认合并' : uploadSession?.status === 'OPEN' ? '继续断点上传' : '开始分片上传' }}
         </button>
         <button v-if="uploadSession" type="button" class="btn btn-ghost btn-sm" :disabled="(uploadBusy && !sendingParts) || cancelRequested" @click="abortUpload" data-abort-upload>
           {{ uploadSession.status === 'OPEN' ? '取消上传' : '清理记录' }}

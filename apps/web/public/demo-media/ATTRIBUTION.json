@@ -1,6 +1,6 @@
 {
   "schema": "pitayaflow.demo-media-attribution.v2",
-  "note": "Curated open-license (FOSDEM 2025 CC-BY 2.0, NASA Public Domain, Blender Foundation CC-BY 3.0) authentic audio-video paired showcase assets transcoded for low-bandwidth web playback; zero dubbed mismatch.",
+  "note": "Original-sound video clips with covers and 3-frame previews, a standalone keyboard recording, and a separate synthetic interview.",
   "assets": [
     {
       "video_id": "demo-video-zgc-onramp",
@@ -13,8 +13,8 @@
       "source_url": "https://video.fosdem.org/2025/ua2118/fosdem-2025-6497-zgc-paving-the-gc-on-ramp.mp4",
       "vtt_url": "https://video.fosdem.org/2025/ua2118/fosdem-2025-6497-zgc-paving-the-gc-on-ramp.vtt",
       "clip_window_s": [
-        498.0,
-        521.0
+        498,
+        521
       ],
       "duration_ms": 23000,
       "size_bytes": 296638,
@@ -22,8 +22,8 @@
       "has_audio": true,
       "av_duration_diff_ms": 0,
       "sha256": "ff2b03f33bb951b217cc58b9e9b59016ddbfa7b012205798767ac82b26e49761",
-      "cover_sha256": "f11297395a1c6deb5efe26d117e1f4c6f43a03a1e4795e532f7dec31187a71cf",
-      "keyframe_sprite_sha256": "0fc9ba19a457ef009ff5f65c45a57aa3caef1293481637612423f97dc14d9aa4"
+      "cover_sha256": "6f5b738872706dcf64adf158d2845047ccc2a44a03bfd045af802cbb2f2f0f0a",
+      "keyframe_sprite_sha256": "67d8b588336f42adb0337e8f94d433331f5faf52a22649626a0852d2c8a83312"
     },
     {
       "video_id": "demo-video-mysql84-booking",
@@ -45,8 +45,8 @@
       "has_audio": true,
       "av_duration_diff_ms": 42,
       "sha256": "49ea9ecf9a4608c71aa85ecd1dc36f6eadcc976322477dcbb7dde90358c89dbb",
-      "cover_sha256": "90b0dd84ac562bb9b28f6d1bcc6eeb8aefe1abc1ef7bd15fc9dcf9eef7e2baf8",
-      "keyframe_sprite_sha256": "604e9eaa3d572fe71ade497ba56fed4d8f893cfe99d49f98d8acc5f306ade7b6"
+      "cover_sha256": "3ade28ce87b3f32d87c79b8406fdf464ab5634e6cdecd76cc34db90ed2e12e36",
+      "keyframe_sprite_sha256": "6aa21a4768db66e65830f86f94fc50567139aacada1802fb7a3bdacb1dc72fd5"
     },
     {
       "video_id": "demo-video-postgres-20y",
@@ -59,8 +59,8 @@
       "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-4615-postgresql-performance-20-years-of-improvements.mp4",
       "vtt_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-4615-postgresql-performance-20-years-of-improvements.vtt",
       "clip_window_s": [
-        780.0,
-        804.0
+        780,
+        804
       ],
       "duration_ms": 24000,
       "size_bytes": 303243,
@@ -68,8 +68,8 @@
       "has_audio": true,
       "av_duration_diff_ms": 42,
       "sha256": "b879e53e2fc81845ab9130fae638dad6d3d53f36787d1283c68cb50598943234",
-      "cover_sha256": "3bd9b1c8e0b7c112c04f172292bfb4a8805de5334c2ded823839bded541baf6a",
-      "keyframe_sprite_sha256": "fca617440a094469668122cfcc1c4a92d5bb4f3a64e460eefeaf20ed312731ff"
+      "cover_sha256": "9d167aefb9b6dcd3532bcd2988142be8651c525c5d4e9d6915a03c38c4719dba",
+      "keyframe_sprite_sha256": "371d452e5ff6203a088d4eb863cc3fd956c16098d470f117ae2e2cf37e66e56f"
     },
     {
       "video_id": "demo-video-go-swiss-maps",
@@ -91,8 +91,8 @@
       "has_audio": true,
       "av_duration_diff_ms": 17,
       "sha256": "9aaa7f4e20f9fb8bdc5097f182dab32165c741b6ef705b2da35079f82378fc0a",
-      "cover_sha256": "d6ee4c02a71074c1a2d8cb93b2cc47741c0c89aa84227209122441f02361fd41",
-      "keyframe_sprite_sha256": "a7ccc0727b987f4edfc9a12c6a91945356670899bf33456ad94121e75ae1e228"
+      "cover_sha256": "c6a9d857636aaccf24d779f7aaa2a3b3a1fb321cd71fc1711db4d58433eb4253",
+      "keyframe_sprite_sha256": "a632057d8bc84761b5c8932434498709cd39cd658da97d6cf114e9a86a2e0e58"
     },
     {
       "video_id": "demo-video-ydb-distributed",
@@ -105,8 +105,8 @@
       "source_url": "https://video.fosdem.org/2025/ua2114/fosdem-2025-5374-designing-ydb-constructing-a-distributed-cloud-native-dbms-for-oltp-and-olap-from-the-ground-up.mp4",
       "vtt_url": "https://video.fosdem.org/2025/ua2114/fosdem-2025-5374-designing-ydb-constructing-a-distributed-cloud-native-dbms-for-oltp-and-olap-from-the-ground-up.vtt",
       "clip_window_s": [
-        386.0,
-        409.0
+        386,
+        409
       ],
       "duration_ms": 23000,
       "size_bytes": 284908,
@@ -114,8 +114,8 @@
       "has_audio": true,
       "av_duration_diff_ms": 0,
       "sha256": "d5bcc694f455a3a2d71ebeae28adc5e453b99fdf1fb427c7812b8a3984196386",
-      "cover_sha256": "40bb5f2fb148f1a25d4f546eb91ad6f9cff4b8af33d202fab46dde6d1e751a60",
-      "keyframe_sprite_sha256": "50a7a1e227562ec94793d2303c29cdad0edea30082cb9565a2573ef8d092304b"
+      "cover_sha256": "3217d1210b5fce8e18a34fc4b9226c2ddb06a8e5ba70386069e6df2a4325e2ac",
+      "keyframe_sprite_sha256": "ebb97280843a911dd4af77b3fc988d967e56d6e1ee5b6fc8e3522e38f2415bca"
     },
     {
       "video_id": "demo-video-yugabyte-pg",
@@ -137,8 +137,8 @@
       "has_audio": true,
       "av_duration_diff_ms": 0,
       "sha256": "02a1a9ddffaa1fa2c98375e8b9121293e6367dd82d3c3ae8887fd93b8077969c",
-      "cover_sha256": "e3d7960ea78dc26ae582078fc5930a7d592cd5a25d3f9c450c8f559180d80187",
-      "keyframe_sprite_sha256": "0d3c26fbc8e866f391e3e5c2898f7e3c4743e78a267412b405e64b8f500112e4"
+      "cover_sha256": "5b85918ef8b00fa9bbcb808ac35e9272a3a5e3cfaba1a4a5c990010b876d2c19",
+      "keyframe_sprite_sha256": "16740ca451b75497c107bb54de44710c305e27100050a38d062207f1345c237f"
     },
     {
       "video_id": "demo-video-vitess-k8s",
@@ -160,8 +160,8 @@
       "has_audio": true,
       "av_duration_diff_ms": 20,
       "sha256": "b0f234b973e3752a5d031647d918b215ddc9ca56dc4c92eb3cb1bb59f8f65994",
-      "cover_sha256": "c0d4a9f6d77bd8d6049bc9c9668736c71b2dc3dc8e1935024b2abde94d07b757",
-      "keyframe_sprite_sha256": "bc3949e741feea73c73575be345bfb399cae94295cb703704a1731ba0283b2ce"
+      "cover_sha256": "f047008295aa1c061635a1ce43ebc0400e32882360dab46c3a1e8463252ae948",
+      "keyframe_sprite_sha256": "d8471b835ebb3354c82f38b9bb3e0a0227de0471eb21d904c3ce6b274d98893e"
     },
     {
       "video_id": "demo-video-spegel-p2p",
@@ -174,8 +174,8 @@
       "source_url": "https://video.fosdem.org/2025/ud2218a/fosdem-2025-4934-cache-me-if-you-can-p2p-image-sharing-in-kubernetes-with-spegel.mp4",
       "vtt_url": "https://video.fosdem.org/2025/ud2218a/fosdem-2025-4934-cache-me-if-you-can-p2p-image-sharing-in-kubernetes-with-spegel.vtt",
       "clip_window_s": [
-        240.0,
-        264.0
+        240,
+        264
       ],
       "duration_ms": 24000,
       "size_bytes": 304421,
@@ -183,8 +183,8 @@
       "has_audio": true,
       "av_duration_diff_ms": 0,
       "sha256": "afdb8091fef90d23c184403d7e07c96327de376654f0beee123d01d74e2bc5fd",
-      "cover_sha256": "65c5c55ea03382cf626ed2a39f68c08df48f75fa030fcb8258d1594e6293654e",
-      "keyframe_sprite_sha256": "27e93d83ad42bd4e2e99b59e562c27e966f602c21fbc6db343f5c704a6c47e9c"
+      "cover_sha256": "beca20d838bf3519ea83c764c2ace0d45ff613a758d1a6f26967935757d2c938",
+      "keyframe_sprite_sha256": "14b1777b8605c29fd3899b3fe298ce272f495d775b415a028ac851fbca7b3518"
     },
     {
       "video_id": "demo-video-firefox-llm-review",
@@ -206,8 +206,8 @@
       "has_audio": true,
       "av_duration_diff_ms": 5,
       "sha256": "dc018b6b667df966dfee872ba0511d785474f8734a977ab52aa6913f5ecbf43c",
-      "cover_sha256": "4741966fecb5cd466690417b17e8cd09835a9d13a9aa4ee66aa17e4818553c31",
-      "keyframe_sprite_sha256": "bcbcdcaf098600c5fe85bc6179f8539b74391ed693a64cb0b7c413705536c248"
+      "cover_sha256": "1e549ef05b38c1f6b836199f5232f9b1e532b460b6f6d44dda126137fa6200ea",
+      "keyframe_sprite_sha256": "7b23fd36edc1805c11d68db7df13b093463c81cf22e6277380b79c8ae0c65fce"
     },
     {
       "video_id": "demo-video-mysql-vector-ai",
@@ -220,8 +220,8 @@
       "source_url": "https://video.fosdem.org/2025/h1301/fosdem-2025-6100-mysql-vector-and-ai.mp4",
       "vtt_url": "https://video.fosdem.org/2025/h1301/fosdem-2025-6100-mysql-vector-and-ai.vtt",
       "clip_window_s": [
-        795.0,
-        818.0
+        795,
+        818
       ],
       "duration_ms": 23000,
       "size_bytes": 287349,
@@ -229,8 +229,8 @@
       "has_audio": true,
       "av_duration_diff_ms": 0,
       "sha256": "1b229cd7295cdd712731d7521ca11cb39423634542e2993e533f183cefdaddeb",
-      "cover_sha256": "21dc435151f4eb97b97d9ab4310cd17be80f3a88fecb0a8955be49822d89d1ce",
-      "keyframe_sprite_sha256": "3ee244ced589c820ea64e2b10b777e1d2c8f7b64f841ba4db3fb30427760d6a2"
+      "cover_sha256": "28fa5a45980e129bae98fd329ff1e4d303ad376dad7baf266187c3f3c82950ad",
+      "keyframe_sprite_sha256": "1d298b805f5123364fd7c478c41aababd740639a6a7aee8eb33ba99e1f1c3a82"
     },
     {
       "video_id": "demo-video-local-ai-stack",
@@ -243,8 +243,8 @@
       "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-5059-building-local-ai-with-a-full-stack-approach.mp4",
       "vtt_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-5059-building-local-ai-with-a-full-stack-approach.vtt",
       "clip_window_s": [
-        870.0,
-        894.0
+        870,
+        894
       ],
       "duration_ms": 24000,
       "size_bytes": 320582,
@@ -252,8 +252,8 @@
       "has_audio": true,
       "av_duration_diff_ms": 0,
       "sha256": "d07912b9e453bcabac6a6cfdb95b847ed4f92a992782f49c766f4cec88f8e495",
-      "cover_sha256": "9b408382ae8a4eb76f6e893f390aec3ea56e6e53fa4e7d61b597e516b5ac8162",
-      "keyframe_sprite_sha256": "9aa54e869d8b14d0a00d3ed533a2aefebf1f2214f823203630639b2ce1061d6e"
+      "cover_sha256": "f64136ac49dfd96d37244a28fc76afe06e3486d557e59bb558466e4277f62159",
+      "keyframe_sprite_sha256": "910fc3638cab6ea9e7f21bd37f44ff10c9cfca9b79fe5b0b25622e3b81e4aefa"
     },
     {
       "video_id": "demo-video-databases-ai",
@@ -266,8 +266,8 @@
       "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-4748-databases-in-the-ai-trenches.mp4",
       "vtt_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-4748-databases-in-the-ai-trenches.vtt",
       "clip_window_s": [
-        218.0,
-        241.0
+        218,
+        241
       ],
       "duration_ms": 23000,
       "size_bytes": 280773,
@@ -275,8 +275,8 @@
       "has_audio": true,
       "av_duration_diff_ms": 0,
       "sha256": "abc6c303daf228315a9e7ae33f45b7d2013e025313b7dd70fee9a2a2086b8d16",
-      "cover_sha256": "7ac1d5524d6a13383264d96b9362f5fe0ad2d3b7a933c5df775b8a07be5bb8ad",
-      "keyframe_sprite_sha256": "3bebeec79b026df9307791002d04c4142547a9813e6aeb8ab9d3b3edc10c980d"
+      "cover_sha256": "423745beea485a54de998153be5afcf1b610fc398fe2c8e682fca5445825019d",
+      "keyframe_sprite_sha256": "04bcdb0b21d9d12581d40bbd12fcaf8a621c846894e7657d0068af711bb8f207"
     },
     {
       "video_id": "demo-video-browsers-load-web",
@@ -298,8 +298,8 @@
       "has_audio": true,
       "av_duration_diff_ms": 15,
       "sha256": "03e2fb3af5f651fbc7f9969e40d92f268a4d18f9352e8c576db0c86e9bb10ebf",
-      "cover_sha256": "7dcdc0252fcf3eaa83db85a6ac3ad4ddb34077e98b2f83034ae8ead5ee15a2aa",
-      "keyframe_sprite_sha256": "be68b0f18c485991eaf86fff1a1e7c04d5f507b67c351d04847b09da6eef7d70"
+      "cover_sha256": "49ef575d2d1c26fdd7b5129ee750ca9ed5080f7a313e6cdaf8de6b80ef10451c",
+      "keyframe_sprite_sha256": "1474d6c1dcfa2fa6c62667650e5a2f321ec51c471f21f8e829e3b4c2b4745c46"
     },
     {
       "video_id": "demo-video-loaf-api",
@@ -321,8 +321,8 @@
       "has_audio": true,
       "av_duration_diff_ms": 38,
       "sha256": "c2e2b81d6cd1577bbad8a0b3978257939ace736254d340dc1dcc07ad9d3aa4e0",
-      "cover_sha256": "c7bfc47894dc7221e8ecd5320f11914374f19debc8f09c2003392a7191a38f4e",
-      "keyframe_sprite_sha256": "59b7ac0e6bfa58fa60549a41e37e4427c376a18cc87c59d650d10647c041b80c"
+      "cover_sha256": "5f6d79a1b71058821c8c7101675142f107b136a4dbda7381b81c9f044837c4b2",
+      "keyframe_sprite_sha256": "8d06e51b44d8679f3c67e4b1f2175f78deae45120fec221fafbd76fcd8ea14a6"
     },
     {
       "video_id": "demo-video-chromium-speed",
@@ -344,8 +344,8 @@
       "has_audio": true,
       "av_duration_diff_ms": 3,
       "sha256": "95a60830c41eaf2983735be05984210ef4d52fac27b89c1f7150758eec264fc8",
-      "cover_sha256": "922cd180b23c9fe5226fa2ba7de9df03ecd6833d793033b509edb0b6eb29b91d",
-      "keyframe_sprite_sha256": "a515275e59cb58ea8faffd193d1769d5c8fa52c55f5abb2ef7f1cd6b4d9e8cd3"
+      "cover_sha256": "7e4bf8196815f29efff6aa0ffc8c76f0f474faf4af0605617bb823907aa63ba3",
+      "keyframe_sprite_sha256": "8543311fd1c9a2ead8b7b646aa48daafeee764edb550a8c3b50d0c6f10043eb2"
     },
     {
       "video_id": "demo-video-bpftrace-linux",
@@ -367,8 +367,8 @@
       "has_audio": true,
       "av_duration_diff_ms": 10,
       "sha256": "4652cc228704afaa37a34f0c58cbaa47dcaa576e80cfba06acfd28390b45ce45",
-      "cover_sha256": "6f2a8329176267f8da6aecc1bd24eb2c15c6002547615896ab7a0b014bf8a282",
-      "keyframe_sprite_sha256": "f653aa87a65c52cb62b4b9d2f74037af28c84c23b6b7402ca284a8bb8f600aee"
+      "cover_sha256": "214ba7ec6b944133c837b176c8e1f899df66da327f877f982dcd53f37cf22804",
+      "keyframe_sprite_sha256": "21943379407db3e0be1eb97242ad098b8aa696d76605fe954c782ad6f24111c6"
     },
     {
       "video_id": "demo-video-mp4-muxer",
@@ -381,8 +381,8 @@
       "source_url": "https://video.fosdem.org/2025/k3401/fosdem-2025-6795-writing-an-mp4-muxer-for-fun-and-profit.mp4",
       "vtt_url": "https://video.fosdem.org/2025/k3401/fosdem-2025-6795-writing-an-mp4-muxer-for-fun-and-profit.vtt",
       "clip_window_s": [
-        585.0,
-        609.0
+        585,
+        609
       ],
       "duration_ms": 24000,
       "size_bytes": 329341,
@@ -390,8 +390,8 @@
       "has_audio": true,
       "av_duration_diff_ms": 0,
       "sha256": "c9b74bb893d96a56a1442f0e1b7bc8b6ccc64aec12fc80d60d9a503230cd70ee",
-      "cover_sha256": "b126c71a83db3cb4307584263f6f44d4c619b520e9d3450a3bb47e498d02344c",
-      "keyframe_sprite_sha256": "20025cc197f5e2d2903bd861f1a17934bc548cc9c7438472d9fc66e5af5fc9b1"
+      "cover_sha256": "778519c19dc85aae69421840b3bbf1bedcd89a70f2c54a34f56051ed5ad17f30",
+      "keyframe_sprite_sha256": "f2afe412e894be94b7153f7ba82558db2da265176737c15475b20514764c7565"
     },
     {
       "video_id": "demo-video-memory-allocator",
@@ -413,8 +413,8 @@
       "has_audio": true,
       "av_duration_diff_ms": 0,
       "sha256": "0e3d8d3edd816520e05c515cab5d9d9a226c2b3678e8d6b52665e5f6cd597d14",
-      "cover_sha256": "0ab6d8509d902037632e6863b2f9740b95fe464dfe49ceda2bb5589227d51766",
-      "keyframe_sprite_sha256": "fb4d4017a09a152d9d25e48de95fe602cab658849cd6018a4d06de282e8e65ab"
+      "cover_sha256": "a4033affbf83db4402f14ba33cf9bfff3397cbe908e2d92904639b7035cb13cf",
+      "keyframe_sprite_sha256": "58859711911cb00c38f1f234841405397ec11d1e4648ca31e6e1f9565a213bff"
     },
     {
       "video_id": "demo-video-nasa-robotics",
@@ -427,8 +427,8 @@
       "source_url": "https://images.nasa.gov/details/Do%20Robots%20Help%20Humans%20in%20Space_%20-%20Horizontal%20Video",
       "vtt_url": null,
       "clip_window_s": [
-        0.0,
-        18.0
+        0,
+        18
       ],
       "duration_ms": 18000,
       "size_bytes": 680847,
@@ -436,8 +436,8 @@
       "has_audio": true,
       "av_duration_diff_ms": 0,
       "sha256": "40bd629d1aeb6d31ec08bb89f034a85558b5fdeb4c06eee063cb6f15166f8e1c",
-      "cover_sha256": "047c9c136657533d7d819650c370406823ef946a4e01dd7531ba46bd92ce8409",
-      "keyframe_sprite_sha256": "7b484285a5ad24eeeeed99244554934dcf09852ea2e8035fff896047d79910aa"
+      "cover_sha256": "5d9cbe868b2e05dc8c491008aa48603728d09f65cb46bc3d02e033dc80466d7f",
+      "keyframe_sprite_sha256": "3886a662dd2a2b964995b21aa8dacc321f79ae7ca197f0a5f117b81cb1ec844a"
     },
     {
       "video_id": "demo-video-blender-sintel",
@@ -450,8 +450,8 @@
       "source_url": "https://media.w3.org/2010/05/sintel/trailer.mp4",
       "vtt_url": null,
       "clip_window_s": [
-        0.0,
-        20.0
+        0,
+        20
       ],
       "duration_ms": 20000,
       "size_bytes": 736677,
@@ -459,8 +459,186 @@
       "has_audio": true,
       "av_duration_diff_ms": 0,
       "sha256": "5b4762ac1b0bcfb53cdfb5ae274c31e26350b1bc8998b64954898c844f08c98b",
-      "cover_sha256": "432202d5b1f4fec1bd8d5aff99c686e2474175bb17403bc0e68ec46e56999cc2",
-      "keyframe_sprite_sha256": "6d81212076d6d00e111e9aefb35ec3be036a00ad11bda1f4874982bf9041bd61"
+      "cover_sha256": "e5f3c9b39b4315c2dc904a106d477fd2da0b23de277920712ea3d91b6417e16c",
+      "keyframe_sprite_sha256": "8d7ecda3ee8e703f902a251a053cc10d15f7f5b7307dc4ed906b64dd3e3bcc9b"
+    },
+    {
+      "video_id": "demo-video-lab-timer",
+      "file": "lab-timer.mp4",
+      "cover": "lab-timer.jpg",
+      "keyframe_sprite": "lab-timer-kf.jpg",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Experiment_with_Timer.webm",
+      "vtt_url": null,
+      "audio_source": "ORIGINAL_AMBIENT",
+      "duration_ms": 27000,
+      "has_audio": true,
+      "av_duration_diff_ms": 0,
+      "title": "Experiment_with_Timer.webm",
+      "speaker": null,
+      "creator": "Kofani1997",
+      "gain_db": 22,
+      "license": "CC0 1.0 (Kofani1997 / Wikimedia Commons)",
+      "clip_window_s": [
+        0,
+        27
+      ],
+      "original_sha256": "76f9d5bee5273b052a803bf1ca7d603fa508a85803ec44d2fc70ad09e2c27e38",
+      "size_bytes": 674172,
+      "sha256": "3963d9030a8911072aa3d088b1ba5aefd84adbcd5d613ef5d4dff84a2a666f50",
+      "cover_sha256": "e5b308d222dad86489bba3c8f6a384420d88d935fb70d9719bea2a4b6132140d",
+      "keyframe_sprite_sha256": "87f92999e5cd4093506cf5301c9068baf5f78ba310f714be4d82183d8d396a11"
+    },
+    {
+      "video_id": "demo-video-prontor-ii",
+      "file": "prontor-ii.mp4",
+      "cover": "prontor-ii.jpg",
+      "keyframe_sprite": "prontor-ii-kf.jpg",
+      "source_url": "https://commons.wikimedia.org/wiki/File:VID20240601163749.mp4.webm",
+      "vtt_url": null,
+      "audio_source": "ORIGINAL_AMBIENT",
+      "duration_ms": 9500,
+      "has_audio": true,
+      "av_duration_diff_ms": 0,
+      "title": "VID20240601163749.mp4.webm",
+      "speaker": null,
+      "creator": "Jærv",
+      "gain_db": 0,
+      "license": "CC0 1.0 (Jærv / Wikimedia Commons)",
+      "clip_window_s": [
+        0,
+        9.5
+      ],
+      "original_sha256": "5d83087e7fe53aa61db02e159adb10b46411ab75263a95d5814a09e24214a3d4",
+      "size_bytes": 447857,
+      "sha256": "717fb6142f833e0cea48033980ce07c768167f1e97de3408ed9d0c798d6346b1",
+      "cover_sha256": "371e63e0c7e8a70bb90af2b83cd4a9c03b78e269dad8ffde20f6cedbb5c8903f",
+      "keyframe_sprite_sha256": "725593608e589ddb8e575aa679cdedbd4865edd1b3acfdbb5c3f763ec601cf26"
+    },
+    {
+      "video_id": "demo-video-running-water",
+      "file": "running-water.mp4",
+      "cover": "running-water.jpg",
+      "keyframe_sprite": "running-water-kf.jpg",
+      "source_url": "https://commons.wikimedia.org/wiki/File:RunningWater.webm",
+      "vtt_url": null,
+      "audio_source": "ORIGINAL_AMBIENT",
+      "duration_ms": 3417,
+      "has_audio": true,
+      "av_duration_diff_ms": 17,
+      "title": "RunningWater.webm",
+      "speaker": null,
+      "creator": "Patjos.scot",
+      "gain_db": 0,
+      "license": "CC0 1.0 (Patjos.scot / Wikimedia Commons)",
+      "clip_window_s": [
+        0,
+        3.417
+      ],
+      "original_sha256": "fe4cc8943c62f7750c3e2634267ca29e8485ed5c1a9daef8cb4f46f186d9e383",
+      "size_bytes": 351395,
+      "sha256": "f075f7a2faf793c990d12a59afa7579dfa993e1b5ef049a3b6d626ff13e71254",
+      "cover_sha256": "c9429c5951ba2d7d61883725f719fa450c18ec72f75b083b6d5537fc81b71b3c",
+      "keyframe_sprite_sha256": "42d72248f803ada9ab9b822c538d58568bbfd17b7e6ae212b0c8c72b88b0f301"
+    },
+    {
+      "video_id": "demo-video-meadow-breeze",
+      "media_kind": "MP4",
+      "file": "meadow-breeze.mp4",
+      "cover": "meadow-breeze.jpg",
+      "keyframe_sprite": "meadow-breeze-kf.jpg",
+      "source_url": "https://commons.wikimedia.org/wiki/File:The_wind_plays_with_grasses_by_a_stream_in_Nickel_Plate_Park.webm",
+      "vtt_url": null,
+      "audio_source": "ORIGINAL_AMBIENT",
+      "duration_ms": 8000,
+      "has_audio": true,
+      "av_duration_diff_ms": 0,
+      "title": "The_wind_plays_with_grasses_by_a_stream_in_Nickel_Plate_Park.webm",
+      "speaker": null,
+      "creator": "Extemporalist",
+      "gain_db": 0,
+      "license": "CC0 1.0 (Extemporalist / Wikimedia Commons)",
+      "clip_window_s": [
+        0,
+        8
+      ],
+      "original_sha256": "68bfb50b5a02a084d405c208cf7140687c81bef02fa87cc66ae63110e3fff239",
+      "size_bytes": 269392,
+      "sha256": "f8be8617bfcfe717638540ac5660f4064b9a80eaa17bb8fbfd3216cf58ffd456",
+      "cover_sha256": "59ac487cc0aaa7d20626522f8486da9939d6998105176665517f210fb693f7ae",
+      "keyframe_sprite_sha256": "ffab75cc84b8a5117aa50e859c1e03aefb6692563b5efe1c64cce02b5f43e820"
+    },
+    {
+      "video_id": "demo-video-sawmill",
+      "media_kind": "MP4",
+      "file": "sawmill.mp4",
+      "cover": "sawmill.jpg",
+      "keyframe_sprite": "sawmill-kf.jpg",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Sturgeon%27s_Mill_-_August_2025_-_Sarah_Stierch_11.webm",
+      "vtt_url": null,
+      "audio_source": "ORIGINAL_AMBIENT",
+      "duration_ms": 9792,
+      "has_audio": true,
+      "av_duration_diff_ms": 8,
+      "title": "Sturgeon's_Mill_-_August_2025_-_Sarah_Stierch_11.webm",
+      "speaker": null,
+      "creator": "Missvain",
+      "gain_db": 0,
+      "license": "CC0 1.0 (Missvain / Wikimedia Commons)",
+      "clip_window_s": [
+        0,
+        9.792
+      ],
+      "original_sha256": "25edb02ab9028e15139a408ddf61022d7a0e0fdd855211feaa625939b3416423",
+      "size_bytes": 249263,
+      "sha256": "dd0206b75d91b13f18f02ee9276af480fd788efe45d41e44034cc8f41ad9566a",
+      "cover_sha256": "ab3a24ef892c9636126ec9c301eb8946a27cee2712e9ca6b1f0978f2bba8e4f1",
+      "keyframe_sprite_sha256": "f77a39a4ccbd528cd48ce070808c32260edf9c104869d73321e822c4c37544a4"
+    },
+    {
+      "video_id": "demo-video-model-f",
+      "media_kind": "MP3",
+      "file": "model-f.mp3",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Typing_-_Model_F_122_1984.ogg",
+      "vtt_url": null,
+      "audio_source": "ORIGINAL_AMBIENT",
+      "duration_ms": 12019,
+      "has_audio": true,
+      "title": "Typing_-_Model_F_122_1984.ogg",
+      "speaker": null,
+      "creator": "Raymangold22",
+      "gain_db": 0,
+      "license": "CC0 1.0 (Raymangold22 / Wikimedia Commons)",
+      "original_sha256": "12476e69823fd7d41ec985e3f8378a22e1eb11e88ff1416710e64bf5122ceb43",
+      "size_bytes": 84707,
+      "sha256": "789394ac5ccea5ac09da0e1f437af1309c1e320cf3cbdae1ede5fd58e4b8716f",
+      "original_duration_s": 12.019365
+    },
+    {
+      "video_id": "demo-video-cat-lesson",
+      "media_kind": "MP4",
+      "file": "cat-lesson.mp4",
+      "cover": "cat-lesson.jpg",
+      "keyframe_sprite": "cat-lesson-kf.jpg",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Moomin1.webm",
+      "vtt_url": null,
+      "audio_source": "ORIGINAL_AMBIENT",
+      "duration_ms": 10000,
+      "has_audio": true,
+      "av_duration_diff_ms": 0,
+      "title": "Moomin1.webm",
+      "speaker": null,
+      "creator": "User:Tet",
+      "gain_db": 6,
+      "license": "CC0 1.0 (User:Tet / Wikimedia Commons)",
+      "clip_window_s": [
+        2,
+        12
+      ],
+      "original_sha256": "c14c2e2cd9ea82ede75810a9ea419378772ca1d2a02829d137da57cd868b0b48",
+      "size_bytes": 228339,
+      "sha256": "6c68289625906cfc145f23c706ce8ac76266a229b8c72f4780d6f785a2f79115",
+      "cover_sha256": "58bbd7ac0975c192aac09d0652486804976e75a244196e1fde3d195493ab1b48",
+      "keyframe_sprite_sha256": "304d94e43e968418e79c43d645a819edd7e83dbfc540508d5655c9555c9a6181"
     }
   ],
   "interview_audio": {
@@ -530,15 +708,15 @@
   },
   "files": {
     "blender-sintel-cg-kf.jpg": {
-      "sha256": "6d81212076d6d00e111e9aefb35ec3be036a00ad11bda1f4874982bf9041bd61",
-      "size_bytes": 6759,
+      "sha256": "8d7ecda3ee8e703f902a251a053cc10d15f7f5b7307dc4ed906b64dd3e3bcc9b",
+      "size_bytes": 3072,
       "license": "CC-BY 3.0 (Blender Foundation / W3C)",
       "source_url": "https://media.w3.org/2010/05/sintel/trailer.mp4",
       "kind": "keyframe_sprite"
     },
     "blender-sintel-cg.jpg": {
-      "sha256": "432202d5b1f4fec1bd8d5aff99c686e2474175bb17403bc0e68ec46e56999cc2",
-      "size_bytes": 9962,
+      "sha256": "e5f3c9b39b4315c2dc904a106d477fd2da0b23de277920712ea3d91b6417e16c",
+      "size_bytes": 3026,
       "license": "CC-BY 3.0 (Blender Foundation / W3C)",
       "source_url": "https://media.w3.org/2010/05/sintel/trailer.mp4",
       "kind": "cover"
@@ -554,15 +732,15 @@
       "av_duration_diff_ms": 0
     },
     "fosdem-bpftrace-linux-kf.jpg": {
-      "sha256": "f653aa87a65c52cb62b4b9d2f74037af28c84c23b6b7402ca284a8bb8f600aee",
-      "size_bytes": 17860,
+      "sha256": "21943379407db3e0be1eb97242ad098b8aa696d76605fe954c782ad6f24111c6",
+      "size_bytes": 7521,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/k4201/fosdem-2025-4967-bpftrace-a-path-to-the-ultimate-linux-tracing-tool.mp4",
       "kind": "keyframe_sprite"
     },
     "fosdem-bpftrace-linux.jpg": {
-      "sha256": "6f2a8329176267f8da6aecc1bd24eb2c15c6002547615896ab7a0b014bf8a282",
-      "size_bytes": 18346,
+      "sha256": "214ba7ec6b944133c837b176c8e1f899df66da327f877f982dcd53f37cf22804",
+      "size_bytes": 10843,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/k4201/fosdem-2025-4967-bpftrace-a-path-to-the-ultimate-linux-tracing-tool.mp4",
       "kind": "cover"
@@ -578,15 +756,15 @@
       "av_duration_diff_ms": 10
     },
     "fosdem-browsers-load-web-kf.jpg": {
-      "sha256": "be68b0f18c485991eaf86fff1a1e7c04d5f507b67c351d04847b09da6eef7d70",
-      "size_bytes": 34847,
+      "sha256": "1474d6c1dcfa2fa6c62667650e5a2f321ec51c471f21f8e829e3b4c2b4745c46",
+      "size_bytes": 12574,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-4852-how-browsers-really-load-web-pages.mp4",
       "kind": "keyframe_sprite"
     },
     "fosdem-browsers-load-web.jpg": {
-      "sha256": "7dcdc0252fcf3eaa83db85a6ac3ad4ddb34077e98b2f83034ae8ead5ee15a2aa",
-      "size_bytes": 40141,
+      "sha256": "49ef575d2d1c26fdd7b5129ee750ca9ed5080f7a313e6cdaf8de6b80ef10451c",
+      "size_bytes": 23354,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-4852-how-browsers-really-load-web-pages.mp4",
       "kind": "cover"
@@ -602,15 +780,15 @@
       "av_duration_diff_ms": 15
     },
     "fosdem-chromium-speed-kf.jpg": {
-      "sha256": "a515275e59cb58ea8faffd193d1769d5c8fa52c55f5abb2ef7f1cd6b4d9e8cd3",
-      "size_bytes": 30615,
+      "sha256": "8543311fd1c9a2ead8b7b646aa48daafeee764edb550a8c3b50d0c6f10043eb2",
+      "size_bytes": 11595,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-5253-chromium-on-android-how-we-doubled-speedometer-developed-the-loadline-benchmark.mp4",
       "kind": "keyframe_sprite"
     },
     "fosdem-chromium-speed.jpg": {
-      "sha256": "922cd180b23c9fe5226fa2ba7de9df03ecd6833d793033b509edb0b6eb29b91d",
-      "size_bytes": 33637,
+      "sha256": "7e4bf8196815f29efff6aa0ffc8c76f0f474faf4af0605617bb823907aa63ba3",
+      "size_bytes": 19514,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-5253-chromium-on-android-how-we-doubled-speedometer-developed-the-loadline-benchmark.mp4",
       "kind": "cover"
@@ -626,15 +804,15 @@
       "av_duration_diff_ms": 3
     },
     "fosdem-databases-ai-kf.jpg": {
-      "sha256": "3bebeec79b026df9307791002d04c4142547a9813e6aeb8ab9d3b3edc10c980d",
-      "size_bytes": 20653,
+      "sha256": "04bcdb0b21d9d12581d40bbd12fcaf8a621c846894e7657d0068af711bb8f207",
+      "size_bytes": 7948,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-4748-databases-in-the-ai-trenches.mp4",
       "kind": "keyframe_sprite"
     },
     "fosdem-databases-ai.jpg": {
-      "sha256": "7ac1d5524d6a13383264d96b9362f5fe0ad2d3b7a933c5df775b8a07be5bb8ad",
-      "size_bytes": 23288,
+      "sha256": "423745beea485a54de998153be5afcf1b610fc398fe2c8e682fca5445825019d",
+      "size_bytes": 13454,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-4748-databases-in-the-ai-trenches.mp4",
       "kind": "cover"
@@ -650,15 +828,15 @@
       "av_duration_diff_ms": 0
     },
     "fosdem-firefox-llm-review-kf.jpg": {
-      "sha256": "bcbcdcaf098600c5fe85bc6179f8539b74391ed693a64cb0b7c413705536c248",
-      "size_bytes": 23728,
+      "sha256": "7b23fd36edc1805c11d68db7df13b093463c81cf22e6277380b79c8ae0c65fce",
+      "size_bytes": 10302,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-6422-using-llms-to-support-firefox-developers-with-code-review.mp4",
       "kind": "keyframe_sprite"
     },
     "fosdem-firefox-llm-review.jpg": {
-      "sha256": "4741966fecb5cd466690417b17e8cd09835a9d13a9aa4ee66aa17e4818553c31",
-      "size_bytes": 23385,
+      "sha256": "1e549ef05b38c1f6b836199f5232f9b1e532b460b6f6d44dda126137fa6200ea",
+      "size_bytes": 14131,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-6422-using-llms-to-support-firefox-developers-with-code-review.mp4",
       "kind": "cover"
@@ -674,15 +852,15 @@
       "av_duration_diff_ms": 5
     },
     "fosdem-go-swiss-maps-kf.jpg": {
-      "sha256": "a7ccc0727b987f4edfc9a12c6a91945356670899bf33456ad94121e75ae1e228",
-      "size_bytes": 20645,
+      "sha256": "a632057d8bc84761b5c8932434498709cd39cd658da97d6cf114e9a86a2e0e58",
+      "size_bytes": 8242,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/ud2120/fosdem-2025-6049-swiss-maps-in-go.mp4",
       "kind": "keyframe_sprite"
     },
     "fosdem-go-swiss-maps.jpg": {
-      "sha256": "d6ee4c02a71074c1a2d8cb93b2cc47741c0c89aa84227209122441f02361fd41",
-      "size_bytes": 23182,
+      "sha256": "c6a9d857636aaccf24d779f7aaa2a3b3a1fb321cd71fc1711db4d58433eb4253",
+      "size_bytes": 12066,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/ud2120/fosdem-2025-6049-swiss-maps-in-go.mp4",
       "kind": "cover"
@@ -698,15 +876,15 @@
       "av_duration_diff_ms": 17
     },
     "fosdem-loaf-api-kf.jpg": {
-      "sha256": "59b7ac0e6bfa58fa60549a41e37e4427c376a18cc87c59d650d10647c041b80c",
-      "size_bytes": 37677,
+      "sha256": "8d06e51b44d8679f3c67e4b1f2175f78deae45120fec221fafbd76fcd8ea14a6",
+      "size_bytes": 15878,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-6376-making-sense-of-the-long-animation-frames-loaf-api.mp4",
       "kind": "keyframe_sprite"
     },
     "fosdem-loaf-api.jpg": {
-      "sha256": "c7bfc47894dc7221e8ecd5320f11914374f19debc8f09c2003392a7191a38f4e",
-      "size_bytes": 39918,
+      "sha256": "5f6d79a1b71058821c8c7101675142f107b136a4dbda7381b81c9f044837c4b2",
+      "size_bytes": 24467,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-6376-making-sense-of-the-long-animation-frames-loaf-api.mp4",
       "kind": "cover"
@@ -722,15 +900,15 @@
       "av_duration_diff_ms": 38
     },
     "fosdem-local-ai-stack-kf.jpg": {
-      "sha256": "9aa54e869d8b14d0a00d3ed533a2aefebf1f2214f823203630639b2ce1061d6e",
-      "size_bytes": 30456,
+      "sha256": "910fc3638cab6ea9e7f21bd37f44ff10c9cfca9b79fe5b0b25622e3b81e4aefa",
+      "size_bytes": 12429,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-5059-building-local-ai-with-a-full-stack-approach.mp4",
       "kind": "keyframe_sprite"
     },
     "fosdem-local-ai-stack.jpg": {
-      "sha256": "9b408382ae8a4eb76f6e893f390aec3ea56e6e53fa4e7d61b597e516b5ac8162",
-      "size_bytes": 32510,
+      "sha256": "f64136ac49dfd96d37244a28fc76afe06e3486d557e59bb558466e4277f62159",
+      "size_bytes": 18496,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-5059-building-local-ai-with-a-full-stack-approach.mp4",
       "kind": "cover"
@@ -746,15 +924,15 @@
       "av_duration_diff_ms": 0
     },
     "fosdem-memory-allocator-kf.jpg": {
-      "sha256": "fb4d4017a09a152d9d25e48de95fe602cab658849cd6018a4d06de282e8e65ab",
-      "size_bytes": 15553,
+      "sha256": "58859711911cb00c38f1f234841405397ec11d1e4648ca31e6e1f9565a213bff",
+      "size_bytes": 6129,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-4479-a-memory-allocator-with-only-0-006-fixed-overhead-written-from-scratch.mp4",
       "kind": "keyframe_sprite"
     },
     "fosdem-memory-allocator.jpg": {
-      "sha256": "0ab6d8509d902037632e6863b2f9740b95fe464dfe49ceda2bb5589227d51766",
-      "size_bytes": 18105,
+      "sha256": "a4033affbf83db4402f14ba33cf9bfff3397cbe908e2d92904639b7035cb13cf",
+      "size_bytes": 10686,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/k1105/fosdem-2025-4479-a-memory-allocator-with-only-0-006-fixed-overhead-written-from-scratch.mp4",
       "kind": "cover"
@@ -770,15 +948,15 @@
       "av_duration_diff_ms": 0
     },
     "fosdem-mp4-muxer-kf.jpg": {
-      "sha256": "20025cc197f5e2d2903bd861f1a17934bc548cc9c7438472d9fc66e5af5fc9b1",
-      "size_bytes": 24716,
+      "sha256": "f2afe412e894be94b7153f7ba82558db2da265176737c15475b20514764c7565",
+      "size_bytes": 10245,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/k3401/fosdem-2025-6795-writing-an-mp4-muxer-for-fun-and-profit.mp4",
       "kind": "keyframe_sprite"
     },
     "fosdem-mp4-muxer.jpg": {
-      "sha256": "b126c71a83db3cb4307584263f6f44d4c619b520e9d3450a3bb47e498d02344c",
-      "size_bytes": 28043,
+      "sha256": "778519c19dc85aae69421840b3bbf1bedcd89a70f2c54a34f56051ed5ad17f30",
+      "size_bytes": 16673,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/k3401/fosdem-2025-6795-writing-an-mp4-muxer-for-fun-and-profit.mp4",
       "kind": "cover"
@@ -794,15 +972,15 @@
       "av_duration_diff_ms": 0
     },
     "fosdem-mysql-vector-ai-kf.jpg": {
-      "sha256": "3ee244ced589c820ea64e2b10b777e1d2c8f7b64f841ba4db3fb30427760d6a2",
-      "size_bytes": 24025,
+      "sha256": "1d298b805f5123364fd7c478c41aababd740639a6a7aee8eb33ba99e1f1c3a82",
+      "size_bytes": 10446,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/h1301/fosdem-2025-6100-mysql-vector-and-ai.mp4",
       "kind": "keyframe_sprite"
     },
     "fosdem-mysql-vector-ai.jpg": {
-      "sha256": "21dc435151f4eb97b97d9ab4310cd17be80f3a88fecb0a8955be49822d89d1ce",
-      "size_bytes": 24506,
+      "sha256": "28fa5a45980e129bae98fd329ff1e4d303ad376dad7baf266187c3f3c82950ad",
+      "size_bytes": 14549,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/h1301/fosdem-2025-6100-mysql-vector-and-ai.mp4",
       "kind": "cover"
@@ -818,15 +996,15 @@
       "av_duration_diff_ms": 0
     },
     "fosdem-mysql84-booking-kf.jpg": {
-      "sha256": "604e9eaa3d572fe71ade497ba56fed4d8f893cfe99d49f98d8acc5f306ade7b6",
-      "size_bytes": 26653,
+      "sha256": "6aa21a4768db66e65830f86f94fc50567139aacada1802fb7a3bdacb1dc72fd5",
+      "size_bytes": 10636,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/h1301/fosdem-2025-4711-upgrading-to-mysql-8-4-at-booking-com.mp4",
       "kind": "keyframe_sprite"
     },
     "fosdem-mysql84-booking.jpg": {
-      "sha256": "90b0dd84ac562bb9b28f6d1bcc6eeb8aefe1abc1ef7bd15fc9dcf9eef7e2baf8",
-      "size_bytes": 29109,
+      "sha256": "3ade28ce87b3f32d87c79b8406fdf464ab5634e6cdecd76cc34db90ed2e12e36",
+      "size_bytes": 17660,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/h1301/fosdem-2025-4711-upgrading-to-mysql-8-4-at-booking-com.mp4",
       "kind": "cover"
@@ -842,15 +1020,15 @@
       "av_duration_diff_ms": 42
     },
     "fosdem-postgres-20y-kf.jpg": {
-      "sha256": "fca617440a094469668122cfcc1c4a92d5bb4f3a64e460eefeaf20ed312731ff",
-      "size_bytes": 25587,
+      "sha256": "371d452e5ff6203a088d4eb863cc3fd956c16098d470f117ae2e2cf37e66e56f",
+      "size_bytes": 10081,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-4615-postgresql-performance-20-years-of-improvements.mp4",
       "kind": "keyframe_sprite"
     },
     "fosdem-postgres-20y.jpg": {
-      "sha256": "3bd9b1c8e0b7c112c04f172292bfb4a8805de5334c2ded823839bded541baf6a",
-      "size_bytes": 28383,
+      "sha256": "9d167aefb9b6dcd3532bcd2988142be8651c525c5d4e9d6915a03c38c4719dba",
+      "size_bytes": 16438,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/ua2220/fosdem-2025-4615-postgresql-performance-20-years-of-improvements.mp4",
       "kind": "cover"
@@ -866,15 +1044,15 @@
       "av_duration_diff_ms": 42
     },
     "fosdem-spegel-p2p-kf.jpg": {
-      "sha256": "27e93d83ad42bd4e2e99b59e562c27e966f602c21fbc6db343f5c704a6c47e9c",
-      "size_bytes": 24620,
+      "sha256": "14b1777b8605c29fd3899b3fe298ce272f495d775b415a028ac851fbca7b3518",
+      "size_bytes": 10103,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/ud2218a/fosdem-2025-4934-cache-me-if-you-can-p2p-image-sharing-in-kubernetes-with-spegel.mp4",
       "kind": "keyframe_sprite"
     },
     "fosdem-spegel-p2p.jpg": {
-      "sha256": "65c5c55ea03382cf626ed2a39f68c08df48f75fa030fcb8258d1594e6293654e",
-      "size_bytes": 25174,
+      "sha256": "beca20d838bf3519ea83c764c2ace0d45ff613a758d1a6f26967935757d2c938",
+      "size_bytes": 15361,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/ud2218a/fosdem-2025-4934-cache-me-if-you-can-p2p-image-sharing-in-kubernetes-with-spegel.mp4",
       "kind": "cover"
@@ -890,15 +1068,15 @@
       "av_duration_diff_ms": 0
     },
     "fosdem-vitess-k8s-kf.jpg": {
-      "sha256": "bc3949e741feea73c73575be345bfb399cae94295cb703704a1731ba0283b2ce",
-      "size_bytes": 28623,
+      "sha256": "d8471b835ebb3354c82f38b9bb3e0a0227de0471eb21d904c3ce6b274d98893e",
+      "size_bytes": 10886,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/ua2114/fosdem-2025-4759-migrating-massive-aurora-and-mysql-databases-to-vitess-kubernetes-clusters-with-near-zero-downtime.mp4",
       "kind": "keyframe_sprite"
     },
     "fosdem-vitess-k8s.jpg": {
-      "sha256": "c0d4a9f6d77bd8d6049bc9c9668736c71b2dc3dc8e1935024b2abde94d07b757",
-      "size_bytes": 33975,
+      "sha256": "f047008295aa1c061635a1ce43ebc0400e32882360dab46c3a1e8463252ae948",
+      "size_bytes": 19513,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/ua2114/fosdem-2025-4759-migrating-massive-aurora-and-mysql-databases-to-vitess-kubernetes-clusters-with-near-zero-downtime.mp4",
       "kind": "cover"
@@ -914,15 +1092,15 @@
       "av_duration_diff_ms": 20
     },
     "fosdem-ydb-distributed-kf.jpg": {
-      "sha256": "50a7a1e227562ec94793d2303c29cdad0edea30082cb9565a2573ef8d092304b",
-      "size_bytes": 29071,
+      "sha256": "ebb97280843a911dd4af77b3fc988d967e56d6e1ee5b6fc8e3522e38f2415bca",
+      "size_bytes": 11274,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/ua2114/fosdem-2025-5374-designing-ydb-constructing-a-distributed-cloud-native-dbms-for-oltp-and-olap-from-the-ground-up.mp4",
       "kind": "keyframe_sprite"
     },
     "fosdem-ydb-distributed.jpg": {
-      "sha256": "40bb5f2fb148f1a25d4f546eb91ad6f9cff4b8af33d202fab46dde6d1e751a60",
-      "size_bytes": 31815,
+      "sha256": "3217d1210b5fce8e18a34fc4b9226c2ddb06a8e5ba70386069e6df2a4325e2ac",
+      "size_bytes": 18433,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/ua2114/fosdem-2025-5374-designing-ydb-constructing-a-distributed-cloud-native-dbms-for-oltp-and-olap-from-the-ground-up.mp4",
       "kind": "cover"
@@ -938,15 +1116,15 @@
       "av_duration_diff_ms": 0
     },
     "fosdem-yugabyte-pg-kf.jpg": {
-      "sha256": "0d3c26fbc8e866f391e3e5c2898f7e3c4743e78a267412b405e64b8f500112e4",
-      "size_bytes": 22776,
+      "sha256": "16740ca451b75497c107bb54de44710c305e27100050a38d062207f1345c237f",
+      "size_bytes": 8573,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/ua2114/fosdem-2025-5036-reusing-postgresql-codebase-in-a-distributed-sql-architecture-yugabytedb-.mp4",
       "kind": "keyframe_sprite"
     },
     "fosdem-yugabyte-pg.jpg": {
-      "sha256": "e3d7960ea78dc26ae582078fc5930a7d592cd5a25d3f9c450c8f559180d80187",
-      "size_bytes": 25194,
+      "sha256": "5b85918ef8b00fa9bbcb808ac35e9272a3a5e3cfaba1a4a5c990010b876d2c19",
+      "size_bytes": 14014,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/ua2114/fosdem-2025-5036-reusing-postgresql-codebase-in-a-distributed-sql-architecture-yugabytedb-.mp4",
       "kind": "cover"
@@ -962,15 +1140,15 @@
       "av_duration_diff_ms": 0
     },
     "fosdem-zgc-onramp-kf.jpg": {
-      "sha256": "0fc9ba19a457ef009ff5f65c45a57aa3caef1293481637612423f97dc14d9aa4",
-      "size_bytes": 26367,
+      "sha256": "67d8b588336f42adb0337e8f94d433331f5faf52a22649626a0852d2c8a83312",
+      "size_bytes": 10528,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/ua2118/fosdem-2025-6497-zgc-paving-the-gc-on-ramp.mp4",
       "kind": "keyframe_sprite"
     },
     "fosdem-zgc-onramp.jpg": {
-      "sha256": "f11297395a1c6deb5efe26d117e1f4c6f43a03a1e4795e532f7dec31187a71cf",
-      "size_bytes": 27559,
+      "sha256": "6f5b738872706dcf64adf158d2845047ccc2a44a03bfd045af802cbb2f2f0f0a",
+      "size_bytes": 16012,
       "license": "CC-BY 2.0 (FOSDEM 2025)",
       "source_url": "https://video.fosdem.org/2025/ua2118/fosdem-2025-6497-zgc-paving-the-gc-on-ramp.mp4",
       "kind": "cover"
@@ -994,15 +1172,15 @@
       "audio_source": "SYNTHETIC_DEMO_DIALOGUE"
     },
     "nasa-space-robotics-kf.jpg": {
-      "sha256": "7b484285a5ad24eeeeed99244554934dcf09852ea2e8035fff896047d79910aa",
-      "size_bytes": 17901,
+      "sha256": "3886a662dd2a2b964995b21aa8dacc321f79ae7ca197f0a5f117b81cb1ec844a",
+      "size_bytes": 7083,
       "license": "Public Domain (NASA)",
       "source_url": "https://images.nasa.gov/details/Do%20Robots%20Help%20Humans%20in%20Space_%20-%20Horizontal%20Video",
       "kind": "keyframe_sprite"
     },
     "nasa-space-robotics.jpg": {
-      "sha256": "047c9c136657533d7d819650c370406823ef946a4e01dd7531ba46bd92ce8409",
-      "size_bytes": 15618,
+      "sha256": "5d9cbe868b2e05dc8c491008aa48603728d09f65cb46bc3d02e033dc80466d7f",
+      "size_bytes": 12122,
       "license": "Public Domain (NASA)",
       "source_url": "https://images.nasa.gov/details/Do%20Robots%20Help%20Humans%20in%20Space_%20-%20Horizontal%20Video",
       "kind": "cover"
@@ -1016,6 +1194,133 @@
       "audio_source": "ORIGINAL_SPEECH",
       "has_audio": true,
       "av_duration_diff_ms": 0
+    },
+    "lab-timer.mp4": {
+      "sha256": "3963d9030a8911072aa3d088b1ba5aefd84adbcd5d613ef5d4dff84a2a666f50",
+      "size_bytes": 674172,
+      "license": "CC0 1.0 (Kofani1997 / Wikimedia Commons)",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Experiment_with_Timer.webm",
+      "has_audio": true,
+      "av_duration_diff_ms": 0
+    },
+    "lab-timer.jpg": {
+      "sha256": "e5b308d222dad86489bba3c8f6a384420d88d935fb70d9719bea2a4b6132140d",
+      "size_bytes": 11340,
+      "license": "CC0 1.0 (Kofani1997 / Wikimedia Commons)",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Experiment_with_Timer.webm"
+    },
+    "lab-timer-kf.jpg": {
+      "sha256": "87f92999e5cd4093506cf5301c9068baf5f78ba310f714be4d82183d8d396a11",
+      "size_bytes": 7338,
+      "license": "CC0 1.0 (Kofani1997 / Wikimedia Commons)",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Experiment_with_Timer.webm"
+    },
+    "prontor-ii.mp4": {
+      "sha256": "717fb6142f833e0cea48033980ce07c768167f1e97de3408ed9d0c798d6346b1",
+      "size_bytes": 447857,
+      "license": "CC0 1.0 (Jærv / Wikimedia Commons)",
+      "source_url": "https://commons.wikimedia.org/wiki/File:VID20240601163749.mp4.webm",
+      "has_audio": true,
+      "av_duration_diff_ms": 0
+    },
+    "prontor-ii.jpg": {
+      "sha256": "371e63e0c7e8a70bb90af2b83cd4a9c03b78e269dad8ffde20f6cedbb5c8903f",
+      "size_bytes": 22123,
+      "license": "CC0 1.0 (Jærv / Wikimedia Commons)",
+      "source_url": "https://commons.wikimedia.org/wiki/File:VID20240601163749.mp4.webm"
+    },
+    "prontor-ii-kf.jpg": {
+      "sha256": "725593608e589ddb8e575aa679cdedbd4865edd1b3acfdbb5c3f763ec601cf26",
+      "size_bytes": 11590,
+      "license": "CC0 1.0 (Jærv / Wikimedia Commons)",
+      "source_url": "https://commons.wikimedia.org/wiki/File:VID20240601163749.mp4.webm"
+    },
+    "running-water.mp4": {
+      "sha256": "f075f7a2faf793c990d12a59afa7579dfa993e1b5ef049a3b6d626ff13e71254",
+      "size_bytes": 351395,
+      "license": "CC0 1.0 (Patjos.scot / Wikimedia Commons)",
+      "source_url": "https://commons.wikimedia.org/wiki/File:RunningWater.webm",
+      "has_audio": true,
+      "av_duration_diff_ms": 17
+    },
+    "running-water.jpg": {
+      "sha256": "c9429c5951ba2d7d61883725f719fa450c18ec72f75b083b6d5537fc81b71b3c",
+      "size_bytes": 25492,
+      "license": "CC0 1.0 (Patjos.scot / Wikimedia Commons)",
+      "source_url": "https://commons.wikimedia.org/wiki/File:RunningWater.webm"
+    },
+    "running-water-kf.jpg": {
+      "sha256": "42d72248f803ada9ab9b822c538d58568bbfd17b7e6ae212b0c8c72b88b0f301",
+      "size_bytes": 17050,
+      "license": "CC0 1.0 (Patjos.scot / Wikimedia Commons)",
+      "source_url": "https://commons.wikimedia.org/wiki/File:RunningWater.webm"
+    },
+    "meadow-breeze.mp4": {
+      "sha256": "f8be8617bfcfe717638540ac5660f4064b9a80eaa17bb8fbfd3216cf58ffd456",
+      "size_bytes": 269392,
+      "license": "CC0 1.0 (Extemporalist / Wikimedia Commons)",
+      "source_url": "https://commons.wikimedia.org/wiki/File:The_wind_plays_with_grasses_by_a_stream_in_Nickel_Plate_Park.webm",
+      "has_audio": true,
+      "av_duration_diff_ms": 0
+    },
+    "sawmill.mp4": {
+      "sha256": "dd0206b75d91b13f18f02ee9276af480fd788efe45d41e44034cc8f41ad9566a",
+      "size_bytes": 249263,
+      "license": "CC0 1.0 (Missvain / Wikimedia Commons)",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Sturgeon%27s_Mill_-_August_2025_-_Sarah_Stierch_11.webm",
+      "has_audio": true,
+      "av_duration_diff_ms": 8
+    },
+    "model-f.mp3": {
+      "sha256": "789394ac5ccea5ac09da0e1f437af1309c1e320cf3cbdae1ede5fd58e4b8716f",
+      "size_bytes": 84707,
+      "license": "CC0 1.0 (Raymangold22 / Wikimedia Commons)",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Typing_-_Model_F_122_1984.ogg",
+      "has_audio": true
+    },
+    "cat-lesson.mp4": {
+      "sha256": "6c68289625906cfc145f23c706ce8ac76266a229b8c72f4780d6f785a2f79115",
+      "size_bytes": 228339,
+      "license": "CC0 1.0 (User:Tet / Wikimedia Commons)",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Moomin1.webm",
+      "has_audio": true,
+      "av_duration_diff_ms": 0
+    },
+    "meadow-breeze.jpg": {
+      "sha256": "59ac487cc0aaa7d20626522f8486da9939d6998105176665517f210fb693f7ae",
+      "size_bytes": 42036,
+      "license": "CC0 1.0 (Extemporalist / Wikimedia Commons)",
+      "source_url": "https://commons.wikimedia.org/wiki/File:The_wind_plays_with_grasses_by_a_stream_in_Nickel_Plate_Park.webm"
+    },
+    "meadow-breeze-kf.jpg": {
+      "sha256": "ffab75cc84b8a5117aa50e859c1e03aefb6692563b5efe1c64cce02b5f43e820",
+      "size_bytes": 8385,
+      "license": "CC0 1.0 (Extemporalist / Wikimedia Commons)",
+      "source_url": "https://commons.wikimedia.org/wiki/File:The_wind_plays_with_grasses_by_a_stream_in_Nickel_Plate_Park.webm"
+    },
+    "sawmill.jpg": {
+      "sha256": "ab3a24ef892c9636126ec9c301eb8946a27cee2712e9ca6b1f0978f2bba8e4f1",
+      "size_bytes": 22772,
+      "license": "CC0 1.0 (Missvain / Wikimedia Commons)",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Sturgeon%27s_Mill_-_August_2025_-_Sarah_Stierch_11.webm"
+    },
+    "sawmill-kf.jpg": {
+      "sha256": "f77a39a4ccbd528cd48ce070808c32260edf9c104869d73321e822c4c37544a4",
+      "size_bytes": 4422,
+      "license": "CC0 1.0 (Missvain / Wikimedia Commons)",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Sturgeon%27s_Mill_-_August_2025_-_Sarah_Stierch_11.webm"
+    },
+    "cat-lesson.jpg": {
+      "sha256": "58bbd7ac0975c192aac09d0652486804976e75a244196e1fde3d195493ab1b48",
+      "size_bytes": 34135,
+      "license": "CC0 1.0 (User:Tet / Wikimedia Commons)",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Moomin1.webm"
+    },
+    "cat-lesson-kf.jpg": {
+      "sha256": "304d94e43e968418e79c43d645a819edd7e83dbfc540508d5655c9555c9a6181",
+      "size_bytes": 3819,
+      "license": "CC0 1.0 (User:Tet / Wikimedia Commons)",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Moomin1.webm"
     }
   }
 }

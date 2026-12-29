@@ -54,7 +54,7 @@ afterEach(() => {
 });
 
 describe('Grid + Immersive Feed CommunityHub', () => {
-  test('renders 6 full-row courses across 6 channels, hero spotlight, and switches to immersive feed with ArrowDown/ArrowUp', async () => {
+  test('renders 27 works across 9 channels, hero spotlight, and switches to immersive feed with ArrowDown/ArrowUp', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     const opened = vi.fn();
@@ -62,11 +62,11 @@ describe('Grid + Immersive Feed CommunityHub', () => {
     mount(CommunityHub, { token: '', demoMode: true, onOpenWorkbench: opened });
     await settle();
 
-    // 16 courses covering all 6 channels (6 hero cards + 2 full 5-col rows = zero empty slots)
+    // Four works rotate in the main slot. All others are distinct cards.
     const cards = [...document.querySelectorAll('[data-community-video]')];
-    expect(cards).toHaveLength(16);
+    expect(cards).toHaveLength(23);
     expect(document.querySelector('[data-community-hero]')).not.toBeNull();
-    expect(document.querySelectorAll('[data-channel-slug]')).toHaveLength(6);
+    expect(document.querySelectorAll('[data-channel-slug]')).toHaveLength(9);
 
     // Hero primary CTA opens workbench with the catalog-backed resume position.
     document.querySelector('[data-hero-study-btn]').click();
@@ -80,13 +80,13 @@ describe('Grid + Immersive Feed CommunityHub', () => {
     await settle();
     expect(document.querySelector('[data-immersive-feed]')).not.toBeNull();
     expect(document.querySelector('[data-community-grid]')).toBeNull();
-    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('1 / 20');
+    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('1 / 27');
     const firstTitle = document.querySelector('[data-immersive-title]').textContent;
 
     // ArrowDown steps to 2nd course
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
     await settle();
-    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('2 / 20');
+    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('2 / 27');
     const secondTitle = document.querySelector('[data-immersive-title]').textContent;
     expect(secondTitle).not.toBe(firstTitle);
 
@@ -94,12 +94,12 @@ describe('Grid + Immersive Feed CommunityHub', () => {
     const commentInput = document.querySelector('[data-comment-input]');
     commentInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
     await settle();
-    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('2 / 20');
+    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('2 / 27');
 
     // ArrowUp returns to 1st course
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
     await settle();
-    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('1 / 20');
+    expect(document.querySelector('[data-immersive-counter]').textContent).toContain('1 / 27');
     expect(document.querySelector('[data-immersive-title]').textContent).toBe(firstTitle);
 
     // Demo mode never issues real network requests

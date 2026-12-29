@@ -5,6 +5,7 @@
  * - 断线复用 lib/sse-retry.js 的错峰退避与离线暂停策略；
  * - Demo 模式绝不发起任何真实网络请求，提供平滑可控的体验模拟弹幕流。
  */
+import {createDanmuHistory, fetchDanmuPage} from './danmuHistory.js';
 import {onBeforeUnmount, ref} from 'vue';
 import {createSseBackoffController} from '../../lib/sse-retry.js';
 import {httpError} from '../../lib/http-error.js';
@@ -64,7 +65,9 @@ function normalizeDanmu(raw, fallbackIdx = 0) {
     playback_ms: Number.isFinite(playbackMs) && playbackMs >= 0 ? Math.round(playbackMs) : 0,
     text,
     color: raw.color || 'white',
+    mode: ['top', 'bottom'].includes(raw.mode) ? raw.mode : 'scroll',
     sender_id: raw.sender_id ?? raw.senderId ?? null,
+    origin: raw.origin || null,
     is_self: Boolean(raw.is_self),
     is_live: Boolean(raw.is_live),
     received_at: raw.received_at || Date.now(),
@@ -105,9 +108,38 @@ export function createDanmuStreamController(options = {}) {
   let demoFinished = false;
   let seenIds = new Set();
   let activeConfig = null;
+  const historyError = ref('');
+  const history = createDanmuHistory({
+    read: options.readWindow,
+    merge: rows => { historyError.value = ''; appendItems(rows); },
+    onFailure: error => {
+      historyError.value = String(error?.message || '未能加载历史弹幕');
+      if ([401, 403, 404, 409].includes(error?.status)) denySource();
+    },
+  });
+
+  function denySource() {
+    disconnect();
+    items.value = [];
+    liveQueue.value = [];
+    seenIds.clear();
+    status.value = 'error';
+  }
+
+  function cover(ms, reset = false) {
+    if (!activeController || activeController.signal.aborted) return;
+    if (reset) {
+      items.value = [];
+      liveQueue.value = [];
+      seenIds.clear();
+    }
+    return history.cover(activeConfig, ms, reset);
+  }
+
   const lifecycle = createStreamLifecycle({
     channelName: 'pitayaflow-danmu-stream',
     onAbort: () => {
+      history.invalidate();
       stopDemoTimer();
       activeController?.abort?.();
       activeController = null;
@@ -129,6 +161,11 @@ export function createDanmuStreamController(options = {}) {
   }
 
   function disconnect() {
+    history.invalidate();
+    items.value = [];
+    liveQueue.value = [];
+    seenIds.clear();
+    historyError.value = '';
     activeGeneration += 1;
     activeConfig = null;
     demoCursor = 0;
@@ -146,8 +183,19 @@ export function createDanmuStreamController(options = {}) {
   function appendItems(rawList, { live = false } = {}) {
     const freshlyAdded = [];
     for (let i = 0; i < (rawList || []).length; i += 1) {
-      const normalized = normalizeDanmu(rawList[i], i);
-      if (!normalized || seenIds.has(normalized.danmu_id)) continue;
+      const row = rawList[i];
+      if (activeConfig && ((row?.video_id && row.video_id !== activeConfig.videoId) ||
+        (row?.source_version !== undefined && Number(row.source_version) !== Number(activeConfig.sourceVersion)))) continue;
+      const normalized = normalizeDanmu(row, i);
+      if (!normalized) continue;
+      if (seenIds.has(normalized.danmu_id)) {
+        // The stream can win the race against the POST response.
+        if (normalized.is_self) {
+          const existing = items.value.find(item => item.danmu_id === normalized.danmu_id);
+          if (existing) existing.is_self = true;
+        }
+        continue;
+      }
       seenIds.add(normalized.danmu_id);
       const entry = live ? { ...normalized, is_live: true, received_at: Date.now() } : normalized;
       freshlyAdded.push(entry);
@@ -155,7 +203,15 @@ export function createDanmuStreamController(options = {}) {
     if (!freshlyAdded.length) return [];
     const merged = [...items.value, ...freshlyAdded]
       .sort((a, b) => (a.playback_ms - b.playback_ms) || String(a.danmu_id).localeCompare(String(b.danmu_id)));
-    items.value = merged.slice(-400);
+    if (merged.length > 600 && !(activeConfig?.demoMode || activeConfig?.isReal === false)) {
+      const head = Number(activeConfig?.getPlaybackMs?.()) || 0;
+      const at = merged.findIndex(entry => entry.playback_ms >= head - 6500);
+      const first = Math.max(0, Math.min(at < 0 ? merged.length : at, merged.length - 600));
+      items.value = merged.slice(first, first + 600);
+      seenIds = new Set(items.value.map(item => item.danmu_id));
+    } else {
+      items.value = merged;
+    }
     if (live) {
       liveQueue.value = [...liveQueue.value, ...freshlyAdded].slice(-32);
     }
@@ -182,6 +238,7 @@ export function createDanmuStreamController(options = {}) {
       const tagged = batchItems.map(item => ({
         ...item,
         video_id: item.video_id || evt.data.video_id || videoId,
+        source_version: item.source_version ?? evt.data.source_version ?? activeConfig?.sourceVersion,
       }));
       appendItems(tagged, { live: true });
     }
@@ -208,12 +265,13 @@ export function createDanmuStreamController(options = {}) {
           retryAfter = response?.headers?.get?.('Retry-After') ?? null;
           const failure = await httpError(response);
           if ([401, 403, 404].includes(failure.status)) {
-            status.value = 'error';
+            denySource();
             lastError.value = String(failure.message || failure);
             return;
           }
           throw failure;
         }
+        if (attempt > 0) void cover(activeConfig.getPlaybackMs(), true);
         // Minimal test mocks without a streaming body exit cleanly instead of busy-looping.
         if (!response.body || typeof response.body.getReader !== 'function') {
           status.value = 'idle';
@@ -264,7 +322,7 @@ export function createDanmuStreamController(options = {}) {
     const generation = activeGeneration;
     // When catalog-driven authentic seed items already exist for this video, keep them pure
     // without injecting generic cross-video template danmaku or out-of-range timestamps.
-    if (config.hasSeedItems || demoIntervalMs <= 0 || demoFinished) return;
+    if (!options.enableTemplateDemo || config.hasSeedItems || demoIntervalMs <= 0 || demoFinished) return;
     demoTimer = setInterval(() => {
       if (generation !== activeGeneration) { stopDemoTimer(); return; }
       if (!lifecycle.state.visible || !lifecycle.state.online) return;
@@ -295,6 +353,7 @@ export function createDanmuStreamController(options = {}) {
     const controller = new AbortController();
     activeController = controller;
     lifecycle.setAbort(() => controller.abort());
+    void cover(activeConfig.getPlaybackMs(), true);
     void runRealStream({videoId: activeConfig.videoId, token: activeConfig.token, generation: activeGeneration, controller});
   }
 
@@ -304,6 +363,7 @@ export function createDanmuStreamController(options = {}) {
     items.value = [];
     liveQueue.value = [];
     lastError.value = '';
+    historyError.value = '';
     if (!videoId) return;
     const hasSeedItems = Array.isArray(seedItems) && seedItems.length > 0;
     activeConfig = {videoId, sourceVersion, token, demoMode, isReal, getPlaybackMs, hasSeedItems};
@@ -325,6 +385,8 @@ export function createDanmuStreamController(options = {}) {
     status,
     subscribers,
     lastError,
+    historyError,
+    cover,
     connect,
     disconnect,
     appendItems,
@@ -334,7 +396,7 @@ export function createDanmuStreamController(options = {}) {
 }
 
 export function useDanmuStream(options = {}) {
-  const controller = createDanmuStreamController(options);
+  const controller = createDanmuStreamController({readWindow: fetchDanmuPage, ...options});
   onBeforeUnmount(() => controller.disconnect());
   return controller;
 }

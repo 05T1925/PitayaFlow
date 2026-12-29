@@ -1,6 +1,12 @@
 <script setup>
 import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue';
+import {lazyPanel} from '../shared/lazyPanel.js';
+const LongDemoShelf = lazyPanel(() => import('../demo/LongDemoShelf.vue'));
+const longDemoOpen = ref(false);
 import Icon from '../../Icon.vue';
+import {rememberDemoPosts} from '../demo/demoInteractions.js';
+import {useCommentPages} from './useCommentPages.js';
+import AudioCover from './AudioCover.vue';
 import CommentThread from './CommentThread.vue';
 import {formatCount, formatDuration, formatStamp} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
@@ -8,6 +14,7 @@ import {BANNER_DARK, BANNER_LIGHT} from '../demo/demoCovers.js';
 import {getLoadedDemoModule, loadDemoModule} from '../demo/demoLoader.js';
 
 const props = defineProps({
+  viewerId: {type: [Number, String], default: null},
   token: { type: String, default: '' },
   demoMode: { type: Boolean, default: false },
   initialQuery: { type: String, default: '' },
@@ -112,6 +119,8 @@ const activePreviewId = ref('');
 const coverErrors = ref(new Set());
 const poppingKeys = ref(new Set());
 const comments = ref([]);
+const {nextCursor: commentCursor, resetPages: resetCommentPages, loadMore: loadMoreComments, loadReplies} =
+  useCommentPages({comments: comments, token: () => props.token, onError: message => { errorText.value = message; }});
 const totalActiveComments = ref(0);
 const commentBusy = ref(false);
 const commentSort = ref('hot');
@@ -153,7 +162,9 @@ const historyMap = computed(() => {
   return map;
 });
 
-const heroCandidates = computed(() => videos.value.slice(0, 4));
+// Spread the first ten across the carousel and the six visible cards.
+const featuredSlots = new Set([0, 3, 6, 9]);
+const heroCandidates = computed(() => videos.value.slice(0, 10).filter((_, i) => featuredSlots.has(i)));
 const heroVideo = computed(() => {
   const list = heroCandidates.value;
   if (!list.length) return null;
@@ -168,7 +179,7 @@ const showHeroMosaic = computed(() =>
   && videos.value.length >= 10,
 );
 
-const heroSideVideos = computed(() => (showHeroMosaic.value ? videos.value.slice(4, 10) : []));
+const heroSideVideos = computed(() => (showHeroMosaic.value ? videos.value.slice(0, 10).filter((_, i) => !featuredSlots.has(i)) : []));
 const discoveryVideos = computed(() => (showHeroMosaic.value ? videos.value.slice(10) : videos.value));
 
 const immersiveVideo = computed(() => {
@@ -219,6 +230,7 @@ function triggerPop(key) {
 }
 
 function onCoverMouseMove(video, event) {
+  if (video.media_kind === 'MP3') return;
   const rect = event.currentTarget?.getBoundingClientRect?.();
   if (!rect || rect.width <= 0) return;
   const pct = Math.max(0, Math.min(100, ((event.clientX - rect.left) / rect.width) * 100));
@@ -316,6 +328,10 @@ function onPageVisibilityChange() {
 }
 
 function scheduleVideoPreview(video) {
+  if (video?.media_kind === 'MP3') {
+    clearVideoPreview();
+    return;
+  }
   const source = video?.preview_url || video?.playback_url;
   if (!source || activePreviewId.value === video.video_id) return;
   clearVideoPreview();
@@ -433,6 +449,7 @@ async function loadFeed(append = false) {
   clearVideoPreview();
   if (!append) {
     ++commentsRequest;
+    resetCommentPages();
     selectedVideo.value = null;
     videos.value = [];
     hasMore.value = false;
@@ -575,6 +592,7 @@ function clearSearchQuery() {
 
 async function openVideo(video, explicitSort = null) {
   const request = ++commentsRequest;
+  resetCommentPages();
   selectedVideo.value = video;
   const idx = videos.value.findIndex(v => v.video_id === video.video_id);
   if (idx >= 0) immersiveIndex.value = idx;
@@ -588,6 +606,7 @@ async function openVideo(video, explicitSort = null) {
     if ((explicitSort || commentSort.value) === 'hot') {
       base.sort((a, b) => (Number(b.like_count) || 0) - (Number(a.like_count) || 0));
     }
+    if (request !== commentsRequest) return;
     comments.value = base;
     const total = countCommentTree(comments.value);
     totalActiveComments.value = total;
@@ -602,6 +621,7 @@ async function openVideo(video, explicitSort = null) {
       errorText.value = '课程已更新，请刷新课程列表。';
       return;
     }
+    resetCommentPages(res);
     comments.value = Array.isArray(res?.items) ? res.items : [];
     const total = Number(res?.total_active ?? countCommentTree(comments.value));
     totalActiveComments.value = total;
@@ -745,7 +765,7 @@ async function onPostComment({ body, parentId, replyToUserId, replyToUsername, o
       }
       const demo = await loadDemoState();
       const demoVideo = demo.videos.find(v => v.video_id === selectedVideo.value.video_id);
-      if (demoVideo) demoVideo.comments = comments.value;
+      if (demoVideo) { demoVideo.comments = comments.value; rememberDemoPosts(demoVideo); }
       const total = countCommentTree(comments.value);
       totalActiveComments.value = total;
       selectedVideo.value.comment_count = total;
@@ -787,7 +807,7 @@ async function onTogglePin(comment) {
       }));
       const demo = await loadDemoState();
       const demoVideo = demo.videos.find(v => v.video_id === selectedVideo.value.video_id);
-      if (demoVideo) demoVideo.comments = comments.value;
+      if (demoVideo) { demoVideo.comments = comments.value; rememberDemoPosts(demoVideo); }
       return;
     }
     await apiJson(`/community/videos/${encodeURIComponent(selectedVideo.value.video_id)}/comments/${encodeURIComponent(comment.comment_id)}/pin`, {
@@ -816,7 +836,7 @@ async function onDeleteComment(commentId) {
     comments.value = nextComments;
     const demo = await loadDemoState();
     const demoVideo = demo.videos.find(v => v.video_id === selectedVideo.value.video_id);
-    if (demoVideo) demoVideo.comments = nextComments;
+    if (demoVideo) { demoVideo.comments = nextComments; rememberDemoPosts(demoVideo); }
     const total = countCommentTree(nextComments);
     totalActiveComments.value = total;
     selectedVideo.value.comment_count = total;
@@ -849,7 +869,7 @@ async function onEditComment({commentId, body}) {
     }
     const demo = await loadDemoState();
     const demoVideo = demo.videos.find(v => v.video_id === selectedVideo.value.video_id);
-    if (demoVideo) demoVideo.comments = comments.value;
+    if (demoVideo) { demoVideo.comments = comments.value; rememberDemoPosts(demoVideo); }
     return;
   }
   if (!props.token) {
@@ -971,22 +991,26 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="pf-community" aria-label="学习社区" data-community-hub>
+  <section class="pf-community pf-discover" aria-label="学习社区" data-community-hub>
     <!-- 1. 全景插画顶图（自适应浅色晴空 / 夜间极光深色主题） -->
     <div class="pf-ui-pano-banner" data-pano-banner>
       <img :src="bannerImage" alt="" class="pf-ui-pano-banner__img" aria-hidden="true" />
       <div class="pf-ui-pano-banner__overlay">
         <div class="pf-ui-pano-banner__brand">
-          <span class="pf-ui-pano-badge">视频精读 · 面试证据复盘</span>
-          <p class="pf-ui-pano-tagline">边看硬核课程发实时弹幕，边沉淀可追溯的逐题面试证据链</p>
+          <span class="pf-ui-pano-badge">发现新作</span>
+          <p class="pf-ui-pano-tagline">技术现场，学习日常，还有生活里的好奇心。</p>
         </div>
         <div class="pf-ui-pano-banner__pills pf-tabular">
-          <span>{{ videos.length }} 节精选公开课</span>
-          <span>轨 A 零幻觉 · 轨 B AI 建议</span>
+          <span>已加载 {{ videos.length }} 件作品</span>
         </div>
       </div>
     </div>
 
+    <section v-if="demoMode" aria-label="长片频道入口" class="panel panel-compact">
+      <button type="button" class="btn btn-primary" data-long-demo-entry @click="longDemoOpen = !longDemoOpen">完整长片 · 查看完整版</button>
+      <span class="muted"> 原有短作品为片段预览，完整版保留出版方原始时间轴。</span>
+      <LongDemoShelf v-if="longDemoOpen" @open="emit('open-workbench', $event)" />
+    </section>
     <!-- 2. 现代视频社区经典三区频道导航条：左(动态/推荐圆标) · 中(频道矩阵) · 右(2×2 核心工作流直达) -->
     <div class="pf-ui-bnav-3zone">
       <div class="pf-ui-bnav-left" role="group" aria-label="信息流模式">
@@ -1012,7 +1036,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
-      <nav class="pf-ui-bnav-channels" aria-label="求学求职频道">
+      <nav class="pf-ui-bnav-channels" aria-label="视频分区">
         <button
           type="button"
           class="pf-chip-btn"
@@ -1099,7 +1123,7 @@ onBeforeUnmount(() => {
           <Icon name="refresh" :size="14" /><span>换一换</span>
         </button>
 
-        <div class="pf-view-switch" role="tablist" aria-label="课程浏览视图" data-community-view-switch>
+        <div class="pf-view-switch" role="tablist" aria-label="视频浏览视图" data-community-view-switch>
           <button
             type="button"
             role="tab"
@@ -1109,7 +1133,7 @@ onBeforeUnmount(() => {
             data-view-mode="grid"
             @click="setViewMode('grid')"
           >
-            <Icon name="grid" :size="14" />网格广场
+            <Icon name="grid" :size="14" />网格
           </button>
           <button
             type="button"
@@ -1120,7 +1144,7 @@ onBeforeUnmount(() => {
             data-view-mode="immersive"
             @click="setViewMode('immersive')"
           >
-            <Icon name="film" :size="14" />沉浸刷课
+            <Icon name="film" :size="14" />沉浸播放
           </button>
         </div>
       </div>
@@ -1167,13 +1191,14 @@ onBeforeUnmount(() => {
             @mouseleave="onCoverMouseLeave(heroVideo)"
           >
             <img
-              v-if="heroVideo.cover_url"
+              v-if="heroVideo.cover_url && !coverErrors.has(heroVideo.video_id)"
               :src="heroVideo.cover_url"
               :alt="heroVideo.title"
               class="pf-ui-hero-carousel__img"
-              :loading="videos.indexOf(heroVideo) < 4 ? 'eager' : 'lazy'"
+              loading="eager" fetchpriority="high"
               @error="onCoverError(heroVideo)"
             />
+            <AudioCover v-else-if="heroVideo.media_kind === 'MP3'" />
             <video
               v-if="activePreviewId === heroVideo.video_id && (heroVideo.preview_url || heroVideo.playback_url)"
               :ref="setPreviewVideoEl"
@@ -1191,7 +1216,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="pf-ui-hero-carousel__panel">
             <div class="pf-ui-hero-carousel__meta">
-              <span class="pf-hero-pill">{{ heroVideo.channel_name || '精选公开课' }}</span>
+              <span class="pf-hero-pill">{{ heroVideo.media_kind === 'MP3' ? '音频' : (heroVideo.channel_name || '精选视频') }}</span>
               <span class="pf-tabular">{{ formatCount(heroVideo.play_count || 0) }} 播放 · {{ formatCount(heroVideo.danmu_count || 0) }} 弹幕</span>
             </div>
             <h3 class="pf-ui-hero-carousel__title" @click="openWorkbench(heroVideo)">{{ heroVideo.title }}</h3>
@@ -1204,7 +1229,7 @@ onBeforeUnmount(() => {
                   data-hero-study-btn
                   @click.stop="openWorkbench(heroVideo)"
                 >
-                  <Icon name="play" :size="14" />{{ resumeMs(heroVideo) ? `从 ${formatDuration(resumeMs(heroVideo))} 立即精读` : '立即精读' }}
+                  <Icon name="play" :size="14" />{{ resumeMs(heroVideo) ? `从 ${formatDuration(resumeMs(heroVideo))} 播放` : '播放' }}
                 </button>
                 <button
                   type="button"
@@ -1274,7 +1299,8 @@ onBeforeUnmount(() => {
               @mousemove="onCoverMouseMove(video, $event)"
               @mouseleave="onCoverMouseLeave(video)"
             >
-              <img v-if="video.cover_url && !coverErrors.has(video.video_id)" :src="video.cover_url" :alt="video.title" class="pf-comm-card__img" :loading="videos.indexOf(video) < (showHeroMosaic ? 7 : 4) ? 'eager' : 'lazy'" @error="onCoverError(video)" />
+              <img v-if="video.cover_url && !coverErrors.has(video.video_id)" :src="video.cover_url" :alt="video.title" class="pf-comm-card__img" loading="eager" decoding="async" @error="onCoverError(video)" />
+              <AudioCover v-else-if="video.media_kind === 'MP3'" />
               <div v-else class="pf-ui-card__cover-fallback">
                 <Icon name="video" :size="24" />
                 <span>{{ video.channel_name || '精选课程' }}</span>
@@ -1296,7 +1322,7 @@ onBeforeUnmount(() => {
               <div class="pf-comm-card__overlay-meta pf-tabular">
                 <span class="pf-comm-card__metric"><Icon name="play" :size="11" />{{ formatCount(video.play_count || 0) }}</span>
                 <span class="pf-comm-card__metric"><Icon name="message" :size="11" />{{ formatCount(video.danmu_count || 0) }}</span>
-                <span class="pf-comm-card__dur">{{ formatDuration(video.duration_ms || 0) }}</span>
+                <span class="pf-comm-card__dur">{{ demoMode ? '片段 · ' : '' }}{{ formatDuration(video.duration_ms || 0) }}</span>
               </div>
 
               <div v-if="hoveredPreview[video.video_id]" class="pf-comm-card__preview" aria-hidden="true">
@@ -1369,7 +1395,7 @@ onBeforeUnmount(() => {
                   {{ followedAuthors.has(video.owner_id) ? '已关注' : '+关注' }}
                 </button>
                 <button type="button" class="pf-ui-mini-act is-study" :data-study-video="video.video_id" @click.stop="openWorkbench(video)">
-                  {{ resumeMs(video) ? '续看' : '精读' }}
+                  {{ resumeMs(video) ? '续看' : '播放' }}
                 </button>
               </div>
             </div>
@@ -1394,8 +1420,9 @@ onBeforeUnmount(() => {
             @mousemove="onCoverMouseMove(video, $event)"
             @mouseleave="onCoverMouseLeave(video)"
           >
-            <img v-if="video.cover_url && !coverErrors.has(video.video_id)" :src="video.cover_url" :alt="video.title" class="pf-comm-card__img" :loading="videos.indexOf(video) < (showHeroMosaic ? 7 : 4) ? 'eager' : 'lazy'" @error="onCoverError(video)" />
-            <div v-else class="pf-ui-card__cover-fallback">
+            <img v-if="video.cover_url && !coverErrors.has(video.video_id)" :src="video.cover_url" :alt="video.title" class="pf-comm-card__img" loading="lazy" decoding="async" @error="onCoverError(video)" />
+            <AudioCover v-else-if="video.media_kind === 'MP3'" />
+              <div v-else class="pf-ui-card__cover-fallback">
               <Icon name="video" :size="24" />
               <span>{{ video.channel_name || '精选课程' }}</span>
             </div>
@@ -1416,7 +1443,7 @@ onBeforeUnmount(() => {
             <div class="pf-comm-card__overlay-meta pf-tabular">
               <span class="pf-comm-card__metric"><Icon name="play" :size="11" />{{ formatCount(video.play_count || 0) }}</span>
               <span class="pf-comm-card__metric"><Icon name="message" :size="11" />{{ formatCount(video.danmu_count || 0) }}</span>
-              <span class="pf-comm-card__dur">{{ formatDuration(video.duration_ms || 0) }}</span>
+              <span class="pf-comm-card__dur">{{ demoMode ? '片段 · ' : '' }}{{ formatDuration(video.duration_ms || 0) }}</span>
             </div>
 
             <div v-if="hoveredPreview[video.video_id]" class="pf-comm-card__preview" aria-hidden="true">
@@ -1489,7 +1516,7 @@ onBeforeUnmount(() => {
                 {{ followedAuthors.has(video.owner_id) ? '已关注' : '+关注' }}
               </button>
               <button type="button" class="pf-ui-mini-act is-study" :data-study-video="video.video_id" @click.stop="openWorkbench(video)">
-                {{ resumeMs(video) ? '续看' : '精读' }}
+                {{ resumeMs(video) ? '续看' : '播放' }}
               </button>
             </div>
           </div>
@@ -1497,20 +1524,20 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="hasMore" class="pf-load-more">
-        <button type="button" class="btn btn-ghost btn-sm" :disabled="loading" @click="loadFeed(true)">加载更多课程</button>
+        <button type="button" class="btn btn-ghost btn-sm" :disabled="loading" @click="loadFeed(true)">加载更多作品</button>
       </div>
     </div>
 
-    <!-- 5. 视图 B：单列沉浸刷课流（保留 PitayaFlow 特色） -->
+    <!-- 5. 视图 B：单列沉浸播放流（保留 PitayaFlow 特色） -->
     <section
       v-else-if="viewMode === 'immersive' && immersiveVideo"
       class="pf-immersive-shell"
-      aria-label="沉浸刷课信息流"
+      aria-label="沉浸播放信息流"
       data-immersive-feed
     >
       <div class="pf-immersive-header">
         <span class="pf-badge pf-badge--brand pf-tabular" data-immersive-counter>
-          第 {{ immersiveIndex + 1 }} / {{ videos.length }} 课
+          第 {{ immersiveIndex + 1 }} / {{ videos.length }} 件作品
         </span>
         <span class="pf-kbd-hint">
           <kbd>↑</kbd><kbd>↓</kbd> 快速切课
@@ -1533,6 +1560,7 @@ onBeforeUnmount(() => {
       >
         <div class="pf-immersive-stage">
           <img v-if="immersiveVideo.cover_url" :src="immersiveVideo.cover_url" :alt="immersiveVideo.title" class="pf-immersive-stage__img" />
+          <AudioCover v-else-if="immersiveVideo.media_kind === 'MP3'" />
           <div class="pf-immersive-stage__copy">
             <div class="pf-immersive-top">
               <span class="pf-hero-pill">{{ immersiveVideo.channel_name || '精选学习' }}</span>
@@ -1592,18 +1620,21 @@ onBeforeUnmount(() => {
           </div>
           <div class="panel-actions">
             <button type="button" class="btn btn-primary btn-sm" data-open-workbench-btn @click="openWorkbench(selectedVideo)">
-              <Icon name="split" :size="15" />{{ resumeMs(selectedVideo) ? '从 ' + formatDuration(resumeMs(selectedVideo)) + ' 继续学习' : '在双栏工作台精读' }}
+              <Icon name="split" :size="15" />{{ resumeMs(selectedVideo) ? '从 ' + formatDuration(resumeMs(selectedVideo)) + ' 继续学习' : '打开播放器' }}
             </button>
           </div>
         </div>
 
         <CommentThread
+            :next-cursor="commentCursor"
+            @load-more="loadMoreComments"
+            @load-replies="loadReplies"
           :key="selectedVideo.video_id + '-' + selectedVideo.source_version"
           :comments="comments"
           :total-active="totalActiveComments"
           :busy="commentBusy"
           :can-post="Boolean(token || demoMode)"
-          :can-pin="Boolean(token || demoMode)"
+          :can-pin="demoMode || (viewerId !== null && String(viewerId) === String(selectedVideo.owner_id))"
           :video-owner-id="selectedVideo.owner_id"
           :max-ms="selectedVideo.duration_ms || undefined"
           :sort="commentSort"
@@ -1745,3 +1776,5 @@ onBeforeUnmount(() => {
   gap: var(--sp-3);
 }
 </style>
+
+<style src="./discovery.css"></style>

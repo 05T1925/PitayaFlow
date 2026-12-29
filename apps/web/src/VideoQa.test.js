@@ -3,6 +3,7 @@ import {createApp,nextTick} from 'vue';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import VideoLearning from './VideoLearning.vue';
+import {qaFocus} from './lib/video-qa.js';
 
 // PF-LV-13 E: the model-answered questions inside UI-06's 问视频 card. Synthetic data only; no model.
 const A='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',B='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -79,6 +80,92 @@ beforeEach(()=>{
   }));
 });
 afterEach(()=>{app?.unmount();app=null;delete globalThis.Element.prototype.scrollIntoView;delete globalThis.__pfQaXss;vi.restoreAllMocks();vi.unstubAllGlobals();});
+
+test('course study jumps to QA and seeds its range from the two-hour player position',async()=>{
+  const {default:CourseStudy}=await import('./features/workbench/CourseStudy.vue');
+  const source={id:A,isReal:true,source_version:3,mediaKind:'MP3',
+    rawRef:{...video(A,'两小时分享'),media_kind:'MP3',duration_ms:7200000}};
+  document.body.innerHTML='<div id="root"></div>';
+  app=createApp(CourseStudy,{token:'synthetic-session',source,positionMs:7170000});
+  app.mount('#root');await settle();
+  const anchor=[...document.querySelectorAll('[data-course-study-anchors] button')].find(button=>button.textContent==='证据问答');
+  const scroll=vi.fn();
+  qa().parentElement.scrollIntoView=scroll;
+  anchor.click();await settle();
+  expect(scroll).toHaveBeenCalledTimes(1);
+  qaButton('指定时段').click();await settle();
+  expect(qa().querySelector('[aria-label="提问起点"]').value).toBe('119:00');
+  expect(qa().querySelector('[aria-label="提问终点"]').value).toBe('120:00');
+});
+
+test('focus uses transcript minute stamps with explicit millisecond limits',()=>{
+  expect(qaFocus('119:00','120:00',7200000)).toEqual({startMs:7140000,endMs:7200000});
+  expect(qaFocus('00:01.23','00:02.001',3000)).toEqual({startMs:1230,endMs:2001});
+  for(const [from,to] of [['','01:00'],['00:60','02:00'],['01:00','01:00'],['00:00','05:00.001'],['xx:00','03:00']]){
+    expect(qaFocus(from,to,7200000)).toBeNull();
+  }
+});
+
+test('focus stays fixed during playback, sends the time span only for a new thread and guards follow-up',async()=>{
+  const sent=[];
+  const focus={startMs:95000,endMs:125000};
+  routes[`POST /api/v1/videos/${A}/qa`]=options=>{
+    sent.push(JSON.parse(options.body));
+    return response({job_id:'job-part',turn_id:'turn-part',thread_id:'thread-part'},202);
+  };
+  jobs['job-part']='SUCCEEDED';
+  threads['thread-part']=()=>thread('thread-part',[turn('turn-part',1,'收尾','ANSWERED',[sentence('最后一句',110000)])],{focus});
+  mount();await settle();await open();
+  const media=document.querySelector('.video-learning video');
+  const tick=async seconds=>{
+    media.currentTime=seconds;
+    media.dispatchEvent(new Event('timeupdate'));
+    await settle();
+  };
+  await tick(117);
+  qaButton('指定时段').click();await settle();
+  const start=qa().querySelector('[aria-label="提问起点"]');
+  const end=qa().querySelector('[aria-label="提问终点"]');
+  expect(start.value).toBe('01:05');
+  expect(end.value).toBe('02:05');
+  await tick(12);
+  expect(start.value).toBe('01:05');
+  start.value='01:35';start.dispatchEvent(new Event('input',{bubbles:true}));await settle();
+  qaButton('回听起点').click();await settle();
+  expect(media.currentTime).toBe(95);
+  await ask('收尾');
+  await until(()=>qaText().includes('最后一句'),'scoped answer');
+  expect(sent[0].focus).toEqual(focus);
+  expect(qaText()).toContain('本次对话 · 01:35–02:05');
+  await until(()=>!qaButton('追问').disabled||!qaText().includes('上一轮还在回答'),'turn finished');
+  await ask('追问细节','追问');
+  expect(sent[1].threadId).toBe('thread-part');
+  expect(sent[1]).not.toHaveProperty('focus');
+  await until(()=>!qaText().includes('上一轮还在回答'),'follow-up finished');
+  qaButton('全片').click();await type('回到整课');
+  expect(qaButton('追问').disabled).toBe(true);
+  expect(qaText()).toContain('更换范围');
+  qaButton('提问').click();await settle();
+  expect(sent[2].threadId).toBeNull();
+  expect(sent[2]).not.toHaveProperty('focus');
+});
+
+test('invalid interval blocks even Enter, empty focus never retries as full video',async()=>{
+  routes[`POST /api/v1/videos/${A}/qa`]=()=>response({code:'QA_NO_TEXT_EVIDENCE'},409);
+  mount();await settle();await open();
+  qaButton('指定时段').click();await settle();
+  const end=qa().querySelector('[aria-label="提问终点"]');
+  end.value='02:06';end.dispatchEvent(new Event('input',{bubbles:true}));await type('这里说什么');
+  expect(qaButton('提问').disabled).toBe(true);
+  qa().querySelector('input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+  await settle();
+  expect(calls(`POST /api/v1/videos/${A}/qa`)).toBe(0);
+  expect(qa().querySelector('[role="alert"]').textContent).toContain('最多 5 分钟');
+  end.value='01:00';end.dispatchEvent(new Event('input',{bubbles:true}));await settle();
+  qaButton('提问').click();await settle();
+  expect(qaText()).toContain('这一段没有讲解或画面文字');
+  expect(calls(`POST /api/v1/videos/${A}/qa`)).toBe(1);
+});
 
 test('Q16 rapid questions: only the last question and its answer are ever shown',async()=>{
   question('a','第一问',text=>turn('turn-a',1,text,'ANSWERED',[sentence('旧问题的回答。')]));
@@ -178,7 +265,7 @@ test('every sentence lists its citation time codes, and a click seeks the player
   await ask('分片上传怎么做？');jobs['job-s']='SUCCEEDED';
   await until(()=>qaText().includes('失败只重传一块。'),'answer');
   const stamps=[...qa().querySelectorAll('.vd-time')].map(item=>item.textContent.trim());
-  expect(stamps).toEqual(['▶ 00:01–00:02','▶ 00:02–00:03']);
+  expect(stamps).toEqual(['▶ 00:01–00:02 · 合成片段','▶ 00:02–00:03 · 合成片段']);
   qa().querySelectorAll('.vd-time')[1].click();await settle();
   expect(document.querySelector('.video-learning video').currentTime).toBeCloseTo(2.4);
 });
@@ -280,4 +367,24 @@ test('anonymous viewers see 登录后提问, while the deterministic ask and in-
   expect(qa().querySelector('input')).toBeNull();
   expect([...document.querySelectorAll('.video-learning button')].some(item=>item.textContent.trim()==='查找依据')).toBe(true);
   expect(document.getElementById('vd-side-panel-search')).not.toBeNull();
+});
+
+test('board text has its own origin and old evidence cannot trigger a seek or follow-up', async () => {
+  jobs['job-board'] = 'SUCCEEDED';
+  const visual = {...citation(2700, 'MDC', 'OCR'), source_type: 'VISUAL'};
+  threads['thread-board'] = () => thread('thread-board', [
+    turn('turn-board', 1, '板书写了什么', 'ANSWERED', [{text: '画面中有 MDC', citations: [visual]}]),
+  ], {read_only: true, notice: '视频证据已更新'});
+  mount();
+  await settle();
+  await open();
+  await ask('板书写了什么');
+  await until(() => qaText().includes('画面文字识别'), 'board citation');
+  expect(qaText()).toContain('视频证据已更新');
+  expect(qa().querySelector('.vd-time').disabled).toBe(true);
+  const ratings = [...qa().querySelectorAll('.vd-qa__verdict')];
+  expect(ratings).toHaveLength(3);
+  expect(ratings.every(button => button.disabled)).toBe(true);
+  await type('接着问');
+  expect(qaButton('追问').disabled).toBe(true);
 });

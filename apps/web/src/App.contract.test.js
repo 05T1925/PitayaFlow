@@ -48,6 +48,9 @@ afterEach(()=>{if(app){app.unmount();app=null;}window.history.replaceState({},''
 test('deep link /workbench/:mediaId restores the session, and a fresh mount restores it again',async()=>{
   window.history.replaceState({},'',sessionPath);
   mountApp();await settle();await waitFor('.media-card.active');
+  // The source card and the lazy media / transcript components have independent readiness.
+  await waitFor('audio[src]');
+  await waitFor('.jump');
   expect(document.querySelector('.media-card.active').textContent).toContain('fixture.wav');
   expect(document.querySelector('audio')).not.toBeNull();
   expect(document.querySelector('audio').getAttribute('src')).toBe(`/api/v1/media/${media.media_id}/play`);
@@ -56,6 +59,9 @@ test('deep link /workbench/:mediaId restores the session, and a fresh mount rest
   // 刷新：卸载后在同一 URL 重新挂载，路由恢复同一场次
   app.unmount();app=null;
   mountApp();await settle();await waitFor('.media-card.active');
+  // The source card and the lazy media / transcript components have independent readiness.
+  await waitFor('audio[src]');
+  await waitFor('.jump');
   expect(document.querySelector('.media-card.active').textContent).toContain('fixture.wav');
   expect(document.querySelector('audio').getAttribute('src')).toBe(`/api/v1/media/${media.media_id}/play`);
   expect(window.location.pathname).toBe(sessionPath);

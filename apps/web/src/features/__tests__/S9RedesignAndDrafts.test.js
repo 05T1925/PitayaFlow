@@ -67,6 +67,27 @@ test('CreatorSpaceView loads real creator space and toggles follow state', async
   expect(followBtn.textContent).toContain('已关注');
 });
 
+test('creator audio drafts reopen the author editor and do not expose keyframe or public-only actions', async () => {
+  const onOpenSubmission = vi.fn(), onOpenWorkbench = vi.fn();
+  const draft = {video_id: 'notes', title: '听觉笔记', media_kind: 'MP3', status: 'DRAFT', duration_ms: 20000};
+  vi.stubGlobal('fetch', vi.fn(async path => ({
+    ok: true, status: 200, json: async () => ({items: path.includes('/community/my-videos') ? [draft] : []}),
+  })));
+  app = createApp(CreatorStudioView, { token: 'owner', initialTab: 'manage', onOpenSubmission, onOpenWorkbench });
+  app.mount('#s9-root');
+  await settle();
+  const row = document.querySelector('[data-creator-manage] .pf-ui-manage-row');
+  expect(row.textContent).toContain('音频');
+  expect(row.textContent).not.toContain('关键帧索引');
+  expect(row.textContent).not.toContain('反馈 HTML');
+  expect(document.querySelector('.pf-series-video-picks')).toBeNull();
+  document.querySelector('[data-create-submission]').click();
+  expect(onOpenSubmission).toHaveBeenCalledWith();
+  [...row.querySelectorAll('button')].find(node => node.textContent.includes('继续编辑')).click();
+  expect(onOpenSubmission).toHaveBeenCalledWith('notes');
+  expect(onOpenWorkbench).not.toHaveBeenCalled();
+});
+
 test('CreatorStudioView manages video channel binding via PUT /community/videos/{id}/channel', async () => {
   const calls = [];
   vi.stubGlobal('fetch', vi.fn(async (url, options = {}) => {

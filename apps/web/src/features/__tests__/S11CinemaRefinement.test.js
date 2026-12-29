@@ -25,7 +25,7 @@ afterEach(() => {
 });
 
 describe('S11 Cinema UI-grade UI refinements', () => {
-  it('renders Cinema UI shuffle button without duplicate inline search and rotates 6 demo cards', async () => {
+  it('renders Cinema UI shuffle button without duplicate inline search and rotates the demo cards', async () => {
     app = createApp(CommunityHub, { demoMode: true, token: '' });
     app.mount('#s11-root');
     await settle();
@@ -35,12 +35,12 @@ describe('S11 Cinema UI-grade UI refinements', () => {
     const shuffleBtn = root.querySelector('[data-community-shuffle]');
     expect(shuffleBtn).not.toBeNull();
     const before = [...root.querySelectorAll('[data-community-video]')].map(el => el.getAttribute('data-community-video'));
-    expect(before.length).toBe(16);
+    expect(before.length).toBe(23);
 
     shuffleBtn.click();
     await settle();
     const after = [...root.querySelectorAll('[data-community-video]')].map(el => el.getAttribute('data-community-video'));
-    expect(after.length).toBe(16);
+    expect(after.length).toBe(23);
     expect(after.join(',')).not.toBe(before.join(','));
   });
 
@@ -51,7 +51,7 @@ describe('S11 Cinema UI-grade UI refinements', () => {
 
     const root = document.getElementById('s11-root');
     const select = root.querySelector('[data-workbench-source-select]');
-    const courseOpt = [...select.querySelectorAll('option')].find(o => o.textContent.includes('[课程]'));
+    const courseOpt = [...select.querySelectorAll('option')].find(o => o.textContent.includes('[视频]'));
     expect(courseOpt).toBeTruthy();
     select.value = courseOpt.value;
     select.dispatchEvent(new Event('change'));

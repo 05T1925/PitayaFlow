@@ -41,7 +41,7 @@ describe('S12 Cinema UI synthesis, visual Trace DAG & dedicated Assistant worksp
     await vi.waitFor(() => {
       expect(root.querySelector('[data-pano-banner]')).not.toBeNull();
       expect(root.querySelector('[data-community-hero]')).not.toBeNull();
-      expect(root.querySelectorAll('[data-community-video]')).toHaveLength(16);
+      expect(root.querySelectorAll('[data-community-video]')).toHaveLength(23);
     });
 
     // Switch to following feed scope
