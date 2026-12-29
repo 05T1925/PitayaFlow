@@ -610,7 +610,16 @@ public final class DanmuRoomBroadcaster {
     private void sendBatchToEmitter(String cleanVideoId, @Nullable Room room, SseEmitter emitter, Map<String, Object> envelope) {
         Subscription sub = room == null ? null : room.subscribers.get(emitter);
         try {
-            sendEventSafely(emitter, sub, SseEmitter.event().name("danmu_batch").data(envelope));
+            String eventId = null;
+            Object items = envelope.get("items");
+            if (items instanceof List<?> list && !list.isEmpty() && list.getLast() instanceof Map<?, ?> item) {
+                eventId = eventId(item);
+            }
+            SseEmitter.SseEventBuilder event = SseEmitter.event().name("danmu_batch").data(envelope);
+            if (eventId != null) {
+                event.id(eventId);
+            }
+            sendEventSafely(emitter, sub, event);
         } catch (IOException | IllegalStateException broken) {
             if (room != null) {
                 unsubscribe(cleanVideoId, room, emitter);
@@ -621,6 +630,68 @@ public final class DanmuRoomBroadcaster {
             log.debug("danmu_sse_subscriber_pruned video_id={} type={}",
                     cleanVideoId, broken.getClass().getSimpleName());
         }
+    }
+
+    /** Sends replay rows as individually identifiable events after a reconnect, holding the subscription sendLock. */
+    public void sendRecovery(String videoId, SseEmitter emitter, List<Map<String, Object>> items) {
+        String cleanVideoId = videoId == null ? "" : videoId.trim();
+        Room room = rooms.get(cleanVideoId);
+        Subscription sub = room == null ? null : room.subscribers.get(emitter);
+        for (Map<String, Object> item : items) {
+            try {
+                sendEventSafely(emitter, sub, SseEmitter.event().name("danmu")
+                        .id(eventId(item)).data(item));
+            } catch (IOException | IllegalStateException failure) {
+                unsubscribeIfPresent(cleanVideoId, emitter);
+                safeComplete(emitter);
+                return;
+            }
+        }
+    }
+
+    public void sendRecovery(SseEmitter emitter, List<Map<String, Object>> items) {
+        sendRecovery("", emitter, items);
+    }
+
+    public void sendVersionChanged(String videoId, SseEmitter emitter, long previousVersion, long currentVersion) {
+        String cleanVideoId = videoId == null ? "" : videoId.trim();
+        Room room = rooms.get(cleanVideoId);
+        Subscription sub = room == null ? null : room.subscribers.get(emitter);
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("previous_version", previousVersion);
+        payload.put("current_version", currentVersion);
+        payload.put("action", "RELOAD_REQUIRED");
+        try {
+            sendEventSafely(emitter, sub, SseEmitter.event().name("version_changed").data(payload));
+        } catch (IOException | IllegalStateException failure) {
+            unsubscribeIfPresent(cleanVideoId, emitter);
+            safeComplete(emitter);
+        }
+    }
+
+    public void sendVersionChanged(SseEmitter emitter, long previousVersion, long currentVersion) {
+        sendVersionChanged("", emitter, previousVersion, currentVersion);
+    }
+
+    /** Explicitly releases room/quota state if stream setup fails after subscribe(). */
+    public void unsubscribeIfPresent(String videoId, SseEmitter emitter) {
+        if (videoId == null || videoId.isBlank() || emitter == null) {
+            return;
+        }
+        String cleanVideoId = videoId.trim();
+        Room room = rooms.get(cleanVideoId);
+        if (room != null) {
+            unsubscribe(cleanVideoId, room, emitter);
+        } else {
+            unsubscribe(cleanVideoId, emitter);
+        }
+    }
+
+    public static String eventId(Map<?, ?> item) {
+        Object version = item.get("source_version");
+        Object playback = item.get("playback_ms");
+        Object danmu = item.get("danmu_id");
+        return "v" + String.valueOf(version) + ":" + String.valueOf(playback) + ":" + String.valueOf(danmu);
     }
 
     private static void sendEventSafely(

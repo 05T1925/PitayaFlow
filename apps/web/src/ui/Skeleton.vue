@@ -1,3 +1,4 @@
+<!-- eslint-disable vue/multi-word-component-names -->
 <script setup>
 /**
  * Skeleton — 加载占位。加载语义放在 aria-busy，动画由 tokens 的时长驱动；

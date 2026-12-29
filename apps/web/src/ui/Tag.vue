@@ -1,3 +1,4 @@
+<!-- eslint-disable vue/multi-word-component-names -->
 <script setup>
 /**
  * Tag — 状态/分类标签。tone 只表达语义层级，颜色全部来自 tokens.css。

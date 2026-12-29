@@ -3,6 +3,7 @@ package dev.pitayaflow.backend.community;
 import com.fasterxml.jackson.annotation.JsonAlias;
 import dev.pitayaflow.backend.ApiError;
 import dev.pitayaflow.backend.ClientIpResolver;
+import dev.pitayaflow.backend.VideoLearningService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -46,20 +47,30 @@ public final class CommunityController {
 
     private final CommunityService community;
     private final DanmuRoomBroadcaster broadcaster;
+    private final VideoLearningService learning;
     private final ClientIpResolver ipResolver;
+
+    public CommunityController(
+            CommunityService community,
+            DanmuRoomBroadcaster broadcaster,
+            ClientIpResolver ipResolver) {
+        this(community, broadcaster, ipResolver, null);
+    }
 
     @Autowired
     public CommunityController(
             CommunityService community,
             DanmuRoomBroadcaster broadcaster,
-            ClientIpResolver ipResolver) {
+            ClientIpResolver ipResolver,
+            @Nullable VideoLearningService learning) {
         this.community = community;
         this.broadcaster = broadcaster;
         this.ipResolver = ipResolver;
+        this.learning = learning;
     }
 
     public CommunityController(CommunityService community, DanmuRoomBroadcaster broadcaster) {
-        this(community, broadcaster, new ClientIpResolver(false, 1));
+        this(community, broadcaster, new ClientIpResolver(false, 1), null);
     }
 
     private static long requireUser(HttpServletRequest req) {
@@ -234,9 +245,10 @@ public final class CommunityController {
             @PathVariable String videoId,
             @PathVariable String rootId,
             @RequestParam(required = false) String cursor,
+            @RequestParam(required = false) String afterReplyId,
             @RequestParam(defaultValue = "10") int limit,
             HttpServletRequest req) {
-        return community.listReplies(videoId, rootId, optionalUser(req), cursor, limit);
+        return community.listReplies(videoId, rootId, optionalUser(req), cursor, afterReplyId, limit);
     }
 
     @PostMapping("/comments/{commentId}/like")
@@ -427,9 +439,59 @@ public final class CommunityController {
     }
 
     @GetMapping(value = "/videos/{videoId}/danmu/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter danmuStream(@PathVariable String videoId, HttpServletRequest req) {
+    public SseEmitter danmuStream(@PathVariable String videoId,
+            @RequestParam(required = false) Long afterMs,
+            @RequestParam(required = false) Long afterId,
+            @RequestParam(required = false) String lastEventId,
+            HttpServletRequest req) {
         community.requirePublishedVideo(videoId);
-        return broadcaster.subscribe(videoId, optionalUser(req), ipResolver.resolve(req));
+        SseEmitter emitter = broadcaster.subscribe(videoId, optionalUser(req), ipResolver.resolve(req));
+        if (learning == null) return emitter;
+        try {
+            String rawCursor = lastEventId == null || lastEventId.isBlank()
+                    ? req.getHeader("Last-Event-ID") : lastEventId;
+            DanmuCursor cursor = parseCursor(rawCursor);
+            long currentVersion = learning.currentPublishedVersion(videoId);
+            if (cursor != null && cursor.version() != currentVersion) {
+                broadcaster.sendVersionChanged(videoId, emitter, cursor.version(), currentVersion);
+            } else if (cursor != null || afterMs != null || afterId != null) {
+                long resumeMs = cursor == null ? (afterMs == null ? 0L : afterMs) : cursor.playbackMs();
+                long resumeId = cursor == null ? (afterId == null ? 0L : afterId) : cursor.danmuId();
+                if (resumeMs >= 0 && resumeId >= 0) {
+                    Map<String, Object> page = learning.window(videoId, currentVersion, resumeMs, resumeId, 200);
+                    Object rows = page.get("items");
+                    if (rows instanceof List<?> list) {
+                        @SuppressWarnings("unchecked") List<Map<String, Object>> typed = (List<Map<String, Object>>) list;
+                        broadcaster.sendRecovery(videoId, emitter, typed);
+                    }
+                }
+            }
+            return emitter;
+        } catch (RuntimeException failure) {
+            broadcaster.unsubscribeIfPresent(videoId, emitter);
+            throw failure;
+        }
+    }
+
+    public SseEmitter danmuStream(String videoId, HttpServletRequest req) {
+        return danmuStream(videoId, null, null, null, req);
+    }
+
+    public record DanmuCursor(long version, long playbackMs, long danmuId) {}
+
+    @Nullable
+    public static DanmuCursor parseCursor(@Nullable String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            String[] parts = raw.trim().split(":", -1);
+            if (parts.length != 3 || !parts[0].startsWith("v")) return null;
+            long version = Long.parseLong(parts[0].substring(1));
+            long playback = Long.parseLong(parts[1]);
+            long id = Long.parseLong(parts[2]);
+            return version > 0 && playback >= 0 && id >= 0 ? new DanmuCursor(version, playback, id) : null;
+        } catch (RuntimeException ignored) {
+            return null;
+        }
     }
 
     @GetMapping("/videos/{videoId}/danmu/density")

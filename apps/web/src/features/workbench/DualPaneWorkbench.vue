@@ -1,7 +1,7 @@
 <script setup>
 import {computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch} from 'vue';
-import {installMediaSession} from '../../lib/media-session.js';
-import {createSeekState, densityBuckets, storyboardFrame} from '../../lib/long-media.js';
+import {densityBuckets, storyboardFrame} from '../../lib/long-media.js';
+import {useUnifiedPlayer} from '../../lib/useUnifiedPlayer.js';
 import TranscriptPanel from './TranscriptPanel.vue';
 import Icon from '../../Icon.vue';
 import TimelineTrack from './TimelineTrack.vue';
@@ -59,7 +59,7 @@ const emit = defineEmits([
 
 const WAVEFORM_BARS = [28, 46, 62, 38, 78, 92, 54, 42, 84, 68, 36, 72, 95, 60, 48, 80, 64, 40, 88, 74, 52, 66, 44, 58, 82, 48, 34, 62];
 const PROGRESS_BARS = [...WAVEFORM_BARS, ...WAVEFORM_BARS.slice().reverse(), ...WAVEFORM_BARS];
-const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2];
+const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 const ROLE_LABELS = {
   INTERVIEWER: '面试官',
@@ -126,7 +126,6 @@ const captionLanguage = ref('');
 const previewForId = ref('');
 const unavailableForId = ref('');
 const failedSourceUrls = new Set();
-const seekState = createSeekState();
 const remoteDensity = ref(null);
 const observedDuration = ref(null);
 
@@ -524,23 +523,20 @@ const danmuSparklinePoints = computed(() => {
 });
 
 function toggleMute() {
-  muted.value = !muted.value;
+  muted.value = unifiedPlayer.toggleMute();
   if (mediaEl.value) mediaEl.value.muted = muted.value;
   syntheticEngine.value?.setMuted?.(muted.value);
-  updatePrefs({ muted: muted.value });
 }
 
 function setVolumeLevel(next) {
-  const clamped = Math.max(0, Math.min(1, Number(next)));
-  volume.value = Number(clamped.toFixed(2));
-  muted.value = volume.value === 0;
+  volume.value = unifiedPlayer.setVolume(next);
+  muted.value = unifiedPlayer.muted.value;
   if (mediaEl.value) {
     mediaEl.value.volume = volume.value;
     mediaEl.value.muted = muted.value;
   }
   syntheticEngine.value?.setVolume?.(volume.value);
   syntheticEngine.value?.setMuted?.(muted.value);
-  updatePrefs({ volume: volume.value, muted: muted.value });
 }
 
 function onMediaProgress(event) {
@@ -681,6 +677,7 @@ function selectRelatedVideo(item) {
 }
 
 function onPlayerHotkey(e) {
+  if (unifiedPlayer.handleKeydown(e)) return;
   const tag = e.target?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
   if (e.ctrlKey || e.metaKey || e.altKey || !currentSource.value) return;
@@ -697,32 +694,9 @@ function onPlayerHotkey(e) {
   if (e.key === '?' || (e.shiftKey && e.key === '/')) {
     e.preventDefault();
     showHotkeyModal.value = !showHotkeyModal.value;
-  } else if (e.key === ' ') {
-    e.preventDefault();
-    togglePlay();
-  } else if (e.key === 'ArrowRight') {
-    e.preventDefault();
-    seekTo(Math.min(currentSource.value.duration_ms || 0, currentMs.value + 5000));
-  } else if (e.key === 'ArrowLeft') {
-    e.preventDefault();
-    seekTo(Math.max(0, currentMs.value - 5000));
-  } else if (e.key === 'ArrowUp') {
-    e.preventDefault();
-    setVolumeLevel(volume.value + 0.1);
-  } else if (e.key === 'ArrowDown') {
-    e.preventDefault();
-    setVolumeLevel(volume.value - 0.1);
-  } else if (e.key === ']') {
-    const idx = PLAYBACK_RATES.indexOf(playbackRate.value);
-    if (idx >= 0 && idx < PLAYBACK_RATES.length - 1) playbackRate.value = PLAYBACK_RATES[idx + 1];
-  } else if (e.key === '[') {
-    const idx = PLAYBACK_RATES.indexOf(playbackRate.value);
-    if (idx > 0) playbackRate.value = PLAYBACK_RATES[idx - 1];
   } else if (e.key >= '0' && e.key <= '9') {
     const pct = Number(e.key) / 10;
     seekTo(Math.round((currentSource.value.duration_ms || 0) * pct));
-  } else if (e.key === 'm' || e.key === 'M') {
-    toggleMute();
   } else if (e.key === 'f' || e.key === 'F') {
     toggleFullscreen();
   } else if (e.key === 'd' || e.key === 'D') {
@@ -1024,6 +998,21 @@ const currentSource = computed(() => {
   return observed?.id === source.id && observed.version === source.source_version ? {...source, duration_ms: observed.ms} : source;
 });
 
+/**
+ * 外部出版方 CDN（如 video.fosdem.org）不返回 Access-Control-Allow-Origin，若加 crossorigin="anonymous"
+ * 浏览器会直接阻断视频流并触发降级回退；仅在同源或自部署播放 URL 上保留 anonymous 以支持本地导帧。
+ */
+const mediaCrossOrigin = computed(() => {
+  const source = currentSource.value;
+  if (!source) return 'anonymous';
+  const urls = source.streamSources?.length
+    ? source.streamSources.map(item => String(item?.url || ''))
+    : [String(unifiedPlayer.activeSrc.value || source.playbackUrl || '')];
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const hasExternalOrigin = urls.some(url => /^https?:\/\//i.test(url) && (!origin || !url.startsWith(origin)));
+  return hasExternalOrigin ? undefined : 'anonymous';
+});
+
 const mediaInfoLabel = computed(() => {
   const source = currentSource.value;
   if (!source) return '';
@@ -1094,7 +1083,10 @@ watch(captionList, captions => {
 function toggleCaptions() {
   if (!captionList.value.length) return;
   captionEnabled.value = !captionEnabled.value;
+  unifiedPlayer.toggleCaptions(captionEnabled.value);
 }
+
+watch(captionLanguage, language => unifiedPlayer.setCaptionLanguage(language));
 
 async function copyActiveCaption() {
   if (!activeCaptionReference.value) return;
@@ -1311,6 +1303,31 @@ const sourceKey = computed(() => {
   const source = currentSource.value;
   return source ? [source.kind, source.id, source.source_version].join(':') : '';
 });
+const unifiedPlayer = useUnifiedPlayer({
+  media: mediaEl,
+  src: () => currentSource.value?.playbackUrl,
+  sources: () => {
+    const source = currentSource.value;
+    const streams = Array.isArray(source?.streamSources) ? source.streamSources : [];
+    const preview = source?.rawRef?.long_demo && source.rawRef?.legacy_preview?.playback_url
+      ? [{url: source.rawRef.legacy_preview.playback_url}] : [];
+    return [...streams, ...preview];
+  },
+  sourceKey,
+  initialMs: () => currentMs.value,
+  durationMs: () => currentSource.value?.duration_ms,
+  title: () => currentSource.value?.title,
+  artist: () => currentSource.value?.author_name,
+  chapters: () => currentSource.value?.chapters || [],
+  keyboard: false,
+  onTime: ms => { currentMs.value = ms; },
+  onDuration: ms => { observedDuration.value = {id: currentSource.value?.id, version: currentSource.value?.source_version, ms}; },
+  onVolume: (next, nextMuted) => { volume.value = next; muted.value = nextMuted; },
+  onRate: rate => { playbackRate.value = rate; },
+  onSourceChange: () => nextTick(() => mediaEl.value?.load?.()),
+  onPlayError: error => { playbackError.value = error?.name === 'NotAllowedError' ? '浏览器阻止了带声自动播放，请点击播放后取消静音。' : '播放失败，请确认媒体可用并重试。'; },
+  onError: onMediaError,
+});
 const questions = computed(() => (currentSource.value?.questions || []).map((item, index) => ({ ...item, number: index + 1 })));
 const gaps = computed(() => questions.value.filter(item => !['answered', 'declined'].includes(item.status) || item.gaps?.length));
 const visibleQuestions = computed(() => showGaps.value ? gaps.value : questions.value);
@@ -1371,24 +1388,9 @@ function togglePlay() {
   if (!currentSource.value) return;
   if ((currentSource.value.isReal || publicAudio.value) && !mediaEl.value) return;
   if (currentSource.value.playbackUrl && mediaEl.value && !syntheticEngine.value) {
-    if (playing.value) {
-      mediaEl.value.pause?.();
-      playing.value = false;
-    } else {
-      mediaEl.value.playbackRate = playbackRate.value;
-      const promise = mediaEl.value.play?.();
-      if (promise && typeof promise.catch === 'function') {
-        const element = mediaEl.value;
-        promise.catch(error => {
-          if (element !== mediaEl.value || error?.name === 'AbortError') return;
-          playing.value = false;
-          playbackError.value = error?.name === 'NotAllowedError'
-            ? '浏览器阻止了带声自动播放，请点击播放后取消静音。'
-            : '播放失败，请确认媒体可用并重试。';
-        });
-      }
-      playbackError.value = '';
-    }
+    if (playing.value) unifiedPlayer.pause();
+    else { void unifiedPlayer.play(); playbackError.value = ''; }
+    playing.value = !playing.value;
     return;
   }
   if (playing.value) {
@@ -1425,15 +1427,14 @@ function seekTo(ms) {
   const source = currentSource.value;
   if (!source) return;
   const nativeDuration = Number(mediaEl.value?.duration) * 1000;
-  currentMs.value = seekState.request(mediaEl.value, ms, Number.isFinite(nativeDuration) && nativeDuration > 0 ? nativeDuration : source.duration_ms);
+  currentMs.value = unifiedPlayer.seek(Math.min(Number.isFinite(nativeDuration) && nativeDuration > 0 ? nativeDuration : source.duration_ms, Number(ms) || 0));
   syntheticEngine.value?.setTime?.(currentMs.value);
   emit('time-change', currentMs.value);
 }
 function onSeeked(event) {
   if (event.target !== mediaEl.value) return;
-  const ms = seekState.accept(event.target, true);
-  if (ms === null) return;
-  currentMs.value = ms;
+  unifiedPlayer.onSeeked(event);
+  const ms = currentMs.value;
   void danmuStream.cover(ms, true);
   emit('time-change', ms);
 }
@@ -1444,6 +1445,7 @@ function onScrub(event) {
 
 function onMetadata(event) {
   if (event.target !== mediaEl.value) return;
+  unifiedPlayer.onMetadata(event);
   const duration = Math.round(event.target.duration * 1000);
   if (duration > 0 && Number.isFinite(duration)) {
     snapshot.value.duration = duration;
@@ -1452,15 +1454,13 @@ function onMetadata(event) {
   event.target.playbackRate = playbackRate.value;
   event.target.volume = volume.value;
   event.target.muted = muted.value;
-  if (seekState.pending === null) seekState.request(event.target, currentMs.value, duration);
-  else seekState.apply(event.target);
+  if (currentMs.value > 0 && Math.abs((event.target.currentTime || 0) * 1000 - currentMs.value) > 1) unifiedPlayer.seek(currentMs.value);
 }
 
 function onMediaTimeUpdate(event) {
   if (event.target !== mediaEl.value) return;
-  const ms = seekState.accept(event.target);
-  if (ms === null) return;
-  currentMs.value = ms;
+  unifiedPlayer.onTimeUpdate(event);
+  const ms = currentMs.value;
   void danmuStream.cover(ms);
   syntheticEngine.value?.setTime?.(ms);
   if (playing.value) history.record(ms);
@@ -1504,11 +1504,9 @@ function seekDanmu(item) {
 }
 
 watch(playbackRate, rate => {
-  if (mediaEl.value) {
-    mediaEl.value.playbackRate = rate;
-  }
+  unifiedPlayer.setPlaybackRate(rate);
+  if (mediaEl.value) mediaEl.value.playbackRate = rate;
   syntheticEngine.value?.setRate?.(rate);
-  updatePrefs({ playbackRate: rate });
 });
 
 watch([isCourse, publicAudio], ([course, audio]) => {
@@ -1542,7 +1540,6 @@ watch(sourceKey, (nextKey, previousKey) => {
 
 watch([sourceKey, () => props.token, () => props.transcript?.revision, refreshTick], async (_current, _previous, onCleanup) => {
   stopPlayback();
-  seekState.reset();
   captionLanguage.value = currentSource.value?.captionTracks?.[0]?.lang || '';
   failedSourceUrls.clear();
   remoteDensity.value = null;
@@ -1638,11 +1635,6 @@ watch([sourceKey, () => props.token, () => props.transcript?.revision, refreshTi
   }
 }, { immediate: true });
 
-watch([mediaEl, sourceKey], (_values, _old, onCleanup) => {
-  if (!publicAudio.value || !mediaEl.value) return;
-  onCleanup(installMediaSession({media: mediaEl.value, title: currentSource.value.title, artist: currentSource.value.author_name, chapters: currentSource.value.chapters, seek: seekTo}));
-}, {flush: 'post'});
-
 onBeforeUnmount(() => {
   revokeCaptionTrack();
   clearAutoNext();
@@ -1732,12 +1724,12 @@ defineExpose({ seekTo });
                   v-if="currentSource.mediaKind === 'MP4' || syntheticStream"
                   ref="mediaEl"
                   class="pf-stage-video"
-                  :src="currentSource.streamSources?.length ? undefined : currentSource.playbackUrl || undefined"
+                  :src="currentSource.streamSources?.length ? undefined : unifiedPlayer.activeSrc.value || undefined"
                   :srcObject="syntheticStream"
                   :poster="currentSource.cover_url || undefined"
                   playsinline
                   preload="metadata"
-                  crossorigin="anonymous"
+                  :crossorigin="mediaCrossOrigin"
                   @click="togglePlay"
                   @dblclick="toggleFullscreen"
                   @loadedmetadata="onMetadata" @seeked="onSeeked"
@@ -1758,9 +1750,9 @@ defineExpose({ seekTo });
                   class="pf-stage-audio"
                   aria-label="公开音频"
                   @progress="onMediaProgress"
-                  :src="currentSource.streamSources?.length ? undefined : currentSource.playbackUrl"
+                  :src="currentSource.streamSources?.length ? undefined : unifiedPlayer.activeSrc.value"
                   preload="metadata"
-                  crossorigin="anonymous"
+                  :crossorigin="mediaCrossOrigin"
                   @loadedmetadata="onMetadata" @seeked="onSeeked"
                   @timeupdate="onMediaTimeUpdate"
                   @play="playing = true"
@@ -2298,7 +2290,7 @@ defineExpose({ seekTo });
                 v-if="currentSource.mediaKind === 'MP4' || syntheticStream"
                 ref="mediaEl"
                 class="pf-stage-video"
-                :src="currentSource.streamSources?.length ? undefined : currentSource.playbackUrl || undefined"
+                :src="currentSource.streamSources?.length ? undefined : unifiedPlayer.activeSrc.value || undefined"
                 :srcObject="syntheticStream"
                 :poster="currentSource.cover_url || undefined"
                 playsinline
@@ -2311,13 +2303,14 @@ defineExpose({ seekTo });
                 @ended="onPause"
                 @error="onMediaError"
               >
+                <source v-for="source in currentSource.streamSources" :key="source.url" :src="source.url" :type="source.type" @error="onStreamSourceError(source.url)" />
                 <track v-if="captionTrackUrl" :src="captionTrackUrl" :ref="prepareTrack" kind="subtitles" srclang="zh" label="字幕" @load="$event.target.track.mode = 'hidden'" />
               </video>
               <audio
                 v-else
                 ref="mediaEl"
                 class="pf-stage-audio"
-                :src="currentSource.streamSources?.length ? undefined : currentSource.playbackUrl"
+                :src="currentSource.streamSources?.length ? undefined : unifiedPlayer.activeSrc.value"
                 preload="metadata"
                 crossorigin="anonymous"
                 @loadedmetadata="onMetadata" @seeked="onSeeked"
@@ -2326,7 +2319,9 @@ defineExpose({ seekTo });
                 @pause="onPause"
                 @ended="onPause"
                 @error="onMediaError"
-              ></audio>
+              >
+                <source v-for="source in currentSource.streamSources" :key="source.url" :src="source.url" :type="source.type" @error="onStreamSourceError(source.url)" />
+              </audio>
             </div>
             <small v-if="currentSource.licenseAttribution" class="pf-media-license" data-media-license>{{ currentSource.licenseAttribution }}</small>
               <div v-if="activeCaption" class="pf-caption-overlay pf-caption-overlay--inline" data-caption-overlay>
@@ -2757,11 +2752,14 @@ defineExpose({ seekTo });
 .is-video-view .pf-player-controls .btn { color: var(--cinema-ctrl-fg); }
 .is-video-view .pf-player-controls .btn:disabled { opacity: .62; }
 @media (max-width: 760px) {
-  .is-video-view .pf-page-bar { margin-bottom: 6px; padding-bottom: 6px; }
+  .is-video-view.pf-dual-shell { max-width: 100%; overflow-x: clip; }
+  .is-video-view .pf-page-bar { margin-bottom: 6px; padding-bottom: 6px; min-width: 0; max-width: 100%; }
   .is-video-view .pf-page-bar > div:first-child { display: none; }
-  .is-video-view .pf-source-picker { width: 100%; }
-  .is-video-view .pf-source-picker label { display: flex; flex-direction: row; align-items: center; white-space: nowrap; }
-  .is-video-view .pf-source-picker select { min-width: 0; flex: 1; }
+  .is-video-view .pf-source-picker { width: 100%; min-width: 0; max-width: 100%; overflow: hidden; }
+  .is-video-view .pf-source-picker label { display: flex; flex-direction: row; align-items: center; gap: 6px; white-space: nowrap; min-width: 0; max-width: 100%; }
+  .is-video-view .pf-source-picker select { min-width: 0; width: 0; max-width: 100%; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
+  .is-video-view .pf-ui-watch-grid,
+  .is-video-view .pf-ui-watch-main { min-width: 0; max-width: 100%; }
   .is-video-view .pf-ui-watch-main { gap: 10px; }
   .is-video-view .pf-ui-watch-title { font-size: 18px; }
   .is-video-view .pf-player-controls { gap: 4px; padding: 6px 8px; }

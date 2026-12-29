@@ -5,6 +5,7 @@ import {downloadFeedbackReport} from '../watch/feedbackReport.js';
 import {apiJson} from '../shared/apiClient.js';
 import {formatCount, formatDuration} from '../../lib/format.js';
 import {loadDemoModule} from '../demo/demoLoader.js';
+import CaptionImportPanel from './CaptionImportPanel.vue';
 
 const CommentWatchWorkbench = defineAsyncComponent(() => import('../watch/CommentWatchWorkbench.vue'));
 const TraceStudioView = defineAsyncComponent(() => import('../trace/TraceStudioView.vue'));
@@ -57,6 +58,7 @@ const outboxLoading = ref(false);
 const outboxError = ref('');
 const outboxNotice = ref('');
 const replayBusyId = ref('');
+const expandedCaptionId = ref('');
 
 const trendBars = computed(() => {
   const rows = Array.isArray(overview.value?.daily_trend) ? overview.value.daily_trend : [];
@@ -271,6 +273,11 @@ async function bindChannel(video, channelSlug) {
 function openSubmission(video) {
   if (video.status === 'DRAFT') emit('open-submission', video.video_id);
   else emit('open-workbench', video);
+}
+
+function toggleCaptionImport(video) {
+  if (video?.status !== 'DRAFT') return;
+  expandedCaptionId.value = expandedCaptionId.value === video.video_id ? '' : video.video_id;
 }
 
 async function extractVisualKeyframes(video) {
@@ -628,8 +635,17 @@ onMounted(() => {
               >
                 <Icon name="download" :size="14" />反馈 HTML
               </button>
+              <button v-if="video.status === 'DRAFT'" type="button" class="btn btn-ghost btn-sm" :aria-expanded="expandedCaptionId === video.video_id" @click="toggleCaptionImport(video)">字幕导入</button>
               <button type="button" class="btn btn-ghost btn-sm" @click="openSubmission(video)">{{ video.status === 'DRAFT' ? '继续编辑' : '打开精读' }}</button>
             </div>
+            <CaptionImportPanel
+              v-if="video.status === 'DRAFT' && expandedCaptionId === video.video_id"
+              :video="video"
+              :token="token"
+              :demo-mode="demoMode"
+              @imported="loadManageData"
+            />
+            <p v-else-if="video.status === 'PUBLISHED'" class="muted" data-caption-readonly>已发布稿件字幕只读，请在新草稿中导入替换。</p>
           </article>
         </div>
         <!-- S14: 课程多 P 合集 CRUD 管理 -->

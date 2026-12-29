@@ -1607,9 +1607,18 @@ public final class CommunityService {
             items.add(root);
         }
         Map<String, Object> page = commentPage(source, sort, items, rows.size() > limit);
-        page.put("total_active", Math.toIntExact(countQuery(
-                "SELECT COUNT(*) FROM pf_video_comment WHERE video_id=? AND source_version=? AND status='ACTIVE'",
-                source.videoId(), source.version())));
+        long activeCount = readCache == null ? countActiveComments(source)
+                : readCache.getOrLoadLong("community_comment_active_count",
+                        readCache.commentActiveCountKey(source.videoId(), source.version(), source.revision()),
+                        Duration.ofSeconds(30),
+                        () -> countActiveComments(source));
+        long rootCount = readCache == null ? countRootComments(source)
+                : readCache.getOrLoadLong("community_comment_root_count",
+                        readCache.commentRootCountKey(source.videoId(), source.version(), source.revision()),
+                        Duration.ofSeconds(30),
+                        () -> countRootComments(source));
+        page.put("total_active", Math.toIntExact(activeCount));
+        page.put("total_roots", Math.toIntExact(rootCount));
         page.put("_video_owner_id", source.ownerId());
         return page;
     }
@@ -1639,8 +1648,16 @@ public final class CommunityService {
 
     public Map<String, Object> listReplies(
             String videoId, String rootId, @Nullable Long viewerId, @Nullable String cursor, int limit) {
+        return listReplies(videoId, rootId, viewerId, cursor, null, limit);
+    }
+
+    public Map<String, Object> listReplies(
+            String videoId, String rootId, @Nullable Long viewerId, @Nullable String cursor,
+            @Nullable String afterReplyId, int limit) {
         String video = requireId(videoId);
         String root = requireId(rootId);
+        boolean keysetMode = afterReplyId != null;
+        String cleanAfterReplyId = keysetMode && !afterReplyId.isBlank() ? requireId(afterReplyId) : null;
         if (limit < 1 || limit > 100) throw ApiError.bad("invalid reply page size");
         return Objects.requireNonNull(transaction.execute(tx -> {
             CommentSource source = commentSource(video);
@@ -1651,7 +1668,10 @@ public final class CommunityService {
             StringBuilder query = new StringBuilder(COMMENT_SELECT)
                     .append("AND c.root_id=? AND c.parent_id IS NOT NULL AND c.status='ACTIVE' ");
             List<Object> args = new ArrayList<>(List.of(video, source.version(), root));
-            if (cursor != null) {
+            if (cleanAfterReplyId != null) {
+                query.append("AND c.id>? ");
+                args.add(cleanAfterReplyId);
+            } else if (!keysetMode && cursor != null) {
                 Map<String, Object> anchor = commentAnchor(source, "replies", cursor, root);
                 query.append("AND (c.created_at,c.id) > (?,?) ");
                 args.add(anchor.get("created_at"));
@@ -1659,7 +1679,8 @@ public final class CommunityService {
             }
             args.add(limit + 1);
             List<Map<String, Object>> rows = db.queryForList(
-                    query + "ORDER BY c.created_at,c.id LIMIT ?", args.toArray());
+                    query + (keysetMode ? "ORDER BY c.id ASC" : "ORDER BY c.created_at,c.id")
+                            + " LIMIT ?", args.toArray());
             List<Map<String, Object>> items = rows.stream().limit(limit)
                     .map(row -> toReplyView(row, viewerId, source.ownerId())).toList();
             Set<String> liked = loadViewerLikedComments(viewerId,
@@ -1667,8 +1688,21 @@ public final class CommunityService {
             items.forEach(item -> item.put("viewer_liked", liked.contains(String.valueOf(item.get("comment_id")))));
             Map<String, Object> page = commentPage(source, "replies", items, rows.size() > limit);
             page.put("root_id", root);
+            if (!items.isEmpty()) {
+                page.put("next_after_reply_id", items.getLast().get("comment_id"));
+            }
             return page;
         }));
+    }
+
+    private long countActiveComments(CommentSource source) {
+        return countQuery("SELECT COUNT(*) FROM pf_video_comment WHERE video_id=? AND source_version=?"
+                + " AND status='ACTIVE'", source.videoId(), source.version());
+    }
+
+    private long countRootComments(CommentSource source) {
+        return countQuery("SELECT COUNT(*) FROM pf_video_comment WHERE video_id=? AND source_version=?"
+                + " AND parent_id IS NULL AND status='ACTIVE'", source.videoId(), source.version());
     }
 
     private Map<String, Object> commentAnchor(
