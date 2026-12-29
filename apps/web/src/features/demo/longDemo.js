@@ -3,6 +3,35 @@ import {restoreDemoPosts} from './demoInteractions.js';
 
 const base = String(import.meta.env.BASE_URL || '/').replace(/\/?$/, '/');
 export const longMediaUrl = path => base + 'demo-media-long/' + String(path).replace(/^long\//, '');
+const inlineVttCache = new Map();
+
+function formatVttClock(ms) {
+  const total = Math.max(0, Math.round(Number(ms) || 0));
+  const h = Math.floor(total / 3_600_000);
+  const m = Math.floor((total % 3_600_000) / 60_000);
+  const s = Math.floor((total % 60_000) / 1000);
+  const frac = total % 1000;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(frac).padStart(3, '0')}`;
+}
+
+function buildInlineVttUrl(cacheKey, cues) {
+  if (!Array.isArray(cues) || !cues.length) return '';
+  if (inlineVttCache.has(cacheKey)) return inlineVttCache.get(cacheKey);
+  const lines = ['WEBVTT', ''];
+  for (const cue of cues) {
+    const start = formatVttClock(cue?.start_ms);
+    const end = formatVttClock(Math.max((Number(cue?.start_ms) || 0) + 500, Number(cue?.end_ms) || 0));
+    const text = String(cue?.text || '').replace(/\r?\n+/g, ' ').trim();
+    if (!text) continue;
+    lines.push(`${start} --> ${end}`, text, '');
+  }
+  const vtt = lines.join('\n');
+  const url = (typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function')
+    ? URL.createObjectURL(new Blob([vtt], { type: 'text/vtt;charset=utf-8' }))
+    : `data:text/vtt;charset=utf-8,${encodeURIComponent(vtt)}`;
+  inlineVttCache.set(cacheKey, url);
+  return url;
+}
 let pending;
 
 export const LONG_CHANNEL_SLUGS = {
@@ -16,6 +45,7 @@ export const LONG_CHANNEL_NAMES = {
   'ai-engineering': 'AI 工程',
   'frontend-eng': '前端工程',
   algorithms: '算法精讲',
+  'interview-prep': '面试复盘',
   animation: '科学探索',
   podcast: '学习日常',
   'study-life': '学习日常',
@@ -134,14 +164,22 @@ function buildNaturalMetrics(item) {
 
   const likeRatio = 0.036 + ((h % 41) / 1000); // 3.6% ~ 7.7%
   const likeCount = Math.max(48, Math.round(playCount * likeRatio));
-  const isTech = ['backend-arch', 'system-design', 'ai-engineering', 'frontend-eng', 'algorithms'].includes(item.category);
+  const isTech = ['backend-arch', 'system-design', 'ai-engineering', 'frontend-eng', 'algorithms', 'interview-prep'].includes(item.category);
   const favFactor = isTech ? (0.56 + (((h >>> 4) % 36) / 100)) : (0.34 + (((h >>> 4) % 28) / 100));
   const favoriteCount = Math.max(26, Math.round(likeCount * favFactor));
   const followerCount = 1380 + ((stableHash(String(item.creator || item.id)) % 46200));
 
-  // 生成 2026-11-05 ~ 2026-12-28 错落的发布时间
+  const featuredRecentOrder = {
+    'lc-otel-zero-code': Date.UTC(2026, 11, 29, 13, 30),
+    'lc-f1-postmortem': Date.UTC(2026, 11, 29, 12, 15),
+    'lc-vllm-tool-use': Date.UTC(2026, 11, 29, 11, 0),
+    'lc-java-jfr-ebpf': Date.UTC(2026, 11, 29, 9, 45),
+  };
+  // 生成 2026-11-05 ~ 2026-12-29 错落的发布时间
   const dayOffset = h % 52;
-  const created = new Date(Date.UTC(2026, 11, 28 - dayOffset, 9 + (h % 12), (h >>> 6) % 60));
+  const created = featuredRecentOrder[item.id]
+    ? new Date(featuredRecentOrder[item.id])
+    : new Date(Date.UTC(2026, 11, 28 - dayOffset, 9 + (h % 12), (h >>> 6) % 60));
   const publishedAt = created.toISOString();
   const ownerId = 300 + (stableHash(String(item.creator || item.publisher || item.id)) % 89);
 
@@ -231,7 +269,10 @@ export function mapLongVideo(item, legacy) {
     };
   };
 
-  const captions = item.captions.map(track => ({ ...track, src: longMediaUrl(track.src) }));
+  const captions = item.captions.map((track, idx) => ({
+    ...track,
+    src: track.src ? longMediaUrl(track.src) : buildInlineVttUrl(`${item.id}:${track.lang || idx}`, track.cues),
+  }));
   const flatCaptions = (captions[0]?.cues || []).map((c, i) => ({
     ...c,
     segment_id: item.id + '-cap-' + i,
@@ -299,7 +340,7 @@ export function mapLongVideo(item, legacy) {
     danmaku: mappedDanmaku,
     comments: mappedComments,
     danmu_count: mappedDanmaku.length,
-    comment_count: item.counts.comments + item.counts.replies,
+    comment_count: mappedComments.reduce((sum, entry) => sum + 1 + (entry.replies?.length || 0), 0),
     evidence_report: buildEvidenceReport(item, flatCaptions),
   };
   restoreDemoPosts(mapped);

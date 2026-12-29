@@ -98,12 +98,13 @@ async function loadOverview() {
     if (props.demoMode) {
       const {getSharedDemoState} = await loadDemoModule();
       const demo = getSharedDemoState();
-      const vids = demo.videos.slice(0, 6);
+      const longList = Array.isArray(demo.longVideos) ? demo.longVideos : [];
+      const vids = longList.length ? longList.slice(0, 8) : demo.videos.slice(0, 6);
       const today = new Date();
-      const demoTrend = Array.from({ length: 7 }, (_, i) => {
+      const curve = [210, 268, 245, 342, 418, 365, 492];
+      const demoTrend = curve.map((base, i) => {
         const d = new Date(today.getTime() - (6 - i) * 86_400_000);
-        const base = 180 + i * 45 + (i % 2 === 0 ? 32 : 0);
-        return { date: d.toISOString().slice(0, 10), plays: base, danmu: Math.round(base / 9), comments: Math.round(base / 28) };
+        return { date: d.toISOString().slice(0, 10), plays: base, danmu: Math.round(base / 7.5), comments: Math.round(base / 22) };
       });
       overview.value = {
         published_videos: vids.length,
@@ -115,7 +116,7 @@ async function loadOverview() {
         follower_count: 18_640,
         pending_watch_comments: demo.watchPortal?.total_pending || 4,
         daily_trend: demoTrend,
-        top_videos: [...vids].sort((a, b) => (b.play_count || 0) - (a.play_count || 0)).slice(0, 5),
+        top_videos: [...vids].sort((a, b) => (b.play_count || 0) - (a.play_count || 0)).slice(0, 6),
       };
       return;
     }
@@ -145,14 +146,19 @@ async function loadManageData() {
     if (props.demoMode) {
       const {DEMO_SERIES, getSharedDemoState} = await loadDemoModule();
       const demo = getSharedDemoState();
+      const longList = Array.isArray(demo.longVideos) ? demo.longVideos : [];
+      const replaced = new Set(longList.map(v => v.legacy_demo_id).filter(Boolean));
+      const allDemo = [...longList, ...(demo.videos || []).filter(v => !replaced.has(v.video_id) && v.video_id !== 'demo-video-blender-sintel')];
       channels.value = demo.channels;
-      myVideos.value = demo.videos
-        .filter(v => Number(v.author_id ?? v.owner_id) === Number(props.currentUser?.user_id ?? v.author_id ?? v.owner_id))
-        .map(v => ({ ...v, status: 'PUBLISHED' }));
+      const filterId = props.currentUser?.user_id;
+      const sourceList = filterId
+        ? allDemo.filter(v => Number(v.author_id ?? v.owner_id) === Number(filterId))
+        : allDemo.slice(0, 12);
+      myVideos.value = (sourceList.length ? sourceList : allDemo.slice(0, 10)).map(v => ({ ...v, status: 'PUBLISHED' }));
       mySeries.value = DEMO_SERIES.map(s => ({
         ...s,
         video_count: s.video_ids.length,
-        items: s.video_ids.map(id => demo.videos.find(v => v.video_id === id)).filter(Boolean),
+        items: s.video_ids.map(id => allDemo.find(v => v.video_id === id || v.legacy_demo_id === id) || demo.videos.find(v => v.video_id === id)).filter(Boolean),
       }));
       return;
     }
@@ -593,7 +599,17 @@ onMounted(() => {
         <div v-else-if="!myVideos.length" class="panel muted">还没有投稿。上传 MP3 或 MP4 后，可以在这里管理作品。</div>
         <div v-else class="pf-ui-manage-list">
           <article v-for="video in myVideos" :key="video.video_id" class="pf-ui-manage-row">
-            <img v-if="video.cover_url" :src="video.cover_url" :alt="video.title" class="pf-ui-manage-thumb" loading="lazy" @click="openSubmission(video)" />
+            <span
+              v-if="video.cover_sprite?.sprite_url"
+              class="pf-ui-manage-thumb pf-ui-manage-thumb--sprite"
+              :style="{
+                backgroundImage: `url(${video.cover_sprite.sprite_url})`,
+                backgroundSize: `${(video.cover_sprite.sprite_cols || 1) * 100}% ${(video.cover_sprite.sprite_rows || 1) * 100}%`,
+                backgroundPosition: `${(video.cover_sprite.sprite_cols || 1) > 1 ? ((video.cover_sprite.sprite_col || 0) / (video.cover_sprite.sprite_cols - 1)) * 100 : 0}% ${(video.cover_sprite.sprite_rows || 1) > 1 ? ((video.cover_sprite.sprite_row || 0) / (video.cover_sprite.sprite_rows - 1)) * 100 : 0}%`,
+              }"
+              @click="openSubmission(video)"
+            ></span>
+            <img v-else-if="video.cover_url" :src="video.cover_url" :alt="video.title" class="pf-ui-manage-thumb" loading="lazy" @click="openSubmission(video)" />
             <div class="pf-ui-manage-row__info">
               <div class="pf-ui-manage-row__head">
                 <strong class="pf-ui-manage-row__title" @click="openSubmission(video)">{{ video.title }}</strong>

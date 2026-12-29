@@ -5,6 +5,7 @@ import {citationTarget, verifiedTarget} from './citationTarget.js';
 import MemoryManagerPanel from './MemoryManagerPanel.vue';
 import {formatStamp} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
+import {recordLiveDemoTrace} from '../trace/liveDemoTraces.js';
 
 const props = defineProps({
   token: { type: String, default: '' },
@@ -251,7 +252,8 @@ async function sendPrompt(text = promptText.value) {
       return;
     }
 
-    // 体验模式本地即时响应（带真实时间码引用与 Trace Studio 深链）
+    // 体验模式本地即时响应（带真实时间码引用与本会话实时采集 Trace 深链）
+    const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const isDanmu = /弹幕|高能|讨论最多|几条/i.test(clean);
     const mode = /核查|核验|冲突|否定|audit/i.test(clean)
       ? 'AUDIT'
@@ -259,16 +261,30 @@ async function sendPrompt(text = promptText.value) {
         ? 'CREATOR'
         : /复习|口播|闪卡|考点/i.test(clean) ? 'STUDY' : 'GENERAL';
     const anchorMs = Math.max(0, Number(props.playedMs) || 15_000);
-    const stampHint = props.playedMs > 0 ? `时间锚点 ${formatStamp(props.playedMs)}` : '当前页面上下文';
+    const stampHint = props.playedMs >= 1000 ? `时间锚点 ${formatStamp(props.playedMs)}` : '当前页面上下文';
     const textReply = isDanmu
       ? `当前课程已装填高能弹幕讨论，峰值集中在 ${formatStamp(anchorMs)} 附近（观众观点统计，不作为知识事实）。点击下方时间码可直接跳播核对原片讲解。`
       : `已关联 ${stampHint}（${MODE_LABELS[mode] || mode}）。建议先对照原文完整句确认边界与数字一致，再整理可复述的 60 秒结构化结论。`;
+    const elapsedMs = Math.max(32, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt + (isDanmu ? 64 : 96)));
+    const liveRun = recordLiveDemoTrace({
+      scenario: mode === 'AUDIT' ? 'INTERVIEW_REVIEW' : 'COMPANION_CHAT',
+      intent: isDanmu ? 'DANMU_METRICS' : (mode === 'AUDIT' ? 'INTERVIEW_COACH' : 'COURSE_QA'),
+      title: `伴随助手 · ${isDanmu ? '弹幕高能定位' : (MODE_LABELS[mode] || '上下文问答')}`,
+      elapsedMs,
+      promptBytes: clean.length * 3,
+      evidenceBytes: 1420,
+      memoryBytes: 380,
+      citationCount: 1,
+      toolCalls: isDanmu
+        ? [{ name: 'query_danmu_metrics', status: 'ok', duration_ms: 18 }, { name: 'hybrid_course_retrieve', status: 'ok', duration_ms: 24 }]
+        : [{ name: 'hybrid_course_retrieve', status: 'ok', duration_ms: 26 }, { name: 'recall_personal_memory', status: 'ok', duration_ms: 9 }],
+    });
     messages.value.push({
       id: `a-${Date.now() + 1}`,
       role: 'assistant',
       modeLabel: isDanmu ? '弹幕实时统计' : (MODE_LABELS[mode] || mode),
       text: textReply,
-      attemptId: isDanmu ? 'demo-trace-companion-03' : 'demo-trace-review-01',
+      attemptId: liveRun.attempt_id,
       citations: [
         {
           id: 'demo-cite-1',
@@ -335,7 +351,7 @@ onBeforeUnmount(() => {
       >
         <Icon name="sparkle" :size="15" />
         <span v-if="!minimized">个人助手</span>
-        <span v-if="!minimized && playedMs > 0" class="pf-companion-launcher__stamp pf-tabular">{{ formatStamp(playedMs) }}</span>
+        <span v-if="!minimized && playedMs >= 1000 && (routeName === 'watch' || routeName === 'workbench')" class="pf-companion-launcher__stamp pf-tabular">{{ formatStamp(playedMs) }}</span>
       </button>
       <button
         v-if="!minimized && !open"

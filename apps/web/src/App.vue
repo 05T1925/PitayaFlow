@@ -1,6 +1,7 @@
 <script setup>
 import {getLoadedDemoModule} from './features/demo/demoLoader.js';
 import {clearDemoPosts} from './features/demo/demoInteractions.js';
+import {clearLiveDemoTraces} from './features/trace/liveDemoTraces.js';
 import {provide,ref,computed,watch,onMounted,onBeforeUnmount,onErrorCaptured,nextTick} from 'vue';
 import {lazyPanel as lazy} from './features/shared/lazyPanel.js';
 const ReviewPanel=lazy(()=>import('./ReviewPanel.vue'));
@@ -143,7 +144,13 @@ async function toggleQuickPopover(kind){
       const mod=await import('./features/demo/demoData.js');
       const state=mod.getSharedDemoState();
       if(kind==='favorites'){
-        quickFavItems.value=(state.videos||[]).filter(v=>v.favorited);
+        const allDemo=[...(state.longVideos||[]), ...(state.videos||[])];
+        const seenFav=new Set();
+        quickFavItems.value=allDemo.filter(v=>{
+          if(!v?.favorited || seenFav.has(v.video_id)) return false;
+          seenFav.add(v.video_id);
+          return true;
+        });
       }else{
         quickHistoryItems.value=state.history||[];
       }
@@ -229,7 +236,7 @@ async function onAssistantOpenVideo(payload){
   let meta;
   if(demoMode.value||!token.value){
     const mod=await import('./features/demo/demoData.js');
-    meta=(mod.getSharedDemoState().videos||[]).find(v=>v.video_id===payload.videoId)||null;
+    meta=await mod.findDemoVideo(payload.videoId);
   }else{
     try{meta=await api(`/videos/${encodeURIComponent(payload.videoId)}`);}catch{meta=null;}
   }
@@ -489,6 +496,7 @@ function enterDemo(){
 }
 function exitDemo(){
   clearDemoPosts();
+  clearLiveDemoTraces();
   getLoadedDemoModule()?.resetSharedDemoState?.();
   menuOpen.value=false;userMenuOpen.value=false;
   if(sessionToken.value){
@@ -777,6 +785,9 @@ let routeRead=0;
 async function syncRoute(target=route.value){
   const generation=++routeRead;
   watchIssue.value='';
+  if(!['watch','workbench'].includes(target.name)){
+    playedMs.value=0;
+  }
   if(target.name==='community'&&query.value?.q!==undefined){
     globalSearchInput.value=query.value.q;
     communitySearchQuery.value=query.value.q;
@@ -1317,6 +1328,7 @@ onBeforeUnmount(()=>{
         @open-community="goHome"
         @open-space="openSpace"
         @open-assistant="prompt=>prompt==='__FULL__'?goAssistant():String(prompt||'').startsWith('__DOCKED__:')?null:companionRef?.openDrawer?.(prompt)"
+        @open-trace="goTraces"
         @imported="onImported"
       />
 
@@ -1464,7 +1476,7 @@ onBeforeUnmount(()=>{
     </template>
 
     <CompanionAssistant
-      v-if="hasAccess && !isAssistant && !(showDualPaneWorkbench && Boolean(companionVideoId))"
+      v-if="hasAccess && !isAssistant && !isTraces && !(isCreator && creatorTab === 'traces') && !(showDualPaneWorkbench && Boolean(companionVideoId))"
       ref="companionRef"
       :key="'CompanionAssistant-' + demoMode"
       :token="token"

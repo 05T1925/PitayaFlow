@@ -2,9 +2,11 @@
 import {restoreDemoPosts} from './demoInteractions.js';
 import catalog from '../../../public/demo-media/catalog.json';
 import longIndex from '../../../public/demo-media-long/index.json';
+import longExtraCatalog from './longExtraCatalog.json';
 import {mapLongVideo} from './longDemo.js';
 import {registerDemoModule} from './demoLoader.js';
 import {DEMO_ASSISTANT_THREADS as AUTHENTIC_ASSISTANT_THREADS} from './demoAssistantThreads.js';
+import {DEMO_BASELINE_TRACES} from '../trace/liveDemoTraces.js';
 
 const DEMO_MEDIA_BASE = String(import.meta.env?.BASE_URL || '/').replace(/\/?$/, '/');
 export function demoMediaUrl(file) { return file ? DEMO_MEDIA_BASE + 'demo-media/' + file : ''; }
@@ -79,7 +81,8 @@ function mapCatalogVideo(item) {
 
 export const DEMO_VIDEOS = (catalog.videos || []).map(mapCatalogVideo);
 const legacyById = new Map(DEMO_VIDEOS.map(v => [v.video_id, v]));
-export const DEMO_LONG_VIDEOS = (longIndex?.items || []).map(item =>
+const allLongRawItems = [...(longExtraCatalog?.items || []), ...(longIndex?.items || [])];
+export const DEMO_LONG_VIDEOS = allLongRawItems.map(item =>
   mapLongVideo(item, item.legacy_demo_id ? legacyById.get(item.legacy_demo_id) : null),
 );
 
@@ -127,7 +130,14 @@ export const DEMO_SERIES = [
   {series_id: 'demo-series-science', owner_id: DEMO_VIDEOS[14]?.owner_id || 203, author_name: DEMO_VIDEOS[14]?.author_name || '科学影像作者', title: '科学影像与视听叙事', description: '科学家原声与开源 CG 原片组成的视听合集。', video_ids: ids.slice(14, 20)},
   {series_id: 'demo-series-field-notes', owner_id: DEMO_VIDEOS[20].owner_id, author_name: DEMO_VIDEOS[20].author_name, title: '身边的声音', description: '从机械键盘、蒸汽机到草地上的风，听一段真实的现场声。', video_ids: ids.slice(20)},
 ];
-export const DEMO_HOT_SEARCHES = [{query: 'ZGC 延迟解除映射', score: 98}, {query: 'MySQL 8.4 升级', score: 92}, {query: '分布式数据库', score: 88}, {query: '本地 AI 工程', score: 82}, {query: '浏览器性能', score: 76}];
+export const DEMO_HOT_SEARCHES = [
+  {query: 'OpenTelemetry 分布式追踪', score: 99},
+  {query: 'F1 高压事故复盘', score: 96},
+  {query: 'vLLM 工具调用原理', score: 94},
+  {query: 'Java JFR eBPF 剖析', score: 91},
+  {query: 'PostgreSQL 性能演进', score: 88},
+  {query: 'ZGC 延迟解除映射', score: 84},
+];
 function historyEntry(video, ratio, completed = false) { if (!video) return null; return {video_id: video.video_id, source_version: video.source_version, title: video.title, cover_url: video.cover_url, author_name: video.author_name, channel_name: video.channel_name, position_ms: completed ? video.duration_ms : Math.round(video.duration_ms * ratio), duration_ms: video.duration_ms, completed, available: true, updated_at: video.published_at}; }
 export const DEMO_WATCH_HISTORY = [historyEntry(DEMO_VIDEOS[0], 0.45), historyEntry(DEMO_VIDEOS[2], 0.55), historyEntry(DEMO_VIDEOS[1], 1, true)].filter(Boolean);
 function mapWatchItem(video, comment, index) {
@@ -181,13 +191,7 @@ export const DEMO_WATCH_PORTAL = {
 const reportVideo = DEMO_VIDEOS[0];
 const reportDanmu = reportVideo?.danmaku || [];
 export const DEMO_FEEDBACK_REPORTS = reportVideo ? {[reportVideo.video_id]: {report_id: 'fr-demo-authentic-01', video_id: reportVideo.video_id, source_version: reportVideo.source_version, total_danmu: reportDanmu.length, total_comments: reportVideo.comment_count, disclaimer: AUDIENCE_OPINION_DISCLAIMER, created_at: reportVideo.published_at, question_clusters: reportDanmu.slice(0, 2).map((entry, index) => ({source: 'DANMU', start_ms: entry.playback_ms, end_ms: Math.min(reportVideo.duration_ms, entry.playback_ms + 2500), timestamp_label: String(Math.floor(entry.playback_ms / 60000)).padStart(2, '0') + ':' + String(Math.floor(entry.playback_ms / 1000 % 60)).padStart(2, '0'), question_count: index + 1, participant_count: index + 1, quotes: [{playback_ms: entry.playback_ms, text: entry.text}]}))}} : {};
-function traceNode(node) { return {duration_ms: 0, bytes: 0, ...node}; }
-function buildTrace(attemptId, scenario, status = 'SUCCEEDED') {
-  const nodes = [traceNode({node_id: attemptId + '-guard', seq: 1, type: 'gate', name: 'security_guard', at_ms: 0, duration_ms: 12, status: 'ok'}), traceNode({node_id: attemptId + '-model', seq: 2, type: 'model', name: 'evidence_compose', at_ms: 12, duration_ms: 36, status: status === 'FAILED' ? 'error' : 'ok', error_code: status === 'FAILED' ? 'UPSTREAM_TIMEOUT' : null}), traceNode({node_id: attemptId + '-tool', seq: 3, type: 'tool', name: 'optional_followup', at_ms: 48, status: 'NOT_EXECUTED', reason_code: 'CIRCUIT_OPEN', blocked_by: attemptId + '-model'})];
-  const detail = {attempt_id: attemptId, job_id: attemptId + '-job', scenario, status, spans_available: true, created_at: '2026-12-28T08:00:00Z', latency: {ttft_ms: 12, generation_ms: 36, total_ms: 48}, tokens: {input_tokens: 120, output_tokens: 42, total_tokens: 162, cached_tokens: 80, usage_status: 'REPORTED'}, context_breakdown: {total_context_tokens: 120, estimated_total_bytes: 480, segments: []}, stage_breakdown: {accept: 2, dispatch: 3, model: 36, validate: 5, publish: 2}, planned_tool_calls: ['optional_followup'], executed_tool_calls: ['evidence_compose'], not_executed_tool_calls: ['optional_followup'], dag: {span_count: nodes.length, model_count: 1, tool_count: 1, error_count: status === 'FAILED' ? 1 : 0, nodes, edges: [{from: nodes[0].node_id, to: nodes[1].node_id, relation: 'SEQUENCE'}, {from: nodes[1].node_id, to: nodes[2].node_id, relation: 'CIRCUIT_BLOCK'}]}, timeline: nodes, call_ledger: [{call_id: attemptId + '-call-1', state: status === 'FAILED' ? 'UNKNOWN' : 'COMMITTED', usage_status: status === 'FAILED' ? 'UNREPORTED' : 'REPORTED', reserved_units: 1, settled_units: status === 'FAILED' ? 0 : 1, input_tokens: 120, output_tokens: 42}]};
-  return {attempt_id: attemptId, job_id: detail.job_id, scenario, status, total_ms: 48, ttft_ms: 12, error_count: status === 'FAILED' ? 1 : 0, detail};
-}
-export const DEMO_TRACES = [buildTrace('demo-trace-review-01', 'INTERVIEW_REVIEW'), buildTrace('demo-trace-videoqa-04', 'VIDEO_QA'), buildTrace('demo-trace-companion-03', 'COMPANION_CHAT'), buildTrace('demo-trace-audit-02', 'INTERVIEW_REVIEW', 'FAILED')];
+export const DEMO_TRACES = DEMO_BASELINE_TRACES;
 export const DEMO_ACTIVE_TASKS = {active_count: 4, recommended_poll_ms: 15000, max_concurrent_sse: 3, tasks: [
   {task_id: 'task-demo-asr-1', kind: 'JOB', subject_kind: 'MEDIA', target_id: DEMO_INTERVIEW_SESSION.media_id, operation: 'TRANSCRIBE', status: 'RUNNING', title: '高并发分布式缓存二面-转写中', updated_at: '2026-12-28T08:20:00Z'},
   {task_id: 'task-demo-rev-2', kind: 'JOB', subject_kind: 'MEDIA', target_id: DEMO_INTERVIEW_SESSION.media_id, operation: 'REVIEW', status: 'RUNNING', title: '逐题复盘与证据核验', updated_at: '2026-12-28T08:19:40Z'},

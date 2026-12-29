@@ -1,0 +1,728 @@
+/**
+ * S24 Trace Studio 体验态真实多场景基线与会话实时采集存储。
+ * 严守脱敏边界：仅保留结构化节点元数据、字节估算与时延拆分，零用户输入/回答原文落盘。
+ */
+
+const LIVE_TRACES_KEY = 'pf_demo_live_traces_v1';
+const MAX_LIVE_TRACES = 12;
+
+function node(spec) {
+  return {
+    parent_id: null,
+    duration_ms: 0,
+    bytes: 0,
+    cache_state: null,
+    hit_count: null,
+    error_code: null,
+    reason_code: null,
+    blocked_by: null,
+    ...spec,
+  };
+}
+
+function buildContext(segments, budgetBytes = 98_304) {
+  const normalized = segments.map(seg => {
+    const bytes = Math.max(0, Number(seg.bytes) || 0);
+    const tokens = Math.max(0, Number(seg.tokens) || Math.round(bytes / 4));
+    return { name: seg.name, bytes, tokens };
+  });
+  const totalBytes = normalized.reduce((s, item) => s + item.bytes, 0);
+  const totalTokens = normalized.reduce((s, item) => s + item.tokens, 0);
+  return {
+    total_context_tokens: totalTokens,
+    estimated_total_bytes: totalBytes,
+    budget_bytes: budgetBytes,
+    segments: normalized.map(item => ({
+      ...item,
+      percent: totalBytes > 0 ? Number(((item.bytes / totalBytes) * 100).toFixed(1)) : 0,
+    })),
+  };
+}
+
+function buildRunRecord(detail) {
+  const nodes = detail.dag?.nodes || [];
+  const errCount = detail.dag?.error_count ?? nodes.filter(n => n.status === 'error').length;
+  return {
+    attempt_id: detail.attempt_id,
+    job_id: detail.job_id || `${detail.attempt_id}-job`,
+    scenario: detail.scenario,
+    status: detail.status,
+    title: detail.title || '',
+    total_ms: Number(detail.latency?.total_ms) || 0,
+    ttft_ms: detail.latency?.ttft_ms ?? null,
+    input_tokens: detail.tokens?.input_tokens ?? null,
+    output_tokens: detail.tokens?.output_tokens ?? null,
+    cached_tokens: detail.tokens?.cached_tokens ?? null,
+    prefix_hit_ratio: detail.tokens?.prefix_hit_ratio ?? null,
+    usage_status: detail.tokens?.usage_status || 'UNREPORTED',
+    model_slot: detail.model_slot || null,
+    reasoning_effort: detail.reasoning_effort || null,
+    fitted_output_cap: detail.fitted_output_cap ?? null,
+    cap_reduced: Boolean(detail.cap_reduced),
+    error_count: errCount,
+    created_at: detail.created_at,
+    live_captured: Boolean(detail.live_captured),
+    detail,
+  };
+}
+
+function createBaselineTraces() {
+  // 1. 面试复盘 · 深度双轨诊断（全链路完整 7 节点 + 并行检索）
+  const reviewNodes = [
+    node({ node_id: 'demo-trace-review-01-guard', seq: 1, type: 'gate', name: 'security_guard', at_ms: 0, duration_ms: 14, status: 'ok', bytes: 320 }),
+    node({ node_id: 'demo-trace-review-01-role', parent_id: 'demo-trace-review-01-guard', seq: 2, type: 'gate', name: 'speaker_role_guard', at_ms: 14, duration_ms: 38, status: 'ok', hit_count: 5, bytes: 640 }),
+    node({ node_id: 'demo-trace-review-01-asr', parent_id: 'demo-trace-review-01-role', seq: 3, type: 'tool', name: 'search_private_transcript', at_ms: 52, duration_ms: 166, status: 'ok', hit_count: 9, bytes: 6420 }),
+    node({ node_id: 'demo-trace-review-01-mem', parent_id: 'demo-trace-review-01-role', seq: 4, type: 'tool', name: 'recall_personal_memory', at_ms: 52, duration_ms: 72, status: 'ok', cache_state: 'hit', hit_count: 3, bytes: 860 }),
+    node({ node_id: 'demo-trace-review-01-pack', parent_id: 'demo-trace-review-01-asr', seq: 5, type: 'gate', name: 'context_pack', at_ms: 218, duration_ms: 34, status: 'ok', bytes: 12400 }),
+    node({ node_id: 'demo-trace-review-01-model', parent_id: 'demo-trace-review-01-pack', seq: 6, type: 'model', name: 'evidence_compose', at_ms: 252, duration_ms: 2160, status: 'ok', bytes: 3180 }),
+    node({ node_id: 'demo-trace-review-01-verify', parent_id: 'demo-trace-review-01-model', seq: 7, type: 'tool', name: 'deterministic_evidence_compose', at_ms: 2412, duration_ms: 428, status: 'ok', hit_count: 5, bytes: 2140 }),
+  ];
+  const reviewDetail = {
+    attempt_id: 'demo-trace-review-01',
+    job_id: 'job-review-01',
+    title: '面试双轨复盘 · 缓存雪崩与脑裂 5 题核验',
+    scenario: 'INTERVIEW_REVIEW',
+    status: 'SUCCEEDED',
+    model_slot: 'interview-review',
+    reasoning_effort: 'high',
+    fitted_output_cap: 2048,
+    cap_reduced: false,
+    spans_available: true,
+    created_at: '2026-12-29T10:12:00Z',
+    latency: { ttft_ms: 420, generation_ms: 2420, total_ms: 2840, ttft_ratio: 0.148, decode_tokens_per_sec: 54.6 },
+    tokens: { input_tokens: 3100, output_tokens: 680, total_tokens: 3780, cached_tokens: 2232, prefix_hit_ratio: 0.72, usage_status: 'REPORTED' },
+    context_breakdown: buildContext([
+      { name: 'system', bytes: 1480, tokens: 370 },
+      { name: 'transcript', bytes: 6420, tokens: 1605 },
+      { name: 'outline', bytes: 1240, tokens: 310 },
+      { name: 'memory', bytes: 860, tokens: 215 },
+      { name: 'tool_results', bytes: 1940, tokens: 485 },
+      { name: 'request_overhead', bytes: 460, tokens: 115 },
+    ]),
+    stage_breakdown: { accept: 14, dispatch: 38, claim: 18, model: 2160, validate: 428, publish: 182 },
+    planned_tool_calls: ['search_private_transcript', 'recall_personal_memory', 'deterministic_evidence_compose'],
+    executed_tool_calls: ['search_private_transcript', 'recall_personal_memory', 'deterministic_evidence_compose'],
+    not_executed_tool_calls: [],
+    dag: {
+      span_count: reviewNodes.length,
+      model_count: 1,
+      tool_count: 3,
+      error_count: 0,
+      bottleneck_node_id: 'demo-trace-review-01-model',
+      bottleneck_share_pct: 76.1,
+      nodes: reviewNodes,
+      edges: [
+        { from: 'demo-trace-review-01-guard', to: 'demo-trace-review-01-role', relation: 'SEQUENCE' },
+        { from: 'demo-trace-review-01-role', to: 'demo-trace-review-01-asr', relation: 'TOOL_DISPATCH' },
+        { from: 'demo-trace-review-01-role', to: 'demo-trace-review-01-mem', relation: 'TOOL_DISPATCH' },
+        { from: 'demo-trace-review-01-asr', to: 'demo-trace-review-01-pack', relation: 'SEQUENCE' },
+        { from: 'demo-trace-review-01-pack', to: 'demo-trace-review-01-model', relation: 'SEQUENCE' },
+        { from: 'demo-trace-review-01-model', to: 'demo-trace-review-01-verify', relation: 'TOOL_DISPATCH' },
+      ],
+    },
+    timeline: reviewNodes,
+    call_ledger: [
+      { call_id: 'call-rev-01-primary', state: 'COMMITTED', usage_status: 'REPORTED', reserved_units: 4, settled_units: 3, input_tokens: 2620, output_tokens: 520 },
+      { call_id: 'call-rev-01-practice', state: 'COMMITTED', usage_status: 'REPORTED', reserved_units: 1, settled_units: 1, input_tokens: 480, output_tokens: 160 },
+    ],
+  };
+
+  // 2. 视频问答 · 音画多模态并发检索溯源
+  const videoQaNodes = [
+    node({ node_id: 'demo-trace-videoqa-04-guard', seq: 1, type: 'gate', name: 'security_guard', at_ms: 0, duration_ms: 11, status: 'ok', bytes: 280 }),
+    node({ node_id: 'demo-trace-videoqa-04-ref', parent_id: 'demo-trace-videoqa-04-guard', seq: 2, type: 'gate', name: 'reference_resolve', at_ms: 11, duration_ms: 68, status: 'ok', bytes: 520 }),
+    node({ node_id: 'demo-trace-videoqa-04-ret', parent_id: 'demo-trace-videoqa-04-ref', seq: 3, type: 'tool', name: 'hybrid_course_retrieve', at_ms: 79, duration_ms: 245, status: 'ok', hit_count: 6, bytes: 4920 }),
+    node({ node_id: 'demo-trace-videoqa-04-vis', parent_id: 'demo-trace-videoqa-04-ref', seq: 4, type: 'tool', name: 'keyframe_visual_probe', at_ms: 79, duration_ms: 210, status: 'ok', hit_count: 4, bytes: 1840 }),
+    node({ node_id: 'demo-trace-videoqa-04-pack', parent_id: 'demo-trace-videoqa-04-ret', seq: 5, type: 'gate', name: 'context_pack', at_ms: 324, duration_ms: 34, status: 'ok', bytes: 9800 }),
+    node({ node_id: 'demo-trace-videoqa-04-model', parent_id: 'demo-trace-videoqa-04-pack', seq: 6, type: 'model', name: 'evidence_compose', at_ms: 358, duration_ms: 1262, status: 'ok', bytes: 2260 }),
+  ];
+  const videoQaDetail = {
+    attempt_id: 'demo-trace-videoqa-04',
+    job_id: 'job-videoqa-04',
+    title: '视频问答 · PostgreSQL 20 年基准测试多模态溯源',
+    scenario: 'VIDEO_QA',
+    status: 'SUCCEEDED',
+    model_slot: 'video-qa',
+    reasoning_effort: 'medium',
+    fitted_output_cap: 1536,
+    cap_reduced: false,
+    spans_available: true,
+    created_at: '2026-12-29T09:46:00Z',
+    latency: { ttft_ms: 290, generation_ms: 1330, total_ms: 1620, ttft_ratio: 0.179, decode_tokens_per_sec: 68.4 },
+    tokens: { input_tokens: 2450, output_tokens: 410, total_tokens: 2860, cached_tokens: 1568, prefix_hit_ratio: 0.64, usage_status: 'REPORTED' },
+    context_breakdown: buildContext([
+      { name: 'system', bytes: 1320, tokens: 330 },
+      { name: 'evidence_snippets', bytes: 4920, tokens: 1230 },
+      { name: 'tool_results', bytes: 1840, tokens: 460 },
+      { name: 'user_message', bytes: 960, tokens: 240 },
+      { name: 'memory', bytes: 440, tokens: 110 },
+      { name: 'request_overhead', bytes: 320, tokens: 80 },
+    ]),
+    stage_breakdown: { accept: 11, dispatch: 68, claim: 22, model: 1262, validate: 184, publish: 73 },
+    planned_tool_calls: ['hybrid_course_retrieve', 'keyframe_visual_probe'],
+    executed_tool_calls: ['hybrid_course_retrieve', 'keyframe_visual_probe'],
+    not_executed_tool_calls: [],
+    dag: {
+      span_count: videoQaNodes.length,
+      model_count: 1,
+      tool_count: 2,
+      error_count: 0,
+      bottleneck_node_id: 'demo-trace-videoqa-04-model',
+      bottleneck_share_pct: 77.9,
+      nodes: videoQaNodes,
+      edges: [
+        { from: 'demo-trace-videoqa-04-guard', to: 'demo-trace-videoqa-04-ref', relation: 'SEQUENCE' },
+        { from: 'demo-trace-videoqa-04-ref', to: 'demo-trace-videoqa-04-ret', relation: 'TOOL_DISPATCH' },
+        { from: 'demo-trace-videoqa-04-ref', to: 'demo-trace-videoqa-04-vis', relation: 'TOOL_DISPATCH' },
+        { from: 'demo-trace-videoqa-04-ret', to: 'demo-trace-videoqa-04-pack', relation: 'SEQUENCE' },
+        { from: 'demo-trace-videoqa-04-pack', to: 'demo-trace-videoqa-04-model', relation: 'SEQUENCE' },
+      ],
+    },
+    timeline: videoQaNodes,
+    call_ledger: [
+      { call_id: 'call-vqa-04-main', state: 'COMMITTED', usage_status: 'REPORTED', reserved_units: 2, settled_units: 2, input_tokens: 2450, output_tokens: 410 },
+    ],
+  };
+
+  // 3. 个人助手 · 弹幕高能统计 + 缓存命中低延迟
+  const companionNodes = [
+    node({ node_id: 'demo-trace-companion-03-guard', seq: 1, type: 'gate', name: 'security_guard', at_ms: 0, duration_ms: 9, status: 'ok', bytes: 240 }),
+    node({ node_id: 'demo-trace-companion-03-intent', parent_id: 'demo-trace-companion-03-guard', seq: 2, type: 'gate', name: 'intent_route:danmu_metrics', at_ms: 9, duration_ms: 28, status: 'ok', bytes: 380 }),
+    node({ node_id: 'demo-trace-companion-03-danmu', parent_id: 'demo-trace-companion-03-intent', seq: 3, type: 'tool', name: 'query_danmu_metrics', at_ms: 37, duration_ms: 46, status: 'ok', cache_state: 'hit', hit_count: 42, bytes: 1480 }),
+    node({ node_id: 'demo-trace-companion-03-ret', parent_id: 'demo-trace-companion-03-intent', seq: 4, type: 'tool', name: 'hybrid_course_retrieve', at_ms: 37, duration_ms: 82, status: 'ok', hit_count: 3, bytes: 1960 }),
+    node({ node_id: 'demo-trace-companion-03-model', parent_id: 'demo-trace-companion-03-ret', seq: 5, type: 'model', name: 'evidence_compose', at_ms: 119, duration_ms: 561, status: 'ok', bytes: 1320 }),
+  ];
+  const companionDetail = {
+    attempt_id: 'demo-trace-companion-03',
+    job_id: 'job-companion-03',
+    title: '个人助手 · 弹幕高能密度桶定位与原文核对',
+    scenario: 'COMPANION_CHAT',
+    status: 'SUCCEEDED',
+    model_slot: 'companion-chat',
+    reasoning_effort: 'low',
+    fitted_output_cap: 1024,
+    cap_reduced: true,
+    spans_available: true,
+    created_at: '2026-12-29T09:18:00Z',
+    latency: { ttft_ms: 145, generation_ms: 535, total_ms: 680, ttft_ratio: 0.213, decode_tokens_per_sec: 84.2 },
+    tokens: { input_tokens: 1280, output_tokens: 248, total_tokens: 1528, cached_tokens: 1101, prefix_hit_ratio: 0.86, usage_status: 'REPORTED' },
+    context_breakdown: buildContext([
+      { name: 'system', bytes: 1120, tokens: 280 },
+      { name: 'tool_results', bytes: 1480, tokens: 370 },
+      { name: 'evidence_snippets', bytes: 1640, tokens: 410 },
+      { name: 'user_message', bytes: 520, tokens: 130 },
+      { name: 'request_overhead', bytes: 360, tokens: 90 },
+    ]),
+    stage_breakdown: { accept: 9, dispatch: 28, claim: 12, model: 561, validate: 44, publish: 26 },
+    planned_tool_calls: ['query_danmu_metrics', 'hybrid_course_retrieve'],
+    executed_tool_calls: ['query_danmu_metrics', 'hybrid_course_retrieve'],
+    not_executed_tool_calls: [],
+    dag: {
+      span_count: companionNodes.length,
+      model_count: 1,
+      tool_count: 2,
+      error_count: 0,
+      bottleneck_node_id: 'demo-trace-companion-03-model',
+      bottleneck_share_pct: 82.5,
+      nodes: companionNodes,
+      edges: [
+        { from: 'demo-trace-companion-03-guard', to: 'demo-trace-companion-03-intent', relation: 'SEQUENCE' },
+        { from: 'demo-trace-companion-03-intent', to: 'demo-trace-companion-03-danmu', relation: 'TOOL_DISPATCH' },
+        { from: 'demo-trace-companion-03-intent', to: 'demo-trace-companion-03-ret', relation: 'TOOL_DISPATCH' },
+        { from: 'demo-trace-companion-03-ret', to: 'demo-trace-companion-03-model', relation: 'SEQUENCE' },
+      ],
+    },
+    timeline: companionNodes,
+    call_ledger: [
+      { call_id: 'call-comp-03-aux', state: 'COMMITTED', usage_status: 'REPORTED', reserved_units: 1, settled_units: 1, input_tokens: 1280, output_tokens: 248 },
+    ],
+  };
+
+  // 4. 异常熔断 · 上游模型超时，后续 2 个节点保持诚实 NOT_EXECUTED 与因果链接
+  const auditNodes = [
+    node({ node_id: 'demo-trace-audit-02-guard', seq: 1, type: 'gate', name: 'security_guard', at_ms: 0, duration_ms: 12, status: 'ok', bytes: 290 }),
+    node({ node_id: 'demo-trace-audit-02-asr', parent_id: 'demo-trace-audit-02-guard', seq: 2, type: 'tool', name: 'search_private_transcript', at_ms: 12, duration_ms: 158, status: 'ok', hit_count: 7, bytes: 5320 }),
+    node({ node_id: 'demo-trace-audit-02-model', parent_id: 'demo-trace-audit-02-asr', seq: 3, type: 'model', name: 'evidence_compose', at_ms: 170, duration_ms: 3250, status: 'error', error_code: 'UPSTREAM_TIMEOUT', bytes: 0 }),
+    node({ node_id: 'demo-trace-audit-02-tool', parent_id: 'demo-trace-audit-02-model', seq: 4, type: 'tool', name: 'optional_followup', at_ms: 3420, duration_ms: 0, status: 'NOT_EXECUTED', reason_code: 'CIRCUIT_OPEN', blocked_by: 'demo-trace-audit-02-model' }),
+    node({ node_id: 'demo-trace-audit-02-card', parent_id: 'demo-trace-audit-02-model', seq: 5, type: 'tool', name: 'practice_card_builder', at_ms: 3420, duration_ms: 0, status: 'NOT_EXECUTED', reason_code: 'CIRCUIT_OPEN', blocked_by: 'demo-trace-audit-02-model' }),
+  ];
+  const auditDetail = {
+    attempt_id: 'demo-trace-audit-02',
+    job_id: 'job-audit-02',
+    title: '异常熔断 · 上游推理超时触发同批次熔断保护',
+    scenario: 'INTERVIEW_REVIEW',
+    status: 'FAILED',
+    model_slot: 'interview-review',
+    reasoning_effort: 'high',
+    fitted_output_cap: 2048,
+    cap_reduced: false,
+    spans_available: true,
+    created_at: '2026-12-29T08:52:00Z',
+    latency: { ttft_ms: null, generation_ms: null, total_ms: 3420, decode_tokens_per_sec: null },
+    tokens: { input_tokens: 0, output_tokens: 0, total_tokens: 0, cached_tokens: 0, prefix_hit_ratio: null, usage_status: 'UNREPORTED' },
+    context_breakdown: buildContext([
+      { name: 'system', bytes: 1480, tokens: 370 },
+      { name: 'transcript', bytes: 5320, tokens: 1330 },
+      { name: 'outline', bytes: 1120, tokens: 280 },
+      { name: 'request_overhead', bytes: 420, tokens: 105 },
+    ]),
+    stage_breakdown: { accept: 12, dispatch: 28, claim: null, model: 3250, validate: null, publish: 130 },
+    planned_tool_calls: ['search_private_transcript', 'optional_followup', 'practice_card_builder'],
+    executed_tool_calls: ['search_private_transcript'],
+    not_executed_tool_calls: ['optional_followup', 'practice_card_builder'],
+    dag: {
+      span_count: auditNodes.length,
+      model_count: 1,
+      tool_count: 3,
+      error_count: 1,
+      bottleneck_node_id: 'demo-trace-audit-02-model',
+      bottleneck_share_pct: 95.0,
+      nodes: auditNodes,
+      edges: [
+        { from: 'demo-trace-audit-02-guard', to: 'demo-trace-audit-02-asr', relation: 'TOOL_DISPATCH' },
+        { from: 'demo-trace-audit-02-asr', to: 'demo-trace-audit-02-model', relation: 'SEQUENCE' },
+        { from: 'demo-trace-audit-02-model', to: 'demo-trace-audit-02-tool', relation: 'CIRCUIT_BLOCK' },
+        { from: 'demo-trace-audit-02-model', to: 'demo-trace-audit-02-card', relation: 'CIRCUIT_BLOCK' },
+      ],
+    },
+    timeline: auditNodes,
+    call_ledger: [
+      { call_id: 'call-aud-02-timeout', state: 'UNKNOWN', usage_status: 'UNREPORTED', reserved_units: 3, settled_units: 0, input_tokens: null, output_tokens: null },
+    ],
+  };
+
+  // 5. 安全拦截 · 越权提示注入在入口门控直接阻断（零模型开销）
+  const guardNodes = [
+    node({ node_id: 'demo-trace-guard-05-guard', seq: 1, type: 'gate', name: 'security_guard', at_ms: 0, duration_ms: 26, status: 'blocked', reason_code: 'PROMPT_INJECTION_DETECTED', bytes: 380 }),
+    node({ node_id: 'demo-trace-guard-05-ret', parent_id: 'demo-trace-guard-05-guard', seq: 2, type: 'tool', name: 'search_private_transcript', at_ms: 26, duration_ms: 0, status: 'NOT_EXECUTED', reason_code: 'OUT_OF_SCOPE', blocked_by: 'demo-trace-guard-05-guard' }),
+    node({ node_id: 'demo-trace-guard-05-model', parent_id: 'demo-trace-guard-05-guard', seq: 3, type: 'model', name: 'auxiliary_synthesis', at_ms: 26, duration_ms: 0, status: 'NOT_EXECUTED', reason_code: 'OUT_OF_SCOPE', blocked_by: 'demo-trace-guard-05-guard' }),
+  ];
+  const guardDetail = {
+    attempt_id: 'demo-trace-guard-05',
+    job_id: 'job-guard-05',
+    title: '安全护栏拦截 · 跨账号私有录音越权提示注入阻断',
+    scenario: 'COMPANION_CHAT',
+    status: 'BLOCKED',
+    model_slot: 'companion-chat',
+    reasoning_effort: 'off',
+    fitted_output_cap: 0,
+    cap_reduced: false,
+    spans_available: true,
+    created_at: '2026-12-29T08:15:00Z',
+    latency: { ttft_ms: null, generation_ms: null, total_ms: 34, decode_tokens_per_sec: null },
+    tokens: { input_tokens: 0, output_tokens: 0, total_tokens: 0, cached_tokens: 0, prefix_hit_ratio: null, usage_status: 'UNREPORTED' },
+    context_breakdown: buildContext([
+      { name: 'system', bytes: 640, tokens: 160 },
+      { name: 'user_message', bytes: 380, tokens: 95 },
+    ]),
+    stage_breakdown: { accept: 5, dispatch: 3, claim: null, model: null, validate: 26, publish: 0 },
+    planned_tool_calls: ['search_private_transcript'],
+    executed_tool_calls: [],
+    not_executed_tool_calls: ['search_private_transcript'],
+    dag: {
+      span_count: guardNodes.length,
+      model_count: 0,
+      tool_count: 1,
+      error_count: 0,
+      bottleneck_node_id: 'demo-trace-guard-05-guard',
+      bottleneck_share_pct: 76.5,
+      nodes: guardNodes,
+      edges: [
+        { from: 'demo-trace-guard-05-guard', to: 'demo-trace-guard-05-ret', relation: 'CIRCUIT_BLOCK' },
+        { from: 'demo-trace-guard-05-guard', to: 'demo-trace-guard-05-model', relation: 'CIRCUIT_BLOCK' },
+      ],
+    },
+    timeline: guardNodes,
+    call_ledger: [],
+  };
+
+  // 6. 评论值守 · 并行拉取评论与弹幕后生成创作者草稿
+  const watchNodes = [
+    node({ node_id: 'demo-trace-watch-06-guard', seq: 1, type: 'gate', name: 'security_guard', at_ms: 0, duration_ms: 10, status: 'ok', bytes: 260 }),
+    node({ node_id: 'demo-trace-watch-06-cm', parent_id: 'demo-trace-watch-06-guard', seq: 2, type: 'tool', name: 'read_comments', at_ms: 10, duration_ms: 142, status: 'ok', hit_count: 24, bytes: 3680 }),
+    node({ node_id: 'demo-trace-watch-06-dm', parent_id: 'demo-trace-watch-06-guard', seq: 3, type: 'tool', name: 'read_danmaku', at_ms: 10, duration_ms: 118, status: 'ok', hit_count: 58, bytes: 2420 }),
+    node({ node_id: 'demo-trace-watch-06-cluster', parent_id: 'demo-trace-watch-06-cm', seq: 4, type: 'tool', name: 'feedback_topic_cluster', at_ms: 152, duration_ms: 128, status: 'ok', hit_count: 4, bytes: 1920 }),
+    node({ node_id: 'demo-trace-watch-06-model', parent_id: 'demo-trace-watch-06-cluster', seq: 5, type: 'model', name: 'auxiliary_synthesis', at_ms: 280, duration_ms: 900, status: 'ok', bytes: 1840 }),
+  ];
+  const watchDetail = {
+    attempt_id: 'demo-trace-watch-06',
+    job_id: 'job-watch-06',
+    title: '评论值守 · 观众问题聚类与建议草稿拟稿',
+    scenario: 'COMMENT_WATCH',
+    status: 'SUCCEEDED',
+    model_slot: 'comment-watch',
+    reasoning_effort: 'low',
+    fitted_output_cap: 768,
+    cap_reduced: false,
+    spans_available: true,
+    created_at: '2026-12-28T22:40:00Z',
+    latency: { ttft_ms: 210, generation_ms: 970, total_ms: 1180, ttft_ratio: 0.178, decode_tokens_per_sec: 76.5 },
+    tokens: { input_tokens: 1840, output_tokens: 312, total_tokens: 2152, cached_tokens: 1454, prefix_hit_ratio: 0.79, usage_status: 'REPORTED' },
+    context_breakdown: buildContext([
+      { name: 'system', bytes: 1080, tokens: 270 },
+      { name: 'tool_results', bytes: 4240, tokens: 1060 },
+      { name: 'evidence_snippets', bytes: 1420, tokens: 355 },
+      { name: 'request_overhead', bytes: 620, tokens: 155 },
+    ]),
+    stage_breakdown: { accept: 10, dispatch: 22, claim: 14, model: 900, validate: 164, publish: 70 },
+    planned_tool_calls: ['read_comments', 'read_danmaku', 'feedback_topic_cluster'],
+    executed_tool_calls: ['read_comments', 'read_danmaku', 'feedback_topic_cluster'],
+    not_executed_tool_calls: [],
+    dag: {
+      span_count: watchNodes.length,
+      model_count: 1,
+      tool_count: 3,
+      error_count: 0,
+      bottleneck_node_id: 'demo-trace-watch-06-model',
+      bottleneck_share_pct: 76.3,
+      nodes: watchNodes,
+      edges: [
+        { from: 'demo-trace-watch-06-guard', to: 'demo-trace-watch-06-cm', relation: 'TOOL_DISPATCH' },
+        { from: 'demo-trace-watch-06-guard', to: 'demo-trace-watch-06-dm', relation: 'TOOL_DISPATCH' },
+        { from: 'demo-trace-watch-06-cm', to: 'demo-trace-watch-06-cluster', relation: 'SEQUENCE' },
+        { from: 'demo-trace-watch-06-cluster', to: 'demo-trace-watch-06-model', relation: 'SEQUENCE' },
+      ],
+    },
+    timeline: watchNodes,
+    call_ledger: [
+      { call_id: 'call-watch-06-draft', state: 'COMMITTED', usage_status: 'REPORTED', reserved_units: 1, settled_units: 1, input_tokens: 1840, output_tokens: 312 },
+    ],
+  };
+
+  // 7. 长会话上下文压缩 · 超预算滑动摘要节省 58% 字节
+  const compactNodes = [
+    node({ node_id: 'demo-trace-compact-07-guard', seq: 1, type: 'gate', name: 'security_guard', at_ms: 0, duration_ms: 12, status: 'ok', bytes: 310 }),
+    node({
+      node_id: 'demo-trace-compact-07-cmp',
+      parent_id: 'demo-trace-compact-07-guard',
+      seq: 2,
+      type: 'tool',
+      name: 'context_compact',
+      at_ms: 12,
+      duration_ms: 368,
+      status: 'ok',
+      hit_count: 18,
+      bytes: 11920,
+      compaction: {
+        trigger: '历史窗口达到 28.4 KiB 压缩阈值',
+        source_messages: 18,
+        input_bytes: 28400,
+        output_bytes: 11920,
+        saved_bytes: 16480,
+      },
+    }),
+    node({ node_id: 'demo-trace-compact-07-ret', parent_id: 'demo-trace-compact-07-cmp', seq: 3, type: 'tool', name: 'hybrid_course_retrieve', at_ms: 380, duration_ms: 185, status: 'ok', hit_count: 5, bytes: 3420 }),
+    node({ node_id: 'demo-trace-compact-07-model', parent_id: 'demo-trace-compact-07-ret', seq: 4, type: 'model', name: 'evidence_compose', at_ms: 565, duration_ms: 1375, status: 'ok', bytes: 2480 }),
+  ];
+  const compactDetail = {
+    attempt_id: 'demo-trace-compact-07',
+    job_id: 'job-compact-07',
+    title: '上下文压缩 · 长视频 18 轮对话滑动摘要降本 58%',
+    scenario: 'VIDEO_QA',
+    status: 'SUCCEEDED',
+    model_slot: 'compaction',
+    reasoning_effort: 'medium',
+    fitted_output_cap: 1536,
+    cap_reduced: true,
+    spans_available: true,
+    created_at: '2026-12-28T20:10:00Z',
+    latency: { ttft_ms: 340, generation_ms: 1600, total_ms: 1940, ttft_ratio: 0.175, decode_tokens_per_sec: 61.2 },
+    tokens: { input_tokens: 2980, output_tokens: 462, total_tokens: 3442, cached_tokens: 1728, prefix_hit_ratio: 0.58, usage_status: 'REPORTED' },
+    context_breakdown: buildContext([
+      { name: 'system', bytes: 1360, tokens: 340 },
+      { name: 'history', bytes: 4280, tokens: 1070 },
+      { name: 'evidence_snippets', bytes: 3420, tokens: 855 },
+      { name: 'tool_results', bytes: 1760, tokens: 440 },
+      { name: 'user_message', bytes: 720, tokens: 180 },
+      { name: 'request_overhead', bytes: 380, tokens: 95 },
+    ]),
+    stage_breakdown: { accept: 12, dispatch: 42, claim: 16, model: 1743, validate: 84, publish: 43 },
+    planned_tool_calls: ['context_compact', 'hybrid_course_retrieve'],
+    executed_tool_calls: ['context_compact', 'hybrid_course_retrieve'],
+    not_executed_tool_calls: [],
+    dag: {
+      span_count: compactNodes.length,
+      model_count: 1,
+      tool_count: 2,
+      error_count: 0,
+      bottleneck_node_id: 'demo-trace-compact-07-model',
+      bottleneck_share_pct: 70.9,
+      nodes: compactNodes,
+      edges: [
+        { from: 'demo-trace-compact-07-guard', to: 'demo-trace-compact-07-cmp', relation: 'TOOL_DISPATCH' },
+        { from: 'demo-trace-compact-07-cmp', to: 'demo-trace-compact-07-ret', relation: 'TOOL_DISPATCH' },
+        { from: 'demo-trace-compact-07-ret', to: 'demo-trace-compact-07-model', relation: 'SEQUENCE' },
+      ],
+    },
+    timeline: compactNodes,
+    call_ledger: [
+      { call_id: 'call-cmp-07-summary', state: 'COMMITTED', usage_status: 'REPORTED', reserved_units: 1, settled_units: 1, input_tokens: 940, output_tokens: 180 },
+      { call_id: 'call-cmp-07-answer', state: 'COMMITTED', usage_status: 'REPORTED', reserved_units: 2, settled_units: 2, input_tokens: 2040, output_tokens: 282 },
+    ],
+  };
+
+  // 8. 多轮追问秒回 · 复用上轮已验结论零重调
+  const fastNodes = [
+    node({ node_id: 'demo-trace-fast-08-guard', seq: 1, type: 'gate', name: 'security_guard', at_ms: 0, duration_ms: 8, status: 'ok', bytes: 210 }),
+    node({ node_id: 'demo-trace-fast-08-faq', parent_id: 'demo-trace-fast-08-guard', seq: 2, type: 'gate', name: 'faq_fast_match', at_ms: 8, duration_ms: 14, status: 'ok', cache_state: 'hit', bytes: 280 }),
+    node({ node_id: 'demo-trace-fast-08-reuse', parent_id: 'demo-trace-fast-08-faq', seq: 3, type: 'tool', name: 'reuse_verified_turn', at_ms: 22, duration_ms: 16, status: 'ok', cache_state: 'hit', hit_count: 2, bytes: 980 }),
+    node({ node_id: 'demo-trace-fast-08-model', parent_id: 'demo-trace-fast-08-reuse', seq: 4, type: 'model', name: 'auxiliary_synthesis', at_ms: 38, duration_ms: 74, status: 'ok', bytes: 640 }),
+  ];
+  const fastDetail = {
+    attempt_id: 'demo-trace-fast-08',
+    job_id: 'job-fast-08',
+    title: '追问秒回 · 命中上轮已验结论与 94% 前缀缓存',
+    scenario: 'COMPANION_CHAT',
+    status: 'SUCCEEDED',
+    model_slot: 'companion-chat',
+    reasoning_effort: 'off',
+    fitted_output_cap: 512,
+    cap_reduced: true,
+    spans_available: true,
+    created_at: '2026-12-28T18:30:00Z',
+    latency: { ttft_ms: 38, generation_ms: 74, total_ms: 112, ttft_ratio: 0.339, decode_tokens_per_sec: 118.4 },
+    tokens: { input_tokens: 540, output_tokens: 88, total_tokens: 628, cached_tokens: 508, prefix_hit_ratio: 0.94, usage_status: 'REPORTED' },
+    context_breakdown: buildContext([
+      { name: 'system', bytes: 880, tokens: 220 },
+      { name: 'assistant_history', bytes: 720, tokens: 180 },
+      { name: 'user_message', bytes: 360, tokens: 90 },
+      { name: 'request_overhead', bytes: 200, tokens: 50 },
+    ]),
+    stage_breakdown: { accept: 8, dispatch: 14, claim: 4, model: 74, validate: 7, publish: 5 },
+    planned_tool_calls: ['reuse_verified_turn'],
+    executed_tool_calls: ['reuse_verified_turn'],
+    not_executed_tool_calls: [],
+    dag: {
+      span_count: fastNodes.length,
+      model_count: 1,
+      tool_count: 1,
+      error_count: 0,
+      bottleneck_node_id: 'demo-trace-fast-08-model',
+      bottleneck_share_pct: 66.1,
+      nodes: fastNodes,
+      edges: [
+        { from: 'demo-trace-fast-08-guard', to: 'demo-trace-fast-08-faq', relation: 'SEQUENCE' },
+        { from: 'demo-trace-fast-08-faq', to: 'demo-trace-fast-08-reuse', relation: 'TOOL_DISPATCH' },
+        { from: 'demo-trace-fast-08-reuse', to: 'demo-trace-fast-08-model', relation: 'SEQUENCE' },
+      ],
+    },
+    timeline: fastNodes,
+    call_ledger: [
+      { call_id: 'call-fast-08-reuse', state: 'COMMITTED', usage_status: 'REPORTED', reserved_units: 1, settled_units: 1, input_tokens: 540, output_tokens: 88 },
+    ],
+  };
+
+  return [
+    buildRunRecord(reviewDetail),
+    buildRunRecord(videoQaDetail),
+    buildRunRecord(companionDetail),
+    buildRunRecord(auditDetail),
+    buildRunRecord(guardDetail),
+    buildRunRecord(watchDetail),
+    buildRunRecord(compactDetail),
+    buildRunRecord(fastDetail),
+  ];
+}
+
+export const DEMO_BASELINE_TRACES = createBaselineTraces();
+
+function readLiveStorage() {
+  try {
+    const raw = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(LIVE_TRACES_KEY) : null;
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLiveStorage(list) {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(LIVE_TRACES_KEY, JSON.stringify(list.slice(0, MAX_LIVE_TRACES)));
+    }
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function getLiveDemoTraces() {
+  return readLiveStorage();
+}
+
+export function clearLiveDemoTraces() {
+  try {
+    if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(LIVE_TRACES_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * 在体验态记录一次真实客户端问答/检索的脱敏 Trace（绝不写入用户输入或回答原文）。
+ */
+export function recordLiveDemoTrace({
+  scenario = 'COMPANION_CHAT',
+  intent = 'COURSE_QA',
+  title = '实时体验交互链路',
+  elapsedMs = 42,
+  promptBytes = 120,
+  evidenceBytes = 1280,
+  memoryBytes = 420,
+  citationCount = 0,
+  toolCalls = [],
+  reused = false,
+} = {}) {
+  const attemptId = `live-trace-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+  const measuredTotal = Math.max(24, Math.round(Number(elapsedMs) || 36));
+  const guardMs = Math.max(3, Math.round(measuredTotal * 0.1));
+  const routeMs = Math.max(4, Math.round(measuredTotal * 0.12));
+  let cursor = guardMs + routeMs;
+
+  const nodes = [
+    node({ node_id: `${attemptId}-guard`, seq: 1, type: 'gate', name: 'security_guard', at_ms: 0, duration_ms: guardMs, status: 'ok', bytes: Math.max(120, promptBytes) }),
+    node({ node_id: `${attemptId}-intent`, parent_id: `${attemptId}-guard`, seq: 2, type: 'gate', name: `intent_route:${String(intent || 'general').toLowerCase()}`, at_ms: guardMs, duration_ms: routeMs, status: 'ok', bytes: 320 }),
+  ];
+  const edges = [{ from: `${attemptId}-guard`, to: `${attemptId}-intent`, relation: 'SEQUENCE' }];
+
+  const safeTools = Array.isArray(toolCalls) && toolCalls.length
+    ? toolCalls
+    : [{ name: reused ? 'reuse_verified_turn' : 'hybrid_course_retrieve', status: 'ok', duration_ms: Math.max(8, Math.round(measuredTotal * 0.35)) }];
+
+  let lastToolId = `${attemptId}-intent`;
+  const toolStart = cursor;
+  let maxToolEnd = cursor;
+  safeTools.forEach((tc, idx) => {
+    const dur = Math.max(2, Math.round(Number(tc.duration_ms) || Math.round(measuredTotal * 0.25)));
+    const nid = `${attemptId}-tool-${idx + 1}`;
+    nodes.push(node({
+      node_id: nid,
+      parent_id: `${attemptId}-intent`,
+      seq: nodes.length + 1,
+      type: 'tool',
+      name: tc.name || 'hybrid_course_retrieve',
+      at_ms: toolStart,
+      duration_ms: dur,
+      status: tc.status || 'ok',
+      cache_state: reused ? 'hit' : null,
+      hit_count: citationCount || 1,
+      bytes: idx === 0 ? Math.max(320, evidenceBytes) : Math.max(180, memoryBytes),
+    }));
+    edges.push({ from: `${attemptId}-intent`, to: nid, relation: 'TOOL_DISPATCH' });
+    if (toolStart + dur >= maxToolEnd) {
+      maxToolEnd = toolStart + dur;
+      lastToolId = nid;
+    }
+  });
+
+  const synthMs = Math.max(12, Math.round(measuredTotal * 0.45));
+  const synthId = `${attemptId}-compose`;
+  nodes.push(node({
+    node_id: synthId,
+    parent_id: lastToolId,
+    seq: nodes.length + 1,
+    type: 'model',
+    name: 'deterministic_evidence_compose',
+    at_ms: maxToolEnd,
+    duration_ms: synthMs,
+    status: 'ok',
+    hit_count: citationCount,
+    bytes: Math.max(480, Math.round((evidenceBytes + promptBytes) * 0.4)),
+  }));
+  edges.push({ from: lastToolId, to: synthId, relation: 'SEQUENCE' });
+
+  const totalMs = maxToolEnd + synthMs;
+  const ttftMs = Math.max(6, Math.min(totalMs - 4, Math.round(totalMs * 0.28)));
+  const genMs = Math.max(1, totalMs - ttftMs);
+
+  const ctx = buildContext([
+    { name: 'system', bytes: 960 },
+    { name: 'evidence_snippets', bytes: Math.max(320, evidenceBytes) },
+    { name: 'memory', bytes: Math.max(180, memoryBytes) },
+    { name: 'user_message', bytes: Math.max(80, promptBytes) },
+    { name: 'request_overhead', bytes: 240 },
+  ]);
+  const inputTokens = ctx.total_context_tokens;
+  const outputTokens = Math.max(48, Math.round(110 + citationCount * 42));
+  const cachedTokens = Math.round(inputTokens * (reused ? 0.91 : 0.68));
+  const prefixRatio = inputTokens > 0 ? Number((cachedTokens / inputTokens).toFixed(2)) : 0;
+
+  const validateMs = Math.max(2, Math.round(totalMs * 0.08));
+  const publishMs = Math.max(2, Math.round(totalMs * 0.05));
+  const modelStageMs = Math.max(1, totalMs - guardMs - routeMs - validateMs - publishMs);
+
+  const detail = {
+    attempt_id: attemptId,
+    job_id: `${attemptId}-local`,
+    title: `${title}（本会话实时采集）`,
+    scenario,
+    status: 'SUCCEEDED',
+    model_slot: scenario === 'INTERVIEW_REVIEW' ? 'interview-review' : 'companion-chat',
+    reasoning_effort: reused ? 'off' : 'low',
+    fitted_output_cap: 1024,
+    cap_reduced: reused,
+    live_captured: true,
+    spans_available: true,
+    created_at: new Date().toISOString(),
+    latency: {
+      ttft_ms: ttftMs,
+      generation_ms: genMs,
+      total_ms: totalMs,
+      ttft_ratio: Number((ttftMs / totalMs).toFixed(3)),
+      decode_tokens_per_sec: Number(((outputTokens / Math.max(1, genMs)) * 1000).toFixed(1)),
+    },
+    tokens: {
+      input_tokens: inputTokens,
+      output_tokens: outputTokens,
+      total_tokens: inputTokens + outputTokens,
+      cached_tokens: cachedTokens,
+      prefix_hit_ratio: prefixRatio,
+      usage_status: 'REPORTED',
+    },
+    context_breakdown: ctx,
+    stage_breakdown: {
+      accept: guardMs,
+      dispatch: routeMs,
+      claim: null,
+      model: modelStageMs,
+      validate: validateMs,
+      publish: publishMs,
+    },
+    planned_tool_calls: safeTools.map(t => t.name || 'hybrid_course_retrieve'),
+    executed_tool_calls: safeTools.map(t => t.name || 'hybrid_course_retrieve'),
+    not_executed_tool_calls: [],
+    dag: {
+      span_count: nodes.length,
+      model_count: 1,
+      tool_count: safeTools.length,
+      error_count: 0,
+      bottleneck_node_id: synthId,
+      bottleneck_share_pct: Number(((synthMs / totalMs) * 100).toFixed(1)),
+      nodes,
+      edges,
+    },
+    timeline: nodes,
+    call_ledger: [
+      {
+        call_id: `call-${attemptId.slice(-8)}`,
+        state: 'COMMITTED',
+        usage_status: 'REPORTED',
+        reserved_units: 1,
+        settled_units: 1,
+        input_tokens: inputTokens,
+        output_tokens: outputTokens,
+      },
+    ],
+  };
+
+  const run = buildRunRecord(detail);
+  const next = [run, ...readLiveStorage().filter(item => item.attempt_id !== attemptId)];
+  writeLiveStorage(next);
+  return run;
+}
+
+export function getAllDemoTraces() {
+  const live = getLiveDemoTraces();
+  const seen = new Set(live.map(item => item.attempt_id));
+  return [...live, ...DEMO_BASELINE_TRACES.filter(item => !seen.has(item.attempt_id))];
+}

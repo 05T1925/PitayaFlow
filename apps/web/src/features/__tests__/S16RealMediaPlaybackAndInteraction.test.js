@@ -159,7 +159,9 @@ describe('S16 real media playback and interaction', () => {
     vi.useFakeTimers();
     const root = mount(CommunityHub, {demoMode: true});
     await settle(14);
-    const cover = root.querySelector('.pf-comm-card__cover');
+    // 选取带有本地短片预览地址的卡片验证静音 <video> 悬停挂载与离场卸载
+    const previewCard = root.querySelector('[data-community-video="lc-firefox-llm-review"], [data-community-video="demo-video-steam-engine"], [data-community-video^="demo-video-"]');
+    const cover = previewCard?.querySelector('.pf-comm-card__cover') || root.querySelector('.pf-comm-card__cover');
     expect(cover).not.toBeNull();
     cover.dispatchEvent(new MouseEvent('mouseenter', {bubbles: true}));
     vi.advanceTimersByTime(300);

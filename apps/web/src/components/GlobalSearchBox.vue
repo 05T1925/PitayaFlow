@@ -139,42 +139,85 @@ async function executeSearch(q) {
       const { getSharedDemoState, DEMO_HOT_SEARCHES } = await import('../features/demo/demoData.js');
       const demo = getSharedDemoState();
       const lower = q.toLowerCase();
+      const longList = Array.isArray(demo.longVideos) ? demo.longVideos : [];
+      const replaced = new Set(longList.map(v => v.legacy_demo_id).filter(Boolean));
+      const allVideos = [
+        ...longList,
+        ...(demo.videos || []).filter(v => !replaced.has(v.video_id) && v.video_id !== 'demo-video-blender-sintel'),
+      ];
       const matchedSuggest = [];
       for (const hot of DEMO_HOT_SEARCHES || []) {
         if (hot.query.toLowerCase().includes(lower)) matchedSuggest.push({ text: hot.query, kind: 'HOT' });
       }
-      for (const v of demo.videos) {
+      for (const v of allVideos) {
         if (v.title.toLowerCase().includes(lower) && matchedSuggest.length < 5) {
           matchedSuggest.push({ text: v.title, kind: 'VIDEO' });
         }
       }
-      const videos = demo.videos
+      const videos = allVideos
         .filter(v => v.title.toLowerCase().includes(lower)
+          || String(v.original_title || '').toLowerCase().includes(lower)
           || String(v.channel_name || '').toLowerCase().includes(lower)
-          || String(v.author_name || '').toLowerCase().includes(lower))
-        .slice(0, 5)
+          || String(v.author_name || '').toLowerCase().includes(lower)
+          || (Array.isArray(v.tags) && v.tags.some(t => String(t).toLowerCase().includes(lower))))
+        .slice(0, 6)
         .map(v => ({
           video_id: v.video_id,
           title: v.title,
           author_name: v.author_name,
           duration_ms: v.duration_ms,
           source_version: v.source_version,
+          media_kind: v.media_kind,
         }));
       const segments = [];
-      for (const v of demo.videos) {
+      for (const v of allVideos) {
         for (const ch of v.chapters || []) {
           const text = `${ch.title} ${ch.summary || ''}`;
           if (text.toLowerCase().includes(lower)) {
             segments.push({
-              segment_id: ch.id,
+              segment_id: `${v.video_id}-${ch.id}`,
               video_id: v.video_id,
               video_title: v.title,
               source_version: v.source_version,
+              duration_ms: v.duration_ms,
+              media_kind: v.media_kind,
               start_ms: ch.start_ms,
               end_ms: ch.end_ms,
               snippet: `${ch.title}：${ch.summary || ''}`,
             });
           }
+          if (segments.length >= 6) break;
+        }
+        if (segments.length >= 6) break;
+        for (const seg of (v.segments || []).slice(0, 120)) {
+          if (String(seg.text || '').toLowerCase().includes(lower)) {
+            segments.push({
+              segment_id: `${v.video_id}-${seg.segment_id || seg.start_ms}`,
+              video_id: v.video_id,
+              video_title: v.title,
+              source_version: v.source_version,
+              duration_ms: v.duration_ms,
+              media_kind: v.media_kind,
+              start_ms: seg.start_ms,
+              end_ms: seg.end_ms,
+              snippet: String(seg.text || '').slice(0, 110),
+            });
+            break;
+          }
+        }
+      }
+      const interviews = [];
+      const iv = demo.interview;
+      if (iv) {
+        const matchedQ = (iv.questions || []).find(item => `${item.title} ${item.quote_text || ''}`.toLowerCase().includes(lower));
+        if (String(iv.filename || '').toLowerCase().includes(lower) || matchedQ || /面试|复盘|缓存|脑裂|outbox/i.test(lower)) {
+          interviews.push({
+            media_id: iv.media_id,
+            filename: iv.filename,
+            kind: iv.kind || 'MP3',
+            duration_ms: iv.duration_ms,
+            matched_snippet: matchedQ ? `${matchedQ.title}：${String(matchedQ.quote_text || '').slice(0, 72)}` : '高并发缓存与分布式存储 5 题双轨面试复盘',
+          });
         }
       }
       if (seq !== reqSeq) return;
@@ -183,9 +226,9 @@ async function executeSearch(q) {
         query: q,
         engine: 'DEMO_LOCAL',
         videos,
-        segments: segments.slice(0, 5),
-        interviews: [],
-        total_hits: videos.length + Math.min(5, segments.length),
+        segments: segments.slice(0, 6),
+        interviews,
+        total_hits: videos.length + Math.min(6, segments.length) + interviews.length,
       };
       return;
     }

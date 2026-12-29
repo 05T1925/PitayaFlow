@@ -85,15 +85,22 @@ async function loadSpace() {
     if (props.demoMode) {
       const {DEMO_SERIES, getSharedDemoState} = await loadDemoModule();
       const demo = getSharedDemoState();
+      const longList = Array.isArray(demo.longVideos) ? demo.longVideos : [];
+      const replaced = new Set(longList.map(v => v.legacy_demo_id).filter(Boolean));
+      const allDemoVideos = [
+        ...longList,
+        ...(demo.videos || []).filter(v => !replaced.has(v.video_id) && v.video_id !== 'demo-video-blender-sintel'),
+      ];
       const targetId = Number(props.userId);
-      const matched = demo.videos.filter(v => Number(v.author_id ?? v.owner_id) === targetId);
-      const rawList = matched;
+      const matched = allDemoVideos.filter(v => Number(v.author_id ?? v.owner_id) === targetId);
+      const fallbackMatched = matched.length ? matched : (demo.videos || []).filter(v => Number(v.author_id ?? v.owner_id) === targetId);
+      const rawList = fallbackMatched;
       const author = rawList[0]?.author_name || `创作者 #${props.userId}`;
       const list = rawList.map(v => ({ ...v, author_name: author }));
       space.value = {
         user_id: Number.isFinite(targetId) ? targetId : 1,
         username: author,
-        bio: rawList[0]?.author_bio || (matched.length ? '技术课程与面试实战分享，专注系统架构与可追溯证据复盘。' : '该创作者暂无公开作品。'),
+        bio: rawList[0]?.author_bio || (rawList.length ? '技术课程与面试实战分享，专注系统架构与可追溯证据复盘。' : '该创作者暂无公开作品。'),
         public_video_count: list.length,
         follower_count: rawList[0]?.follower_count || (1280 + list.length * 42),
         following_count: 36,
@@ -107,20 +114,21 @@ async function loadSpace() {
         .map(s => ({
           ...s,
           video_count: s.video_ids.length,
-          items: s.video_ids.map(id => demo.videos.find(v => v.video_id === id)).filter(Boolean),
+          items: s.video_ids.map(id => allDemoVideos.find(v => v.video_id === id || v.legacy_demo_id === id) || demo.videos.find(v => v.video_id === id)).filter(Boolean),
         }));
-      selfFavorites.value = demo.videos.filter(v => v.favorited);
+      selfFavorites.value = allDemoVideos.filter(v => v.favorited);
       selfFolders.value = [
         { folder_id: 'demo-folder-all', name: '秋招冲刺清单', description: '高频系统设计与分布式课程', item_count: selfFavorites.value.length },
       ];
       folderItemsById.value = { 'demo-folder-all': selfFavorites.value.map(v => v.video_id) };
       activeFolderId.value = '';
       folderVideos.value = [];
-      selfLikes.value = demo.videos.filter(v => v.liked);
+      selfLikes.value = allDemoVideos.filter(v => v.liked);
       const seenAuthors = new Map();
-      for (const v of demo.videos) {
-        if (v.following && !seenAuthors.has(v.owner_id)) {
-          seenAuthors.set(v.owner_id, { user_id: v.owner_id, username: v.author_name, public_video_count: demo.videos.filter(x => x.owner_id === v.owner_id).length, follower_count: v.follower_count || 1200 });
+      for (const v of allDemoVideos) {
+        const oid = v.author_id ?? v.owner_id;
+        if (v.following && oid && !seenAuthors.has(oid)) {
+          seenAuthors.set(oid, { user_id: oid, username: v.author_name, public_video_count: allDemoVideos.filter(x => (x.author_id ?? x.owner_id) === oid).length, follower_count: v.follower_count || 1200 });
         }
       }
       selfFollowing.value = [...seenAuthors.values()];
@@ -474,7 +482,17 @@ onMounted(() => { void loadSpace(); });
           @click="emit('open-workbench', video)"
         >
           <div class="pf-ui-card__cover">
-            <img v-if="video.cover_url" :src="video.cover_url" :alt="video.title" loading="lazy" />
+            <span
+              v-if="video.cover_sprite?.sprite_url"
+              class="pf-comm-card__sprite"
+              :style="{
+                backgroundImage: `url(${video.cover_sprite.sprite_url})`,
+                backgroundSize: `${(video.cover_sprite.sprite_cols || 1) * 100}% ${(video.cover_sprite.sprite_rows || 1) * 100}%`,
+                backgroundPosition: `${(video.cover_sprite.sprite_cols || 1) > 1 ? ((video.cover_sprite.sprite_col || 0) / (video.cover_sprite.sprite_cols - 1)) * 100 : 0}% ${(video.cover_sprite.sprite_rows || 1) > 1 ? ((video.cover_sprite.sprite_row || 0) / (video.cover_sprite.sprite_rows - 1)) * 100 : 0}%`,
+              }"
+              aria-hidden="true"
+            ></span>
+            <img v-else-if="video.cover_url" :src="video.cover_url" :alt="video.title" loading="lazy" />
             <AudioCover v-else-if="video.media_kind === 'MP3'" />
             <div v-else class="pf-ui-card__cover-fallback"><Icon name="video" :size="28" /><span>{{ video.channel_name || '精选课程' }}</span></div>
             <div class="pf-ui-card__overlay">
@@ -548,7 +566,17 @@ onMounted(() => { void loadSpace(); });
           @click="emit('open-workbench', video)"
         >
           <div class="pf-ui-card__cover">
-            <img v-if="video.cover_url" :src="video.cover_url" :alt="video.title" loading="lazy" />
+            <span
+              v-if="video.cover_sprite?.sprite_url"
+              class="pf-comm-card__sprite"
+              :style="{
+                backgroundImage: `url(${video.cover_sprite.sprite_url})`,
+                backgroundSize: `${(video.cover_sprite.sprite_cols || 1) * 100}% ${(video.cover_sprite.sprite_rows || 1) * 100}%`,
+                backgroundPosition: `${(video.cover_sprite.sprite_cols || 1) > 1 ? ((video.cover_sprite.sprite_col || 0) / (video.cover_sprite.sprite_cols - 1)) * 100 : 0}% ${(video.cover_sprite.sprite_rows || 1) > 1 ? ((video.cover_sprite.sprite_row || 0) / (video.cover_sprite.sprite_rows - 1)) * 100 : 0}%`,
+              }"
+              aria-hidden="true"
+            ></span>
+            <img v-else-if="video.cover_url" :src="video.cover_url" :alt="video.title" loading="lazy" />
             <AudioCover v-else-if="video.media_kind === 'MP3'" />
             <div v-else class="pf-ui-card__cover-fallback">
               <Icon name="video" :size="28" />
