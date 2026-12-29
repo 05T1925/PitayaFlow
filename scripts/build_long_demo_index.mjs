@@ -25,7 +25,7 @@ export function validateInteractions(root, id) {
   const result = spawnSync('python3', ['-B', 'scripts/check_corpus_interactions.py', '--only', id], {cwd: root, encoding: 'utf8'});
   return result.status === 0 ? [] : (result.stdout || result.stderr || '校验进程失败').replaceAll(root, '.').trim().split('\n');
 }
-export async function buildLongDemoIndex({root = resolve(dirname(fileURLToPath(import.meta.url)), '..'), output, validate = validateInteractions, budget = 6 * 1024 * 1024, log = console.log} = {}) {
+export async function buildLongDemoIndex({root = resolve(dirname(fileURLToPath(import.meta.url)), '..'), output, validate = validateInteractions, budget = Math.round(7.6 * 1024 * 1024), log = console.log} = {}) {
   output ||= resolve(root, 'apps/web/public/demo-media-long');
   const corpus = await readJson(resolve(root, 'evals/media-corpus/corpus.json'));
   const build = await optionalJson(resolve(root, '.local/media-corpus/build.json'));

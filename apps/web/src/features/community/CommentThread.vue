@@ -1,8 +1,8 @@
 <script setup>
-import {ref} from 'vue';
+import {computed, nextTick, ref} from 'vue';
 import Icon from '../../Icon.vue';
 import CommentBody from './CommentBody.vue';
-import {formatStamp,formatDateTime} from '../../lib/format.js';
+import {formatStamp, formatDateTime} from '../../lib/format.js';
 
 const props = defineProps({
   nextCursor: { type: String, default: null },
@@ -12,7 +12,7 @@ const props = defineProps({
   canPost: { type: Boolean, default: true },
   canPin: { type: Boolean, default: false },
   videoOwnerId: { type: [Number, String], default: null },
-  currentMs: {type:Number,default:0},
+  currentMs: { type: Number, default: 0 },
   maxMs: { type: Number, default: undefined },
   sort: { type: String, default: 'hot' },
 });
@@ -20,11 +20,34 @@ const props = defineProps({
 const emit = defineEmits(['submit', 'delete', 'edit', 'toggle-pin', 'auth-required', 'sort-change', 'toggle-like', 'seek', 'load-more', 'load-replies']);
 
 const rootBody = ref('');
-const replyTarget = ref(null); // { parentId, replyToUserId, replyToName }
+const replyTarget = ref(null); // { rootId, parentId, replyToUserId, replyToName }
 const replyBody = ref('');
+const replyInputRef = ref(null);
 const editingId = ref('');
 const editBody = ref('');
 const expandedThreads = ref(new Set());
+const timedOnly = ref(false);
+
+const TIME_RE = /\b\d{1,2}:\d{2}(?::\d{2})?\b/;
+
+const hasPreAuthored = computed(() =>
+  (props.comments || []).some(node =>
+    node?.origin === 'PRE_AUTHORED_DEMO'
+    || (node?.replies || []).some(r => r?.origin === 'PRE_AUTHORED_DEMO'),
+  ),
+);
+
+function hasTimeAnchor(node) {
+  if (Number.isFinite(Number(node?.t_ref_ms)) && node?.t_ref_ms !== null) return true;
+  if (TIME_RE.test(String(node?.body || ''))) return true;
+  return (node?.replies || []).some(r => TIME_RE.test(String(r?.body || '')));
+}
+
+const displayedComments = computed(() => {
+  const list = Array.isArray(props.comments) ? props.comments : [];
+  if (!timedOnly.value) return list;
+  return list.filter(hasTimeAnchor);
+});
 
 function avatarLetter(name, fallbackId) {
   const clean = String(name || '').trim();
@@ -65,6 +88,13 @@ function submitRoot() {
   });
 }
 
+function onComposerKeydown(event, handler) {
+  if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+    event.preventDefault();
+    handler();
+  }
+}
+
 function openReply(comment, root) {
   if (!props.canPost) {
     emit('auth-required', '请先登录工作区后再回复评论；也可以开启「免登录体验」试玩示例讨论区。');
@@ -77,6 +107,10 @@ function openReply(comment, root) {
     replyToName: comment.author_name || '学习者',
   };
   replyBody.value = '';
+  void nextTick(() => {
+    const el = Array.isArray(replyInputRef.value) ? replyInputRef.value[0] : replyInputRef.value;
+    el?.focus?.();
+  });
 }
 
 function submitReply() {
@@ -119,8 +153,11 @@ function submitEdit(commentId) {
   <section class="pf-comments" aria-label="楼中楼评论区" data-comment-thread>
     <header class="pf-comments__head">
       <div class="pf-ui-comment-toolbar">
-        <h3><Icon name="message" :size="16" />讨论区（<span class="pf-tabular" data-comment-total>{{ totalActive }}</span>）</h3>
-        <div class="pf-ui-comment-sort" role="group" aria-label="评论排序">
+        <div class="pf-ui-comment-title-wrap">
+          <h3><Icon name="message" :size="16" />讨论区（<span class="pf-tabular" data-comment-total>{{ totalActive }}</span>）</h3>
+          <span v-if="hasPreAuthored" class="pf-badge pf-badge--neutral" data-prewritten-badge>预写演示互动</span>
+        </div>
+        <div class="pf-ui-comment-sort" role="group" aria-label="评论排序与筛选">
           <button
             type="button"
             :class="{ 'is-active': sort === 'hot' }"
@@ -138,9 +175,18 @@ function submitEdit(commentId) {
           >
             最新
           </button>
+          <span class="muted">|</span>
+          <button
+            type="button"
+            :class="{ 'is-active': timedOnly }"
+            data-comment-filter-timed
+            @click="timedOnly = !timedOnly"
+          >
+            仅看时间码
+          </button>
         </div>
       </div>
-      <small class="muted">评论是观众观点。输入 <code>01:30</code>，点击即可跳到对应片段。</small>
+      <small class="muted">评论是观众观点，不写入原片事实。输入 <code>01:30</code> 或点击时间胶囊可直达对应片段，<code>Ctrl/⌘+Enter</code> 快捷发布。</small>
     </header>
 
     <form v-if="canPost" class="pf-comment-composer" @submit.prevent="submitRoot">
@@ -148,15 +194,18 @@ function submitEdit(commentId) {
         v-model="rootBody"
         rows="2"
         maxlength="1000"
-        placeholder="分享想法或提问，也可以带上时间码…"
+        placeholder="分享想法、追问细节，或点击下方「插入当前时间」标记片段…"
         aria-label="发表评论"
         data-comment-input
+        @keydown="onComposerKeydown($event, submitRoot)"
       ></textarea>
       <div class="pf-inline-actions">
         <button type="submit" class="btn btn-primary btn-sm" :disabled="busy || !rootBody.trim()" data-comment-submit>
           发表评论
         </button>
-        <button type="button" data-comment-insert-time @click="rootBody = (rootBody ? rootBody + ' ' : '') + formatStamp(currentMs) + ' '">插入当前时间</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-comment-insert-time @click="rootBody = (rootBody ? rootBody + ' ' : '') + formatStamp(currentMs) + ' '">
+          <Icon name="clock" :size="13" />插入当前时间 ({{ formatStamp(currentMs) }})
+        </button>
         <span class="pf-ui-char-counter pf-tabular">{{ rootBody.length }} / 1000</span>
       </div>
     </form>
@@ -164,27 +213,37 @@ function submitEdit(commentId) {
       登录后可发表评论或回复讨论。
     </p>
 
-    <div v-if="!comments.length" class="pf-empty-inline">
-      <p class="muted">还没有评论，来聊聊你的想法。</p>
+    <div v-if="!displayedComments.length" class="pf-empty-inline">
+      <p class="muted">{{ timedOnly ? '当前没有带时间码锚点的评论，可取消「仅看时间码」查看全部讨论。' : '还没有评论，来聊聊你的想法。' }}</p>
     </div>
 
     <ul v-else class="pf-comment-list">
-      <li v-for="node in comments" :key="node.comment_id" class="pf-comment-node" :data-comment-id="node.comment_id">
+      <li v-for="node in displayedComments" :key="node.comment_id" class="pf-comment-node" :data-comment-id="node.comment_id">
         <div class="pf-comment-card pf-ui-comment-row">
           <span class="pf-ui-comment-avatar" aria-hidden="true">{{ avatarLetter(node.author_name, node.author_id) }}</span>
           <div class="pf-ui-comment-main">
             <div class="pf-comment-card__meta">
-              <span v-if="node.origin === 'PRE_AUTHORED_DEMO'" class="pf-badge pf-badge--neutral" data-prewritten-badge>预写演示互动</span>
               <span v-if="node.is_pinned" class="pf-ui-pin-badge">置顶</span>
               <strong>{{ node.status === 'DELETED' ? '已删除' : (node.author_name || '用户 #' + node.author_id) }}</strong>
               <span v-if="isUpAuthor(node.author_id)" class="pf-ui-up-tag">UP</span>
+              <span v-if="node.author_id === 999" class="pf-badge pf-badge--brand">我</span>
+              <button
+                v-if="Number.isFinite(Number(node.t_ref_ms)) && node.t_ref_ms !== null"
+                type="button"
+                class="pf-time-pill pf-tabular pf-comment-time-anchor"
+                :title="node.anchor ? `关联原话：${node.anchor}` : '点击跳播到该时刻'"
+                data-comment-time-anchor
+                @click="emit('seek', Number(node.t_ref_ms))"
+              >
+                <Icon name="play" :size="10" />{{ formatStamp(Number(node.t_ref_ms)) }}
+              </button>
               <span class="muted pf-tabular">{{ node.created_at ? formatDateTime(node.created_at) : '' }}</span>
               <span v-if="node.edited_at" class="pf-badge pf-badge--neutral" data-comment-edited>已编辑</span>
               <button
+                v-if="node.status !== 'DELETED'"
                 type="button"
                 class="pf-ui-comment-like-btn pf-tabular"
                 :class="{ 'is-liked': node.viewer_liked }"
-                v-if="node.status !== 'DELETED'"
                 :data-comment-like="node.comment_id"
                 @click="emit('toggle-like', node)"
               >
@@ -219,6 +278,9 @@ function submitEdit(commentId) {
                 删除
               </button>
             </div>
+            <p v-if="node.anchor && node.status !== 'DELETED'" class="pf-comment-anchor-quote">
+              “{{ node.anchor }}”
+            </p>
             <form v-if="editingId === node.comment_id" class="pf-comment-edit-form" @submit.prevent="submitEdit(node.comment_id)">
               <textarea v-model="editBody" rows="2" maxlength="1000" aria-label="编辑评论内容" data-comment-edit-input></textarea>
               <div class="pf-inline-actions">
@@ -239,6 +301,7 @@ function submitEdit(commentId) {
               <div class="pf-comment-card__meta">
                 <strong>{{ reply.author_name || `用户 #${reply.author_id}` }}</strong>
                 <span v-if="isUpAuthor(reply.author_id)" class="pf-ui-up-tag">UP</span>
+                <span v-if="reply.author_id === 999" class="pf-badge pf-badge--brand">我</span>
                 <span v-if="reply.reply_to_username" class="pf-reply-at">回复 @{{ reply.reply_to_username }}</span>
                 <span class="muted pf-tabular">{{ reply.created_at ? formatDateTime(reply.created_at) : '' }}</span>
                 <span v-if="reply.edited_at" class="pf-badge pf-badge--neutral">已编辑</span>
@@ -279,7 +342,6 @@ function submitEdit(commentId) {
                 </div>
               </form>
               <p v-else class="pf-comment-card__body">
-                <span v-if="reply.origin === 'PRE_AUTHORED_DEMO'" class="pf-badge pf-badge--neutral">预写演示互动</span>
                 <CommentBody :text="reply.body" :max-ms="maxMs" @seek="emit('seek', $event)" />
               </p>
             </div>
@@ -292,22 +354,26 @@ function submitEdit(commentId) {
           </li>
           <li v-if="node.replies.length > 2" class="pf-reply-expand-row">
             <button type="button" class="pf-link-btn" @click="toggleExpandReplies(node.comment_id)">
-              {{ expandedThreads.has(node.comment_id) ? '收起回复' : `展开已加载的 ${node.replies.length} 条回复` }}
+              {{ expandedThreads.has(node.comment_id) ? '收起回复' : `展开全部 ${node.replies.length} 条回复` }}
             </button>
           </li>
         </ul>
 
         <form v-if="replyTarget && replyTarget.rootId === node.comment_id" class="pf-reply-composer" @submit.prevent="submitReply">
           <textarea
+            ref="replyInputRef"
             v-model="replyBody"
             rows="2"
             maxlength="1000"
             :placeholder="`回复 @${replyTarget.replyToName}…`"
             aria-label="回复评论"
             data-reply-input
+            @keydown="onComposerKeydown($event, submitReply)"
           ></textarea>
           <div class="pf-inline-actions">
-            <button type="button" data-reply-insert-time @click="replyBody = (replyBody ? replyBody + ' ' : '') + formatStamp(currentMs) + ' '">插入当前时间</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-reply-insert-time @click="replyBody = (replyBody ? replyBody + ' ' : '') + formatStamp(currentMs) + ' '">
+              插入当前时间
+            </button>
             <button type="submit" class="btn btn-primary btn-sm" :disabled="busy || !replyBody.trim()" data-reply-submit>
               发送回复
             </button>

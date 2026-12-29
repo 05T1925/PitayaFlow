@@ -1,6 +1,8 @@
 /* Demo data is intentionally derived from the checked-in media catalog. */
 import {restoreDemoPosts} from './demoInteractions.js';
 import catalog from '../../../public/demo-media/catalog.json';
+import longIndex from '../../../public/demo-media-long/index.json';
+import {mapLongVideo} from './longDemo.js';
 import {registerDemoModule} from './demoLoader.js';
 import {DEMO_ASSISTANT_THREADS as AUTHENTIC_ASSISTANT_THREADS} from './demoAssistantThreads.js';
 
@@ -9,15 +11,15 @@ export function demoMediaUrl(file) { return file ? DEMO_MEDIA_BASE + 'demo-media
 
 export const AUDIENCE_OPINION_DISCLAIMER = '以下内容汇总自观众弹幕与评论，仅代表观众观点与疑问，不代表原片事实，不污染视频事实库或个人面试数据。';
 export const DEMO_CHANNELS = [
-  {slug: 'study-life', name: '学习日常', description: '动手实验和学习记录', sort_order: 7},
-  {slug: 'science', name: '科学探索', description: '机械、影像与自然科学', sort_order: 8},
-  {slug: 'life-notes', name: '生活随笔', description: '见闻、环境原声和生活思考', sort_order: 9},
-  {slug: 'interview-prep', name: '面试复盘', description: '模拟面试拆解、逐题复盘与 STAR 表达训练', sort_order: 1},
+  {slug: 'backend-arch', name: '后端工程', description: 'JVM 调优、存储引擎与数据库工程实践', sort_order: 1},
   {slug: 'system-design', name: '系统设计', description: '分布式一致性、高并发架构与容量规划', sort_order: 2},
-  {slug: 'algorithms', name: '算法精讲', description: '数据结构、图论与动态规划题型梳理', sort_order: 3},
-  {slug: 'backend-arch', name: '后端工程', description: 'JVM 调优、存储引擎与数据库工程实践', sort_order: 4},
-  {slug: 'frontend-eng', name: '前端工程', description: '浏览器、渲染与性能优化', sort_order: 5},
-  {slug: 'ai-engineering', name: 'AI 工程', description: 'Agent 编排、上下文控制与证据核验', sort_order: 6},
+  {slug: 'ai-engineering', name: 'AI 工程', description: 'Agent 编排、上下文控制与证据核验', sort_order: 3},
+  {slug: 'frontend-eng', name: '前端工程', description: '浏览器、渲染与性能优化', sort_order: 4},
+  {slug: 'algorithms', name: '算法精讲', description: '内核追踪、内存分配与多媒体底层原理', sort_order: 5},
+  {slug: 'interview-prep', name: '面试复盘', description: '模拟面试拆解、逐题复盘与 STAR 表达训练', sort_order: 6},
+  {slug: 'study-life', name: '学习日常', description: '技术播客、有声朗读与动手实验记录', sort_order: 7},
+  {slug: 'science', name: '科学探索', description: '开源影视、机械、影像与自然科学', sort_order: 8},
+  {slug: 'life-notes', name: '生活随笔', description: '见闻、环境原声和生活思考', sort_order: 9},
 ];
 const CHANNEL_NAMES = new Map(DEMO_CHANNELS.map(channel => [channel.slug, channel.name]));
 const treeCount = comments => (Array.isArray(comments) ? comments : []).reduce((total, comment) => total + 1 + treeCount(comment.replies), 0);
@@ -26,9 +28,24 @@ function mapCatalogCaption(caption) {
   return {...caption, segment_id: String(caption.segment_id), start_ms: Number(caption.start_ms), end_ms: Number(caption.end_ms), text: String(caption.text || ''), original_text: String(caption.original_text || ''), source_type: String(caption.source_type || 'ASR'), origin: String(caption.origin || 'CATALOG'), time_precision: String(caption.time_precision || 'EXACT_MS')};
 }
 
+function fallbackShortStats(item) {
+  let h = 2166136261;
+  const key = String(item.video_id || '');
+  for (let i = 0; i < key.length; i += 1) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  h = h >>> 0;
+  const play = Number(item.play_count) > 0 ? Number(item.play_count) : 640 + (h % 3520);
+  const like = Number(item.like_count) > 0 ? Number(item.like_count) : Math.max(36, Math.round(play * (0.048 + ((h % 34) / 1000))));
+  const fav = Number(item.favorite_count) > 0 ? Number(item.favorite_count) : Math.max(18, Math.round(like * (0.38 + (((h >>> 4) % 30) / 100))));
+  return { play_count: play, like_count: like, favorite_count: fav };
+}
+
 function mapCatalogVideo(item) {
   const coverUrl = demoMediaUrl(item.cover);
   const playbackUrl = demoMediaUrl(item.file);
+  const stats = fallbackShortStats(item);
   const captions = (item.captions || []).map(mapCatalogCaption);
   const keyframes = (item.keyframes || []).map(frame => ({...frame, start_ms: Number(frame.start_ms), sprite_url: demoMediaUrl(frame.sprite_file || item.keyframe_sprite), sprite_index: Number(frame.sprite_index), sprite_count: Number(frame.sprite_count || 3), source_version: Number(frame.source_version || item.source_version || 1)}));
   const danmaku = (item.danmaku || []).map(entry => ({...entry, origin: 'PRE_AUTHORED_DEMO', video_id: item.video_id, source_version: Number(item.source_version || 1), playback_ms: Math.max(0, Math.min(Number(item.duration_ms), Number(entry.playback_ms) || 0))}));
@@ -36,6 +53,7 @@ function mapCatalogVideo(item) {
   const comments = (item.comments || []).map(authoredComment);
   return {
     ...item,
+    ...stats,
     channel_name: CHANNEL_NAMES.get(item.channel_slug) || item.channel_slug,
     created_at: item.published_at,
     cover_url: coverUrl,
@@ -60,6 +78,10 @@ function mapCatalogVideo(item) {
 }
 
 export const DEMO_VIDEOS = (catalog.videos || []).map(mapCatalogVideo);
+const legacyById = new Map(DEMO_VIDEOS.map(v => [v.video_id, v]));
+export const DEMO_LONG_VIDEOS = (longIndex?.items || []).map(item =>
+  mapLongVideo(item, item.legacy_demo_id ? legacyById.get(item.legacy_demo_id) : null),
+);
 
 const interviewSegments = [
   {segment_id: 'seg-01', source_type: 'ASR', speakerId: 'speaker-0', role: 'INTERVIEWER', start_ms: 600, end_ms: 8022, text: '先聊聊你在高并发场景下怎么处理缓存雪崩，大促流量进来时如果缓存层瞬间失效怎么兜底？'},
@@ -178,12 +200,13 @@ export const DEMO_MEMORIES = [
   {id: 'mem-demo-3', category: 'PREFERENCE', fact_key: 'feedback_style', content: '复盘输出先列证据不足与数字冲突，再给口播改进框架。', source_kind: 'USER_MANUAL', version: 3, status: 'ACTIVE', updated_at: '2026-12-21T18:30:00Z'},
 ];
 export const DEMO_ASSISTANT_THREADS = AUTHENTIC_ASSISTANT_THREADS;
-export function createDemoState() { return structuredClone({channels: DEMO_CHANNELS, interview: DEMO_INTERVIEW_SESSION, videos: DEMO_VIDEOS, series: DEMO_SERIES, hotSearches: DEMO_HOT_SEARCHES, history: DEMO_WATCH_HISTORY, watchPortal: DEMO_WATCH_PORTAL, watchItems: DEMO_WATCH_ITEMS, feedbackReports: DEMO_FEEDBACK_REPORTS, traces: DEMO_TRACES, assistantThreads: DEMO_ASSISTANT_THREADS, activeTasks: DEMO_ACTIVE_TASKS, memories: DEMO_MEMORIES}); }
+export function createDemoState() { return structuredClone({channels: DEMO_CHANNELS, interview: DEMO_INTERVIEW_SESSION, videos: DEMO_VIDEOS, longVideos: DEMO_LONG_VIDEOS, series: DEMO_SERIES, hotSearches: DEMO_HOT_SEARCHES, history: DEMO_WATCH_HISTORY, watchPortal: DEMO_WATCH_PORTAL, watchItems: DEMO_WATCH_ITEMS, feedbackReports: DEMO_FEEDBACK_REPORTS, traces: DEMO_TRACES, assistantThreads: DEMO_ASSISTANT_THREADS, activeTasks: DEMO_ACTIVE_TASKS, memories: DEMO_MEMORIES}); }
 let sharedDemoInstance = null;
 export function getSharedDemoState() {
   if (!sharedDemoInstance) {
     sharedDemoInstance = createDemoState();
     sharedDemoInstance.videos.forEach(restoreDemoPosts);
+    sharedDemoInstance.longVideos.forEach(restoreDemoPosts);
   }
   return sharedDemoInstance;
 }
@@ -191,6 +214,7 @@ export function resetSharedDemoState() { sharedDemoInstance = null; }
 registerDemoModule({
   DEMO_CHANNELS,
   DEMO_VIDEOS,
+  DEMO_LONG_VIDEOS,
   DEMO_INTERVIEW_SESSION,
   DEMO_SERIES,
   DEMO_HOT_SEARCHES,
@@ -209,8 +233,14 @@ registerDemoModule({
 export default DEMO_VIDEOS;
 
 export async function findDemoVideo(id) {
-  const existing = getSharedDemoState().videos.find(v => v.video_id === id);
+  const shared = getSharedDemoState();
+  const existing = (shared.longVideos || []).find(v => v.video_id === id)
+    || shared.videos.find(v => v.video_id === id);
   if (existing || !id.startsWith('lc-')) return existing;
   const {findLongVideo} = await import('./longDemo.js');
-  return findLongVideo(id, DEMO_VIDEOS);
+  const found = await findLongVideo(id, DEMO_VIDEOS);
+  if (found && !shared.longVideos.some(v => v.video_id === found.video_id)) {
+    shared.longVideos.push(found);
+  }
+  return found;
 }

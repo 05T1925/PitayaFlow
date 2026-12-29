@@ -14,11 +14,12 @@ function stored() {
 }
 
 export function rememberDemoPosts(video) {
-  if (!video?.video_id?.startsWith('demo-video-')) return;
+  const id = String(video?.video_id || '');
+  if (!id.startsWith('demo-video-') && !id.startsWith('lc-')) return;
   const comments = video.comments || [];
   const posts = comments.flatMap(root => [root, ...(root.replies || [])])
-    .filter(own).slice(0, 100).map(({comment_id, body, created_at, parent_id}) =>
-      ({comment_id, body, created_at, parent_id}));
+    .filter(own).slice(0, 100).map(({comment_id, body, created_at, parent_id, reply_to_username}) =>
+      ({comment_id, body, created_at, parent_id, reply_to_username: reply_to_username || null}));
   const bullets = (video.danmaku || []).filter(item => item.is_self && item.danmu_id?.startsWith('dm-self-'))
     .slice(-100).map(({danmu_id, playback_ms, text, color, mode}) => ({danmu_id, playback_ms, text, color, mode}));
   video.comment_count = comments.reduce((n, row) => n + 1 + (row.replies?.length || 0), 0);
@@ -36,20 +37,22 @@ export function rememberDemoPosts(video) {
 export function restoreDemoPosts(video) {
   const data = stored()[identity(video)];
   if (!data || !Array.isArray(data.posts) || !Array.isArray(data.bullets)) return;
-  const byId = new Map(video.comments.map(row => [row.comment_id, row]));
+  const byId = new Map((video.comments || []).map(row => [row.comment_id, row]));
   const rows = data.posts.slice(0, 100).filter(row =>
     typeof row?.body === 'string' && row.body.length <= 1000 && /^cm-(w|demo)-\d+$/.test(row.comment_id));
-  for (const {comment_id, body, parent_id, created_at} of [...rows.filter(r => !r.parent_id).reverse(), ...rows.filter(r => r.parent_id)]) {
+  for (const {comment_id, body, parent_id, created_at, reply_to_username} of [...rows.filter(r => !r.parent_id).reverse(), ...rows.filter(r => r.parent_id)]) {
     if (byId.has(comment_id) || (parent_id && !byId.has(parent_id))) continue;
     const post = {comment_id, video_id: video.video_id, author_id: 999, author_name: '当前体验用户', body,
-      parent_id, root_id: parent_id || comment_id, replies: [], can_edit: true, can_delete: true,
-      like_count: 0, status: 'ACTIVE', created_at: typeof created_at === 'string' ? created_at : ''};
+      parent_id, root_id: parent_id || comment_id, reply_to_username: reply_to_username || null, replies: [],
+      can_edit: true, can_delete: true, like_count: 0, status: 'ACTIVE', created_at: typeof created_at === 'string' ? created_at : ''};
     if (parent_id) (byId.get(parent_id).replies ??= []).push(post);
     else { video.comments.unshift(post); byId.set(comment_id, post); }
   }
+  const seenBullets = new Set((video.danmaku || []).map(d => d.danmu_id));
   for (const row of data.bullets.slice(-100)) {
-    if (typeof row?.text !== 'string' || row.text.length > 200 || !/^dm-self-[\w-]+$/.test(row.danmu_id) ||
+    if (seenBullets.has(row?.danmu_id) || typeof row?.text !== 'string' || row.text.length > 200 || !/^dm-self-[\w-]+$/.test(row.danmu_id) ||
         !Number.isSafeInteger(row.playback_ms) || row.playback_ms < 0 || row.playback_ms > video.duration_ms) continue;
+    seenBullets.add(row.danmu_id);
     video.danmaku.push({video_id: video.video_id, source_version: video.source_version, is_self: true,
       danmu_id: row.danmu_id, text: row.text, playback_ms: row.playback_ms,
       color: /^[a-z]{1,10}$/.test(row.color) ? row.color : 'white',

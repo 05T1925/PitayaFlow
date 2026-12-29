@@ -3,7 +3,6 @@ import {computed, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
 import {formatStamp} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
-import {makeKeyframeThumb} from '../demo/demoCovers.js';
 
 const props = defineProps({
   videoId: { type: String, required: true },
@@ -22,8 +21,6 @@ const loading = ref(false);
 const errorText = ref('');
 const remoteFrames = ref([]);
 
-const DEMO_PALETTES = ['ocean', 'emerald', 'indigo', 'sunset', 'amber', 'crimson'];
-
 const displayFrames = computed(() => {
   if (props.isReal && !props.demoMode && props.token) {
     return remoteFrames.value;
@@ -36,14 +33,14 @@ const displayFrames = computed(() => {
     start_ms: Number(ch.start_ms) || 0,
     text: ch.summary || ch.title || `关键画面 #${idx + 1}`,
     label: ch.title || `关键帧 ${idx + 1}`,
-    thumbnail_url: makeKeyframeThumb({
-      palette: DEMO_PALETTES[idx % DEMO_PALETTES.length],
-      idx: idx + 1,
-      stamp: formatStamp(Number(ch.start_ms) || 0),
-      title: String(ch.title || `关键帧 ${idx + 1}`).replace(/^\d+\s*·\s*/, ''),
-    }),
   }));
 });
+
+function hasSprite(frame) {
+  if (!frame?.sprite_url) return false;
+  if (Number(frame.sprite_cols) > 0 && Number(frame.sprite_rows) > 0) return true;
+  return Number(frame.sprite_count) > 0 && frame.sprite_index !== undefined;
+}
 
 function isCurrentFrame(frame, idx) {
   const start = Number(frame.start_ms) || 0;
@@ -53,6 +50,19 @@ function isCurrentFrame(frame, idx) {
 }
 
 function spriteStyle(frame) {
+  if (Number(frame?.sprite_cols) > 0 && Number(frame?.sprite_rows) > 0) {
+    const cols = Math.max(1, Number(frame.sprite_cols));
+    const rows = Math.max(1, Number(frame.sprite_rows));
+    const col = Math.max(0, Math.min(cols - 1, Number(frame.sprite_col) || 0));
+    const row = Math.max(0, Math.min(rows - 1, Number(frame.sprite_row) || 0));
+    const posX = cols > 1 ? `${(col / (cols - 1)) * 100}%` : '0%';
+    const posY = rows > 1 ? `${(row / (rows - 1)) * 100}%` : '0%';
+    return {
+      backgroundImage: `url(${frame.sprite_url})`,
+      backgroundSize: `${cols * 100}% ${rows * 100}%`,
+      backgroundPosition: `${posX} ${posY}`,
+    };
+  }
   const count = Number(frame?.sprite_count) || 0;
   const index = Math.max(0, Math.min(count - 1, Number(frame?.sprite_index) || 0));
   const position = count === 3 ? ['0%', '50%', '100%'][index] : String((index / Math.max(1, count - 1)) * 100) + '%';
@@ -118,16 +128,16 @@ watch(() => [props.videoId, props.sourceVersion, props.isReal, props.demoMode, p
       >
         <div class="pf-ui-kf-thumb">
           <div
-            v-if="frame.sprite_url && frame.sprite_count && frame.sprite_index !== undefined"
+            v-if="hasSprite(frame)"
             class="pf-ui-kf-thumb__sprite"
             :style="spriteStyle(frame)"
             role="img"
-            :aria-label="frame.text || '关键帧 ' + (idx + 1)"
+            :aria-label="frame.label || frame.text || '关键帧 ' + (idx + 1)"
           ></div>
           <img
             v-else-if="frame.thumbnail_url"
             :src="frame.thumbnail_url"
-            :alt="frame.text || `关键帧 ${idx + 1}`"
+            :alt="frame.label || frame.text || `关键帧 ${idx + 1}`"
             loading="lazy"
           />
           <div v-else class="pf-ui-kf-thumb__placeholder">
@@ -136,7 +146,10 @@ watch(() => [props.videoId, props.sourceVersion, props.isReal, props.demoMode, p
           </div>
           <span class="pf-ui-kf-stamp pf-tabular">{{ formatStamp(frame.start_ms || 0) }}</span>
         </div>
-        <span class="pf-ui-kf-caption">{{ frame.text }}</span>
+        <div class="pf-ui-kf-meta">
+          <strong v-if="frame.label" class="pf-ui-kf-title">{{ frame.label }}</strong>
+          <span class="pf-ui-kf-caption">{{ frame.text }}</span>
+        </div>
       </button>
     </div>
   </section>

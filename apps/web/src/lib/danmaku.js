@@ -93,7 +93,7 @@ export function densityCap(items, max) {
 
   const selected = new Set()
   list.forEach((item, index) => {
-    if (item?.is_author === true || item?.author_priority === true || item?.highlight === true) selected.add(index)
+    if (item?.is_self === true || item?.is_author === true || item?.author_priority === true || item?.highlight === true) selected.add(index)
   })
   for (const index of [...selected]) if (selected.size > limit) selected.delete(index)
 

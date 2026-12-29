@@ -35,12 +35,12 @@ describe('S11 Cinema UI-grade UI refinements', () => {
     const shuffleBtn = root.querySelector('[data-community-shuffle]');
     expect(shuffleBtn).not.toBeNull();
     const before = [...root.querySelectorAll('[data-community-video]')].map(el => el.getAttribute('data-community-video'));
-    expect(before.length).toBe(23);
+    expect(before.length).toBeGreaterThanOrEqual(23);
 
     shuffleBtn.click();
     await settle();
     const after = [...root.querySelectorAll('[data-community-video]')].map(el => el.getAttribute('data-community-video'));
-    expect(after.length).toBe(23);
+    expect(after.length).toBe(before.length);
     expect(after.join(',')).not.toBe(before.join(','));
   });
 

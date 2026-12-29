@@ -4,11 +4,21 @@ import TraceStudioView from '../trace/TraceStudioView.vue';
 import CompanionAssistant from '../assistant/CompanionAssistant.vue';
 import CommunityHub from '../community/CommunityHub.vue';
 import {createWatchHistoryReporter} from '../community/watchHistoryThrottle.js';
-import {DEMO_VIDEOS} from '../demo/demoData.js';
+import {DEMO_LONG_VIDEOS, DEMO_VIDEOS} from '../demo/demoData.js';
 
 let app;
-const demoPrimaryVideo = DEMO_VIDEOS[0];
-const demoSystemVideo = DEMO_VIDEOS.find(video => video.channel_slug === 'system-design');
+const replacedLegacyIds = new Set(DEMO_LONG_VIDEOS.map(v => v.legacy_demo_id).filter(Boolean));
+const unifiedDemoFeed = [
+  ...DEMO_LONG_VIDEOS,
+  ...DEMO_VIDEOS.filter(v => !replacedLegacyIds.has(v.video_id) && v.video_id !== 'demo-video-blender-sintel'),
+].sort((a, b) => {
+  const longDiff = Number(Boolean(b.long_demo)) - Number(Boolean(a.long_demo));
+  if (longDiff !== 0) return longDiff;
+  const dateDiff = Date.parse(b.published_at || b.created_at || '') - Date.parse(a.published_at || a.created_at || '');
+  return Number.isFinite(dateDiff) && dateDiff !== 0 ? dateDiff : String(b.video_id).localeCompare(String(a.video_id));
+});
+const demoPrimaryVideo = unifiedDemoFeed[1];
+const demoSystemVideo = unifiedDemoFeed.find(video => video.channel_slug === 'system-design');
 
 function jsonResponse(body, status = 200) {
   return {
@@ -504,16 +514,18 @@ describe('CommunityHub', () => {
     mount(CommunityHub, { token: '', demoMode: true });
     await settle();
 
-    expect(document.querySelectorAll('[data-community-video]')).toHaveLength(23);
-    // The page initially presents the latest video, independently of catalog order.
-    const featured = [...DEMO_VIDEOS].sort((a,b) => Date.parse(b.published_at) - Date.parse(a.published_at))[0];
+    expect(document.querySelectorAll('[data-community-video]')).toHaveLength(unifiedDemoFeed.length - 4);
+    // The page initially presents the latest unified full-length video, independently of catalog order.
+    const featured = unifiedDemoFeed[0];
     expect(document.querySelector(`[data-card-comment-count="${demoPrimaryVideo.video_id}"]`).textContent).toContain(String(demoPrimaryVideo.comment_count));
     expect(document.querySelector('[data-comment-total]').textContent).toBe(String(featured.comment_count));
 
-    // Filter to system-design channel (4 demo courses in S13)
+    // Filter to system-design channel
     document.querySelector('[data-channel-slug="system-design"]').click();
     await settle();
-    expect(document.querySelectorAll('[data-community-video]')).toHaveLength(4);
+    expect(document.querySelectorAll('[data-community-video]')).toHaveLength(
+      unifiedDemoFeed.filter(v => v.channel_slug === 'system-design').length,
+    );
 
     // Toggle LIKE reaction
     const likeBtn = document.querySelector(`[data-like-btn="${demoSystemVideo.video_id}"]`);
@@ -621,7 +633,7 @@ describe('CommunityHub', () => {
     mount(CommunityHub, { token: 'accidental-token', demoMode: true });
     await settle();
 
-    expect(document.querySelectorAll('[data-community-video]')).toHaveLength(23);
+    expect(document.querySelectorAll('[data-community-video]')).toHaveLength(unifiedDemoFeed.length - 4);
     document.querySelector(`[data-like-btn="${demoPrimaryVideo.video_id}"]`).click();
     document.querySelector(`[data-fav-btn="${demoPrimaryVideo.video_id}"]`).click();
     document.querySelector('[data-follow-btn]').click();
