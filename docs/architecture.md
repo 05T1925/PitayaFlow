@@ -10,9 +10,9 @@ PitayaFlow 采用 **模块化单体业务后端（Java 21 + Spring Boot 3.5.9，
 flowchart TB
     Web["Vue 3 发现广场 / 影院工作台 / 个人助手 / 创作中心 / Trace Studio"] --> API["Java 业务 API (PF_ROLE=api)"]
     Ext["Chrome MV3 三标签全站视频侧边栏"] --> API
-    API --> DB[("MySQL 8.4.13 (Flyway V1-V52 / 流探针与字幕 / 原子播放 / 真批弹幕换版栅栏 / 三入口账本 / 零 filesort 索引)")]
+    API --> DB[("MySQL 8.4.13 (Flyway V1-V58 / 独立 MP3 投稿 / 指定时段问答 / 字幕批导与 V58 覆盖索引 / 流式 VTT / 原子计数与显式对账 / 三入口账本 / 零 filesort 索引)")]
     API --> Redis[("Redis 7.4 (单调 Lua 会话撤销 / 版本化读穿缓存 / 单 RTT Lua 热搜 / 分层缓存三防 / 搜索代际失效 / PubSub 弹幕)")]
-    API --> MinIO[("MinIO (私有媒体 / 256 KiB 流拷贝 / 30s 静态板书与滑窗 dHash 关键帧 / 160 MiB 锁外校验分片 / 8 字段 Span)")]
+    API --> MinIO[("MinIO (私有媒体 / 256 KiB 流拷贝 / 120 帧分层抽帧与真实尾锚 / 160 MiB 锁外校验分片 / 8 字段 Span)")]
     API -->|无锁转写与跨节点实时弹幕 SSE| Web
     DB --> Outbox["Outbox 投递 / 管理员死信重放 / 轻量轮询 / 可选 RocketMQ 5.3.4"]
     Outbox --> Worker["Java Worker (PF_ROLE=worker)"]
@@ -50,9 +50,9 @@ flowchart TB
 
 ## 4. 代码目录结构
 
-- `apps/web/`：Vue 3.5 + Vite 7 前端（单源 `catalog.json` 驱动 20 部 100% 音画真同步开源视频、原生 `<track>` WebVTT 双语字幕、3 帧真实关键帧精灵、零静态 `demoData` 导入、普通生产构建自动剥离 `demo-media/`、首屏 `156.29 kB` / `152.63 KiB` / gzip `50.82 kB`、**85 文件 / 499 用例 PASS**）
+- `apps/web/`：Vue 3.5 + Vite 7 前端（26 部 12.21 小时完整长片流式演示 + 26 条短片/键盘录音原声样例、原生 `<track>` WebVTT 字幕、可搜索逐字稿、Storyboard 预览、普通生产构建自动剥离 `demo-media/` 与 `demo-media-long/`、首屏 `160.30 kB` / gzip `52.64 kB`、**90 文件 / 560 用例 PASS**）
 - `apps/extension/`：零打包依赖 Chrome MV3 三标签侧边栏扩展（最小权限、`Alt+Shift+P` 快捷打点、`allFrames` 穿透、按 `serverOrigin + userId` 隔离离线学习卡与音频打点回跳、流生命周期协调，**17/17 PASS**）
-- `services/backend/`：Java 21 Spring Boot 3.5.9 业务服务、Flyway **V1–V52** 迁移、18+ 项 Prometheus 指标、MDC 慢请求日志、ArchUnit 9 条规则与 **676 项单元/38 类 174 项真库集成测试**
+- `services/backend/`：Java 21 Spring Boot 3.5.9 业务服务、Flyway **V1–V58** 迁移、18+ 项 Prometheus 指标、MDC 慢请求日志、ArchUnit 9 条规则与 **153 类 743 项测试（42 类 212 项真库集成 0 跳过，Checkstyle 0 违规）**
 - `services/agent-runtime/`：Node 受控运行时、隔离桥接（拒付帧 `draft: null` 零正文泄漏）、**9 模型槽位（含 `companion`）**、主循环预算/压缩/前缀跟踪、四分类跨 Attempt 熔断恢复、`ToolBatchTracker` `NOT_EXECUTED` 终态与真实 `NULL` 语义 Trace 采集
 - `packages/contracts/`：Java / JS / Python 跨语言共享 JSON 契约、错误码、协议版本锁（`question-review-18`）与证据规则单一真源（**`evidence-rules-3`**）
 - `evals/`：L1（**`98.33%`** v2 / **`97.22%`** v1 / `92/92` 边界）/ L2 证据评测、**160 题个人助手双语言确定性评测（Python 160/160 + Java 100/100）**、50 查询三路检索基准、24 用例 E2 架构对照、双轨复盘配对评测、S10–S18 真实栈压测与 k6 压测套件
