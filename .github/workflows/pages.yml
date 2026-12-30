@@ -84,7 +84,7 @@ jobs:
             test -f "dist/web/traces/$trace_id/index.html"
           done
           node scripts/check_demo_manifest.mjs
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: dist/web
 
