@@ -42,7 +42,7 @@ jobs:
     steps:
       # Default checkout: the dispatched ref or the pushed commit, never a hard-coded branch.
       # Full history lets lint diff github.event.before..HEAD for multi-commit pushes.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: actions/setup-node@v4
@@ -138,7 +138,7 @@ jobs:
       PF_REDIS_PORT: '16381'
       PF_REDIS_PASSWORD: ''
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 2
       - uses: actions/setup-node@v4
