@@ -5,6 +5,7 @@ import {downloadFeedbackReport} from '../watch/feedbackReport.js';
 import Icon from '../../Icon.vue';
 import {apiJson} from '../shared/apiClient.js';
 import {formatDateTime, formatStamp} from '../../lib/format.js';
+import {parseTimestamps} from '../../lib/linkTimestamps.js';
 
 const props = defineProps({
   videoId: { type: String, default: '' },
@@ -23,11 +24,13 @@ const busy = ref(false);
 const notice = ref('');
 const errorText = ref('');
 const report = ref(null);
+const focusKeyword = ref('');
 const canReview = computed(() => props.isOwner && props.isReal && !props.demoMode && !!props.token);
 let generation = 0;
 watch(() => [props.videoId, props.sourceVersion, props.token, canReview.value], () => {
   generation += 1;
   report.value = null;
+  focusKeyword.value = '';
   notice.value = '';
   errorText.value = '';
   busy.value = false;
@@ -39,23 +42,60 @@ const THEMES = [
   { key: 'highlight', label: '高能收获', terms: ['关键', '干货', '高能', '有用', '收藏'] },
 ];
 
-function normalizeItems(source = props.items) {
-  return (Array.isArray(source) ? source : []).filter(item => item?.status !== 'DELETED').map((item, index) => ({
-    id: item?.danmu_id || item?.comment_id || item?.id || 'feedback-' + (index + 1),
-    text: String(item?.text || item?.body || item?.content || '').trim(),
-    playbackMs: item?.comment_id ? null : item?.playback_ms ?? item?.timestamp_ms ?? item?.start_ms ?? null,
-  })).filter(item => item.text);
+function resolveItemPlaybackMs(item, text) {
+  const maxMs = Number(props.maxMs) > 0 ? Number(props.maxMs) : undefined;
+  const direct = item?.t_ref_ms ?? item?.playback_ms ?? item?.timestamp_ms ?? item?.start_ms;
+  if (direct !== null && direct !== undefined && direct !== '') {
+    const num = Number(direct);
+    if (Number.isFinite(num) && num >= 0 && (maxMs === undefined || num <= maxMs)) {
+      return Math.round(num);
+    }
+  }
+  const parts = parseTimestamps(text, maxMs === undefined ? {} : { maxMs });
+  const firstStamp = parts.find(part => part.type === 'timestamp');
+  return firstStamp ? firstStamp.startMs : null;
 }
 
-const rows = computed(() => normalizeItems(report.value
+function normalizeItems(source = props.items) {
+  return (Array.isArray(source) ? source : []).filter(item => item?.status !== 'DELETED').map((item, index) => {
+    const text = String(item?.text || item?.body || item?.content || '').trim();
+    return {
+      id: item?.danmu_id || item?.comment_id || item?.id || 'feedback-' + (index + 1),
+      text,
+      playbackMs: resolveItemPlaybackMs(item, text),
+      isComment: Boolean(item?.comment_id),
+    };
+  }).filter(item => item.text);
+}
+
+const allRows = computed(() => normalizeItems(report.value
   ? report.value.question_clusters.flatMap(cluster => cluster.quotes || []) : props.items));
+const focusTerms = computed(() =>
+  focusKeyword.value.trim().toLocaleLowerCase().split(/[\s,，、；;]+/).filter(Boolean),
+);
+const rows = computed(() => {
+  if (!focusTerms.value.length) return allRows.value;
+  return allRows.value.filter(item => {
+    const hay = item.text.toLocaleLowerCase();
+    return focusTerms.value.some(term => hay.includes(term));
+  });
+});
 const timedRows = computed(() => rows.value.filter(row => Number.isFinite(row.playbackMs) && row.playbackMs >= 0));
 const clusters = computed(() => {
   if (report.value) {
-    return report.value.question_clusters.map((group, index) => ({
-      key: index, label: [group.topic || (group.source === 'DANMU' ? '弹幕提问' : '评论提问'), group.timestamp_label].filter(Boolean).join(' · '),
-      count: group.question_count, participants: group.participant_count, items: normalizeItems(group.quotes || []),
-    }));
+    return report.value.question_clusters.map((group, index) => {
+      const normalized = normalizeItems(group.quotes || []);
+      const filtered = focusTerms.value.length
+        ? normalized.filter(item => focusTerms.value.some(term => item.text.toLocaleLowerCase().includes(term)))
+        : normalized;
+      return {
+        key: index,
+        label: [group.topic || (group.source === 'DANMU' ? '弹幕提问' : '评论提问'), group.timestamp_label].filter(Boolean).join(' · '),
+        count: focusTerms.value.length ? filtered.length : group.question_count,
+        participants: group.participant_count,
+        items: filtered,
+      };
+    }).filter(group => !focusTerms.value.length || group.items.length > 0);
   }
   const matchedIds = new Set();
   const base = THEMES.map(theme => {
@@ -175,7 +215,7 @@ async function refreshReport() {
     <header class="pf-subcard__head">
       <div>
         <h3>观众反馈洞察</h3>
-        <p class="muted">{{ report ? '按报告主题查看代表引文。' : '根据当前已加载的公开讨论归类。' }}点击弹幕时间码回看原片。</p>
+        <p class="muted">{{ report ? '按报告主题查看代表引文。' : '根据当前已加载的公开讨论归类。' }}点击弹幕或评论时间码回看原片。</p>
       </div>
       <div v-if="canReview || demoMode" class="pf-inline-actions">
         <button v-if="canReview" type="button" class="btn btn-ghost btn-sm" :disabled="busy"
@@ -184,6 +224,17 @@ async function refreshReport() {
                 data-export-feedback @click="exportReport"><Icon name="download" :size="14" />导出 HTML</button>
       </div>
     </header>
+    <div class="pf-audience-focus-bar">
+      <input
+        v-model="focusKeyword"
+        type="search"
+        maxlength="80"
+        placeholder="聚焦关键词过滤弹幕与评论（支持空格多词）…"
+        aria-label="聚焦关键词过滤观众反馈"
+        data-audience-focus-input
+      />
+      <button v-if="focusKeyword" type="button" class="btn btn-ghost btn-sm" data-audience-focus-clear @click="focusKeyword = ''">清空</button>
+    </div>
     <FeedbackCounts v-if="report" :report="report" />
     <p v-if="report && !clusters.length" class="muted">这份报告未发现明显的观众疑问。</p>
     <p v-if="notice" class="message alert-success" role="status">{{ notice }}</p><p v-if="errorText" class="message alert-error" role="alert">{{ errorText }}</p>

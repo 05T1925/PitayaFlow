@@ -9,6 +9,9 @@ import {apiJson, readSessionJson, removeSessionKey, writeSessionJson} from '../s
 import {AUDIENCE_OPINION_DISCLAIMER} from '../shared/disclaimers.js';
 import {loadDemoModule} from '../demo/demoLoader.js';
 import {WATCH_UNDO_STORAGE_KEY} from '../../lib/storage-keys.js';
+import {downloadFeedbackReport} from './feedbackReport.js';
+import {parseTimestamps} from '../../lib/linkTimestamps.js';
+import {formatStamp} from '../../lib/format.js';
 
 export {WATCH_UNDO_STORAGE_KEY};
 
@@ -38,6 +41,7 @@ export function useCommentWatch({ getToken, isDemo }) {
   let disposed = false;
   let itemsRequest = 0;
   let reportRequest = 0;
+  let focusRequest = 0;
   const portal = ref({ total_videos: 0, total_pending: 0, total_praise_fast: 0, total_blocked: 0, videos: [] });
   const selectedVideoId = ref('');
   const activeLane = ref('ALL');
@@ -47,6 +51,12 @@ export function useCommentWatch({ getToken, isDemo }) {
   const selectedIds = ref([]);
   const draftMap = ref({});
   const feedbackReport = ref(null);
+  const focusQuery = ref('');
+  const focusResult = ref(null);
+  const focusLoading = ref(false);
+  const focusError = ref('');
+  const focusFilterItemIds = ref(null);
+  const focusFilterQuery = ref('');
   const loading = ref(false);
   const busy = ref(false);
   const regeneratingId = ref('');
@@ -59,8 +69,15 @@ export function useCommentWatch({ getToken, isDemo }) {
   let countdownTimer = null;
 
   const filteredItems = computed(() => {
-    if (activeLane.value === 'ALL') return items.value;
-    return items.value.filter(item => item.lane === activeLane.value);
+    let list = items.value;
+    if (activeLane.value !== 'ALL') {
+      list = list.filter(item => item.lane === activeLane.value);
+    }
+    if (Array.isArray(focusFilterItemIds.value)) {
+      const allowed = new Set(focusFilterItemIds.value);
+      list = list.filter(item => allowed.has(item.item_id));
+    }
+    return list;
   });
 
   const undoRemainingSec = computed(() => Math.max(0, undoRemainingMs.value / 1000));
@@ -207,6 +224,12 @@ export function useCommentWatch({ getToken, isDemo }) {
   async function loadItems(videoId = selectedVideoId.value) {
     if (!videoId) return;
     const request = ++itemsRequest;
+    focusRequest += 1;
+    focusResult.value = null;
+    focusError.value = '';
+    focusLoading.value = false;
+    focusFilterItemIds.value = null;
+    focusFilterQuery.value = '';
     items.value = [];
     nextCursor.value = null;
     draftMap.value = {};
@@ -341,6 +364,444 @@ export function useCommentWatch({ getToken, isDemo }) {
       errorText.value = String(err?.message || err);
     } finally {
       busy.value = false;
+    }
+  }
+
+  function extractFocusTerms(rawQuery) {
+    const clean = String(rawQuery || '').normalize('NFKC').trim().toLowerCase();
+    if (!clean) return [];
+    const set = new Set();
+    for (const part of clean.split(/[\s,，、；;/?？!！]+/).filter(Boolean)) {
+      if (part.length >= 2) set.add(part);
+    }
+    for (const match of clean.matchAll(/[a-z0-9][a-z0-9_+#.-]{1,31}/g)) {
+      set.add(match[0]);
+    }
+    for (const match of clean.matchAll(/[\u4e00-\u9fff]{2,}/g)) {
+      const run = match[0];
+      set.add(run);
+      if (run.length >= 3) {
+        for (let i = 0; i + 2 <= run.length && set.size < 16; i += 1) {
+          set.add(run.slice(i, i + 2));
+        }
+      }
+    }
+    if (!set.size) set.add(clean);
+    return [...set];
+  }
+
+  function resolveTimeAnchorMs(entry, maxMs) {
+    const direct = entry?.t_ref_ms ?? entry?.anchor_ms ?? entry?.playback_ms ?? entry?.timestamp_ms;
+    if (direct !== null && direct !== undefined && direct !== '') {
+      const num = Number(direct);
+      if (Number.isFinite(num) && num >= 0 && (!maxMs || num <= maxMs)) return Math.round(num);
+    }
+    const text = String(entry?.body || entry?.text || '');
+    const parsed = parseTimestamps(text, maxMs > 0 ? { maxMs } : {});
+    const hit = parsed.find(part => part.type === 'timestamp');
+    return hit ? hit.startMs : null;
+  }
+
+  function matchTerms(text, terms) {
+    const hay = String(text || '').normalize('NFKC').toLowerCase();
+    if (!hay) return [];
+    return terms.filter(term => hay.includes(term));
+  }
+
+  function linkAuthoritativeSegment(segments, anchorMs, terms) {
+    if (!Array.isArray(segments) || !segments.length) return { mode: anchorMs !== null ? 'TIMECODE_ALIGNED' : 'KEYWORD_CANDIDATE', segment: null };
+    if (anchorMs !== null) {
+      let best = null;
+      let bestDist = Infinity;
+      for (const seg of segments) {
+        const start = Number(seg.start_ms ?? seg.startMs ?? 0);
+        const end = Number(seg.end_ms ?? seg.endMs ?? start);
+        const dist = anchorMs >= start && anchorMs <= end ? 0 : Math.min(Math.abs(anchorMs - start), Math.abs(anchorMs - end));
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = seg;
+        }
+      }
+      if (best) {
+        return {
+          mode: 'TIMECODE_ALIGNED',
+          segment: {
+            segment_id: best.segment_id || best.id || 'seg-anchor',
+            start_ms: Number(best.start_ms ?? best.startMs ?? 0),
+            end_ms: Number(best.end_ms ?? best.endMs ?? 0),
+            text: best.text || best.summary || best.title || '',
+          },
+        };
+      }
+    }
+    let bestSeg = null;
+    let bestScore = 0;
+    for (const seg of segments) {
+      const text = String(seg.text || seg.summary || seg.title || '');
+      const hits = matchTerms(text, terms);
+      if (hits.length > bestScore) {
+        bestScore = hits.length;
+        bestSeg = seg;
+      }
+    }
+    return {
+      mode: 'KEYWORD_CANDIDATE',
+      segment: bestSeg
+        ? {
+            segment_id: bestSeg.segment_id || bestSeg.id || 'seg-candidate',
+            start_ms: Number(bestSeg.start_ms ?? bestSeg.startMs ?? 0),
+            end_ms: Number(bestSeg.end_ms ?? bestSeg.endMs ?? 0),
+            text: bestSeg.text || bestSeg.summary || bestSeg.title || '',
+          }
+        : null,
+    };
+  }
+
+  function normalizeFocusPayload(raw, fallbackQuery, videoId) {
+    if (!raw || typeof raw !== 'object') return null;
+    const itemByCommentId = new Map(items.value.map(item => [String(item.comment_id || ''), item.item_id]));
+    const countsRaw = raw.counts || raw.selection_counts || raw.summary || raw;
+    const anchoredList = Array.isArray(raw.focused_threads)
+      ? raw.focused_threads
+      : Array.isArray(raw.threads)
+        ? raw.threads
+        : Array.isArray(raw.comment_threads)
+          ? raw.comment_threads
+          : [];
+    const unanchoredList = Array.isArray(raw.unanchored_comments)
+      ? raw.unanchored_comments.map(entry => ({ ...entry, _forceUnanchored: true }))
+      : [];
+    const rawThreads = [...anchoredList, ...unanchoredList];
+    const threads = rawThreads.map((entry, idx) => {
+      const commentId = entry.comment_id || entry.matched_comment_id || entry.root_comment_id || entry.id || `focus-thread-${idx + 1}`;
+      const anchorRaw = entry.time_anchor_ms ?? entry.t_ref_ms ?? entry.anchor_ms ?? entry.timestamp_ms ?? null;
+      const tRefMs = !entry._forceUnanchored && anchorRaw !== null && anchorRaw !== undefined && Number.isFinite(Number(anchorRaw))
+        ? Math.round(Number(anchorRaw))
+        : null;
+      const rawSeg = entry.authoritative_segment
+        || entry.linked_segment
+        || (Array.isArray(entry.segment_links) ? entry.segment_links[0] : null)
+        || (Array.isArray(entry.keyword_candidate_segments) ? entry.keyword_candidate_segments[0] : null)
+        || (Array.isArray(entry.authoritative_segments) ? entry.authoritative_segments[0] : null)
+        || (Array.isArray(entry.course_segments) ? entry.course_segments[0] : null)
+        || null;
+      const rawMode = String(entry.alignment_mode || entry.match_mode || rawSeg?.match_mode || entry.anchor_mode || '').toUpperCase();
+      const alignmentMode = !entry._forceUnanchored
+        && (rawMode === 'TIMECODE_ALIGNED' || rawMode === 'TIMELINE_ALIGNED' || (rawMode !== 'KEYWORD_CANDIDATE' && tRefMs !== null))
+        ? 'TIMECODE_ALIGNED'
+        : 'KEYWORD_CANDIDATE';
+      const watchItemId = entry.watch_item_id
+        || itemByCommentId.get(String(commentId))
+        || itemByCommentId.get(String(entry.root_comment_id || ''))
+        || null;
+      return {
+        thread_id: entry.thread_id || entry.root_comment_id || commentId,
+        comment_id: commentId,
+        watch_item_id: watchItemId,
+        author_name: entry.author_name || entry.comment_author_name || '观众',
+        body: String(entry.body || entry.root_body || entry.text || entry.comment_body || ''),
+        t_ref_ms: tRefMs,
+        timestamp_label: tRefMs !== null ? (entry.timestamp_label || formatStamp(tRefMs)) : '',
+        matched_terms: Array.isArray(entry.matched_terms) ? entry.matched_terms : [],
+        replies: (Array.isArray(entry.replies) ? entry.replies : []).map((rep, rIdx) => {
+          const repAnchor = rep.time_anchor_ms ?? rep.t_ref_ms ?? rep.anchor_ms ?? null;
+          const repMs = repAnchor !== null && repAnchor !== undefined && Number.isFinite(Number(repAnchor))
+            ? Math.round(Number(repAnchor))
+            : null;
+          return {
+            comment_id: rep.comment_id || `${commentId}-r-${rIdx + 1}`,
+            watch_item_id: rep.watch_item_id || itemByCommentId.get(String(rep.comment_id || '')) || null,
+            author_name: rep.author_name || '观众',
+            body: String(rep.body || rep.text || ''),
+            t_ref_ms: repMs,
+            timestamp_label: repMs !== null ? (rep.timestamp_label || formatStamp(repMs)) : '',
+            matched_terms: Array.isArray(rep.matched_terms) ? rep.matched_terms : [],
+          };
+        }),
+        alignment_mode: alignmentMode,
+        authoritative_segment: rawSeg
+          ? {
+              segment_id: rawSeg.segment_id || rawSeg.id || '',
+              start_ms: Number(rawSeg.start_ms ?? rawSeg.startMs ?? 0),
+              end_ms: Number(rawSeg.end_ms ?? rawSeg.endMs ?? 0),
+              text: String(rawSeg.quote || rawSeg.text || rawSeg.text_content || rawSeg.snippet || ''),
+            }
+          : null,
+      };
+    });
+    const rawDanmu = Array.isArray(raw.focused_danmu)
+      ? raw.focused_danmu
+      : Array.isArray(raw.danmu_hits)
+        ? raw.danmu_hits
+        : Array.isArray(raw.danmaku_hits)
+          ? raw.danmaku_hits
+          : [];
+    const danmuHits = rawDanmu.map((hit, idx) => {
+      const ms = Number(hit.playback_ms ?? hit.time_anchor_ms ?? hit.t_ref_ms ?? hit.start_ms ?? 0);
+      return {
+        danmu_id: hit.danmu_id || `dm-hit-${idx + 1}`,
+        playback_ms: Number.isFinite(ms) ? ms : 0,
+        timestamp_label: hit.timestamp_label || formatStamp(Number.isFinite(ms) ? ms : 0),
+        text: String(hit.text_content || hit.text || ''),
+        matched_terms: Array.isArray(hit.matched_terms) ? hit.matched_terms : [],
+      };
+    });
+    const watchIds = new Set(Array.isArray(raw.matched_watch_item_ids)
+      ? raw.matched_watch_item_ids
+      : Array.isArray(raw.watch_item_ids)
+        ? raw.watch_item_ids
+        : []);
+    for (const thread of threads) {
+      if (thread.watch_item_id) watchIds.add(thread.watch_item_id);
+      for (const rep of thread.replies) {
+        if (rep.watch_item_id) watchIds.add(rep.watch_item_id);
+      }
+    }
+    const rawCount = Number(
+      countsRaw.raw_count
+      ?? ((Number(countsRaw.raw_comments ?? countsRaw.raw_comment_count) || 0) + (Number(countsRaw.raw_danmu ?? countsRaw.raw_danmu_count) || 0)),
+    );
+    const eligibleCount = Number(
+      countsRaw.eligible_count
+      ?? ((Number(countsRaw.eligible_comments ?? countsRaw.eligible_comment_count) || 0) + (Number(countsRaw.eligible_danmu ?? countsRaw.eligible_danmu_count) || 0)),
+    );
+    const selectedFromCounts = (Number(countsRaw.focused_comments ?? countsRaw.selected_comments ?? countsRaw.selected_comment_count) || 0)
+      + (Number(countsRaw.focused_danmu ?? countsRaw.selected_danmu ?? countsRaw.selected_danmu_count) || 0);
+    const selectedCount = Number(
+      countsRaw.selected_count ?? (selectedFromCounts || (threads.length + danmuHits.length)),
+    );
+    const missingTimecodeCount = Number(
+      countsRaw.missing_timecode_count
+      ?? countsRaw.missing_timestamp_comments
+      ?? countsRaw.unanchored_comment_count
+      ?? countsRaw.missing_timecode_comment_count
+      ?? threads.filter(t => t.t_ref_ms === null).length,
+    );
+    return {
+      video_id: raw.video_id || videoId,
+      source_version: raw.source_version ?? feedbackReport.value?.source_version ?? 1,
+      focus_query: raw.focus_query || fallbackQuery,
+      snapshot_id: raw.snapshot_id || feedbackReport.value?.snapshot_id || null,
+      disclaimer: raw.audience_disclaimer || raw.disclaimer || AUDIENCE_OPINION_DISCLAIMER,
+      counts: {
+        raw: Number.isFinite(rawCount) ? rawCount : 0,
+        eligible: Number.isFinite(eligibleCount) ? eligibleCount : 0,
+        selected: Number.isFinite(selectedCount) ? selectedCount : 0,
+        missing_timecode: Number.isFinite(missingTimecodeCount) ? missingTimecodeCount : 0,
+      },
+      threads,
+      danmu_hits: danmuHits,
+      matched_watch_item_ids: [...watchIds],
+    };
+  }
+
+  async function runFeedbackFocus(explicitQuery = null) {
+    const q = String(explicitQuery ?? focusQuery.value ?? '').trim();
+    if (!selectedVideoId.value) return null;
+    if (!q) {
+      focusError.value = '请输入要聚焦的观众问题关键词。';
+      return null;
+    }
+    focusQuery.value = q;
+    focusError.value = '';
+    focusLoading.value = true;
+    const reqId = ++focusRequest;
+    const vid = selectedVideoId.value;
+    try {
+      if (isDemo() && !getToken()) {
+        const d = await ensureDemo();
+        if (disposed || reqId !== focusRequest || selectedVideoId.value !== vid) return null;
+        const video = (d.videos || []).find(v => v.video_id === vid)
+          || (d.longVideos || []).find(v => v.video_id === vid)
+          || null;
+        const maxMs = Number(video?.duration_ms) || 0;
+        const terms = extractFocusTerms(q);
+        const rawComments = Array.isArray(video?.comments) ? video.comments : [];
+        const rawDanmu = Array.isArray(video?.danmaku) ? video.danmaku : [];
+        const segments = (Array.isArray(video?.segments) && video.segments.length)
+          ? video.segments
+          : (Array.isArray(video?.chapters) ? video.chapters : []);
+        const itemByCommentId = new Map(items.value.map(item => [String(item.comment_id || ''), item.item_id]));
+
+        // 兼容当前值守队列中新增/独立评论，保证演示态可完整聚焦并反筛左侧值守队列
+        const commentThreads = rawComments.map(c => ({
+          comment_id: c.comment_id,
+          author_name: c.author_name || '观众',
+          body: String(c.body || ''),
+          t_ref_ms: resolveTimeAnchorMs(c, maxMs),
+          replies: (c.replies || []).map(rep => ({
+            comment_id: rep.comment_id,
+            author_name: rep.author_name || '观众',
+            body: String(rep.body || ''),
+            t_ref_ms: resolveTimeAnchorMs(rep, maxMs),
+          })),
+        }));
+        const knownCommentIds = new Set(commentThreads.map(c => c.comment_id));
+        for (const row of items.value) {
+          if (row.comment_id && !knownCommentIds.has(row.comment_id)) {
+            commentThreads.push({
+              comment_id: row.comment_id,
+              author_name: row.comment_author_name || '观众',
+              body: String(row.comment_body || ''),
+              t_ref_ms: resolveTimeAnchorMs(row, maxMs),
+              replies: [],
+            });
+          }
+        }
+
+        const totalRawComments = commentThreads.reduce((acc, c) => acc + 1 + c.replies.length, 0);
+        const eligibleThreads = commentThreads.filter(c => c.body.trim().length > 0);
+        const eligibleDanmu = rawDanmu.filter(dm => String(dm?.text || '').trim().length > 0);
+
+        const matchedThreads = [];
+        for (const thread of eligibleThreads) {
+          const rootHits = matchTerms(thread.body, terms);
+          const replyHits = [];
+          const mappedReplies = thread.replies.map(rep => {
+            const hits = matchTerms(rep.body, terms);
+            replyHits.push(...hits);
+            return {
+              ...rep,
+              watch_item_id: itemByCommentId.get(String(rep.comment_id || '')) || null,
+              timestamp_label: rep.t_ref_ms !== null ? formatStamp(rep.t_ref_ms) : '',
+              matched_terms: hits,
+            };
+          });
+          const allHits = [...new Set([...rootHits, ...replyHits])];
+          if (!allHits.length) continue;
+          const anchorMs = thread.t_ref_ms ?? mappedReplies.find(r => r.t_ref_ms !== null)?.t_ref_ms ?? null;
+          const linked = linkAuthoritativeSegment(segments, anchorMs, terms);
+          matchedThreads.push({
+            thread_id: thread.comment_id,
+            comment_id: thread.comment_id,
+            watch_item_id: itemByCommentId.get(String(thread.comment_id || '')) || null,
+            author_name: thread.author_name,
+            body: thread.body,
+            t_ref_ms: anchorMs,
+            timestamp_label: anchorMs !== null ? formatStamp(anchorMs) : '',
+            matched_terms: allHits,
+            replies: mappedReplies,
+            alignment_mode: linked.mode,
+            authoritative_segment: linked.segment,
+          });
+        }
+
+        const matchedDanmu = eligibleDanmu
+          .map((dm, idx) => {
+            const hits = matchTerms(dm.text, terms);
+            if (!hits.length) return null;
+            const ms = Number(dm.playback_ms) || 0;
+            return {
+              danmu_id: dm.danmu_id || `demo-dm-${idx + 1}`,
+              playback_ms: ms,
+              timestamp_label: formatStamp(ms),
+              text: dm.text,
+              matched_terms: hits,
+            };
+          })
+          .filter(Boolean);
+
+        const missingTimecodeCount = matchedThreads.filter(t => t.t_ref_ms === null).length;
+        const normalized = normalizeFocusPayload({
+          video_id: vid,
+          source_version: video?.source_version || 1,
+          focus_query: q,
+          snapshot_id: feedbackReport.value?.snapshot_id || feedbackReport.value?.report_id || `demo-snap-${vid}`,
+          disclaimer: AUDIENCE_OPINION_DISCLAIMER,
+          counts: {
+            raw_count: totalRawComments + rawDanmu.length,
+            eligible_count: eligibleThreads.length + eligibleDanmu.length,
+            selected_count: matchedThreads.length + matchedDanmu.length,
+            missing_timecode_count: missingTimecodeCount,
+          },
+          threads: matchedThreads,
+          danmu_hits: matchedDanmu,
+        }, q, vid);
+        focusResult.value = normalized;
+        return normalized;
+      }
+
+      const payload = {
+        focus_query: q,
+        snapshot_id: feedbackReport.value?.snapshot_id || null,
+      };
+      const res = await apiJson(`/creator/watch/videos/${encodeURIComponent(vid)}/feedback-focus`, {
+        token: getToken(),
+        method: 'POST',
+        body: payload,
+      });
+      if (disposed || reqId !== focusRequest || selectedVideoId.value !== vid) return null;
+      const normalized = normalizeFocusPayload(res, q, vid);
+      focusResult.value = normalized;
+      return normalized;
+    } catch (err) {
+      if (!disposed && reqId === focusRequest) {
+        focusError.value = String(err?.message || err);
+      }
+      return null;
+    } finally {
+      if (!disposed && reqId === focusRequest) {
+        focusLoading.value = false;
+      }
+    }
+  }
+
+  function clearFeedbackFocus() {
+    focusRequest += 1;
+    focusQuery.value = '';
+    focusResult.value = null;
+    focusError.value = '';
+    focusLoading.value = false;
+    clearFocusQueueFilter();
+  }
+
+  function applyFocusToQueue(explicitIds = null) {
+    const ids = Array.isArray(explicitIds)
+      ? explicitIds
+      : (focusResult.value?.matched_watch_item_ids || []);
+    const unique = [...new Set(ids.filter(Boolean))];
+    focusFilterItemIds.value = unique;
+    focusFilterQuery.value = focusResult.value?.focus_query || focusQuery.value.trim();
+    activeLane.value = 'ALL';
+    selectedIds.value = [];
+  }
+
+  function clearFocusQueueFilter() {
+    focusFilterItemIds.value = null;
+    focusFilterQuery.value = '';
+    selectedIds.value = [];
+  }
+
+  async function exportFeedbackReportHtml() {
+    if (!selectedVideoId.value) return;
+    errorText.value = '';
+    noticeText.value = '';
+    try {
+      if (isDemo() && !getToken()) {
+        const escapeHtml = val => String(val ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+        const video = portal.value.videos.find(v => v.video_id === selectedVideoId.value);
+        const clusters = Array.isArray(feedbackReport.value?.question_clusters) ? feedbackReport.value.question_clusters : [];
+        const focusSection = focusResult.value
+          ? `<section><h2>聚焦问题：${escapeHtml(focusResult.value.focus_query)}</h2>${focusResult.value.threads.map(t => `<blockquote>${escapeHtml(t.body)}</blockquote>`).join('')}</section>`
+          : '';
+        const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'"><title>观众反馈报告</title></head><body><h1>观众反馈报告</h1><p>${escapeHtml(AUDIENCE_OPINION_DISCLAIMER)}</p><p>作品：${escapeHtml(video?.title || selectedVideoId.value)}</p>${focusSection}${clusters.map(c => `<section><h2>${escapeHtml(c.topic || c.timestamp_label || '观众疑问')}</h2>${(c.quotes || []).map(q => `<blockquote>${escapeHtml(q.text)}</blockquote>`).join('')}</section>`).join('')}</body></html>`;
+        const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        try {
+          const anchor = document.createElement('a');
+          anchor.href = url;
+          anchor.download = `feedback-${selectedVideoId.value}-demo.html`;
+          anchor.click();
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+        noticeText.value = '已导出离线观众反馈 HTML 报告（演示态）。';
+        return;
+      }
+      await downloadFeedbackReport(feedbackReport.value, getToken());
+      noticeText.value = '已导出观众反馈 HTML 报告。';
+    } catch (err) {
+      errorText.value = String(err?.message || err);
     }
   }
 
@@ -674,6 +1135,12 @@ export function useCommentWatch({ getToken, isDemo }) {
     selectedIds,
     draftMap,
     feedbackReport,
+    focusQuery,
+    focusResult,
+    focusLoading,
+    focusError,
+    focusFilterItemIds,
+    focusFilterQuery,
     loading,
     busy,
     regeneratingId,
@@ -690,6 +1157,11 @@ export function useCommentWatch({ getToken, isDemo }) {
     paging,
     loadFeedbackReport,
     generateFeedbackReport,
+    runFeedbackFocus,
+    clearFeedbackFocus,
+    applyFocusToQueue,
+    clearFocusQueueFilter,
+    exportFeedbackReportHtml,
     toggleAutoClearChatter,
     executeBatch,
     undoPendingBatch,

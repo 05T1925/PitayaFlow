@@ -101,7 +101,7 @@ public final class CourseNotesService {
 
     private record PlanKey(long ownerId, String videoId, long sourceVersion, String digest) {}
 
-    private static String evidenceDigest(String planDigest, long evidenceRevision) {
+    static String evidenceDigest(String planDigest, long evidenceRevision) {
         return ChapterPlanner.sha256((planDigest == null ? "" : planDigest) + "|evidence_revision=" + evidenceRevision);
     }
 
@@ -293,9 +293,13 @@ public final class CourseNotesService {
                 notesId, ownerId, snapshot.videoId(), snapshot.sourceVersion(), snapshot.contentSha(), snapshot.plan().planRule(), key.digest(), mode, fallbackReason, status, snapshot.evidenceRevision());
         inserting.set(null);
         for (StoredChapter item : chapters) {
+            Map<String, Object> storedPayload = new LinkedHashMap<>(item.payload());
+            if (!storedPayload.containsKey("source_units")) {
+                storedPayload.put("source_units", buildSourceUnitFingerprints(item.chapter().units()));
+            }
             db.update("INSERT INTO pf_course_note_chapter(notes_id, chapter_no, start_ms, end_ms, unit_count, units_digest, current_rev, revision_count, status, title, instruction_text, result_json, generation_mode, fallback_reason) VALUES(?, ?, ?, ?, ?, ?, 1, 0, ?, ?, NULL, ?, ?, ?)",
                     notesId, item.chapter().chapterNo(), item.chapter().startMs(), item.chapter().endMs(), item.chapter().units().size(), item.chapter().unitsDigest(),
-                    item.status(), item.title(), writeJson(item.payload()), item.mode(), item.fallbackReason());
+                    item.status(), item.title(), writeJson(storedPayload), item.mode(), item.fallbackReason());
         }
         return buildNoteView(ownerId, notesId);
     }
@@ -504,7 +508,8 @@ public final class CourseNotesService {
                 videoId);
         if (videoRows.size() != 1) throw ApiError.missing();
         List<Map<String, Object>> noteRows = db.queryForList(
-                "SELECT video_id, source_version FROM pf_course_note WHERE id=? AND owner_id=? FOR SHARE", notesId, ownerId);
+                "SELECT video_id, source_version, evidence_revision FROM pf_course_note WHERE id=? AND owner_id=? FOR SHARE",
+                notesId, ownerId);
         if (noteRows.size() != 1) throw ApiError.missing();
         Map<String, Object> note = noteRows.getFirst();
         Map<String, Object> video = videoRows.getFirst();
@@ -533,7 +538,7 @@ public final class CourseNotesService {
                 start, end, String.valueOf(chapter.get("units_digest")), ((Number) chapter.get("current_rev")).intValue(), revisionCount, planned);
     }
 
-    private List<ChapterPlanner.NarrationUnit> loadNarrationUnits(String videoId, long sourceVersion) {
+    List<ChapterPlanner.NarrationUnit> loadNarrationUnits(String videoId, long sourceVersion) {
         return db.query(
                 "SELECT id, start_ms, end_ms, source_type, origin, time_precision, text_content, text_sha256 "
                         + "FROM pf_video_segment WHERE video_id=? AND source_version=? "
@@ -558,7 +563,7 @@ public final class CourseNotesService {
                 videoId, sourceVersion).stream().filter(unit -> unit != null).toList();
     }
 
-    private Map<String, Object> buildNoteView(long ownerId, String notesId) {
+    Map<String, Object> buildNoteView(long ownerId, String notesId) {
         List<Map<String, Object>> nrows = db.queryForList(
                 "SELECT n.id, n.owner_id, n.video_id, n.source_version, n.evidence_revision, n.plan_rule, n.plan_digest, "
                         + "n.generation_mode, n.fallback_reason, n.status, n.row_version, n.created_at, n.updated_at, "
@@ -607,6 +612,12 @@ public final class CourseNotesService {
             item.put("fallback_reason", ch.get("fallback_reason"));
             item.put("instruction", ch.get("instruction_text"));
             if (parsed.has("matched_unit_count")) item.put("matched_unit_count", parsed.get("matched_unit_count").asInt());
+            if (parsed.path("manual_revision_preserved").asBoolean(false)) {
+                item.put("manual_revision_preserved", true);
+            }
+            if (parsed.path("rebind_review_required").asBoolean(false)) {
+                item.put("rebind_review_required", true);
+            }
             item.put("key_points", mapper.convertValue(parsed.path("key_points"), List.class));
             item.put("self_test", mapper.convertValue(parsed.path("self_test"), List.class));
             item.put("mistakes", mapper.convertValue(parsed.path("mistakes"), List.class));
@@ -639,13 +650,25 @@ public final class CourseNotesService {
         return out;
     }
 
-    private record ChapterOutput(String status, String title, Map<String, Object> payload) {}
+    record ChapterOutput(String status, String title, Map<String, Object> payload) {}
+
+    CourseNotesModelGateway.ChapterResult generateModelChapter(
+            long ownerId,
+            String videoTitle,
+            ChapterPlanner.PlannedChapter chapter,
+            @Nullable String instruction) {
+        if (modelGateway == null) {
+            return new CourseNotesModelGateway.ChapterResult(
+                    false, "", Map.of(), CourseNotesModelGateway.REASON_UNCONFIGURED);
+        }
+        return modelGateway.generate(ownerId, videoTitle, chapter, instruction);
+    }
 
     /**
      * Deterministic, citation-grounded chapter extraction strictly from this chapter's narration units.
      * Optional user revision instruction prioritizes units matching the learner's focus keywords.
      */
-    private ChapterOutput synthesizeChapter(
+    ChapterOutput synthesizeChapter(
             String videoTitle,
             ChapterPlanner.PlannedChapter chapter,
             @Nullable String instruction) {
@@ -723,7 +746,26 @@ public final class CourseNotesService {
         payload.put("key_points", keyPoints);
         payload.put("self_test", selfTests);
         payload.put("mistakes", mistakes);
+        payload.put("source_units", buildSourceUnitFingerprints(units));
         return new ChapterOutput(keyPoints.isEmpty() ? "NO_EVIDENCE" : "READY", headline, payload);
+    }
+
+    static List<Map<String, Object>> buildSourceUnitFingerprints(List<ChapterPlanner.NarrationUnit> units) {
+        List<Map<String, Object>> list = new ArrayList<>(units.size());
+        for (ChapterPlanner.NarrationUnit u : units) {
+            Map<String, Object> fp = new LinkedHashMap<>();
+            fp.put("start_ms", u.startMs());
+            fp.put("end_ms", u.endMs());
+            fp.put("origin", VideoSegmentOrigin.wire(u.origin()));
+            String rawText = u.text() == null ? "" : u.text();
+            String rawSha = (u.textSha256() == null || u.textSha256().isBlank())
+                    ? ChapterPlanner.sha256(rawText)
+                    : u.textSha256();
+            fp.put("text_sha256", rawSha);
+            fp.put("normalized_text_sha256", ChapterPlanner.sha256(CourseNotesImpactService.normalizeText(rawText)));
+            list.add(fp);
+        }
+        return list;
     }
 
     private static final Pattern STOP_WORDS = Pattern.compile("请(?!求)|帮我|一下|聚焦|总结|整理|梳理|重点|说明|关于|这个|本章|的|了|和|与");
@@ -803,7 +845,7 @@ public final class CourseNotesService {
         return clean.length() <= maxChars ? clean : clean.substring(0, maxChars - 1) + "…";
     }
 
-    private String writeJson(Object value) {
+    String writeJson(Object value) {
         try {
             return mapper.writeValueAsString(value);
         } catch (Exception ex) {
@@ -811,7 +853,7 @@ public final class CourseNotesService {
         }
     }
 
-    private JsonNode readJson(String raw) {
+    JsonNode readJson(String raw) {
         try {
             return mapper.readTree(raw == null || raw.isBlank() ? "{}" : raw);
         } catch (Exception ex) {
@@ -819,7 +861,7 @@ public final class CourseNotesService {
         }
     }
 
-    private static String normalizeMode(@Nullable String raw) {
+    static String normalizeMode(@Nullable String raw) {
         String mode = raw == null || raw.isBlank() ? MODE_EXTRACTIVE_LOCAL : raw.trim().toUpperCase(Locale.ROOT);
         if (!MODE_EXTRACTIVE_LOCAL.equals(mode) && !MODE_MODEL_GENERATED.equals(mode)) {
             throw ApiError.bad("invalid generation_mode");

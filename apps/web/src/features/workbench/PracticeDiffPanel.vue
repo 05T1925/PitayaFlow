@@ -13,11 +13,19 @@ const props = defineProps({
   token: { type: String, default: '' },
   demoMode: { type: Boolean, default: false },
   isReal: { type: Boolean, default: false },
+  showRepracticeCheck: { type: Boolean, default: false },
+  referenceCards: { type: Array, default: () => [] },
 });
 
 const loading = ref(false);
 const errorText = ref('');
 const result = ref(null);
+const checking = ref(false);
+const checkError = ref('');
+const checkResult = ref(null);
+
+const CONDITION_SIGNAL_RE = /(?:当|如果|若|在.{1,10}(?:场景|情况|条件|故障|超时|分区|高峰|写入|读取)|超过|小于|低于|大于|以内|阈值|触发|配合|否则|降级|回退|权衡|写放大|陈旧窗口|失效|心跳|全量同步|fencing|ttl|quorum|min-replicas|max-lag|回源|异步|同步|\d+\s*(?:ms|s|秒|毫秒|%|倍|qps))/i;
+const IGNORANCE_RE = /没用过|不太清楚|不清楚|不了解|不知道|忘记了|记不清/;
 
 const originalColumn = computed(() =>
   (result.value?.sentence_diffs || []).filter(item => item.change_type !== 'ADDED'),
@@ -81,9 +89,148 @@ async function runDiff() {
   }
 }
 
+function evaluateDemoRepracticeCheck(revised) {
+  const localDiff = computeLocalPracticeDiff({
+    mediaId: props.mediaId,
+    questionId: props.questionId,
+    originalAnswer: props.originalAnswer,
+    revisedAnswer: revised,
+    gaps: props.gaps,
+  });
+  const addedSentences = (localDiff.sentence_diffs || [])
+    .filter(item => item.change_type === 'ADDED')
+    .map(item => item.text);
+  const candidateSentences = addedSentences.length ? addedSentences : [revised];
+  const cardCorpus = (props.referenceCards || [])
+    .map(card => [card.video_title, card.snippet, card.note, ...(card.matched_terms || [])].filter(Boolean).join(' '))
+    .join(' ')
+    .normalize('NFKC')
+    .toLowerCase();
+
+  const checks = candidateSentences.map(sentence => {
+    const norm = String(sentence || '').normalize('NFKC').toLowerCase();
+    const hasCondition = CONDITION_SIGNAL_RE.test(sentence) && !IGNORANCE_RE.test(sentence);
+    const hasReasonableDepth = norm.replace(/\s+/g, '').length >= 16;
+    const matchedTerms = (localDiff.gap_coverage || [])
+      .flatMap(g => g.matched_keywords || [])
+      .filter((kw, idx, arr) => norm.includes(kw) && arr.indexOf(kw) === idx);
+    const cardMatch = cardCorpus && matchedTerms.some(kw => cardCorpus.includes(kw));
+    const grounded = hasCondition && (matchedTerms.length > 0 || hasReasonableDepth);
+    return {
+      text: sentence,
+      verdict: grounded ? 'CONDITION_GROUNDED' : 'KEYWORD_ONLY_UNSUPPORTED',
+      matched_terms: matchedTerms,
+      card_supported: Boolean(cardMatch),
+    };
+  });
+
+  const groundedCount = checks.filter(c => c.verdict === 'CONDITION_GROUNDED').length;
+  const remainingConditions = [];
+  for (const item of localDiff.gap_coverage || []) {
+    if (item.status !== 'ADDRESSED') {
+      remainingConditions.push(`缺口「${item.gap}」仍缺少完整边界说明${item.missing_keywords?.length ? `（待补：${item.missing_keywords.slice(0, 3).join('、')}）` : ''}`);
+    }
+  }
+  if (groundedCount === 0) {
+    remainingConditions.unshift('新增表述仅出现概念关键词，尚未写明适用前提、触发阈值、一致性失效窗口或权衡边界。');
+  }
+  const overall = groundedCount > 0 && checks.every(c => c.verdict === 'CONDITION_GROUNDED')
+    ? 'CONDITION_GROUNDED'
+    : 'KEYWORD_ONLY_UNSUPPORTED';
+
+  return {
+    media_id: props.mediaId,
+    question_id: props.questionId,
+    verdict: overall,
+    scoring_enabled: false,
+    disclaimer: '确定性校验 · 不打综合分',
+    sentence_checks: checks,
+    remaining_conditions: remainingConditions,
+  };
+}
+
+function normalizeCheckPayload(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const rawVerdict = String(raw.verdict || raw.overall_verdict || raw.status || '').toUpperCase();
+  const sentenceRaw = Array.isArray(raw.sentence_checks)
+    ? raw.sentence_checks
+    : Array.isArray(raw.added_sentence_checks)
+      ? raw.added_sentence_checks
+      : Array.isArray(raw.checks)
+        ? raw.checks
+        : [];
+  const sentenceChecks = sentenceRaw.map(entry => {
+    const v = String(entry.verdict || entry.status || '').toUpperCase();
+    return {
+      text: String(entry.sentence || entry.text || ''),
+      verdict: v === 'CONDITION_GROUNDED'
+        ? 'CONDITION_GROUNDED'
+        : v === 'UNGROUNDED_NEW_CLAIM'
+          ? 'UNGROUNDED_NEW_CLAIM'
+          : 'KEYWORD_ONLY_UNSUPPORTED',
+      matched_terms: Array.isArray(entry.matched_terms) ? entry.matched_terms : [],
+      card_supported: Boolean(entry.card_supported || entry.grounded_by_card || (Array.isArray(entry.supported_by_card_ids) && entry.supported_by_card_ids.length)),
+      note: String(entry.note || ''),
+    };
+  });
+  const summary = raw.summary || {};
+  const remaining = Array.isArray(raw.remaining_conditions)
+    ? raw.remaining_conditions
+    : Array.isArray(summary.remaining_conditions)
+      ? summary.remaining_conditions
+      : Array.isArray(raw.missing_conditions)
+        ? raw.missing_conditions
+        : [];
+  const verdict = rawVerdict === 'CONDITION_GROUNDED' || rawVerdict === 'KEYWORD_ONLY_UNSUPPORTED'
+    ? rawVerdict
+    : sentenceChecks.length > 0 && sentenceChecks.every(item => item.verdict === 'CONDITION_GROUNDED') && remaining.length === 0
+      ? 'CONDITION_GROUNDED'
+      : 'KEYWORD_ONLY_UNSUPPORTED';
+  return {
+    verdict,
+    scoring_enabled: false,
+    disclaimer: raw.disclaimer || '确定性校验 · 不打综合分',
+    sentence_checks: sentenceChecks,
+    remaining_conditions: remaining,
+  };
+}
+
+async function runRepracticeCheck() {
+  const revised = String(props.revisedAnswer ?? '').trim();
+  if (!revised || checking.value) return;
+  checkError.value = '';
+  if (props.demoMode || !props.isReal || !props.token || !props.mediaId) {
+    checkResult.value = evaluateDemoRepracticeCheck(revised);
+    return;
+  }
+  checking.value = true;
+  try {
+    const res = await apiJson(
+      `/media/${encodeURIComponent(props.mediaId)}/review/questions/${encodeURIComponent(props.questionId)}/repractice-check`,
+      {
+        token: props.token,
+        method: 'POST',
+        body: {
+          revised_answer: revised,
+          original_answer: props.originalAnswer,
+          gaps: props.gaps,
+          card_ids: (props.referenceCards || []).map(c => c.card_id).filter(Boolean),
+        },
+      },
+    );
+    checkResult.value = normalizeCheckPayload(res);
+  } catch (err) {
+    checkError.value = String(err?.message || err);
+  } finally {
+    checking.value = false;
+  }
+}
+
 watch(() => props.questionId, () => {
   result.value = null;
   errorText.value = '';
+  checkResult.value = null;
+  checkError.value = '';
 });
 </script>
 
@@ -93,20 +240,68 @@ watch(() => props.questionId, () => {
       <span class="pf-diff-disclaimer" data-practice-diff-disclaimer>
         <Icon name="shield" :size="13" />仅作覆盖与表述变化对照，不作主观打分
       </span>
-      <button
-        type="button"
-        class="btn btn-primary btn-sm"
-        :disabled="loading || !String(revisedAnswer || '').trim()"
-        :data-run-practice-diff="questionId"
-        @click="runDiff"
-      >
-        <Icon name="columns" :size="14" />{{ loading ? '对照中…' : result ? '重新对照变化' : '对照原回答与缺口覆盖' }}
-      </button>
+      <div class="pf-inline-actions">
+        <button
+          type="button"
+          class="btn btn-primary btn-sm"
+          :disabled="loading || !String(revisedAnswer || '').trim()"
+          :data-run-practice-diff="questionId"
+          @click="runDiff"
+        >
+          <Icon name="columns" :size="14" />{{ loading ? '对照中…' : result ? '重新对照变化' : '对照原回答与缺口覆盖' }}
+        </button>
+        <button
+          v-if="showRepracticeCheck"
+          type="button"
+          class="btn btn-sm"
+          :disabled="checking || !String(revisedAnswer || '').trim()"
+          :data-run-repractice-check="questionId"
+          @click="runRepracticeCheck"
+        >
+          <Icon name="shield" :size="14" />{{ checking ? '核验中…' : '核验补课依据与前提' }}
+        </button>
+      </div>
     </div>
 
     <p v-if="errorText" class="message alert-error" role="alert">
       <Icon name="alert" :size="14" /><span>{{ errorText }}</span>
     </p>
+    <p v-if="checkError" class="message alert-error" role="alert">
+      <Icon name="alert" :size="14" /><span>{{ checkError }}</span>
+    </p>
+
+    <section
+      v-if="showRepracticeCheck && checkResult"
+      class="pf-repractice-check"
+      :data-repractice-check-result="questionId"
+      :data-check-verdict="checkResult.verdict"
+      aria-label="补课依据与前提核验结果"
+    >
+      <header class="pf-repractice-check__head">
+        <span
+          class="pf-badge"
+          :class="checkResult.verdict === 'CONDITION_GROUNDED' ? 'pf-badge--ok' : 'pf-badge--warn'"
+          data-repractice-verdict-badge
+        >
+          {{ checkResult.verdict === 'CONDITION_GROUNDED' ? '条件与依据已补齐 · CONDITION_GROUNDED' : '仅命中关键词 · 缺前提支撑 · KEYWORD_ONLY_UNSUPPORTED' }}
+        </span>
+        <small class="muted" data-repractice-check-disclaimer>确定性校验 · 不打综合分</small>
+      </header>
+      <ul v-if="checkResult.sentence_checks?.length" class="pf-plain-list pf-repractice-check__sentences">
+        <li v-for="(row, idx) in checkResult.sentence_checks" :key="idx">
+          <span class="pf-badge" :class="row.verdict === 'CONDITION_GROUNDED' ? 'pf-badge--ok' : 'pf-badge--warn'">
+            {{ row.verdict === 'CONDITION_GROUNDED' ? '前提完整' : '缺前提' }}
+          </span>
+          <span>{{ row.text }}</span>
+        </li>
+      </ul>
+      <div v-if="checkResult.remaining_conditions?.length" class="pf-repractice-check__remaining" data-remaining-conditions>
+        <strong>仍缺前提条件：</strong>
+        <ul class="pf-plain-list">
+          <li v-for="(cond, cIdx) in checkResult.remaining_conditions" :key="cIdx">{{ cond }}</li>
+        </ul>
+      </div>
+    </section>
 
     <div v-if="result" class="pf-diff-body" data-practice-diff-result>
       <!-- 字数与预计口述耗时变化 -->

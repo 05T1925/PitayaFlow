@@ -13,7 +13,7 @@ import {useCommentPages} from '../community/useCommentPages.js';
 import CommentThread from '../community/CommentThread.vue';
 import {apiJson} from '../shared/apiClient.js';
 import {formatCount, formatDuration, formatStamp} from '../../lib/format.js';
-import {readWorkbenchSource} from './workbenchSource.js';
+import {readWorkbenchSource, listDemoGapCards} from './workbenchSource.js';
 import {useCoursePlayback} from './useCoursePlayback.js';
 import {isQuestionDanmu, useDanmuStream} from '../community/useDanmuStream.js';
 import {questionStatusLabel} from '../../lib/answer-status.js';
@@ -43,6 +43,7 @@ const props = defineProps({
   selectedMedia: { type: Object, default: null },
   selectedVideo: { type: Object, default: null },
   transcript: { type: Object, default: null },
+  interviewContext: { type: Object, default: null },
 });
 
 const emit = defineEmits([
@@ -50,6 +51,7 @@ const emit = defineEmits([
   'active-context',
   'open-session',
   'open-course',
+  'return-interview',
   'open-library',
   'open-community',
   'open-space',
@@ -930,6 +932,7 @@ function buildRealMediaSource(mediaItem) {
     stale: cached.stale,
     revision: cached.revision,
     reviewTaskId: cached.reviewTaskId,
+    allowPracticeStale: Boolean(cached.allowPracticeStale),
   };
 }
 
@@ -1461,23 +1464,50 @@ const visibleQuestions = computed(() => showGaps.value ? gaps.value : questions.
 
 const pendingCourseSeek = ref(null);
 const gapCardNoticeByQuestion = ref({});
+const localInterviewContext = ref(null);
+const activeInterviewContext = computed(() => props.interviewContext || localInterviewContext.value);
+
+function questionOriginalAnswer(q) {
+  if (typeof q?.original_answer === 'string') return q.original_answer;
+  if (Array.isArray(q?.answer_refs)) {
+    return q.answer_refs.map(ref => String(ref?.text || '').trim()).filter(Boolean).join('\n');
+  }
+  return q?.quote_kind === '提问片段' ? '' : String(q?.quote_text || '');
+}
+
+function demoCardsForQuestion(q) {
+  if (!currentSource.value?.id || !q?.id) return [];
+  return listDemoGapCards({ mediaId: currentSource.value.id, questionId: q.id });
+}
 
 function onGapCardCreated(questionId) {
   if (!questionId) return;
+  const latestDemo = props.demoMode && currentSource.value?.id
+    ? listDemoGapCards({ mediaId: currentSource.value.id, questionId })[0]
+    : null;
   gapCardNoticeByQuestion.value = {
     ...gapCardNoticeByQuestion.value,
-    [questionId]: '学习卡已同步到你的私有学习卡列表。',
+    [questionId]: props.demoMode
+      ? `已将「${latestDemo?.video_title || '公开课片段'}」存入本页签演示学习卡，可在下方再练核验中直接使用。`
+      : '学习卡已同步到你的私有学习卡列表。',
   };
 }
 
 function openCourse(item) {
+  if (item?.interviewContext?.mediaId) {
+    localInterviewContext.value = { ...item.interviewContext };
+  }
   const videoId = item?.video_id;
   const startMs = Number(item?.start_ms);
-  if (videoId && SOURCES.value.some(source => source.id === videoId)) {
-    pendingCourseSeek.value = Number.isFinite(startMs) && startMs >= 0 ? { videoId, ms: startMs } : null;
-    selectedSourceId.value = videoId;
+  const matchedSource = videoId
+    ? SOURCES.value.find(source => source.id === videoId || source.rawRef?.legacy_demo_id === videoId)
+    : null;
+  if (matchedSource) {
+    const resolvedId = matchedSource.id;
+    pendingCourseSeek.value = Number.isFinite(startMs) && startMs >= 0 ? { videoId: resolvedId, ms: startMs } : null;
+    selectedSourceId.value = resolvedId;
     activeTab.value = 'report';
-    if (currentSource.value?.id === videoId && pendingCourseSeek.value) {
+    if (currentSource.value?.id === resolvedId && pendingCourseSeek.value) {
       const target = pendingCourseSeek.value.ms;
       pendingCourseSeek.value = null;
       seekTo(target);
@@ -1489,6 +1519,29 @@ function openCourse(item) {
     return;
   }
   emit('open-community', item);
+}
+
+function returnToInterviewRepractice() {
+  const ctx = activeInterviewContext.value;
+  if (!ctx?.mediaId) return;
+  localInterviewContext.value = null;
+  if (props.interviewContext) {
+    emit('return-interview', ctx);
+    return;
+  }
+  if (SOURCES.value.some(source => source.id === ctx.mediaId)) {
+    selectedSourceId.value = ctx.mediaId;
+    activeTab.value = 'report';
+    nextTick(() => {
+      if (ctx.questionId) openPracticeId.value = ctx.questionId;
+    });
+    return;
+  }
+  emit('return-interview', ctx);
+}
+
+function dismissInterviewBanner() {
+  localInterviewContext.value = null;
 }
 
 function openInterviewFromCard(card) {
@@ -1654,6 +1707,9 @@ watch(
       selectedSourceId.value = video.video_id;
     } else if (video?.media_id) {
       selectedSourceId.value = video.media_id;
+      if (video.focus_question_id) {
+        nextTick(() => { openPracticeId.value = video.focus_question_id; });
+      }
     }
   },
   { immediate: true },
@@ -1826,6 +1882,39 @@ defineExpose({ seekTo });
     <!-- 现代视频社区经典影院播放页布局（课程精读模式：左 16:9 影院 + 精简弹幕条 + 三连 + 深度研习标签区；右 380px UP卡 + 伴随助手卡 + 折叠弹幕抽屉 + 竖排推荐缩略图） -->
     <div v-else-if="isCourse" class="pf-ui-watch-grid" :class="{ 'is-widescreen': widescreen }">
       <div class="pf-ui-watch-main" aria-label="课程播放与深度研习区">
+        <div
+          v-if="activeInterviewContext?.mediaId"
+          class="pf-repractice-banner"
+          role="status"
+          data-interview-repractice-banner
+        >
+          <div class="pf-repractice-banner__copy">
+            <Icon name="target" :size="15" />
+            <span>
+              <strong>正在为面试原题补课</strong>
+              <template v-if="activeInterviewContext.gapText"> · {{ activeInterviewContext.gapText.slice(0, 64) }}</template>
+            </span>
+          </div>
+          <div class="pf-inline-actions">
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              data-return-interview-repractice
+              @click="returnToInterviewRepractice"
+            >
+              返回原题再练
+            </button>
+            <button
+              v-if="!interviewContext"
+              type="button"
+              class="btn btn-ghost btn-sm"
+              aria-label="收起补课返航提示"
+              @click="dismissInterviewBanner"
+            >
+              收起
+            </button>
+          </div>
+        </div>
         <header class="pf-ui-watch-head">
           <h2 class="pf-ui-watch-title" data-workbench-source-title>{{ currentSource.title }}</h2>
           <small class="pf-media-info-badge" data-media-info>{{ mediaInfoLabel }}</small>
@@ -2179,6 +2268,7 @@ defineExpose({ seekTo });
                 :is-real="currentSource.isReal"
                 :items="audienceFeedbackItems"
                 :current-ms="currentMs"
+                :max-ms="currentSource.duration_ms"
                 @seek="seekTo"
               />
               <template v-else>
@@ -2748,10 +2838,17 @@ defineExpose({ seekTo });
                   :token="token"
                   :demo-mode="demoMode"
                   :is-real="currentSource.isReal"
+                  :allow-demo-save="true"
                   @open-course="openCourse"
                   @card-created="onGapCardCreated(q.id)"
                 />
                 <p v-if="gapCardNoticeByQuestion[q.id]" class="muted" role="status">{{ gapCardNoticeByQuestion[q.id] }}</p>
+                <div v-if="demoMode && demoCardsForQuestion(q).length" class="pf-demo-saved-cards" data-demo-saved-gap-cards>
+                  <small class="muted">本页签已存公开课补课依据（{{ demoCardsForQuestion(q).length }} 张）：</small>
+                  <span v-for="card in demoCardsForQuestion(q)" :key="card.card_id" class="pf-badge pf-badge--ok">
+                    {{ card.video_title }} · {{ formatStamp(card.start_ms || 0) }}
+                  </span>
+                </div>
 
                 <p v-if="q.advice" class="pf-advice-note"><Icon name="sparkle" :size="14" />{{ q.advice }}</p>
 
@@ -2760,7 +2857,7 @@ defineExpose({ seekTo });
                   <p v-if="q.practice_outline" class="muted">{{ q.practice_outline }}</p>
                   <div class="pf-inline-actions">
                     <button type="button" class="btn btn-sm" :data-open-question="q.id"
-                      @click="emit('open-session', currentSource.rawRef, {mediaId: currentSource.id, taskId: currentSource.reviewTaskId, questionId: q.id})">
+                      @click="emit('open-session', currentSource.rawRef, {mediaId: currentSource.id, taskId: currentSource.reviewTaskId, questionId: q.id, ...(currentSource.allowPracticeStale ? {allowPracticeStale: true} : {})})">
                       <Icon name="edit" :size="14" />打开本题与练习稿
                     </button>
                     <button type="button" class="btn btn-ghost btn-sm" :data-toggle-practice-diff="q.id" @click="togglePractice(q.id)">
@@ -2777,22 +2874,23 @@ defineExpose({ seekTo });
                     <PracticeDiffPanel
                       :media-id="currentSource.id"
                       :question-id="q.id"
-                      :original-answer="q.quote_text || ''"
+                      :original-answer="questionOriginalAnswer(q)"
                       :revised-answer="practiceDrafts[q.id] || ''"
                       :gaps="q.gaps || []"
                       :token="token"
                       :demo-mode="demoMode"
                       :is-real="currentSource.isReal"
+                      :show-repractice-check="true"
                     />
                   </div>
                 </div>
-                <div v-else-if="q.practice_prompt" class="pf-practice-inline">
+                <div v-else-if="q.practice_prompt || q.gaps?.length" class="pf-practice-inline">
                   <button type="button" class="btn btn-ghost btn-sm" :data-toggle-practice-diff="q.id" @click="togglePractice(q.id)">
                     <Icon name="edit" :size="14" />{{ openPracticeId === q.id ? '收起追问练习与对照' : '展开追问练习与对照' }}
                   </button>
                   <div v-if="openPracticeId === q.id" class="pf-practice-drawer">
-                    <p><strong>追问场景：</strong>{{ q.practice_prompt }}</p>
-                    <p class="muted"><strong>参考结构：</strong>{{ q.practice_outline }}</p>
+                    <p v-if="q.practice_prompt"><strong>追问场景：</strong>{{ q.practice_prompt }}</p>
+                    <p v-if="q.practice_outline" class="muted"><strong>参考结构：</strong>{{ q.practice_outline }}</p>
                     <textarea
                       v-model="practiceDrafts[q.id]"
                       rows="3"
@@ -2802,12 +2900,14 @@ defineExpose({ seekTo });
                     <PracticeDiffPanel
                       :media-id="currentSource.id"
                       :question-id="q.id"
-                      :original-answer="q.quote_text || ''"
+                      :original-answer="questionOriginalAnswer(q)"
                       :revised-answer="practiceDrafts[q.id] || ''"
                       :gaps="q.gaps || []"
                       :token="token"
                       :demo-mode="demoMode"
                       :is-real="false"
+                      :show-repractice-check="true"
+                      :reference-cards="demoCardsForQuestion(q)"
                     />
                     <section class="follow-up-coach" data-workbench-demo-coach>
                       <h5><Icon name="message" :size="13" />轨 B 多轮追问演练（{{ (demoCoachTurns[q.id] || []).length }}/4 轮 · AI_SUGGESTION 体验）</h5>

@@ -23,6 +23,140 @@ const openAnswers = ref(new Set());
 const reviseDrafts = ref({});
 const generationMode = ref('EXTRACTIVE_LOCAL');
 const viewMode = ref('list'); // 'list' | 'mindmap'
+const impactLoading = ref(false);
+const impactError = ref('');
+const impactPreview = ref(null);
+const overwriteManualChapters = ref(new Set());
+const recomputingAffected = ref(false);
+const recomputeSummary = ref('');
+
+const IMPACT_BADGE_META = {
+  REUSABLE: { label: '可复用重绑', tone: 'is-ok' },
+  REUSABLE_REBIND: { label: '可复用重绑', tone: 'is-ok' },
+  REBIND: { label: '可复用重绑', tone: 'is-ok' },
+  UNCHANGED: { label: '可复用重绑', tone: 'is-ok' },
+  TEXT_CHANGED: { label: '正文变化', tone: 'is-warn' },
+  CONTENT_CHANGED: { label: '正文变化', tone: 'is-warn' },
+  RECOMPUTE: { label: '正文变化', tone: 'is-warn' },
+  BOUNDARY_DRIFT: { label: '边界漂移', tone: 'is-warn' },
+  BOUNDARY_SHIFTED: { label: '边界漂移', tone: 'is-warn' },
+  NEEDS_REVIEW: { label: '待复核', tone: 'is-danger' },
+  REVIEW_REQUIRED: { label: '待复核', tone: 'is-danger' },
+  PENDING_REVIEW: { label: '待复核', tone: 'is-danger' },
+};
+
+function impactMeta(type) {
+  const key = String(type || '').toUpperCase();
+  return IMPACT_BADGE_META[key] || { label: '待复核', tone: 'is-danger' };
+}
+
+function normalizeImpactPreview(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const chaptersRaw = Array.isArray(raw.chapters) ? raw.chapters : [];
+  const chapters = chaptersRaw.map((ch, idx) => {
+    const impactType = String(ch.impact_status || ch.impact_type || ch.impact || ch.status || ch.action || 'REUSABLE').toUpperCase();
+    const manualProtected = Boolean(
+      ch.has_manual_revision || ch.manual_revised || ch.protected_manual || ch.manual_protected,
+    );
+    return {
+      chapter_no: Number(ch.chapter_no ?? idx + 1),
+      title: ch.title || `第 ${ch.chapter_no ?? idx + 1} 章`,
+      impact_type: impactType,
+      manual_protected: manualProtected,
+      reason: String(ch.reason || ''),
+    };
+  });
+  const s = raw.summary || raw;
+  const total = Number(s.total_chapters ?? chapters.length);
+  const reusable = Number(
+    s.reusable_chapters ?? s.rebindable_chapters ?? s.reusable_count
+    ?? chapters.filter(c => ['REUSABLE', 'REUSABLE_REBIND', 'REBIND', 'UNCHANGED'].includes(c.impact_type)).length,
+  );
+  const recompute = Number(
+    s.recompute_chapters ?? s.affected_chapters ?? s.recompute_count
+    ?? chapters.filter(c => ['TEXT_CHANGED', 'CONTENT_CHANGED', 'RECOMPUTE', 'BOUNDARY_DRIFT', 'BOUNDARY_SHIFTED'].includes(c.impact_type)).length,
+  );
+  const review = Number(
+    s.review_chapters ?? s.needs_review_chapters ?? s.review_count
+    ?? chapters.filter(c => ['NEEDS_REVIEW', 'REVIEW_REQUIRED', 'PENDING_REVIEW'].includes(c.impact_type)).length,
+  );
+  const protectedManual = Number(
+    s.manual_revision_chapters ?? s.protected_manual_chapters ?? s.manual_protected_chapters ?? s.protected_manual_count
+    ?? chapters.filter(c => c.manual_protected).length,
+  );
+  const reusableRatioPct = total > 0 ? Math.round((reusable / total) * 100) : 0;
+  return {
+    total_chapters: total,
+    reusable_chapters: reusable,
+    reusable_ratio_pct: reusableRatioPct,
+    recompute_chapters: recompute,
+    review_chapters: review,
+    protected_manual_chapters: protectedManual,
+    chapters,
+  };
+}
+
+function toggleOverwriteManual(chapterNo) {
+  const next = new Set(overwriteManualChapters.value);
+  if (next.has(chapterNo)) next.delete(chapterNo);
+  else next.add(chapterNo);
+  overwriteManualChapters.value = next;
+}
+
+async function loadImpactPreview(silent = false) {
+  if (!notes.value?.notes_id || impactLoading.value) return;
+  impactLoading.value = true;
+  if (!silent) impactError.value = '';
+  try {
+    const data = await callApi(`/course-notes/${encodeURIComponent(notes.value.notes_id)}/impact-preview`);
+    impactPreview.value = normalizeImpactPreview(data);
+    overwriteManualChapters.value = new Set();
+  } catch (err) {
+    if (!silent) impactError.value = String(err?.message || err);
+  } finally {
+    impactLoading.value = false;
+  }
+}
+
+async function recomputeAffectedChapters() {
+  if (!notes.value?.notes_id || recomputingAffected.value) return;
+  recomputingAffected.value = true;
+  errorText.value = '';
+  impactError.value = '';
+  recomputeSummary.value = '';
+  try {
+    const res = await callApi(`/course-notes/${encodeURIComponent(notes.value.notes_id)}/recompute-affected`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        generation_mode: generationMode.value,
+        preserve_manual_revisions: true,
+        overwrite_chapter_nos: [...overwriteManualChapters.value],
+      }),
+    });
+    const nextNotes = res?.notes || (Array.isArray(res?.chapters) ? res : null);
+    if (nextNotes) {
+      notes.value = nextNotes;
+    } else {
+      await loadLatest();
+    }
+    const summarySrc = res?.recompute_summary || res?.summary || res || {};
+    const reused = Number(summarySrc.reused_chapters ?? summarySrc.rebound_chapters ?? impactPreview.value?.reusable_chapters ?? 0);
+    const recomputed = Number(summarySrc.recomputed_chapters ?? impactPreview.value?.recompute_chapters ?? 0);
+    const preserved = Number(
+      summarySrc.preserved_manual_chapters ?? summarySrc.protected_manual_chapters
+      ?? Math.max(0, (impactPreview.value?.protected_manual_chapters || 0) - overwriteManualChapters.value.size),
+    );
+    recomputeSummary.value = `已完成局部重算：复用 ${reused} 章 / 重算 ${recomputed} 章 / 保留人工修订 ${preserved} 章。`;
+    noticeText.value = recomputeSummary.value;
+    impactPreview.value = null;
+    overwriteManualChapters.value = new Set();
+  } catch (err) {
+    impactError.value = String(err?.message || err);
+  } finally {
+    recomputingAffected.value = false;
+  }
+}
 
 const FALLBACK_LABELS = {
   NOTES_MODEL_DISABLED: '服务端未开启模型模式',
@@ -57,15 +191,21 @@ async function callApi(path, options = {}) {
 async function loadLatest() {
   if (!canOperate.value) {
     notes.value = null;
+    impactPreview.value = null;
     return;
   }
   loading.value = true;
   errorText.value = '';
+  impactPreview.value = null;
+  impactError.value = '';
   try {
     const data = await callApi(`/videos/${encodeURIComponent(props.video.video_id)}/course-notes`);
     notes.value = data?.exists ? data : null;
     if (data?.exists && ['EXTRACTIVE_LOCAL', 'MODEL_GENERATED'].includes(data.generation_mode)) {
       generationMode.value = data.generation_mode;
+    }
+    if (notes.value && (notes.value.status === 'STALE' || notes.value.read_only === true)) {
+      void loadImpactPreview(true);
     }
   } catch (err) {
     errorText.value = String(err?.message || err);
@@ -189,6 +329,9 @@ watch(() => [props.token, props.video?.video_id, props.video?.source_version], l
         <button type="button" class="btn btn-sm btn-primary" :disabled="!canOperate || generating" @click="generateNotes">
           {{ generating ? '生成中…' : (notes ? '刷新 / 生成新版' : '生成分章笔记') }}
         </button>
+        <button v-if="notes" type="button" class="btn btn-sm" :disabled="impactLoading" data-check-notes-impact @click="loadImpactPreview(false)">
+          {{ impactLoading ? '检测影响中…' : '检查字幕变更影响' }}
+        </button>
         <button v-if="notes" type="button" class="btn btn-sm" @click="viewMode = viewMode === 'mindmap' ? 'list' : 'mindmap'" data-notes-mindmap-toggle>
           {{ viewMode === 'mindmap' ? '列表视图' : '思维导图视图' }}
         </button>
@@ -198,6 +341,8 @@ watch(() => [props.token, props.video?.video_id, props.video?.source_version], l
 
     <p v-if="errorText" class="message alert-error" role="alert">{{ errorText }}</p>
     <p v-if="noticeText" class="message" role="status">{{ noticeText }}</p>
+    <p v-if="recomputeSummary" class="cn-recompute-summary" role="status" data-recompute-summary>{{ recomputeSummary }}</p>
+    <p v-if="impactError" class="message alert-error" role="alert">{{ impactError }}</p>
     <p v-if="loading" class="muted">正在读取课程笔记…</p>
 
     <div v-else-if="notes" class="cn-body">
@@ -208,6 +353,59 @@ watch(() => [props.token, props.video?.video_id, props.video?.source_version], l
         <span v-if="notes.fallback_reason" class="cn-fallback">已回退：{{ formatFallback(notes.fallback_reason) }}</span>
         <span v-if="notes.read_only" class="cn-stale">只读 · {{ notes.notice }}</span>
       </div>
+
+      <section v-if="impactPreview" class="cn-impact" data-notes-impact-panel aria-label="字幕变更章节影响预览">
+        <header class="cn-impact__head">
+          <div>
+            <h5>字幕变更章节影响预览</h5>
+            <p class="cn-sub">默认保护全部人工修订章节，仅对受影响章节执行局部重算。</p>
+          </div>
+          <button
+            type="button"
+            class="btn btn-sm btn-primary"
+            :disabled="recomputingAffected"
+            data-recompute-affected-btn
+            @click="recomputeAffectedChapters"
+          >
+            {{ recomputingAffected ? '局部重算中…' : '局部重算受影响章节（保留人工修订）' }}
+          </button>
+        </header>
+        <div class="cn-impact__summary pf-tabular" data-notes-impact-summary>
+          <span>总章数 {{ impactPreview.total_chapters }}</span>
+          <span>可复用重绑 {{ impactPreview.reusable_chapters }} 章（{{ impactPreview.reusable_ratio_pct }}%）</span>
+          <span>需重算 {{ impactPreview.recompute_chapters }} 章</span>
+          <span>待复核 {{ impactPreview.review_chapters }} 章</span>
+          <span>受保护人工修订 {{ impactPreview.protected_manual_chapters }} 章</span>
+        </div>
+        <ul class="cn-impact__list">
+          <li
+            v-for="ch in impactPreview.chapters"
+            :key="`imp-${ch.chapter_no}`"
+            class="cn-impact__item"
+            :data-impact-chapter="ch.chapter_no"
+          >
+            <div class="cn-impact__item-main">
+              <strong>第 {{ ch.chapter_no }} 章 · {{ ch.title }}</strong>
+              <span class="cn-impact-badge" :class="impactMeta(ch.impact_type).tone">
+                {{ impactMeta(ch.impact_type).label }}
+              </span>
+              <span v-if="ch.manual_protected" class="cn-impact-lock" data-manual-protected-badge>
+                🔒 人工修订受保护
+              </span>
+              <small v-if="ch.reason" class="muted">{{ ch.reason }}</small>
+            </div>
+            <label v-if="ch.manual_protected" class="cn-impact-check">
+              <input
+                type="checkbox"
+                :checked="overwriteManualChapters.has(ch.chapter_no)"
+                :data-allow-overwrite-manual="ch.chapter_no"
+                @change="toggleOverwriteManual(ch.chapter_no)"
+              />
+              <span>允许覆盖人工修订</span>
+            </label>
+          </li>
+        </ul>
+      </section>
 
       <div v-if="viewMode === 'mindmap'" class="cn-mindmap" data-notes-mindmap>
         <div class="cn-mindmap__root">
@@ -401,4 +599,18 @@ watch(() => [props.token, props.video?.video_id, props.video?.source_version], l
 .cn-mindmap__leaves { list-style: none; margin: 0; padding: 0 0 0 16px; border-left: 1px dashed var(--border-1); display: grid; gap: 5px; }
 .cn-mindmap__leaf { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; font-size: 12px; padding: 5px 8px; border-radius: 6px; background: var(--surface-2); }
 .cn-mindmap__leaf--warn { border-left: 3px solid var(--brand-500); }
+.cn-recompute-summary { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--ok-100); border: 1px solid var(--ok-200); color: var(--ok-700); font-size: 12px; font-weight: 600; }
+.cn-impact { border: 1px solid var(--border-1); border-radius: 10px; padding: 10px; background: var(--surface-1); display: grid; gap: 8px; }
+.cn-impact__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+.cn-impact__head h5 { margin: 0; font-size: 13px; color: var(--text-strong); }
+.cn-impact__summary { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--text-body); padding: 6px 8px; border-radius: 8px; background: var(--surface-2); }
+.cn-impact__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.cn-impact__item { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 8px; border: 1px solid var(--border-1); border-radius: 8px; background: var(--surface-2); font-size: 12px; }
+.cn-impact__item-main { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.cn-impact-badge { padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+.cn-impact-badge.is-ok { background: var(--ok-100); color: var(--ok-700); }
+.cn-impact-badge.is-warn { background: var(--warn-100); color: var(--warn-600); }
+.cn-impact-badge.is-danger { background: var(--danger-100); color: var(--danger-700); }
+.cn-impact-lock { padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--accent-sky-soft); color: var(--accent-sky-fg); border: 1px solid var(--accent-sky-border); }
+.cn-impact-check { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--text-muted); cursor: pointer; }
 </style>

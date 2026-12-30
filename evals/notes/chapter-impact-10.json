@@ -1,0 +1,4900 @@
+{
+  "version": "notes-impact-eval-1",
+  "description": "10 份多章（3-6 章）课程字幕，每份含单章文字修订、章节时间边界漂移与全量同内容重导换新 segment_id 共 30 组配对用例",
+  "courses": [
+    {
+      "course_id": "C01",
+      "title": "分布式事务与两阶段提交实战",
+      "duration_ms": 1440000,
+      "expected_chapter_count": 3,
+      "baseline_segments": [
+        {
+          "segment_id": 101,
+          "start_ms": 5000,
+          "end_ms": 150000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "分布式系统中跨节点写入需要保证原子性，避免部分成功导致状态撕裂"
+        },
+        {
+          "segment_id": 102,
+          "start_ms": 151000,
+          "end_ms": 310000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "两阶段提交分为准备阶段和提交阶段，协调者先向参与者发送准备请求"
+        },
+        {
+          "segment_id": 103,
+          "start_ms": 311000,
+          "end_ms": 475000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "注意协调者在准备完成后发生宕机时，参与者会持有锁进入阻塞等待状态"
+        },
+        {
+          "segment_id": 104,
+          "start_ms": 485000,
+          "end_ms": 630000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "本地消息表将业务写与消息写绑定在同一个关系型数据库本地事务中"
+        },
+        {
+          "segment_id": 105,
+          "start_ms": 631000,
+          "end_ms": 790000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "后台定时轮询扫描未投递记录并配合消费端幂等键实现最终一致性"
+        },
+        {
+          "segment_id": 106,
+          "start_ms": 791000,
+          "end_ms": 955000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "避免在事务长锁内同步调用外部接口，防止数据库连接池耗尽"
+        },
+        {
+          "segment_id": 107,
+          "start_ms": 965000,
+          "end_ms": 1110000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "Saga 长事务把大流程拆分为可补偿的本地子事务与逆向补偿步骤"
+        },
+        {
+          "segment_id": 108,
+          "start_ms": 1111000,
+          "end_ms": 1270000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "编排式与协同式各有利弊，复杂业务更适合集中状态机显式管理超时"
+        },
+        {
+          "segment_id": 109,
+          "start_ms": 1271000,
+          "end_ms": 1435000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "补偿动作必须满足幂等性与可重试性，不能假设网络只交付一次"
+        }
+      ],
+      "changes": [
+        {
+          "case_id": "C01-TEXT",
+          "change_type": "SINGLE_CHAPTER_TEXT_EDIT",
+          "manual_revision_chapters": [
+            2
+          ],
+          "new_segments": [
+            {
+              "segment_id": 1101,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "分布式系统中跨节点写入需要保证原子性，避免部分成功导致状态撕裂"
+            },
+            {
+              "segment_id": 1102,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "两阶段提交分为准备阶段和提交阶段，协调者先向参与者发送准备请求"
+            },
+            {
+              "segment_id": 1103,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "注意协调者在准备完成后发生宕机时，参与者会持有锁进入阻塞等待状态"
+            },
+            {
+              "segment_id": 1104,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "本地消息表将业务写与消息写绑定在同一个关系型数据库本地事务中"
+            },
+            {
+              "segment_id": 1105,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "后台定时轮询扫描未投递记录并配合消费端幂等键实现最终一致性（修订补充：需在压测环境核验上限阈值）"
+            },
+            {
+              "segment_id": 1106,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "避免在事务长锁内同步调用外部接口，防止数据库连接池耗尽"
+            },
+            {
+              "segment_id": 1107,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "Saga 长事务把大流程拆分为可补偿的本地子事务与逆向补偿步骤"
+            },
+            {
+              "segment_id": 1108,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "编排式与协同式各有利弊，复杂业务更适合集中状态机显式管理超时"
+            },
+            {
+              "segment_id": 1109,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "补偿动作必须满足幂等性与可重试性，不能假设网络只交付一次"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "TEXT_CHANGED",
+            "3": "REUSABLE_REBIND"
+          }
+        },
+        {
+          "case_id": "C01-DRIFT",
+          "change_type": "CHAPTER_BOUNDARY_DRIFT",
+          "manual_revision_chapters": [
+            1
+          ],
+          "new_segments": [
+            {
+              "segment_id": 2101,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "分布式系统中跨节点写入需要保证原子性，避免部分成功导致状态撕裂"
+            },
+            {
+              "segment_id": 2102,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "两阶段提交分为准备阶段和提交阶段，协调者先向参与者发送准备请求"
+            },
+            {
+              "segment_id": 2103,
+              "start_ms": 311000,
+              "end_ms": 500000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "注意协调者在准备完成后发生宕机时，参与者会持有锁进入阻塞等待状态"
+            },
+            {
+              "segment_id": 2104,
+              "start_ms": 510000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "本地消息表将业务写与消息写绑定在同一个关系型数据库本地事务中"
+            },
+            {
+              "segment_id": 2105,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "后台定时轮询扫描未投递记录并配合消费端幂等键实现最终一致性"
+            },
+            {
+              "segment_id": 2106,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "避免在事务长锁内同步调用外部接口，防止数据库连接池耗尽"
+            },
+            {
+              "segment_id": 2107,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "Saga 长事务把大流程拆分为可补偿的本地子事务与逆向补偿步骤"
+            },
+            {
+              "segment_id": 2108,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "编排式与协同式各有利弊，复杂业务更适合集中状态机显式管理超时"
+            },
+            {
+              "segment_id": 2109,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "补偿动作必须满足幂等性与可重试性，不能假设网络只交付一次"
+            }
+          ],
+          "expected_statuses": {
+            "1": "BOUNDARY_CHANGED",
+            "2": "BOUNDARY_CHANGED",
+            "3": "REUSABLE_REBIND"
+          }
+        },
+        {
+          "case_id": "C01-REIMPORT",
+          "change_type": "FULL_REIMPORT_SAME_CONTENT",
+          "manual_revision_chapters": [
+            3
+          ],
+          "new_segments": [
+            {
+              "segment_id": 3101,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "分布式系统中跨节点写入需要保证原子性，避免部分成功导致状态撕裂"
+            },
+            {
+              "segment_id": 3102,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "两阶段提交分为准备阶段和提交阶段，协调者先向参与者发送准备请求"
+            },
+            {
+              "segment_id": 3103,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "注意协调者在准备完成后发生宕机时，参与者会持有锁进入阻塞等待状态"
+            },
+            {
+              "segment_id": 3104,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "本地消息表将业务写与消息写绑定在同一个关系型数据库本地事务中"
+            },
+            {
+              "segment_id": 3105,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "后台定时轮询扫描未投递记录并配合消费端幂等键实现最终一致性"
+            },
+            {
+              "segment_id": 3106,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "避免在事务长锁内同步调用外部接口，防止数据库连接池耗尽"
+            },
+            {
+              "segment_id": 3107,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "Saga 长事务把大流程拆分为可补偿的本地子事务与逆向补偿步骤"
+            },
+            {
+              "segment_id": 3108,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "编排式与协同式各有利弊，复杂业务更适合集中状态机显式管理超时"
+            },
+            {
+              "segment_id": 3109,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "补偿动作必须满足幂等性与可重试性，不能假设网络只交付一次"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "REUSABLE_REBIND",
+            "3": "REUSABLE_REBIND"
+          }
+        }
+      ]
+    },
+    {
+      "course_id": "C02",
+      "title": "高并发缓存架构与击穿防护",
+      "duration_ms": 1440000,
+      "expected_chapter_count": 3,
+      "baseline_segments": [
+        {
+          "segment_id": 201,
+          "start_ms": 5000,
+          "end_ms": 150000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "text": "缓存穿透指大量请求查询不存在的主键，绕过缓存直击底层数据库"
+        },
+        {
+          "segment_id": 202,
+          "start_ms": 151000,
+          "end_ms": 310000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "text": "布隆过滤器可以在常数时间内拦截绝大部分无效键，同时控制内存占用"
+        },
+        {
+          "segment_id": 203,
+          "start_ms": 311000,
+          "end_ms": 475000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "text": "空值短过期缓存能够快速止血，但要注意设置合理过期时间防止内存膨胀"
+        },
+        {
+          "segment_id": 204,
+          "start_ms": 485000,
+          "end_ms": 630000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "text": "缓存击穿通常由单个热点键在到期瞬间遭遇海量并发回源触发"
+        },
+        {
+          "segment_id": 205,
+          "start_ms": 631000,
+          "end_ms": 790000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "text": "互斥锁回源与逻辑过期异步刷新是两种主流方案，需权衡一致性与延迟"
+        },
+        {
+          "segment_id": 206,
+          "start_ms": 791000,
+          "end_ms": 955000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "text": "单飞合并技术能够将同键并发回源收敛为一次数据库查询"
+        },
+        {
+          "segment_id": 207,
+          "start_ms": 965000,
+          "end_ms": 1110000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "text": "缓存雪崩发生在大量键同时失效或缓存集群整体不可用的极端场景"
+        },
+        {
+          "segment_id": 208,
+          "start_ms": 1111000,
+          "end_ms": 1270000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "text": "为过期时间增加随机抖动并配置多级降级兜底可以显著平缓回源尖峰"
+        },
+        {
+          "segment_id": 209,
+          "start_ms": 1271000,
+          "end_ms": 1435000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "text": "旁路缓存更新时建议先更新数据库再删除缓存，并评估延迟双删收益"
+        }
+      ],
+      "changes": [
+        {
+          "case_id": "C02-TEXT",
+          "change_type": "SINGLE_CHAPTER_TEXT_EDIT",
+          "manual_revision_chapters": [
+            3
+          ],
+          "new_segments": [
+            {
+              "segment_id": 1201,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "缓存穿透指大量请求查询不存在的主键，绕过缓存直击底层数据库"
+            },
+            {
+              "segment_id": 1202,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "布隆过滤器可以在常数时间内拦截绝大部分无效键，同时控制内存占用（修订补充：需在压测环境核验上限阈值）"
+            },
+            {
+              "segment_id": 1203,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "空值短过期缓存能够快速止血，但要注意设置合理过期时间防止内存膨胀"
+            },
+            {
+              "segment_id": 1204,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "缓存击穿通常由单个热点键在到期瞬间遭遇海量并发回源触发"
+            },
+            {
+              "segment_id": 1205,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "互斥锁回源与逻辑过期异步刷新是两种主流方案，需权衡一致性与延迟"
+            },
+            {
+              "segment_id": 1206,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "单飞合并技术能够将同键并发回源收敛为一次数据库查询"
+            },
+            {
+              "segment_id": 1207,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "缓存雪崩发生在大量键同时失效或缓存集群整体不可用的极端场景"
+            },
+            {
+              "segment_id": 1208,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "为过期时间增加随机抖动并配置多级降级兜底可以显著平缓回源尖峰"
+            },
+            {
+              "segment_id": 1209,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "旁路缓存更新时建议先更新数据库再删除缓存，并评估延迟双删收益"
+            }
+          ],
+          "expected_statuses": {
+            "1": "TEXT_CHANGED",
+            "2": "REUSABLE_REBIND",
+            "3": "REUSABLE_REBIND"
+          }
+        },
+        {
+          "case_id": "C02-DRIFT",
+          "change_type": "CHAPTER_BOUNDARY_DRIFT",
+          "manual_revision_chapters": [
+            2
+          ],
+          "new_segments": [
+            {
+              "segment_id": 2201,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "缓存穿透指大量请求查询不存在的主键，绕过缓存直击底层数据库"
+            },
+            {
+              "segment_id": 2202,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "布隆过滤器可以在常数时间内拦截绝大部分无效键，同时控制内存占用"
+            },
+            {
+              "segment_id": 2203,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "空值短过期缓存能够快速止血，但要注意设置合理过期时间防止内存膨胀"
+            },
+            {
+              "segment_id": 2204,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "缓存击穿通常由单个热点键在到期瞬间遭遇海量并发回源触发"
+            },
+            {
+              "segment_id": 2205,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "互斥锁回源与逻辑过期异步刷新是两种主流方案，需权衡一致性与延迟"
+            },
+            {
+              "segment_id": 2206,
+              "start_ms": 791000,
+              "end_ms": 980000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "单飞合并技术能够将同键并发回源收敛为一次数据库查询"
+            },
+            {
+              "segment_id": 2207,
+              "start_ms": 990000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "缓存雪崩发生在大量键同时失效或缓存集群整体不可用的极端场景"
+            },
+            {
+              "segment_id": 2208,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "为过期时间增加随机抖动并配置多级降级兜底可以显著平缓回源尖峰"
+            },
+            {
+              "segment_id": 2209,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "旁路缓存更新时建议先更新数据库再删除缓存，并评估延迟双删收益"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "BOUNDARY_CHANGED",
+            "3": "BOUNDARY_CHANGED"
+          }
+        },
+        {
+          "case_id": "C02-REIMPORT",
+          "change_type": "FULL_REIMPORT_SAME_CONTENT",
+          "manual_revision_chapters": [
+            1,
+            2
+          ],
+          "new_segments": [
+            {
+              "segment_id": 3201,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "缓存穿透指大量请求查询不存在的主键，绕过缓存直击底层数据库"
+            },
+            {
+              "segment_id": 3202,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "布隆过滤器可以在常数时间内拦截绝大部分无效键，同时控制内存占用"
+            },
+            {
+              "segment_id": 3203,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "空值短过期缓存能够快速止血，但要注意设置合理过期时间防止内存膨胀"
+            },
+            {
+              "segment_id": 3204,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "缓存击穿通常由单个热点键在到期瞬间遭遇海量并发回源触发"
+            },
+            {
+              "segment_id": 3205,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "互斥锁回源与逻辑过期异步刷新是两种主流方案，需权衡一致性与延迟"
+            },
+            {
+              "segment_id": 3206,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "单飞合并技术能够将同键并发回源收敛为一次数据库查询"
+            },
+            {
+              "segment_id": 3207,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "缓存雪崩发生在大量键同时失效或缓存集群整体不可用的极端场景"
+            },
+            {
+              "segment_id": 3208,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "为过期时间增加随机抖动并配置多级降级兜底可以显著平缓回源尖峰"
+            },
+            {
+              "segment_id": 3209,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "旁路缓存更新时建议先更新数据库再删除缓存，并评估延迟双删收益"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "REUSABLE_REBIND",
+            "3": "REUSABLE_REBIND"
+          }
+        }
+      ]
+    },
+    {
+      "course_id": "C03",
+      "title": "InnoDB 索引结构与事务隔离深度解析",
+      "duration_ms": 1920000,
+      "expected_chapter_count": 4,
+      "baseline_segments": [
+        {
+          "segment_id": 301,
+          "start_ms": 5000,
+          "end_ms": 150000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "B+ 树将完整行记录存放在聚簇索引叶子节点，非叶子节点只保存键值与指针"
+        },
+        {
+          "segment_id": 302,
+          "start_ms": 151000,
+          "end_ms": 310000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "二级索引叶子节点保存主键值，查询非覆盖列需要执行回表定位"
+        },
+        {
+          "segment_id": 303,
+          "start_ms": 311000,
+          "end_ms": 475000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "自增有序主键可以减少页分裂，提升顺序插入的缓冲池命中率"
+        },
+        {
+          "segment_id": 304,
+          "start_ms": 485000,
+          "end_ms": 630000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "联合索引遵循最左前缀匹配原则，范围查询右侧列无法继续利用索引有序性"
+        },
+        {
+          "segment_id": 305,
+          "start_ms": 631000,
+          "end_ms": 790000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "索引下推把部分过滤条件提前到存储引擎层执行，大幅降低回表次数"
+        },
+        {
+          "segment_id": 306,
+          "start_ms": 791000,
+          "end_ms": 955000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "注意对索引列使用函数或隐式类型转换会导致优化器放弃索引扫描"
+        },
+        {
+          "segment_id": 307,
+          "start_ms": 965000,
+          "end_ms": 1110000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "多版本并发控制依赖隐藏事务号、回滚指针和撤销日志版本链实现快照读"
+        },
+        {
+          "segment_id": 308,
+          "start_ms": 1111000,
+          "end_ms": 1270000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "可重复读级别在事务首次快照读时生成一致性视图，读已提交每次语句重建"
+        },
+        {
+          "segment_id": 309,
+          "start_ms": 1271000,
+          "end_ms": 1435000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "长事务会阻止旧版本撤销日志回收，造成表空间膨胀与查询变慢"
+        },
+        {
+          "segment_id": 310,
+          "start_ms": 1445000,
+          "end_ms": 1590000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "临键锁结合记录锁与间隙锁，在可重复读下阻断当前读的幻读插入"
+        },
+        {
+          "segment_id": 311,
+          "start_ms": 1591000,
+          "end_ms": 1750000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "不同事务以相反顺序申请行锁极易形成死锁，应统一加锁路径顺序"
+        },
+        {
+          "segment_id": 312,
+          "start_ms": 1751000,
+          "end_ms": 1915000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "死锁检测会回滚影响行数较少的事务，应用层需要对死锁异常做幂等重试"
+        }
+      ],
+      "changes": [
+        {
+          "case_id": "C03-TEXT",
+          "change_type": "SINGLE_CHAPTER_TEXT_EDIT",
+          "manual_revision_chapters": [
+            3
+          ],
+          "new_segments": [
+            {
+              "segment_id": 1301,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "B+ 树将完整行记录存放在聚簇索引叶子节点，非叶子节点只保存键值与指针"
+            },
+            {
+              "segment_id": 1302,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "二级索引叶子节点保存主键值，查询非覆盖列需要执行回表定位"
+            },
+            {
+              "segment_id": 1303,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "自增有序主键可以减少页分裂，提升顺序插入的缓冲池命中率"
+            },
+            {
+              "segment_id": 1304,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "联合索引遵循最左前缀匹配原则，范围查询右侧列无法继续利用索引有序性"
+            },
+            {
+              "segment_id": 1305,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "索引下推把部分过滤条件提前到存储引擎层执行，大幅降低回表次数"
+            },
+            {
+              "segment_id": 1306,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "注意对索引列使用函数或隐式类型转换会导致优化器放弃索引扫描"
+            },
+            {
+              "segment_id": 1307,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "多版本并发控制依赖隐藏事务号、回滚指针和撤销日志版本链实现快照读"
+            },
+            {
+              "segment_id": 1308,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "可重复读级别在事务首次快照读时生成一致性视图，读已提交每次语句重建（修订补充：需在压测环境核验上限阈值）"
+            },
+            {
+              "segment_id": 1309,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "长事务会阻止旧版本撤销日志回收，造成表空间膨胀与查询变慢"
+            },
+            {
+              "segment_id": 1310,
+              "start_ms": 1445000,
+              "end_ms": 1590000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "临键锁结合记录锁与间隙锁，在可重复读下阻断当前读的幻读插入"
+            },
+            {
+              "segment_id": 1311,
+              "start_ms": 1591000,
+              "end_ms": 1750000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "不同事务以相反顺序申请行锁极易形成死锁，应统一加锁路径顺序"
+            },
+            {
+              "segment_id": 1312,
+              "start_ms": 1751000,
+              "end_ms": 1915000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "死锁检测会回滚影响行数较少的事务，应用层需要对死锁异常做幂等重试"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "REUSABLE_REBIND",
+            "3": "TEXT_CHANGED",
+            "4": "REUSABLE_REBIND"
+          }
+        },
+        {
+          "case_id": "C03-DRIFT",
+          "change_type": "CHAPTER_BOUNDARY_DRIFT",
+          "manual_revision_chapters": [
+            2,
+            4
+          ],
+          "new_segments": [
+            {
+              "segment_id": 2301,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "B+ 树将完整行记录存放在聚簇索引叶子节点，非叶子节点只保存键值与指针"
+            },
+            {
+              "segment_id": 2302,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "二级索引叶子节点保存主键值，查询非覆盖列需要执行回表定位"
+            },
+            {
+              "segment_id": 2303,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "自增有序主键可以减少页分裂，提升顺序插入的缓冲池命中率"
+            },
+            {
+              "segment_id": 2304,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "联合索引遵循最左前缀匹配原则，范围查询右侧列无法继续利用索引有序性"
+            },
+            {
+              "segment_id": 2305,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "索引下推把部分过滤条件提前到存储引擎层执行，大幅降低回表次数"
+            },
+            {
+              "segment_id": 2306,
+              "start_ms": 791000,
+              "end_ms": 980000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "注意对索引列使用函数或隐式类型转换会导致优化器放弃索引扫描"
+            },
+            {
+              "segment_id": 2307,
+              "start_ms": 990000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "多版本并发控制依赖隐藏事务号、回滚指针和撤销日志版本链实现快照读"
+            },
+            {
+              "segment_id": 2308,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "可重复读级别在事务首次快照读时生成一致性视图，读已提交每次语句重建"
+            },
+            {
+              "segment_id": 2309,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "长事务会阻止旧版本撤销日志回收，造成表空间膨胀与查询变慢"
+            },
+            {
+              "segment_id": 2310,
+              "start_ms": 1445000,
+              "end_ms": 1590000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "临键锁结合记录锁与间隙锁，在可重复读下阻断当前读的幻读插入"
+            },
+            {
+              "segment_id": 2311,
+              "start_ms": 1591000,
+              "end_ms": 1750000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "不同事务以相反顺序申请行锁极易形成死锁，应统一加锁路径顺序"
+            },
+            {
+              "segment_id": 2312,
+              "start_ms": 1751000,
+              "end_ms": 1915000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "死锁检测会回滚影响行数较少的事务，应用层需要对死锁异常做幂等重试"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "BOUNDARY_CHANGED",
+            "3": "BOUNDARY_CHANGED",
+            "4": "REUSABLE_REBIND"
+          }
+        },
+        {
+          "case_id": "C03-REIMPORT",
+          "change_type": "FULL_REIMPORT_SAME_CONTENT",
+          "manual_revision_chapters": [
+            2
+          ],
+          "new_segments": [
+            {
+              "segment_id": 3301,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "B+ 树将完整行记录存放在聚簇索引叶子节点，非叶子节点只保存键值与指针"
+            },
+            {
+              "segment_id": 3302,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "二级索引叶子节点保存主键值，查询非覆盖列需要执行回表定位"
+            },
+            {
+              "segment_id": 3303,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "自增有序主键可以减少页分裂，提升顺序插入的缓冲池命中率"
+            },
+            {
+              "segment_id": 3304,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "联合索引遵循最左前缀匹配原则，范围查询右侧列无法继续利用索引有序性"
+            },
+            {
+              "segment_id": 3305,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "索引下推把部分过滤条件提前到存储引擎层执行，大幅降低回表次数"
+            },
+            {
+              "segment_id": 3306,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "注意对索引列使用函数或隐式类型转换会导致优化器放弃索引扫描"
+            },
+            {
+              "segment_id": 3307,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "多版本并发控制依赖隐藏事务号、回滚指针和撤销日志版本链实现快照读"
+            },
+            {
+              "segment_id": 3308,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "可重复读级别在事务首次快照读时生成一致性视图，读已提交每次语句重建"
+            },
+            {
+              "segment_id": 3309,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "长事务会阻止旧版本撤销日志回收，造成表空间膨胀与查询变慢"
+            },
+            {
+              "segment_id": 3310,
+              "start_ms": 1445000,
+              "end_ms": 1590000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "临键锁结合记录锁与间隙锁，在可重复读下阻断当前读的幻读插入"
+            },
+            {
+              "segment_id": 3311,
+              "start_ms": 1591000,
+              "end_ms": 1750000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "不同事务以相反顺序申请行锁极易形成死锁，应统一加锁路径顺序"
+            },
+            {
+              "segment_id": 3312,
+              "start_ms": 1751000,
+              "end_ms": 1915000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "死锁检测会回滚影响行数较少的事务，应用层需要对死锁异常做幂等重试"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "REUSABLE_REBIND",
+            "3": "REUSABLE_REBIND",
+            "4": "REUSABLE_REBIND"
+          }
+        }
+      ]
+    },
+    {
+      "course_id": "C04",
+      "title": "TCP 可靠传输与拥塞控制机制",
+      "duration_ms": 1920000,
+      "expected_chapter_count": 4,
+      "baseline_segments": [
+        {
+          "segment_id": 401,
+          "start_ms": 5000,
+          "end_ms": 150000,
+          "source_type": "NARRATION",
+          "origin": "COMMUNITY_SUB",
+          "text": "三次握手同步双方初始序列号并确认收发双通道可用，防止历史失效连接干扰"
+        },
+        {
+          "segment_id": 402,
+          "start_ms": 151000,
+          "end_ms": 310000,
+          "source_type": "NARRATION",
+          "origin": "COMMUNITY_SUB",
+          "text": "半连接队列与全连接队列大小需要与内核参数协同调优以应对突发建连"
+        },
+        {
+          "segment_id": 403,
+          "start_ms": 311000,
+          "end_ms": 475000,
+          "source_type": "NARRATION",
+          "origin": "COMMUNITY_SUB",
+          "text": "四次挥手因全双工特性允许一端先关闭写通道而继续接收对端剩余数据"
+        },
+        {
+          "segment_id": 404,
+          "start_ms": 485000,
+          "end_ms": 630000,
+          "source_type": "NARRATION",
+          "origin": "COMMUNITY_SUB",
+          "text": "滑动窗口机制让发送方在未收到确认前持续发送多个报文以填满带宽时延积"
+        },
+        {
+          "segment_id": 405,
+          "start_ms": 631000,
+          "end_ms": 790000,
+          "source_type": "NARRATION",
+          "origin": "COMMUNITY_SUB",
+          "text": "接收方通过通告窗口反馈自身缓冲余量，构成端到端流量控制闭环"
+        },
+        {
+          "segment_id": 406,
+          "start_ms": 791000,
+          "end_ms": 955000,
+          "source_type": "NARRATION",
+          "origin": "COMMUNITY_SUB",
+          "text": "零窗口探测报文避免接收窗口恢复通告丢失造成的传输永久卡死"
+        },
+        {
+          "segment_id": 407,
+          "start_ms": 965000,
+          "end_ms": 1110000,
+          "source_type": "NARRATION",
+          "origin": "COMMUNITY_SUB",
+          "text": "慢启动在每个往返时间指数级放大拥塞窗口，直到触发慢启动阈值"
+        },
+        {
+          "segment_id": 408,
+          "start_ms": 1111000,
+          "end_ms": 1270000,
+          "source_type": "NARRATION",
+          "origin": "COMMUNITY_SUB",
+          "text": "拥塞避免阶段改为线性增长，收到三次重复确认后进入快速重传与快速恢复"
+        },
+        {
+          "segment_id": 409,
+          "start_ms": 1271000,
+          "end_ms": 1435000,
+          "source_type": "NARRATION",
+          "origin": "COMMUNITY_SUB",
+          "text": "超时重传说明网络拥塞较重，传统算法会将窗口重置为初始值重新探测"
+        },
+        {
+          "segment_id": 410,
+          "start_ms": 1445000,
+          "end_ms": 1590000,
+          "source_type": "NARRATION",
+          "origin": "COMMUNITY_SUB",
+          "text": "TIME_WAIT 状态等待两倍最大报文段生存时间，确保最后一个确认可靠到达"
+        },
+        {
+          "segment_id": 411,
+          "start_ms": 1591000,
+          "end_ms": 1750000,
+          "source_type": "NARRATION",
+          "origin": "COMMUNITY_SUB",
+          "text": "避免旧连接的延迟报文被同四元组新连接错误接收造成数据污染"
+        },
+        {
+          "segment_id": 412,
+          "start_ms": 1751000,
+          "end_ms": 1915000,
+          "source_type": "NARRATION",
+          "origin": "COMMUNITY_SUB",
+          "text": "高并发短连接场景应优先使用连接池复用而非盲目关闭内核安全保护"
+        }
+      ],
+      "changes": [
+        {
+          "case_id": "C04-TEXT",
+          "change_type": "SINGLE_CHAPTER_TEXT_EDIT",
+          "manual_revision_chapters": [
+            4
+          ],
+          "new_segments": [
+            {
+              "segment_id": 1401,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "三次握手同步双方初始序列号并确认收发双通道可用，防止历史失效连接干扰"
+            },
+            {
+              "segment_id": 1402,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "半连接队列与全连接队列大小需要与内核参数协同调优以应对突发建连"
+            },
+            {
+              "segment_id": 1403,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "四次挥手因全双工特性允许一端先关闭写通道而继续接收对端剩余数据"
+            },
+            {
+              "segment_id": 1404,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "滑动窗口机制让发送方在未收到确认前持续发送多个报文以填满带宽时延积"
+            },
+            {
+              "segment_id": 1405,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "接收方通过通告窗口反馈自身缓冲余量，构成端到端流量控制闭环（修订补充：需在压测环境核验上限阈值）"
+            },
+            {
+              "segment_id": 1406,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "零窗口探测报文避免接收窗口恢复通告丢失造成的传输永久卡死"
+            },
+            {
+              "segment_id": 1407,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "慢启动在每个往返时间指数级放大拥塞窗口，直到触发慢启动阈值"
+            },
+            {
+              "segment_id": 1408,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "拥塞避免阶段改为线性增长，收到三次重复确认后进入快速重传与快速恢复"
+            },
+            {
+              "segment_id": 1409,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "超时重传说明网络拥塞较重，传统算法会将窗口重置为初始值重新探测"
+            },
+            {
+              "segment_id": 1410,
+              "start_ms": 1445000,
+              "end_ms": 1590000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "TIME_WAIT 状态等待两倍最大报文段生存时间，确保最后一个确认可靠到达"
+            },
+            {
+              "segment_id": 1411,
+              "start_ms": 1591000,
+              "end_ms": 1750000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "避免旧连接的延迟报文被同四元组新连接错误接收造成数据污染"
+            },
+            {
+              "segment_id": 1412,
+              "start_ms": 1751000,
+              "end_ms": 1915000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "高并发短连接场景应优先使用连接池复用而非盲目关闭内核安全保护"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "TEXT_CHANGED",
+            "3": "REUSABLE_REBIND",
+            "4": "REUSABLE_REBIND"
+          }
+        },
+        {
+          "case_id": "C04-DRIFT",
+          "change_type": "CHAPTER_BOUNDARY_DRIFT",
+          "manual_revision_chapters": [
+            3
+          ],
+          "new_segments": [
+            {
+              "segment_id": 2401,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "三次握手同步双方初始序列号并确认收发双通道可用，防止历史失效连接干扰"
+            },
+            {
+              "segment_id": 2402,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "半连接队列与全连接队列大小需要与内核参数协同调优以应对突发建连"
+            },
+            {
+              "segment_id": 2403,
+              "start_ms": 311000,
+              "end_ms": 500000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "四次挥手因全双工特性允许一端先关闭写通道而继续接收对端剩余数据"
+            },
+            {
+              "segment_id": 2404,
+              "start_ms": 510000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "滑动窗口机制让发送方在未收到确认前持续发送多个报文以填满带宽时延积"
+            },
+            {
+              "segment_id": 2405,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "接收方通过通告窗口反馈自身缓冲余量，构成端到端流量控制闭环"
+            },
+            {
+              "segment_id": 2406,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "零窗口探测报文避免接收窗口恢复通告丢失造成的传输永久卡死"
+            },
+            {
+              "segment_id": 2407,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "慢启动在每个往返时间指数级放大拥塞窗口，直到触发慢启动阈值"
+            },
+            {
+              "segment_id": 2408,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "拥塞避免阶段改为线性增长，收到三次重复确认后进入快速重传与快速恢复"
+            },
+            {
+              "segment_id": 2409,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "超时重传说明网络拥塞较重，传统算法会将窗口重置为初始值重新探测"
+            },
+            {
+              "segment_id": 2410,
+              "start_ms": 1445000,
+              "end_ms": 1590000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "TIME_WAIT 状态等待两倍最大报文段生存时间，确保最后一个确认可靠到达"
+            },
+            {
+              "segment_id": 2411,
+              "start_ms": 1591000,
+              "end_ms": 1750000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "避免旧连接的延迟报文被同四元组新连接错误接收造成数据污染"
+            },
+            {
+              "segment_id": 2412,
+              "start_ms": 1751000,
+              "end_ms": 1915000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "高并发短连接场景应优先使用连接池复用而非盲目关闭内核安全保护"
+            }
+          ],
+          "expected_statuses": {
+            "1": "BOUNDARY_CHANGED",
+            "2": "BOUNDARY_CHANGED",
+            "3": "REUSABLE_REBIND",
+            "4": "REUSABLE_REBIND"
+          }
+        },
+        {
+          "case_id": "C04-REIMPORT",
+          "change_type": "FULL_REIMPORT_SAME_CONTENT",
+          "manual_revision_chapters": [
+            1,
+            4
+          ],
+          "new_segments": [
+            {
+              "segment_id": 3401,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "三次握手同步双方初始序列号并确认收发双通道可用，防止历史失效连接干扰"
+            },
+            {
+              "segment_id": 3402,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "半连接队列与全连接队列大小需要与内核参数协同调优以应对突发建连"
+            },
+            {
+              "segment_id": 3403,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "四次挥手因全双工特性允许一端先关闭写通道而继续接收对端剩余数据"
+            },
+            {
+              "segment_id": 3404,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "滑动窗口机制让发送方在未收到确认前持续发送多个报文以填满带宽时延积"
+            },
+            {
+              "segment_id": 3405,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "接收方通过通告窗口反馈自身缓冲余量，构成端到端流量控制闭环"
+            },
+            {
+              "segment_id": 3406,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "零窗口探测报文避免接收窗口恢复通告丢失造成的传输永久卡死"
+            },
+            {
+              "segment_id": 3407,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "慢启动在每个往返时间指数级放大拥塞窗口，直到触发慢启动阈值"
+            },
+            {
+              "segment_id": 3408,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "拥塞避免阶段改为线性增长，收到三次重复确认后进入快速重传与快速恢复"
+            },
+            {
+              "segment_id": 3409,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "超时重传说明网络拥塞较重，传统算法会将窗口重置为初始值重新探测"
+            },
+            {
+              "segment_id": 3410,
+              "start_ms": 1445000,
+              "end_ms": 1590000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "TIME_WAIT 状态等待两倍最大报文段生存时间，确保最后一个确认可靠到达"
+            },
+            {
+              "segment_id": 3411,
+              "start_ms": 1591000,
+              "end_ms": 1750000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "避免旧连接的延迟报文被同四元组新连接错误接收造成数据污染"
+            },
+            {
+              "segment_id": 3412,
+              "start_ms": 1751000,
+              "end_ms": 1915000,
+              "source_type": "NARRATION",
+              "origin": "COMMUNITY_SUB",
+              "text": "高并发短连接场景应优先使用连接池复用而非盲目关闭内核安全保护"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "REUSABLE_REBIND",
+            "3": "REUSABLE_REBIND",
+            "4": "REUSABLE_REBIND"
+          }
+        }
+      ]
+    },
+    {
+      "course_id": "C05",
+      "title": "JVM 内存分代与垃圾回收调优指南",
+      "duration_ms": 1920000,
+      "expected_chapter_count": 4,
+      "baseline_segments": [
+        {
+          "segment_id": 501,
+          "start_ms": 5000,
+          "end_ms": 150000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "堆内存按对象生命周期划分为新生代与老年代，契合弱分代假说"
+        },
+        {
+          "segment_id": 502,
+          "start_ms": 151000,
+          "end_ms": 310000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "对象优先在伊甸区通过指针碰撞分配，线程本地分配缓冲消除锁竞争"
+        },
+        {
+          "segment_id": 503,
+          "start_ms": 311000,
+          "end_ms": 475000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "大对象直接进入老年代以避免在幸存区之间反复复制带来的开销"
+        },
+        {
+          "segment_id": 504,
+          "start_ms": 485000,
+          "end_ms": 630000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "可达性分析从根对象集合出发标记存活对象，避免引用计数的循环引用漏洞"
+        },
+        {
+          "segment_id": 505,
+          "start_ms": 631000,
+          "end_ms": 790000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "三色标记算法通过增量更新或原始快照解决并发标记阶段的漏标问题"
+        },
+        {
+          "segment_id": 506,
+          "start_ms": 791000,
+          "end_ms": 955000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "写屏障维护跨代记忆集与卡表，使新生代回收无需扫描整个老年代"
+        },
+        {
+          "segment_id": 507,
+          "start_ms": 965000,
+          "end_ms": 1110000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "G1 收集器把堆划分为等大小区域并按停顿预测模型优先回收收益高的区域"
+        },
+        {
+          "segment_id": 508,
+          "start_ms": 1111000,
+          "end_ms": 1270000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "混合回收同时清理新生代与部分老年代区域，兼顾吞吐量与可控停顿时间"
+        },
+        {
+          "segment_id": 509,
+          "start_ms": 1271000,
+          "end_ms": 1435000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "巨型对象占用连续区域，频繁分配短命巨型对象会诱发提前触发全堆回收"
+        },
+        {
+          "segment_id": 510,
+          "start_ms": 1445000,
+          "end_ms": 1590000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "ZGC 引入染色指针与读屏障实现并发整理，停顿时间与堆大小几乎无关"
+        },
+        {
+          "segment_id": 511,
+          "start_ms": 1591000,
+          "end_ms": 1750000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "排查内存泄漏应结合堆转储快照的支配树定位持续增长的集合持有者"
+        },
+        {
+          "segment_id": 512,
+          "start_ms": 1751000,
+          "end_ms": 1915000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "调优必须基于真实压测的停顿直方图与分配速率，切忌拍脑袋改参数"
+        }
+      ],
+      "changes": [
+        {
+          "case_id": "C05-TEXT",
+          "change_type": "SINGLE_CHAPTER_TEXT_EDIT",
+          "manual_revision_chapters": [
+            4
+          ],
+          "new_segments": [
+            {
+              "segment_id": 1501,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "堆内存按对象生命周期划分为新生代与老年代，契合弱分代假说"
+            },
+            {
+              "segment_id": 1502,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "对象优先在伊甸区通过指针碰撞分配，线程本地分配缓冲消除锁竞争"
+            },
+            {
+              "segment_id": 1503,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "大对象直接进入老年代以避免在幸存区之间反复复制带来的开销"
+            },
+            {
+              "segment_id": 1504,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "可达性分析从根对象集合出发标记存活对象，避免引用计数的循环引用漏洞"
+            },
+            {
+              "segment_id": 1505,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "三色标记算法通过增量更新或原始快照解决并发标记阶段的漏标问题"
+            },
+            {
+              "segment_id": 1506,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "写屏障维护跨代记忆集与卡表，使新生代回收无需扫描整个老年代"
+            },
+            {
+              "segment_id": 1507,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "G1 收集器把堆划分为等大小区域并按停顿预测模型优先回收收益高的区域"
+            },
+            {
+              "segment_id": 1508,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "混合回收同时清理新生代与部分老年代区域，兼顾吞吐量与可控停顿时间"
+            },
+            {
+              "segment_id": 1509,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "巨型对象占用连续区域，频繁分配短命巨型对象会诱发提前触发全堆回收"
+            },
+            {
+              "segment_id": 1510,
+              "start_ms": 1445000,
+              "end_ms": 1590000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "ZGC 引入染色指针与读屏障实现并发整理，停顿时间与堆大小几乎无关"
+            },
+            {
+              "segment_id": 1511,
+              "start_ms": 1591000,
+              "end_ms": 1750000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "排查内存泄漏应结合堆转储快照的支配树定位持续增长的集合持有者（修订补充：需在压测环境核验上限阈值）"
+            },
+            {
+              "segment_id": 1512,
+              "start_ms": 1751000,
+              "end_ms": 1915000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "调优必须基于真实压测的停顿直方图与分配速率，切忌拍脑袋改参数"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "REUSABLE_REBIND",
+            "3": "REUSABLE_REBIND",
+            "4": "TEXT_CHANGED"
+          }
+        },
+        {
+          "case_id": "C05-DRIFT",
+          "change_type": "CHAPTER_BOUNDARY_DRIFT",
+          "manual_revision_chapters": [
+            3
+          ],
+          "new_segments": [
+            {
+              "segment_id": 2501,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "堆内存按对象生命周期划分为新生代与老年代，契合弱分代假说"
+            },
+            {
+              "segment_id": 2502,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "对象优先在伊甸区通过指针碰撞分配，线程本地分配缓冲消除锁竞争"
+            },
+            {
+              "segment_id": 2503,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "大对象直接进入老年代以避免在幸存区之间反复复制带来的开销"
+            },
+            {
+              "segment_id": 2504,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "可达性分析从根对象集合出发标记存活对象，避免引用计数的循环引用漏洞"
+            },
+            {
+              "segment_id": 2505,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "三色标记算法通过增量更新或原始快照解决并发标记阶段的漏标问题"
+            },
+            {
+              "segment_id": 2506,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "写屏障维护跨代记忆集与卡表，使新生代回收无需扫描整个老年代"
+            },
+            {
+              "segment_id": 2507,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "G1 收集器把堆划分为等大小区域并按停顿预测模型优先回收收益高的区域"
+            },
+            {
+              "segment_id": 2508,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "混合回收同时清理新生代与部分老年代区域，兼顾吞吐量与可控停顿时间"
+            },
+            {
+              "segment_id": 2509,
+              "start_ms": 1271000,
+              "end_ms": 1460000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "巨型对象占用连续区域，频繁分配短命巨型对象会诱发提前触发全堆回收"
+            },
+            {
+              "segment_id": 2510,
+              "start_ms": 1470000,
+              "end_ms": 1590000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "ZGC 引入染色指针与读屏障实现并发整理，停顿时间与堆大小几乎无关"
+            },
+            {
+              "segment_id": 2511,
+              "start_ms": 1591000,
+              "end_ms": 1750000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "排查内存泄漏应结合堆转储快照的支配树定位持续增长的集合持有者"
+            },
+            {
+              "segment_id": 2512,
+              "start_ms": 1751000,
+              "end_ms": 1915000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "调优必须基于真实压测的停顿直方图与分配速率，切忌拍脑袋改参数"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "REUSABLE_REBIND",
+            "3": "BOUNDARY_CHANGED",
+            "4": "BOUNDARY_CHANGED"
+          }
+        },
+        {
+          "case_id": "C05-REIMPORT",
+          "change_type": "FULL_REIMPORT_SAME_CONTENT",
+          "manual_revision_chapters": [
+            2,
+            3
+          ],
+          "new_segments": [
+            {
+              "segment_id": 3501,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "堆内存按对象生命周期划分为新生代与老年代，契合弱分代假说"
+            },
+            {
+              "segment_id": 3502,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "对象优先在伊甸区通过指针碰撞分配，线程本地分配缓冲消除锁竞争"
+            },
+            {
+              "segment_id": 3503,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "大对象直接进入老年代以避免在幸存区之间反复复制带来的开销"
+            },
+            {
+              "segment_id": 3504,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "可达性分析从根对象集合出发标记存活对象，避免引用计数的循环引用漏洞"
+            },
+            {
+              "segment_id": 3505,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "三色标记算法通过增量更新或原始快照解决并发标记阶段的漏标问题"
+            },
+            {
+              "segment_id": 3506,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "写屏障维护跨代记忆集与卡表，使新生代回收无需扫描整个老年代"
+            },
+            {
+              "segment_id": 3507,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "G1 收集器把堆划分为等大小区域并按停顿预测模型优先回收收益高的区域"
+            },
+            {
+              "segment_id": 3508,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "混合回收同时清理新生代与部分老年代区域，兼顾吞吐量与可控停顿时间"
+            },
+            {
+              "segment_id": 3509,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "巨型对象占用连续区域，频繁分配短命巨型对象会诱发提前触发全堆回收"
+            },
+            {
+              "segment_id": 3510,
+              "start_ms": 1445000,
+              "end_ms": 1590000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "ZGC 引入染色指针与读屏障实现并发整理，停顿时间与堆大小几乎无关"
+            },
+            {
+              "segment_id": 3511,
+              "start_ms": 1591000,
+              "end_ms": 1750000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "排查内存泄漏应结合堆转储快照的支配树定位持续增长的集合持有者"
+            },
+            {
+              "segment_id": 3512,
+              "start_ms": 1751000,
+              "end_ms": 1915000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "调优必须基于真实压测的停顿直方图与分配速率，切忌拍脑袋改参数"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "REUSABLE_REBIND",
+            "3": "REUSABLE_REBIND",
+            "4": "REUSABLE_REBIND"
+          }
+        }
+      ]
+    },
+    {
+      "course_id": "C06",
+      "title": "操作系统进程调度与虚拟内存原理",
+      "duration_ms": 2400000,
+      "expected_chapter_count": 5,
+      "baseline_segments": [
+        {
+          "segment_id": 601,
+          "start_ms": 5000,
+          "end_ms": 150000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "进程拥有独立地址空间与资源句柄，线程共享地址空间并各自维护栈与寄存器"
+        },
+        {
+          "segment_id": 602,
+          "start_ms": 151000,
+          "end_ms": 310000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "上下文切换需要保存和恢复寄存器现场并刷新部分处理器缓存行"
+        },
+        {
+          "segment_id": 603,
+          "start_ms": 311000,
+          "end_ms": 475000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "过多活跃线程会引发调度抖动，应按计算型与阻塞型任务分别配置池大小"
+        },
+        {
+          "segment_id": 604,
+          "start_ms": 485000,
+          "end_ms": 630000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "完全公平调度器使用红黑树维护虚拟运行时间，优先调度欠账最多的任务"
+        },
+        {
+          "segment_id": 605,
+          "start_ms": 631000,
+          "end_ms": 790000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "优先级权重转化为时间片比例，交互式阻塞任务唤醒后享有较低虚拟时间"
+        },
+        {
+          "segment_id": 606,
+          "start_ms": 791000,
+          "end_ms": 955000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "多核负载均衡在跨核迁移与缓存亲和性之间进行动态权衡"
+        },
+        {
+          "segment_id": 607,
+          "start_ms": 965000,
+          "end_ms": 1110000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "虚拟内存通过多级页表将连续虚拟地址映射到分散的物理页帧"
+        },
+        {
+          "segment_id": 608,
+          "start_ms": 1111000,
+          "end_ms": 1270000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "快表缓存近期虚拟页到物理页的转换条目，命中率直接决定访存性能"
+        },
+        {
+          "segment_id": 609,
+          "start_ms": 1271000,
+          "end_ms": 1435000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "缺页异常在页面尚未加载或写时复制发生时触发内核按需分配与换入"
+        },
+        {
+          "segment_id": 610,
+          "start_ms": 1445000,
+          "end_ms": 1590000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "页缓存利用空闲物理内存加速文件读写，脏页由内核后台线程批量回写"
+        },
+        {
+          "segment_id": 611,
+          "start_ms": 1591000,
+          "end_ms": 1750000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "直接读写绕过页缓存减少双份拷贝，常用于数据库自管理缓冲池场景"
+        },
+        {
+          "segment_id": 612,
+          "start_ms": 1751000,
+          "end_ms": 1915000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "内存映射将文件区域直接挂入进程虚拟地址空间，简化随机大文件访问"
+        },
+        {
+          "segment_id": 613,
+          "start_ms": 1925000,
+          "end_ms": 2070000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "输入输出多路复用通过事件通知机制让单线程高效监听数万并发套接字"
+        },
+        {
+          "segment_id": 614,
+          "start_ms": 2071000,
+          "end_ms": 2230000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "边缘触发模式要求一次性非阻塞读空缓冲区，避免遗漏后续事件通知"
+        },
+        {
+          "segment_id": 615,
+          "start_ms": 2231000,
+          "end_ms": 2395000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "零拷贝系统调用消除内核态与用户态之间多余的数据搬运开销"
+        }
+      ],
+      "changes": [
+        {
+          "case_id": "C06-TEXT",
+          "change_type": "SINGLE_CHAPTER_TEXT_EDIT",
+          "manual_revision_chapters": [
+            1
+          ],
+          "new_segments": [
+            {
+              "segment_id": 1601,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "进程拥有独立地址空间与资源句柄，线程共享地址空间并各自维护栈与寄存器"
+            },
+            {
+              "segment_id": 1602,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "上下文切换需要保存和恢复寄存器现场并刷新部分处理器缓存行"
+            },
+            {
+              "segment_id": 1603,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "过多活跃线程会引发调度抖动，应按计算型与阻塞型任务分别配置池大小"
+            },
+            {
+              "segment_id": 1604,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "完全公平调度器使用红黑树维护虚拟运行时间，优先调度欠账最多的任务"
+            },
+            {
+              "segment_id": 1605,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "优先级权重转化为时间片比例，交互式阻塞任务唤醒后享有较低虚拟时间"
+            },
+            {
+              "segment_id": 1606,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "多核负载均衡在跨核迁移与缓存亲和性之间进行动态权衡"
+            },
+            {
+              "segment_id": 1607,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "虚拟内存通过多级页表将连续虚拟地址映射到分散的物理页帧"
+            },
+            {
+              "segment_id": 1608,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "快表缓存近期虚拟页到物理页的转换条目，命中率直接决定访存性能（修订补充：需在压测环境核验上限阈值）"
+            },
+            {
+              "segment_id": 1609,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "缺页异常在页面尚未加载或写时复制发生时触发内核按需分配与换入"
+            },
+            {
+              "segment_id": 1610,
+              "start_ms": 1445000,
+              "end_ms": 1590000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "页缓存利用空闲物理内存加速文件读写，脏页由内核后台线程批量回写"
+            },
+            {
+              "segment_id": 1611,
+              "start_ms": 1591000,
+              "end_ms": 1750000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "直接读写绕过页缓存减少双份拷贝，常用于数据库自管理缓冲池场景"
+            },
+            {
+              "segment_id": 1612,
+              "start_ms": 1751000,
+              "end_ms": 1915000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "内存映射将文件区域直接挂入进程虚拟地址空间，简化随机大文件访问"
+            },
+            {
+              "segment_id": 1613,
+              "start_ms": 1925000,
+              "end_ms": 2070000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "输入输出多路复用通过事件通知机制让单线程高效监听数万并发套接字"
+            },
+            {
+              "segment_id": 1614,
+              "start_ms": 2071000,
+              "end_ms": 2230000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "边缘触发模式要求一次性非阻塞读空缓冲区，避免遗漏后续事件通知"
+            },
+            {
+              "segment_id": 1615,
+              "start_ms": 2231000,
+              "end_ms": 2395000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "零拷贝系统调用消除内核态与用户态之间多余的数据搬运开销"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "REUSABLE_REBIND",
+            "3": "TEXT_CHANGED",
+            "4": "REUSABLE_REBIND",
+            "5": "REUSABLE_REBIND"
+          }
+        },
+        {
+          "case_id": "C06-DRIFT",
+          "change_type": "CHAPTER_BOUNDARY_DRIFT",
+          "manual_revision_chapters": [
+            2
+          ],
+          "new_segments": [
+            {
+              "segment_id": 2601,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "进程拥有独立地址空间与资源句柄，线程共享地址空间并各自维护栈与寄存器"
+            },
+            {
+              "segment_id": 2602,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "上下文切换需要保存和恢复寄存器现场并刷新部分处理器缓存行"
+            },
+            {
+              "segment_id": 2603,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "过多活跃线程会引发调度抖动，应按计算型与阻塞型任务分别配置池大小"
+            },
+            {
+              "segment_id": 2604,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "完全公平调度器使用红黑树维护虚拟运行时间，优先调度欠账最多的任务"
+            },
+            {
+              "segment_id": 2605,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "优先级权重转化为时间片比例，交互式阻塞任务唤醒后享有较低虚拟时间"
+            },
+            {
+              "segment_id": 2606,
+              "start_ms": 791000,
+              "end_ms": 980000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "多核负载均衡在跨核迁移与缓存亲和性之间进行动态权衡"
+            },
+            {
+              "segment_id": 2607,
+              "start_ms": 990000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "虚拟内存通过多级页表将连续虚拟地址映射到分散的物理页帧"
+            },
+            {
+              "segment_id": 2608,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "快表缓存近期虚拟页到物理页的转换条目，命中率直接决定访存性能"
+            },
+            {
+              "segment_id": 2609,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "缺页异常在页面尚未加载或写时复制发生时触发内核按需分配与换入"
+            },
+            {
+              "segment_id": 2610,
+              "start_ms": 1445000,
+              "end_ms": 1590000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "页缓存利用空闲物理内存加速文件读写，脏页由内核后台线程批量回写"
+            },
+            {
+              "segment_id": 2611,
+              "start_ms": 1591000,
+              "end_ms": 1750000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "直接读写绕过页缓存减少双份拷贝，常用于数据库自管理缓冲池场景"
+            },
+            {
+              "segment_id": 2612,
+              "start_ms": 1751000,
+              "end_ms": 1915000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "内存映射将文件区域直接挂入进程虚拟地址空间，简化随机大文件访问"
+            },
+            {
+              "segment_id": 2613,
+              "start_ms": 1925000,
+              "end_ms": 2070000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "输入输出多路复用通过事件通知机制让单线程高效监听数万并发套接字"
+            },
+            {
+              "segment_id": 2614,
+              "start_ms": 2071000,
+              "end_ms": 2230000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "边缘触发模式要求一次性非阻塞读空缓冲区，避免遗漏后续事件通知"
+            },
+            {
+              "segment_id": 2615,
+              "start_ms": 2231000,
+              "end_ms": 2395000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "零拷贝系统调用消除内核态与用户态之间多余的数据搬运开销"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "BOUNDARY_CHANGED",
+            "3": "BOUNDARY_CHANGED",
+            "4": "REUSABLE_REBIND",
+            "5": "REUSABLE_REBIND"
+          }
+        },
+        {
+          "case_id": "C06-REIMPORT",
+          "change_type": "FULL_REIMPORT_SAME_CONTENT",
+          "manual_revision_chapters": [
+            5
+          ],
+          "new_segments": [
+            {
+              "segment_id": 3601,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "进程拥有独立地址空间与资源句柄，线程共享地址空间并各自维护栈与寄存器"
+            },
+            {
+              "segment_id": 3602,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "上下文切换需要保存和恢复寄存器现场并刷新部分处理器缓存行"
+            },
+            {
+              "segment_id": 3603,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "过多活跃线程会引发调度抖动，应按计算型与阻塞型任务分别配置池大小"
+            },
+            {
+              "segment_id": 3604,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "完全公平调度器使用红黑树维护虚拟运行时间，优先调度欠账最多的任务"
+            },
+            {
+              "segment_id": 3605,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "优先级权重转化为时间片比例，交互式阻塞任务唤醒后享有较低虚拟时间"
+            },
+            {
+              "segment_id": 3606,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "多核负载均衡在跨核迁移与缓存亲和性之间进行动态权衡"
+            },
+            {
+              "segment_id": 3607,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "虚拟内存通过多级页表将连续虚拟地址映射到分散的物理页帧"
+            },
+            {
+              "segment_id": 3608,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "快表缓存近期虚拟页到物理页的转换条目，命中率直接决定访存性能"
+            },
+            {
+              "segment_id": 3609,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "缺页异常在页面尚未加载或写时复制发生时触发内核按需分配与换入"
+            },
+            {
+              "segment_id": 3610,
+              "start_ms": 1445000,
+              "end_ms": 1590000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "页缓存利用空闲物理内存加速文件读写，脏页由内核后台线程批量回写"
+            },
+            {
+              "segment_id": 3611,
+              "start_ms": 1591000,
+              "end_ms": 1750000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "直接读写绕过页缓存减少双份拷贝，常用于数据库自管理缓冲池场景"
+            },
+            {
+              "segment_id": 3612,
+              "start_ms": 1751000,
+              "end_ms": 1915000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "内存映射将文件区域直接挂入进程虚拟地址空间，简化随机大文件访问"
+            },
+            {
+              "segment_id": 3613,
+              "start_ms": 1925000,
+              "end_ms": 2070000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "输入输出多路复用通过事件通知机制让单线程高效监听数万并发套接字"
+            },
+            {
+              "segment_id": 3614,
+              "start_ms": 2071000,
+              "end_ms": 2230000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "边缘触发模式要求一次性非阻塞读空缓冲区，避免遗漏后续事件通知"
+            },
+            {
+              "segment_id": 3615,
+              "start_ms": 2231000,
+              "end_ms": 2395000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "零拷贝系统调用消除内核态与用户态之间多余的数据搬运开销"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "REUSABLE_REBIND",
+            "3": "REUSABLE_REBIND",
+            "4": "REUSABLE_REBIND",
+            "5": "REUSABLE_REBIND"
+          }
+        }
+      ]
+    },
+    {
+      "course_id": "C07",
+      "title": "Kafka 分区复制与消息顺序保障",
+      "duration_ms": 2400000,
+      "expected_chapter_count": 5,
+      "baseline_segments": [
+        {
+          "segment_id": 701,
+          "start_ms": 5000,
+          "end_ms": 150000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "text": "主题按分区水平拆分并追加写入顺序日志段，充分发挥磁盘顺序写吞吐"
+        },
+        {
+          "segment_id": 702,
+          "start_ms": 151000,
+          "end_ms": 310000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "text": "每个分区内部通过单调递增偏移量严格保证写入与消费顺序"
+        },
+        {
+          "segment_id": 703,
+          "start_ms": 311000,
+          "end_ms": 475000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "text": "跨分区无法保证全局顺序，需要顺序的业务键应路由到同一分区"
+        },
+        {
+          "segment_id": 704,
+          "start_ms": 485000,
+          "end_ms": 630000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "text": "生产者批量打包记录并配合压缩算法降低网络往返与带宽消耗"
+        },
+        {
+          "segment_id": 705,
+          "start_ms": 631000,
+          "end_ms": 790000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "text": "确认级别设为全同步副本且开启幂等生产者可防止网络重试引起重复与乱序"
+        },
+        {
+          "segment_id": 706,
+          "start_ms": 791000,
+          "end_ms": 955000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "text": "注意将最小同步副本数配置为大于一，避免单点宕机丢失已确认消息"
+        },
+        {
+          "segment_id": 707,
+          "start_ms": 965000,
+          "end_ms": 1110000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "text": "主副本负责读写服务，从副本持续拉取日志并维护同步副本集合"
+        },
+        {
+          "segment_id": 708,
+          "start_ms": 1111000,
+          "end_ms": 1270000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "text": "高水位标记所有同步副本都已持久化的最大偏移量，决定消费者可见边界"
+        },
+        {
+          "segment_id": 709,
+          "start_ms": 1271000,
+          "end_ms": 1435000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "text": "主副本纪元机制修复旧主恢复后日志截断可能引发的数据不一致漏洞"
+        },
+        {
+          "segment_id": 710,
+          "start_ms": 1445000,
+          "end_ms": 1590000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "text": "消费组通过协调器将分区均匀分配给组内成员，单分区同时仅由一个消费者读取"
+        },
+        {
+          "segment_id": 711,
+          "start_ms": 1591000,
+          "end_ms": 1750000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "text": "重平衡期间消费会短暂停顿，增量协作重平衡协议可以缩小受影响分区范围"
+        },
+        {
+          "segment_id": 712,
+          "start_ms": 1751000,
+          "end_ms": 1915000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "text": "消费位移应在业务处理成功后再提交，避免自动提前提交导致异常丢数"
+        },
+        {
+          "segment_id": 713,
+          "start_ms": 1925000,
+          "end_ms": 2070000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "text": "死信队列承接多次重试仍失败的毒丸消息，防止单条坏数据阻塞整个分区"
+        },
+        {
+          "segment_id": 714,
+          "start_ms": 2071000,
+          "end_ms": 2230000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "text": "监控消费积压量、请求延迟和底层磁盘利用率是容量规划的关键依据"
+        },
+        {
+          "segment_id": 715,
+          "start_ms": 2231000,
+          "end_ms": 2395000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "text": "冷热分层存储将历史日志段卸载到对象存储，显著延长消息保留周期"
+        }
+      ],
+      "changes": [
+        {
+          "case_id": "C07-TEXT",
+          "change_type": "SINGLE_CHAPTER_TEXT_EDIT",
+          "manual_revision_chapters": [
+            5
+          ],
+          "new_segments": [
+            {
+              "segment_id": 1701,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "主题按分区水平拆分并追加写入顺序日志段，充分发挥磁盘顺序写吞吐"
+            },
+            {
+              "segment_id": 1702,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "每个分区内部通过单调递增偏移量严格保证写入与消费顺序"
+            },
+            {
+              "segment_id": 1703,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "跨分区无法保证全局顺序，需要顺序的业务键应路由到同一分区"
+            },
+            {
+              "segment_id": 1704,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "生产者批量打包记录并配合压缩算法降低网络往返与带宽消耗"
+            },
+            {
+              "segment_id": 1705,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "确认级别设为全同步副本且开启幂等生产者可防止网络重试引起重复与乱序"
+            },
+            {
+              "segment_id": 1706,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "注意将最小同步副本数配置为大于一，避免单点宕机丢失已确认消息"
+            },
+            {
+              "segment_id": 1707,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "主副本负责读写服务，从副本持续拉取日志并维护同步副本集合"
+            },
+            {
+              "segment_id": 1708,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "高水位标记所有同步副本都已持久化的最大偏移量，决定消费者可见边界"
+            },
+            {
+              "segment_id": 1709,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "主副本纪元机制修复旧主恢复后日志截断可能引发的数据不一致漏洞"
+            },
+            {
+              "segment_id": 1710,
+              "start_ms": 1445000,
+              "end_ms": 1590000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "消费组通过协调器将分区均匀分配给组内成员，单分区同时仅由一个消费者读取"
+            },
+            {
+              "segment_id": 1711,
+              "start_ms": 1591000,
+              "end_ms": 1750000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "重平衡期间消费会短暂停顿，增量协作重平衡协议可以缩小受影响分区范围"
+            },
+            {
+              "segment_id": 1712,
+              "start_ms": 1751000,
+              "end_ms": 1915000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "消费位移应在业务处理成功后再提交，避免自动提前提交导致异常丢数"
+            },
+            {
+              "segment_id": 1713,
+              "start_ms": 1925000,
+              "end_ms": 2070000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "死信队列承接多次重试仍失败的毒丸消息，防止单条坏数据阻塞整个分区"
+            },
+            {
+              "segment_id": 1714,
+              "start_ms": 2071000,
+              "end_ms": 2230000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "监控消费积压量、请求延迟和底层磁盘利用率是容量规划的关键依据（修订补充：需在压测环境核验上限阈值）"
+            },
+            {
+              "segment_id": 1715,
+              "start_ms": 2231000,
+              "end_ms": 2395000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "冷热分层存储将历史日志段卸载到对象存储，显著延长消息保留周期"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "REUSABLE_REBIND",
+            "3": "REUSABLE_REBIND",
+            "4": "REUSABLE_REBIND",
+            "5": "TEXT_CHANGED"
+          }
+        },
+        {
+          "case_id": "C07-DRIFT",
+          "change_type": "CHAPTER_BOUNDARY_DRIFT",
+          "manual_revision_chapters": [
+            4
+          ],
+          "new_segments": [
+            {
+              "segment_id": 2701,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "主题按分区水平拆分并追加写入顺序日志段，充分发挥磁盘顺序写吞吐"
+            },
+            {
+              "segment_id": 2702,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "每个分区内部通过单调递增偏移量严格保证写入与消费顺序"
+            },
+            {
+              "segment_id": 2703,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "跨分区无法保证全局顺序，需要顺序的业务键应路由到同一分区"
+            },
+            {
+              "segment_id": 2704,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "生产者批量打包记录并配合压缩算法降低网络往返与带宽消耗"
+            },
+            {
+              "segment_id": 2705,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "确认级别设为全同步副本且开启幂等生产者可防止网络重试引起重复与乱序"
+            },
+            {
+              "segment_id": 2706,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "注意将最小同步副本数配置为大于一，避免单点宕机丢失已确认消息"
+            },
+            {
+              "segment_id": 2707,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "主副本负责读写服务，从副本持续拉取日志并维护同步副本集合"
+            },
+            {
+              "segment_id": 2708,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "高水位标记所有同步副本都已持久化的最大偏移量，决定消费者可见边界"
+            },
+            {
+              "segment_id": 2709,
+              "start_ms": 1271000,
+              "end_ms": 1460000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "主副本纪元机制修复旧主恢复后日志截断可能引发的数据不一致漏洞"
+            },
+            {
+              "segment_id": 2710,
+              "start_ms": 1470000,
+              "end_ms": 1590000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "消费组通过协调器将分区均匀分配给组内成员，单分区同时仅由一个消费者读取"
+            },
+            {
+              "segment_id": 2711,
+              "start_ms": 1591000,
+              "end_ms": 1750000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "重平衡期间消费会短暂停顿，增量协作重平衡协议可以缩小受影响分区范围"
+            },
+            {
+              "segment_id": 2712,
+              "start_ms": 1751000,
+              "end_ms": 1915000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "消费位移应在业务处理成功后再提交，避免自动提前提交导致异常丢数"
+            },
+            {
+              "segment_id": 2713,
+              "start_ms": 1925000,
+              "end_ms": 2070000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "死信队列承接多次重试仍失败的毒丸消息，防止单条坏数据阻塞整个分区"
+            },
+            {
+              "segment_id": 2714,
+              "start_ms": 2071000,
+              "end_ms": 2230000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "监控消费积压量、请求延迟和底层磁盘利用率是容量规划的关键依据"
+            },
+            {
+              "segment_id": 2715,
+              "start_ms": 2231000,
+              "end_ms": 2395000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "冷热分层存储将历史日志段卸载到对象存储，显著延长消息保留周期"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "REUSABLE_REBIND",
+            "3": "BOUNDARY_CHANGED",
+            "4": "BOUNDARY_CHANGED",
+            "5": "REUSABLE_REBIND"
+          }
+        },
+        {
+          "case_id": "C07-REIMPORT",
+          "change_type": "FULL_REIMPORT_SAME_CONTENT",
+          "manual_revision_chapters": [
+            1,
+            3
+          ],
+          "new_segments": [
+            {
+              "segment_id": 3701,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "主题按分区水平拆分并追加写入顺序日志段，充分发挥磁盘顺序写吞吐"
+            },
+            {
+              "segment_id": 3702,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "每个分区内部通过单调递增偏移量严格保证写入与消费顺序"
+            },
+            {
+              "segment_id": 3703,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "跨分区无法保证全局顺序，需要顺序的业务键应路由到同一分区"
+            },
+            {
+              "segment_id": 3704,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "生产者批量打包记录并配合压缩算法降低网络往返与带宽消耗"
+            },
+            {
+              "segment_id": 3705,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "确认级别设为全同步副本且开启幂等生产者可防止网络重试引起重复与乱序"
+            },
+            {
+              "segment_id": 3706,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "注意将最小同步副本数配置为大于一，避免单点宕机丢失已确认消息"
+            },
+            {
+              "segment_id": 3707,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "主副本负责读写服务，从副本持续拉取日志并维护同步副本集合"
+            },
+            {
+              "segment_id": 3708,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "高水位标记所有同步副本都已持久化的最大偏移量，决定消费者可见边界"
+            },
+            {
+              "segment_id": 3709,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "主副本纪元机制修复旧主恢复后日志截断可能引发的数据不一致漏洞"
+            },
+            {
+              "segment_id": 3710,
+              "start_ms": 1445000,
+              "end_ms": 1590000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "消费组通过协调器将分区均匀分配给组内成员，单分区同时仅由一个消费者读取"
+            },
+            {
+              "segment_id": 3711,
+              "start_ms": 1591000,
+              "end_ms": 1750000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "重平衡期间消费会短暂停顿，增量协作重平衡协议可以缩小受影响分区范围"
+            },
+            {
+              "segment_id": 3712,
+              "start_ms": 1751000,
+              "end_ms": 1915000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "消费位移应在业务处理成功后再提交，避免自动提前提交导致异常丢数"
+            },
+            {
+              "segment_id": 3713,
+              "start_ms": 1925000,
+              "end_ms": 2070000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "死信队列承接多次重试仍失败的毒丸消息，防止单条坏数据阻塞整个分区"
+            },
+            {
+              "segment_id": 3714,
+              "start_ms": 2071000,
+              "end_ms": 2230000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "监控消费积压量、请求延迟和底层磁盘利用率是容量规划的关键依据"
+            },
+            {
+              "segment_id": 3715,
+              "start_ms": 2231000,
+              "end_ms": 2395000,
+              "source_type": "NARRATION",
+              "origin": "PUBLISHER_ASR",
+              "text": "冷热分层存储将历史日志段卸载到对象存储，显著延长消息保留周期"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "REUSABLE_REBIND",
+            "3": "REUSABLE_REBIND",
+            "4": "REUSABLE_REBIND",
+            "5": "REUSABLE_REBIND"
+          }
+        }
+      ]
+    },
+    {
+      "course_id": "C08",
+      "title": "现代浏览器渲染管线与状态同步",
+      "duration_ms": 2400000,
+      "expected_chapter_count": 5,
+      "baseline_segments": [
+        {
+          "segment_id": 801,
+          "start_ms": 5000,
+          "end_ms": 150000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "解析器把文档流构建为节点树并与样式表规则匹配生成渲染树"
+        },
+        {
+          "segment_id": 802,
+          "start_ms": 151000,
+          "end_ms": 310000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "阻塞脚本会暂停文档解析，异步与延迟属性可减少首屏关键路径等待"
+        },
+        {
+          "segment_id": 803,
+          "start_ms": 311000,
+          "end_ms": 475000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "样式计算复杂度与选择器右侧匹配范围密切相关，应避免深层通配符"
+        },
+        {
+          "segment_id": 804,
+          "start_ms": 485000,
+          "end_ms": 630000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "布局阶段计算每个可见元素的几何尺寸与坐标位置，改变几何属性触发重排"
+        },
+        {
+          "segment_id": 805,
+          "start_ms": 631000,
+          "end_ms": 790000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "绘制阶段记录图元指令列表，合成阶段将独立图层交由图形处理器光栅化"
+        },
+        {
+          "segment_id": 806,
+          "start_ms": 791000,
+          "end_ms": 955000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "仅修改位移与透明度属性可跳过重排重绘，直接在合成线程平滑动画"
+        },
+        {
+          "segment_id": 807,
+          "start_ms": 965000,
+          "end_ms": 1110000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "事件循环在每个宏任务后清空微任务队列，再于屏幕刷新前执行渲染回调"
+        },
+        {
+          "segment_id": 808,
+          "start_ms": 1111000,
+          "end_ms": 1270000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "长时间同步计算会堵塞主线程输入响应，导致掉帧与交互卡顿"
+        },
+        {
+          "segment_id": 809,
+          "start_ms": 1271000,
+          "end_ms": 1435000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "将重计算拆分到后台工作线程或空闲切片可以稳住主线程帧率"
+        },
+        {
+          "segment_id": 810,
+          "start_ms": 1445000,
+          "end_ms": 1590000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "状态管理应区分服务端权威状态与本地临时界面状态，减少重复拷贝"
+        },
+        {
+          "segment_id": 811,
+          "start_ms": 1591000,
+          "end_ms": 1750000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "乐观更新需绑定版本号并在请求失败时回滚，避免界面与后端长期漂移"
+        },
+        {
+          "segment_id": 812,
+          "start_ms": 1751000,
+          "end_ms": 1915000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "表单草稿与长列表滚动位置适合独立持久化以提升跨刷新恢复体验"
+        },
+        {
+          "segment_id": 813,
+          "start_ms": 1925000,
+          "end_ms": 2070000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "前端请求竞态可能导致早发晚到的旧响应覆盖新状态，需用请求序号或中止信号隔离"
+        },
+        {
+          "segment_id": 814,
+          "start_ms": 2071000,
+          "end_ms": 2230000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "虚拟滚动只挂载视口附近的有限节点，使上万条时间轴记录仍保持流畅"
+        },
+        {
+          "segment_id": 815,
+          "start_ms": 2231000,
+          "end_ms": 2395000,
+          "source_type": "NARRATION",
+          "origin": "AUTHOR_FILE",
+          "text": "性能回归检测应跟踪最大内容绘制、交互延迟与累计布局偏移三项核心指标"
+        }
+      ],
+      "changes": [
+        {
+          "case_id": "C08-TEXT",
+          "change_type": "SINGLE_CHAPTER_TEXT_EDIT",
+          "manual_revision_chapters": [
+            5
+          ],
+          "new_segments": [
+            {
+              "segment_id": 1801,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "解析器把文档流构建为节点树并与样式表规则匹配生成渲染树"
+            },
+            {
+              "segment_id": 1802,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "阻塞脚本会暂停文档解析，异步与延迟属性可减少首屏关键路径等待"
+            },
+            {
+              "segment_id": 1803,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "样式计算复杂度与选择器右侧匹配范围密切相关，应避免深层通配符"
+            },
+            {
+              "segment_id": 1804,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "布局阶段计算每个可见元素的几何尺寸与坐标位置，改变几何属性触发重排"
+            },
+            {
+              "segment_id": 1805,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "绘制阶段记录图元指令列表，合成阶段将独立图层交由图形处理器光栅化（修订补充：需在压测环境核验上限阈值）"
+            },
+            {
+              "segment_id": 1806,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "仅修改位移与透明度属性可跳过重排重绘，直接在合成线程平滑动画"
+            },
+            {
+              "segment_id": 1807,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "事件循环在每个宏任务后清空微任务队列，再于屏幕刷新前执行渲染回调"
+            },
+            {
+              "segment_id": 1808,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "长时间同步计算会堵塞主线程输入响应，导致掉帧与交互卡顿"
+            },
+            {
+              "segment_id": 1809,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "将重计算拆分到后台工作线程或空闲切片可以稳住主线程帧率"
+            },
+            {
+              "segment_id": 1810,
+              "start_ms": 1445000,
+              "end_ms": 1590000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "状态管理应区分服务端权威状态与本地临时界面状态，减少重复拷贝"
+            },
+            {
+              "segment_id": 1811,
+              "start_ms": 1591000,
+              "end_ms": 1750000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "乐观更新需绑定版本号并在请求失败时回滚，避免界面与后端长期漂移"
+            },
+            {
+              "segment_id": 1812,
+              "start_ms": 1751000,
+              "end_ms": 1915000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "表单草稿与长列表滚动位置适合独立持久化以提升跨刷新恢复体验"
+            },
+            {
+              "segment_id": 1813,
+              "start_ms": 1925000,
+              "end_ms": 2070000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "前端请求竞态可能导致早发晚到的旧响应覆盖新状态，需用请求序号或中止信号隔离"
+            },
+            {
+              "segment_id": 1814,
+              "start_ms": 2071000,
+              "end_ms": 2230000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "虚拟滚动只挂载视口附近的有限节点，使上万条时间轴记录仍保持流畅"
+            },
+            {
+              "segment_id": 1815,
+              "start_ms": 2231000,
+              "end_ms": 2395000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "性能回归检测应跟踪最大内容绘制、交互延迟与累计布局偏移三项核心指标"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "TEXT_CHANGED",
+            "3": "REUSABLE_REBIND",
+            "4": "REUSABLE_REBIND",
+            "5": "REUSABLE_REBIND"
+          }
+        },
+        {
+          "case_id": "C08-DRIFT",
+          "change_type": "CHAPTER_BOUNDARY_DRIFT",
+          "manual_revision_chapters": [
+            4
+          ],
+          "new_segments": [
+            {
+              "segment_id": 2801,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "解析器把文档流构建为节点树并与样式表规则匹配生成渲染树"
+            },
+            {
+              "segment_id": 2802,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "阻塞脚本会暂停文档解析，异步与延迟属性可减少首屏关键路径等待"
+            },
+            {
+              "segment_id": 2803,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "样式计算复杂度与选择器右侧匹配范围密切相关，应避免深层通配符"
+            },
+            {
+              "segment_id": 2804,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "布局阶段计算每个可见元素的几何尺寸与坐标位置，改变几何属性触发重排"
+            },
+            {
+              "segment_id": 2805,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "绘制阶段记录图元指令列表，合成阶段将独立图层交由图形处理器光栅化"
+            },
+            {
+              "segment_id": 2806,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "仅修改位移与透明度属性可跳过重排重绘，直接在合成线程平滑动画"
+            },
+            {
+              "segment_id": 2807,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "事件循环在每个宏任务后清空微任务队列，再于屏幕刷新前执行渲染回调"
+            },
+            {
+              "segment_id": 2808,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "长时间同步计算会堵塞主线程输入响应，导致掉帧与交互卡顿"
+            },
+            {
+              "segment_id": 2809,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "将重计算拆分到后台工作线程或空闲切片可以稳住主线程帧率"
+            },
+            {
+              "segment_id": 2810,
+              "start_ms": 1445000,
+              "end_ms": 1590000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "状态管理应区分服务端权威状态与本地临时界面状态，减少重复拷贝"
+            },
+            {
+              "segment_id": 2811,
+              "start_ms": 1591000,
+              "end_ms": 1750000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "乐观更新需绑定版本号并在请求失败时回滚，避免界面与后端长期漂移"
+            },
+            {
+              "segment_id": 2812,
+              "start_ms": 1751000,
+              "end_ms": 1940000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "表单草稿与长列表滚动位置适合独立持久化以提升跨刷新恢复体验"
+            },
+            {
+              "segment_id": 2813,
+              "start_ms": 1950000,
+              "end_ms": 2070000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "前端请求竞态可能导致早发晚到的旧响应覆盖新状态，需用请求序号或中止信号隔离"
+            },
+            {
+              "segment_id": 2814,
+              "start_ms": 2071000,
+              "end_ms": 2230000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "虚拟滚动只挂载视口附近的有限节点，使上万条时间轴记录仍保持流畅"
+            },
+            {
+              "segment_id": 2815,
+              "start_ms": 2231000,
+              "end_ms": 2395000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "性能回归检测应跟踪最大内容绘制、交互延迟与累计布局偏移三项核心指标"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "REUSABLE_REBIND",
+            "3": "REUSABLE_REBIND",
+            "4": "BOUNDARY_CHANGED",
+            "5": "BOUNDARY_CHANGED"
+          }
+        },
+        {
+          "case_id": "C08-REIMPORT",
+          "change_type": "FULL_REIMPORT_SAME_CONTENT",
+          "manual_revision_chapters": [
+            2,
+            4
+          ],
+          "new_segments": [
+            {
+              "segment_id": 3801,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "解析器把文档流构建为节点树并与样式表规则匹配生成渲染树"
+            },
+            {
+              "segment_id": 3802,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "阻塞脚本会暂停文档解析，异步与延迟属性可减少首屏关键路径等待"
+            },
+            {
+              "segment_id": 3803,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "样式计算复杂度与选择器右侧匹配范围密切相关，应避免深层通配符"
+            },
+            {
+              "segment_id": 3804,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "布局阶段计算每个可见元素的几何尺寸与坐标位置，改变几何属性触发重排"
+            },
+            {
+              "segment_id": 3805,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "绘制阶段记录图元指令列表，合成阶段将独立图层交由图形处理器光栅化"
+            },
+            {
+              "segment_id": 3806,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "仅修改位移与透明度属性可跳过重排重绘，直接在合成线程平滑动画"
+            },
+            {
+              "segment_id": 3807,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "事件循环在每个宏任务后清空微任务队列，再于屏幕刷新前执行渲染回调"
+            },
+            {
+              "segment_id": 3808,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "长时间同步计算会堵塞主线程输入响应，导致掉帧与交互卡顿"
+            },
+            {
+              "segment_id": 3809,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "将重计算拆分到后台工作线程或空闲切片可以稳住主线程帧率"
+            },
+            {
+              "segment_id": 3810,
+              "start_ms": 1445000,
+              "end_ms": 1590000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "状态管理应区分服务端权威状态与本地临时界面状态，减少重复拷贝"
+            },
+            {
+              "segment_id": 3811,
+              "start_ms": 1591000,
+              "end_ms": 1750000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "乐观更新需绑定版本号并在请求失败时回滚，避免界面与后端长期漂移"
+            },
+            {
+              "segment_id": 3812,
+              "start_ms": 1751000,
+              "end_ms": 1915000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "表单草稿与长列表滚动位置适合独立持久化以提升跨刷新恢复体验"
+            },
+            {
+              "segment_id": 3813,
+              "start_ms": 1925000,
+              "end_ms": 2070000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "前端请求竞态可能导致早发晚到的旧响应覆盖新状态，需用请求序号或中止信号隔离"
+            },
+            {
+              "segment_id": 3814,
+              "start_ms": 2071000,
+              "end_ms": 2230000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "虚拟滚动只挂载视口附近的有限节点，使上万条时间轴记录仍保持流畅"
+            },
+            {
+              "segment_id": 3815,
+              "start_ms": 2231000,
+              "end_ms": 2395000,
+              "source_type": "NARRATION",
+              "origin": "AUTHOR_FILE",
+              "text": "性能回归检测应跟踪最大内容绘制、交互延迟与累计布局偏移三项核心指标"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "REUSABLE_REBIND",
+            "3": "REUSABLE_REBIND",
+            "4": "REUSABLE_REBIND",
+            "5": "REUSABLE_REBIND"
+          }
+        }
+      ]
+    },
+    {
+      "course_id": "C09",
+      "title": "Kubernetes 调度器与控制器循环实践",
+      "duration_ms": 2880000,
+      "expected_chapter_count": 6,
+      "baseline_segments": [
+        {
+          "segment_id": 901,
+          "start_ms": 5000,
+          "end_ms": 150000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "声明式架构将期望状态持久化在键值存储中，所有组件围绕状态差异持续收敛"
+        },
+        {
+          "segment_id": 902,
+          "start_ms": 151000,
+          "end_ms": 310000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "接口服务作为唯一入口执行认证鉴权、准入控制与乐观并发版本校验"
+        },
+        {
+          "segment_id": 903,
+          "start_ms": 311000,
+          "end_ms": 475000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "监听机制通过资源版本号推送增量事件，避免客户端高频全量轮询"
+        },
+        {
+          "segment_id": 904,
+          "start_ms": 485000,
+          "end_ms": 630000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "调度器过滤阶段排除资源不足或污点不匹配的节点，打分阶段综合亲和与均衡度"
+        },
+        {
+          "segment_id": 905,
+          "start_ms": 631000,
+          "end_ms": 790000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "调度绑定异步写回接口服务，大集群下可通过百分比采样降低打分延迟"
+        },
+        {
+          "segment_id": 906,
+          "start_ms": 791000,
+          "end_ms": 955000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "拓扑分布约束保证同一服务副本均匀分散在多个可用区以抵御机房故障"
+        },
+        {
+          "segment_id": 907,
+          "start_ms": 965000,
+          "end_ms": 1110000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "控制器循环基于本地只读缓存与限速工作队列实现幂等调谐逻辑"
+        },
+        {
+          "segment_id": 908,
+          "start_ms": 1111000,
+          "end_ms": 1270000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "任何一次调谐都必须能从任意中断点重试且不依赖历史事件顺序"
+        },
+        {
+          "segment_id": 909,
+          "start_ms": 1271000,
+          "end_ms": 1435000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "终结器在外部资源清理完成前阻止对象记录彻底删除，防止孤儿资源泄露"
+        },
+        {
+          "segment_id": 910,
+          "start_ms": 1445000,
+          "end_ms": 1590000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "存活探针用于重启僵死容器，就绪探针控制节点是否接入服务转发端点"
+        },
+        {
+          "segment_id": 911,
+          "start_ms": 1591000,
+          "end_ms": 1750000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "启动探针为冷启动缓慢的应用留出宽限窗口，避免被存活检查误杀循环重启"
+        },
+        {
+          "segment_id": 912,
+          "start_ms": 1751000,
+          "end_ms": 1915000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "优雅停机期间先摘除流量端点再等待存量请求排空，降低发布抖动"
+        },
+        {
+          "segment_id": 913,
+          "start_ms": 1925000,
+          "end_ms": 2070000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "容器资源请求决定调度预留容量，上限约束控制突发使用与内存越界驱逐"
+        },
+        {
+          "segment_id": 914,
+          "start_ms": 2071000,
+          "end_ms": 2230000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "水平自动扩缩依据指标窗口计算目标副本数并配置冷却周期抑制震荡"
+        },
+        {
+          "segment_id": 915,
+          "start_ms": 2231000,
+          "end_ms": 2395000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "预算中断策略限定维护窗口内允许同时不可用的最小副本数量"
+        },
+        {
+          "segment_id": 916,
+          "start_ms": 2405000,
+          "end_ms": 2550000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "网络策略默认放通同集群流量，生产多租户命名空间应配置显式最小白名单"
+        },
+        {
+          "segment_id": 917,
+          "start_ms": 2551000,
+          "end_ms": 2710000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "密钥对象应配合静态加密与最小角色权限绑定，禁止明文写入镜像层"
+        },
+        {
+          "segment_id": 918,
+          "start_ms": 2711000,
+          "end_ms": 2875000,
+          "source_type": "NARRATION",
+          "origin": "LOCAL_ASR",
+          "text": "可观测性体系将指标、日志与链路追踪通过统一标签关联以快速定界故障"
+        }
+      ],
+      "changes": [
+        {
+          "case_id": "C09-TEXT",
+          "change_type": "SINGLE_CHAPTER_TEXT_EDIT",
+          "manual_revision_chapters": [
+            4
+          ],
+          "new_segments": [
+            {
+              "segment_id": 1901,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "声明式架构将期望状态持久化在键值存储中，所有组件围绕状态差异持续收敛"
+            },
+            {
+              "segment_id": 1902,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "接口服务作为唯一入口执行认证鉴权、准入控制与乐观并发版本校验"
+            },
+            {
+              "segment_id": 1903,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "监听机制通过资源版本号推送增量事件，避免客户端高频全量轮询"
+            },
+            {
+              "segment_id": 1904,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "调度器过滤阶段排除资源不足或污点不匹配的节点，打分阶段综合亲和与均衡度"
+            },
+            {
+              "segment_id": 1905,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "调度绑定异步写回接口服务，大集群下可通过百分比采样降低打分延迟"
+            },
+            {
+              "segment_id": 1906,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "拓扑分布约束保证同一服务副本均匀分散在多个可用区以抵御机房故障"
+            },
+            {
+              "segment_id": 1907,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "控制器循环基于本地只读缓存与限速工作队列实现幂等调谐逻辑"
+            },
+            {
+              "segment_id": 1908,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "任何一次调谐都必须能从任意中断点重试且不依赖历史事件顺序"
+            },
+            {
+              "segment_id": 1909,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "终结器在外部资源清理完成前阻止对象记录彻底删除，防止孤儿资源泄露"
+            },
+            {
+              "segment_id": 1910,
+              "start_ms": 1445000,
+              "end_ms": 1590000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "存活探针用于重启僵死容器，就绪探针控制节点是否接入服务转发端点"
+            },
+            {
+              "segment_id": 1911,
+              "start_ms": 1591000,
+              "end_ms": 1750000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "启动探针为冷启动缓慢的应用留出宽限窗口，避免被存活检查误杀循环重启（修订补充：需在压测环境核验上限阈值）"
+            },
+            {
+              "segment_id": 1912,
+              "start_ms": 1751000,
+              "end_ms": 1915000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "优雅停机期间先摘除流量端点再等待存量请求排空，降低发布抖动"
+            },
+            {
+              "segment_id": 1913,
+              "start_ms": 1925000,
+              "end_ms": 2070000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "容器资源请求决定调度预留容量，上限约束控制突发使用与内存越界驱逐"
+            },
+            {
+              "segment_id": 1914,
+              "start_ms": 2071000,
+              "end_ms": 2230000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "水平自动扩缩依据指标窗口计算目标副本数并配置冷却周期抑制震荡"
+            },
+            {
+              "segment_id": 1915,
+              "start_ms": 2231000,
+              "end_ms": 2395000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "预算中断策略限定维护窗口内允许同时不可用的最小副本数量"
+            },
+            {
+              "segment_id": 1916,
+              "start_ms": 2405000,
+              "end_ms": 2550000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "网络策略默认放通同集群流量，生产多租户命名空间应配置显式最小白名单"
+            },
+            {
+              "segment_id": 1917,
+              "start_ms": 2551000,
+              "end_ms": 2710000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "密钥对象应配合静态加密与最小角色权限绑定，禁止明文写入镜像层"
+            },
+            {
+              "segment_id": 1918,
+              "start_ms": 2711000,
+              "end_ms": 2875000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "可观测性体系将指标、日志与链路追踪通过统一标签关联以快速定界故障"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "REUSABLE_REBIND",
+            "3": "REUSABLE_REBIND",
+            "4": "TEXT_CHANGED",
+            "5": "REUSABLE_REBIND",
+            "6": "REUSABLE_REBIND"
+          }
+        },
+        {
+          "case_id": "C09-DRIFT",
+          "change_type": "CHAPTER_BOUNDARY_DRIFT",
+          "manual_revision_chapters": [
+            2,
+            6
+          ],
+          "new_segments": [
+            {
+              "segment_id": 2901,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "声明式架构将期望状态持久化在键值存储中，所有组件围绕状态差异持续收敛"
+            },
+            {
+              "segment_id": 2902,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "接口服务作为唯一入口执行认证鉴权、准入控制与乐观并发版本校验"
+            },
+            {
+              "segment_id": 2903,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "监听机制通过资源版本号推送增量事件，避免客户端高频全量轮询"
+            },
+            {
+              "segment_id": 2904,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "调度器过滤阶段排除资源不足或污点不匹配的节点，打分阶段综合亲和与均衡度"
+            },
+            {
+              "segment_id": 2905,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "调度绑定异步写回接口服务，大集群下可通过百分比采样降低打分延迟"
+            },
+            {
+              "segment_id": 2906,
+              "start_ms": 791000,
+              "end_ms": 980000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "拓扑分布约束保证同一服务副本均匀分散在多个可用区以抵御机房故障"
+            },
+            {
+              "segment_id": 2907,
+              "start_ms": 990000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "控制器循环基于本地只读缓存与限速工作队列实现幂等调谐逻辑"
+            },
+            {
+              "segment_id": 2908,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "任何一次调谐都必须能从任意中断点重试且不依赖历史事件顺序"
+            },
+            {
+              "segment_id": 2909,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "终结器在外部资源清理完成前阻止对象记录彻底删除，防止孤儿资源泄露"
+            },
+            {
+              "segment_id": 2910,
+              "start_ms": 1445000,
+              "end_ms": 1590000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "存活探针用于重启僵死容器，就绪探针控制节点是否接入服务转发端点"
+            },
+            {
+              "segment_id": 2911,
+              "start_ms": 1591000,
+              "end_ms": 1750000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "启动探针为冷启动缓慢的应用留出宽限窗口，避免被存活检查误杀循环重启"
+            },
+            {
+              "segment_id": 2912,
+              "start_ms": 1751000,
+              "end_ms": 1915000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "优雅停机期间先摘除流量端点再等待存量请求排空，降低发布抖动"
+            },
+            {
+              "segment_id": 2913,
+              "start_ms": 1925000,
+              "end_ms": 2070000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "容器资源请求决定调度预留容量，上限约束控制突发使用与内存越界驱逐"
+            },
+            {
+              "segment_id": 2914,
+              "start_ms": 2071000,
+              "end_ms": 2230000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "水平自动扩缩依据指标窗口计算目标副本数并配置冷却周期抑制震荡"
+            },
+            {
+              "segment_id": 2915,
+              "start_ms": 2231000,
+              "end_ms": 2395000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "预算中断策略限定维护窗口内允许同时不可用的最小副本数量"
+            },
+            {
+              "segment_id": 2916,
+              "start_ms": 2405000,
+              "end_ms": 2550000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "网络策略默认放通同集群流量，生产多租户命名空间应配置显式最小白名单"
+            },
+            {
+              "segment_id": 2917,
+              "start_ms": 2551000,
+              "end_ms": 2710000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "密钥对象应配合静态加密与最小角色权限绑定，禁止明文写入镜像层"
+            },
+            {
+              "segment_id": 2918,
+              "start_ms": 2711000,
+              "end_ms": 2875000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "可观测性体系将指标、日志与链路追踪通过统一标签关联以快速定界故障"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "BOUNDARY_CHANGED",
+            "3": "BOUNDARY_CHANGED",
+            "4": "REUSABLE_REBIND",
+            "5": "REUSABLE_REBIND",
+            "6": "REUSABLE_REBIND"
+          }
+        },
+        {
+          "case_id": "C09-REIMPORT",
+          "change_type": "FULL_REIMPORT_SAME_CONTENT",
+          "manual_revision_chapters": [
+            1,
+            5
+          ],
+          "new_segments": [
+            {
+              "segment_id": 3901,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "声明式架构将期望状态持久化在键值存储中，所有组件围绕状态差异持续收敛"
+            },
+            {
+              "segment_id": 3902,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "接口服务作为唯一入口执行认证鉴权、准入控制与乐观并发版本校验"
+            },
+            {
+              "segment_id": 3903,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "监听机制通过资源版本号推送增量事件，避免客户端高频全量轮询"
+            },
+            {
+              "segment_id": 3904,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "调度器过滤阶段排除资源不足或污点不匹配的节点，打分阶段综合亲和与均衡度"
+            },
+            {
+              "segment_id": 3905,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "调度绑定异步写回接口服务，大集群下可通过百分比采样降低打分延迟"
+            },
+            {
+              "segment_id": 3906,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "拓扑分布约束保证同一服务副本均匀分散在多个可用区以抵御机房故障"
+            },
+            {
+              "segment_id": 3907,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "控制器循环基于本地只读缓存与限速工作队列实现幂等调谐逻辑"
+            },
+            {
+              "segment_id": 3908,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "任何一次调谐都必须能从任意中断点重试且不依赖历史事件顺序"
+            },
+            {
+              "segment_id": 3909,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "终结器在外部资源清理完成前阻止对象记录彻底删除，防止孤儿资源泄露"
+            },
+            {
+              "segment_id": 3910,
+              "start_ms": 1445000,
+              "end_ms": 1590000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "存活探针用于重启僵死容器，就绪探针控制节点是否接入服务转发端点"
+            },
+            {
+              "segment_id": 3911,
+              "start_ms": 1591000,
+              "end_ms": 1750000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "启动探针为冷启动缓慢的应用留出宽限窗口，避免被存活检查误杀循环重启"
+            },
+            {
+              "segment_id": 3912,
+              "start_ms": 1751000,
+              "end_ms": 1915000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "优雅停机期间先摘除流量端点再等待存量请求排空，降低发布抖动"
+            },
+            {
+              "segment_id": 3913,
+              "start_ms": 1925000,
+              "end_ms": 2070000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "容器资源请求决定调度预留容量，上限约束控制突发使用与内存越界驱逐"
+            },
+            {
+              "segment_id": 3914,
+              "start_ms": 2071000,
+              "end_ms": 2230000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "水平自动扩缩依据指标窗口计算目标副本数并配置冷却周期抑制震荡"
+            },
+            {
+              "segment_id": 3915,
+              "start_ms": 2231000,
+              "end_ms": 2395000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "预算中断策略限定维护窗口内允许同时不可用的最小副本数量"
+            },
+            {
+              "segment_id": 3916,
+              "start_ms": 2405000,
+              "end_ms": 2550000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "网络策略默认放通同集群流量，生产多租户命名空间应配置显式最小白名单"
+            },
+            {
+              "segment_id": 3917,
+              "start_ms": 2551000,
+              "end_ms": 2710000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "密钥对象应配合静态加密与最小角色权限绑定，禁止明文写入镜像层"
+            },
+            {
+              "segment_id": 3918,
+              "start_ms": 2711000,
+              "end_ms": 2875000,
+              "source_type": "NARRATION",
+              "origin": "LOCAL_ASR",
+              "text": "可观测性体系将指标、日志与链路追踪通过统一标签关联以快速定界故障"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "REUSABLE_REBIND",
+            "3": "REUSABLE_REBIND",
+            "4": "REUSABLE_REBIND",
+            "5": "REUSABLE_REBIND",
+            "6": "REUSABLE_REBIND"
+          }
+        }
+      ]
+    },
+    {
+      "course_id": "C10",
+      "title": "检索增强生成与证据核验系统设计",
+      "duration_ms": 2880000,
+      "expected_chapter_count": 6,
+      "baseline_segments": [
+        {
+          "segment_id": 1001,
+          "start_ms": 5000,
+          "end_ms": 150000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "检索增强生成把外部权威片段注入上下文，缓解参数记忆过时与幻觉风险"
+        },
+        {
+          "segment_id": 1002,
+          "start_ms": 151000,
+          "end_ms": 310000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "切分粒度需要兼顾语义完整与定位精度，优先保留自然停顿与句段边界"
+        },
+        {
+          "segment_id": 1003,
+          "start_ms": 311000,
+          "end_ms": 475000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "来源隔离必须把作者讲解、画面文字与观众互动评论严格分轨管理"
+        },
+        {
+          "segment_id": 1004,
+          "start_ms": 485000,
+          "end_ms": 630000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "词法检索对专有名词、错误码与精确数字具备极高召回精度"
+        },
+        {
+          "segment_id": 1005,
+          "start_ms": 631000,
+          "end_ms": 790000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "稠密向量检索擅长捕捉同义改写与跨表达语义关联，但受命名空间维度约束"
+        },
+        {
+          "segment_id": 1006,
+          "start_ms": 791000,
+          "end_ms": 955000,
+          "source_type": "VISUAL",
+          "origin": "OCR",
+          "text": "倒数排名融合无需校准原始打分尺度，即可稳定合并词法与向量候选列表"
+        },
+        {
+          "segment_id": 1007,
+          "start_ms": 965000,
+          "end_ms": 1110000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "版本栅栏要求索引读取与写入同时核验视频版本号与证据修订号"
+        },
+        {
+          "segment_id": 1008,
+          "start_ms": 1111000,
+          "end_ms": 1270000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "锁外计算向量加短事务共享锁复核能够防止换版期间的旧代索引污染"
+        },
+        {
+          "segment_id": 1009,
+          "start_ms": 1271000,
+          "end_ms": 1435000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "孤儿向量与旧版本残留行需要通过幂等差集任务持续诊断与回收"
+        },
+        {
+          "segment_id": 1010,
+          "start_ms": 1445000,
+          "end_ms": 1590000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "句级证据核验逐句检查数值、否定词、前提条件与归因是否忠于原文"
+        },
+        {
+          "segment_id": 1011,
+          "start_ms": 1591000,
+          "end_ms": 1750000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "模型摘要省略限定条件或反转极性时，规则核验层必须给出明确原因码"
+        },
+        {
+          "segment_id": 1012,
+          "start_ms": 1751000,
+          "end_ms": 1915000,
+          "source_type": "VISUAL",
+          "origin": "OCR",
+          "text": "证据不足时允许触发一次受控定向补搜，仍无法支撑则诚实拒答"
+        },
+        {
+          "segment_id": 1013,
+          "start_ms": 1925000,
+          "end_ms": 2070000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "课程笔记应按停顿切分确定性章节，确保每条要点、自测和误区绑定真实时间戳"
+        },
+        {
+          "segment_id": 1014,
+          "start_ms": 2071000,
+          "end_ms": 2230000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "字幕修订后先做无自增主键依赖的影响预览，区分可复用重绑定与需重算章"
+        },
+        {
+          "segment_id": 1015,
+          "start_ms": 2231000,
+          "end_ms": 2395000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "用户人工修订过的章节必须默认保护，未经显式确认绝不静默覆盖"
+        },
+        {
+          "segment_id": 1016,
+          "start_ms": 2405000,
+          "end_ms": 2550000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "离线评测必须使用固定分母与成对基线对照，拒绝主观印象替代实证数据"
+        },
+        {
+          "segment_id": 1017,
+          "start_ms": 2551000,
+          "end_ms": 2710000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "text": "外网调用需统一经过安全网关与持久化账本，确保超时与预算可审计"
+        },
+        {
+          "segment_id": 1018,
+          "start_ms": 2711000,
+          "end_ms": 2875000,
+          "source_type": "VISUAL",
+          "origin": "OCR",
+          "text": "上线前须核对端到端延迟、错误码契约与降级兜底路径的真实运行表现"
+        }
+      ],
+      "changes": [
+        {
+          "case_id": "C10-TEXT",
+          "change_type": "SINGLE_CHAPTER_TEXT_EDIT",
+          "manual_revision_chapters": [
+            2
+          ],
+          "new_segments": [
+            {
+              "segment_id": 2001,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "检索增强生成把外部权威片段注入上下文，缓解参数记忆过时与幻觉风险"
+            },
+            {
+              "segment_id": 2002,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "切分粒度需要兼顾语义完整与定位精度，优先保留自然停顿与句段边界"
+            },
+            {
+              "segment_id": 2003,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "来源隔离必须把作者讲解、画面文字与观众互动评论严格分轨管理"
+            },
+            {
+              "segment_id": 2004,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "词法检索对专有名词、错误码与精确数字具备极高召回精度"
+            },
+            {
+              "segment_id": 2005,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "稠密向量检索擅长捕捉同义改写与跨表达语义关联，但受命名空间维度约束"
+            },
+            {
+              "segment_id": 2006,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "VISUAL",
+              "origin": "OCR",
+              "text": "倒数排名融合无需校准原始打分尺度，即可稳定合并词法与向量候选列表"
+            },
+            {
+              "segment_id": 2007,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "版本栅栏要求索引读取与写入同时核验视频版本号与证据修订号"
+            },
+            {
+              "segment_id": 2008,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "锁外计算向量加短事务共享锁复核能够防止换版期间的旧代索引污染"
+            },
+            {
+              "segment_id": 2009,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "孤儿向量与旧版本残留行需要通过幂等差集任务持续诊断与回收"
+            },
+            {
+              "segment_id": 2010,
+              "start_ms": 1445000,
+              "end_ms": 1590000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "句级证据核验逐句检查数值、否定词、前提条件与归因是否忠于原文"
+            },
+            {
+              "segment_id": 2011,
+              "start_ms": 1591000,
+              "end_ms": 1750000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "模型摘要省略限定条件或反转极性时，规则核验层必须给出明确原因码"
+            },
+            {
+              "segment_id": 2012,
+              "start_ms": 1751000,
+              "end_ms": 1915000,
+              "source_type": "VISUAL",
+              "origin": "OCR",
+              "text": "证据不足时允许触发一次受控定向补搜，仍无法支撑则诚实拒答"
+            },
+            {
+              "segment_id": 2013,
+              "start_ms": 1925000,
+              "end_ms": 2070000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "课程笔记应按停顿切分确定性章节，确保每条要点、自测和误区绑定真实时间戳"
+            },
+            {
+              "segment_id": 2014,
+              "start_ms": 2071000,
+              "end_ms": 2230000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "字幕修订后先做无自增主键依赖的影响预览，区分可复用重绑定与需重算章（修订补充：需在压测环境核验上限阈值）"
+            },
+            {
+              "segment_id": 2015,
+              "start_ms": 2231000,
+              "end_ms": 2395000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "用户人工修订过的章节必须默认保护，未经显式确认绝不静默覆盖"
+            },
+            {
+              "segment_id": 2016,
+              "start_ms": 2405000,
+              "end_ms": 2550000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "离线评测必须使用固定分母与成对基线对照，拒绝主观印象替代实证数据"
+            },
+            {
+              "segment_id": 2017,
+              "start_ms": 2551000,
+              "end_ms": 2710000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "外网调用需统一经过安全网关与持久化账本，确保超时与预算可审计"
+            },
+            {
+              "segment_id": 2018,
+              "start_ms": 2711000,
+              "end_ms": 2875000,
+              "source_type": "VISUAL",
+              "origin": "OCR",
+              "text": "上线前须核对端到端延迟、错误码契约与降级兜底路径的真实运行表现"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "REUSABLE_REBIND",
+            "3": "REUSABLE_REBIND",
+            "4": "REUSABLE_REBIND",
+            "5": "TEXT_CHANGED",
+            "6": "REUSABLE_REBIND"
+          }
+        },
+        {
+          "case_id": "C10-DRIFT",
+          "change_type": "CHAPTER_BOUNDARY_DRIFT",
+          "manual_revision_chapters": [
+            3
+          ],
+          "new_segments": [
+            {
+              "segment_id": 3001,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "检索增强生成把外部权威片段注入上下文，缓解参数记忆过时与幻觉风险"
+            },
+            {
+              "segment_id": 3002,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "切分粒度需要兼顾语义完整与定位精度，优先保留自然停顿与句段边界"
+            },
+            {
+              "segment_id": 3003,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "来源隔离必须把作者讲解、画面文字与观众互动评论严格分轨管理"
+            },
+            {
+              "segment_id": 3004,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "词法检索对专有名词、错误码与精确数字具备极高召回精度"
+            },
+            {
+              "segment_id": 3005,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "稠密向量检索擅长捕捉同义改写与跨表达语义关联，但受命名空间维度约束"
+            },
+            {
+              "segment_id": 3006,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "VISUAL",
+              "origin": "OCR",
+              "text": "倒数排名融合无需校准原始打分尺度，即可稳定合并词法与向量候选列表"
+            },
+            {
+              "segment_id": 3007,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "版本栅栏要求索引读取与写入同时核验视频版本号与证据修订号"
+            },
+            {
+              "segment_id": 3008,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "锁外计算向量加短事务共享锁复核能够防止换版期间的旧代索引污染"
+            },
+            {
+              "segment_id": 3009,
+              "start_ms": 1271000,
+              "end_ms": 1460000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "孤儿向量与旧版本残留行需要通过幂等差集任务持续诊断与回收"
+            },
+            {
+              "segment_id": 3010,
+              "start_ms": 1470000,
+              "end_ms": 1590000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "句级证据核验逐句检查数值、否定词、前提条件与归因是否忠于原文"
+            },
+            {
+              "segment_id": 3011,
+              "start_ms": 1591000,
+              "end_ms": 1750000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "模型摘要省略限定条件或反转极性时，规则核验层必须给出明确原因码"
+            },
+            {
+              "segment_id": 3012,
+              "start_ms": 1751000,
+              "end_ms": 1915000,
+              "source_type": "VISUAL",
+              "origin": "OCR",
+              "text": "证据不足时允许触发一次受控定向补搜，仍无法支撑则诚实拒答"
+            },
+            {
+              "segment_id": 3013,
+              "start_ms": 1925000,
+              "end_ms": 2070000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "课程笔记应按停顿切分确定性章节，确保每条要点、自测和误区绑定真实时间戳"
+            },
+            {
+              "segment_id": 3014,
+              "start_ms": 2071000,
+              "end_ms": 2230000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "字幕修订后先做无自增主键依赖的影响预览，区分可复用重绑定与需重算章"
+            },
+            {
+              "segment_id": 3015,
+              "start_ms": 2231000,
+              "end_ms": 2395000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "用户人工修订过的章节必须默认保护，未经显式确认绝不静默覆盖"
+            },
+            {
+              "segment_id": 3016,
+              "start_ms": 2405000,
+              "end_ms": 2550000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "离线评测必须使用固定分母与成对基线对照，拒绝主观印象替代实证数据"
+            },
+            {
+              "segment_id": 3017,
+              "start_ms": 2551000,
+              "end_ms": 2710000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "外网调用需统一经过安全网关与持久化账本，确保超时与预算可审计"
+            },
+            {
+              "segment_id": 3018,
+              "start_ms": 2711000,
+              "end_ms": 2875000,
+              "source_type": "VISUAL",
+              "origin": "OCR",
+              "text": "上线前须核对端到端延迟、错误码契约与降级兜底路径的真实运行表现"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "REUSABLE_REBIND",
+            "3": "BOUNDARY_CHANGED",
+            "4": "BOUNDARY_CHANGED",
+            "5": "REUSABLE_REBIND",
+            "6": "REUSABLE_REBIND"
+          }
+        },
+        {
+          "case_id": "C10-REIMPORT",
+          "change_type": "FULL_REIMPORT_SAME_CONTENT",
+          "manual_revision_chapters": [
+            4,
+            6
+          ],
+          "new_segments": [
+            {
+              "segment_id": 4001,
+              "start_ms": 5000,
+              "end_ms": 150000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "检索增强生成把外部权威片段注入上下文，缓解参数记忆过时与幻觉风险"
+            },
+            {
+              "segment_id": 4002,
+              "start_ms": 151000,
+              "end_ms": 310000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "切分粒度需要兼顾语义完整与定位精度，优先保留自然停顿与句段边界"
+            },
+            {
+              "segment_id": 4003,
+              "start_ms": 311000,
+              "end_ms": 475000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "来源隔离必须把作者讲解、画面文字与观众互动评论严格分轨管理"
+            },
+            {
+              "segment_id": 4004,
+              "start_ms": 485000,
+              "end_ms": 630000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "词法检索对专有名词、错误码与精确数字具备极高召回精度"
+            },
+            {
+              "segment_id": 4005,
+              "start_ms": 631000,
+              "end_ms": 790000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "稠密向量检索擅长捕捉同义改写与跨表达语义关联，但受命名空间维度约束"
+            },
+            {
+              "segment_id": 4006,
+              "start_ms": 791000,
+              "end_ms": 955000,
+              "source_type": "VISUAL",
+              "origin": "OCR",
+              "text": "倒数排名融合无需校准原始打分尺度，即可稳定合并词法与向量候选列表"
+            },
+            {
+              "segment_id": 4007,
+              "start_ms": 965000,
+              "end_ms": 1110000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "版本栅栏要求索引读取与写入同时核验视频版本号与证据修订号"
+            },
+            {
+              "segment_id": 4008,
+              "start_ms": 1111000,
+              "end_ms": 1270000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "锁外计算向量加短事务共享锁复核能够防止换版期间的旧代索引污染"
+            },
+            {
+              "segment_id": 4009,
+              "start_ms": 1271000,
+              "end_ms": 1435000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "孤儿向量与旧版本残留行需要通过幂等差集任务持续诊断与回收"
+            },
+            {
+              "segment_id": 4010,
+              "start_ms": 1445000,
+              "end_ms": 1590000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "句级证据核验逐句检查数值、否定词、前提条件与归因是否忠于原文"
+            },
+            {
+              "segment_id": 4011,
+              "start_ms": 1591000,
+              "end_ms": 1750000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "模型摘要省略限定条件或反转极性时，规则核验层必须给出明确原因码"
+            },
+            {
+              "segment_id": 4012,
+              "start_ms": 1751000,
+              "end_ms": 1915000,
+              "source_type": "VISUAL",
+              "origin": "OCR",
+              "text": "证据不足时允许触发一次受控定向补搜，仍无法支撑则诚实拒答"
+            },
+            {
+              "segment_id": 4013,
+              "start_ms": 1925000,
+              "end_ms": 2070000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "课程笔记应按停顿切分确定性章节，确保每条要点、自测和误区绑定真实时间戳"
+            },
+            {
+              "segment_id": 4014,
+              "start_ms": 2071000,
+              "end_ms": 2230000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "字幕修订后先做无自增主键依赖的影响预览，区分可复用重绑定与需重算章"
+            },
+            {
+              "segment_id": 4015,
+              "start_ms": 2231000,
+              "end_ms": 2395000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "用户人工修订过的章节必须默认保护，未经显式确认绝不静默覆盖"
+            },
+            {
+              "segment_id": 4016,
+              "start_ms": 2405000,
+              "end_ms": 2550000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "离线评测必须使用固定分母与成对基线对照，拒绝主观印象替代实证数据"
+            },
+            {
+              "segment_id": 4017,
+              "start_ms": 2551000,
+              "end_ms": 2710000,
+              "source_type": "NARRATION",
+              "origin": "ASR",
+              "text": "外网调用需统一经过安全网关与持久化账本，确保超时与预算可审计"
+            },
+            {
+              "segment_id": 4018,
+              "start_ms": 2711000,
+              "end_ms": 2875000,
+              "source_type": "VISUAL",
+              "origin": "OCR",
+              "text": "上线前须核对端到端延迟、错误码契约与降级兜底路径的真实运行表现"
+            }
+          ],
+          "expected_statuses": {
+            "1": "REUSABLE_REBIND",
+            "2": "REUSABLE_REBIND",
+            "3": "REUSABLE_REBIND",
+            "4": "REUSABLE_REBIND",
+            "5": "REUSABLE_REBIND",
+            "6": "REUSABLE_REBIND"
+          }
+        }
+      ]
+    }
+  ]
+}

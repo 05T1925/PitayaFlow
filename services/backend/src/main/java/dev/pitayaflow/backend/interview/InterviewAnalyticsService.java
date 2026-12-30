@@ -465,18 +465,20 @@ public final class InterviewAnalyticsService {
         List<Map<String, Object>> dueCards = List.of();
         try {
             Long cnt = db.queryForObject(
-                    "SELECT COUNT(*) FROM pf_learning_card WHERE owner_id = ? AND status = 'ACTIVE' "
+                    "SELECT COUNT(*) FROM pf_learning_card WHERE owner_id = ? "
                             + "AND (next_review_at IS NULL OR next_review_at <= NOW(3))",
                     Long.class, ownerId);
             dueCardsCount = cnt == null ? 0L : cnt;
             dueCards = db.queryForList(
-                    "SELECT id, title, source_type, video_id, start_ms, next_review_at, review_count "
-                            + "FROM pf_learning_card WHERE owner_id = ? AND status = 'ACTIVE' "
+                    "SELECT id, video_id, question, note, source_kind, start_ms, next_review_at, "
+                            + "mastery_level, review_count, interview_media_id, interview_question_id "
+                            + "FROM pf_learning_card WHERE owner_id = ? "
                             + "AND (next_review_at IS NULL OR next_review_at <= NOW(3)) "
                             + "ORDER BY next_review_at ASC, id ASC LIMIT 8",
                     ownerId);
         } catch (Exception ignored) {
-            // Tolerant of minimal unit stubs without learning cards table.
+            dueCardsCount = 0L;
+            dueCards = List.of();
         }
 
         List<Map<String, Object>> tasks = new ArrayList<>();

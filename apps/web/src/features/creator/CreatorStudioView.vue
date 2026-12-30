@@ -60,6 +60,196 @@ const outboxError = ref('');
 const outboxNotice = ref('');
 const replayBusyId = ref('');
 const expandedCaptionId = ref('');
+const indexGapMap = ref({});
+
+const INDEX_REASON_ZH = {
+  INDEX_HEALTHY: '索引完整',
+  HEALTHY: '索引完整',
+  VECTOR_SEGMENTS_MISSING: '存在缺失片段',
+  MISSING_SEGMENTS: '存在缺失片段',
+  NOT_INDEXED_AFTER_IMPORT_OR_EDIT: '导入或编辑后尚未补建索引',
+  ORPHAN_INDEX_ENTRIES: '存在孤儿索引',
+  ORPHAN_ENTRIES: '存在孤儿索引',
+  ORPHAN_EMBEDDINGS_PRESENT: '存在过期孤儿向量',
+  STALE_VERSION_EMBEDDINGS_PRESENT: '存在旧版本残留向量',
+  NAMESPACE_MISMATCH: '活跃命名空间漂移',
+  EMBEDDING_DISABLED: '未开启向量索引',
+  NO_ELIGIBLE_SEGMENTS: '暂无合格片段',
+  NON_QUOTABLE_ONLY: '仅含不可引用片段',
+  VIDEO_WITHDRAWN: '作品已撤回',
+};
+
+function formatIndexReason(code) {
+  const key = String(code || '').toUpperCase();
+  return INDEX_REASON_ZH[key] ? `${INDEX_REASON_ZH[key]} (${key})` : String(code || '');
+}
+
+function normalizeIndexGap(raw, video) {
+  if (!raw || typeof raw !== 'object') return null;
+  const eligible = Number(raw.eligible_segment_count ?? raw.eligible_segments ?? raw.eligible_count ?? 0);
+  const indexed = Number(raw.indexed_segment_count ?? raw.indexed_segments ?? raw.indexed_count ?? 0);
+  const missing = Number(raw.missing_segment_count ?? raw.missing_segments ?? raw.missing_count ?? Math.max(0, eligible - indexed));
+  const orphan = Number(
+    raw.orphan_embeddings ?? raw.orphan_segment_count ?? raw.orphan_segments ?? raw.orphan_count ?? 0,
+  ) + Number(raw.stale_version_embeddings || 0);
+  const reasons = Array.isArray(raw.gap_reasons)
+    ? raw.gap_reasons
+    : Array.isArray(raw.reason_codes)
+      ? raw.reason_codes
+      : raw.reason_code
+        ? [raw.reason_code]
+        : [];
+  return {
+    video_id: raw.video_id || video.video_id,
+    active_namespace: raw.active_namespace || raw.namespace || 'default',
+    eligible_segments: Number.isFinite(eligible) ? eligible : 0,
+    indexed_segments: Number.isFinite(indexed) ? indexed : 0,
+    missing_segments: Number.isFinite(missing) ? missing : 0,
+    orphan_segments: Number.isFinite(orphan) ? orphan : 0,
+    needs_repair: raw.needs_repair === true || missing > 0 || orphan > 0,
+    reason_codes: reasons,
+    is_demo: Boolean(raw.is_demo),
+  };
+}
+
+function buildDemoIndexGap(video) {
+  const segCount = (Array.isArray(video.segments) && video.segments.length)
+    || (Array.isArray(video.captions) && video.captions.length)
+    || (Array.isArray(video.chapters) && video.chapters.length)
+    || 8;
+  const eligible = Math.max(4, segCount);
+  const isFirst = myVideos.value[0]?.video_id === video.video_id;
+  const missing = isFirst ? Math.min(2, eligible) : 0;
+  const indexed = eligible - missing;
+  return {
+    video_id: video.video_id,
+    active_namespace: 'demo-hybrid-v1',
+    eligible_segments: eligible,
+    indexed_segments: indexed,
+    missing_segments: missing,
+    orphan_segments: 0,
+    needs_repair: missing > 0,
+    reason_codes: missing > 0 ? ['VECTOR_SEGMENTS_MISSING'] : ['INDEX_HEALTHY'],
+    is_demo: true,
+  };
+}
+
+async function checkIndexGap(video) {
+  if (!video?.video_id) return;
+  const vid = video.video_id;
+  const prev = indexGapMap.value[vid];
+  if (prev?.open && !prev.loading && !prev.error) {
+    indexGapMap.value = { ...indexGapMap.value, [vid]: { ...prev, open: false } };
+    return;
+  }
+  if (props.demoMode || !props.token) {
+    indexGapMap.value = {
+      ...indexGapMap.value,
+      [vid]: {
+        open: true,
+        loading: false,
+        error: '',
+        data: buildDemoIndexGap(video),
+        repairing: false,
+        repairError: '',
+        repairResult: null,
+      },
+    };
+    return;
+  }
+  indexGapMap.value = {
+    ...indexGapMap.value,
+    [vid]: {
+      open: true,
+      loading: true,
+      error: '',
+      data: prev?.data || null,
+      repairing: false,
+      repairError: '',
+      repairResult: prev?.repairResult || null,
+    },
+  };
+  try {
+    const res = await apiJson(`/retrieval/videos/${encodeURIComponent(vid)}/index-gap`, { token: props.token });
+    indexGapMap.value = {
+      ...indexGapMap.value,
+      [vid]: {
+        ...(indexGapMap.value[vid] || {}),
+        open: true,
+        loading: false,
+        error: '',
+        data: normalizeIndexGap(res, video),
+      },
+    };
+  } catch (err) {
+    indexGapMap.value = {
+      ...indexGapMap.value,
+      [vid]: {
+        ...(indexGapMap.value[vid] || {}),
+        open: true,
+        loading: false,
+        error: String(err?.message || err),
+      },
+    };
+  }
+}
+
+async function triggerIndexRepair(video) {
+  if (!video?.video_id) return;
+  const vid = video.video_id;
+  const current = indexGapMap.value[vid];
+  if (!current || current.repairing) return;
+  if (props.demoMode || !props.token) {
+    indexGapMap.value = {
+      ...indexGapMap.value,
+      [vid]: {
+        ...current,
+        repairError: '',
+        repairResult: {
+          job_id: '',
+          demo_only: true,
+          message: '演示态仅展示模拟体检，真实补建由自部署 Worker 幂等执行。',
+        },
+      },
+    };
+    return;
+  }
+  indexGapMap.value = {
+    ...indexGapMap.value,
+    [vid]: { ...current, repairing: true, repairError: '' },
+  };
+  try {
+    const res = await apiJson(`/retrieval/videos/${encodeURIComponent(vid)}/index-repair`, {
+      token: props.token,
+      method: 'POST',
+      body: { async: true },
+    });
+    const jobId = res?.job_id || res?.task_id || res?.repair_job_id || 'accepted';
+    indexGapMap.value = {
+      ...indexGapMap.value,
+      [vid]: {
+        ...(indexGapMap.value[vid] || {}),
+        repairing: false,
+        repairError: '',
+        repairResult: {
+          job_id: jobId,
+          status: res?.status || 'QUEUED',
+          idempotent: res?.idempotent !== false,
+          message: `已提交异步补建任务（${jobId}），相同内容版本重复提交保持幂等。`,
+        },
+      },
+    };
+  } catch (err) {
+    indexGapMap.value = {
+      ...indexGapMap.value,
+      [vid]: {
+        ...(indexGapMap.value[vid] || {}),
+        repairing: false,
+        repairError: String(err?.message || err),
+      },
+    };
+  }
+}
 
 const trendBars = computed(() => {
   const rows = Array.isArray(overview.value?.daily_trend) ? overview.value.daily_trend : [];
@@ -661,6 +851,16 @@ onMounted(() => {
                 v-if="video.status === 'PUBLISHED'"
                 type="button"
                 class="btn btn-ghost btn-sm"
+                :data-index-gap-btn="video.video_id"
+                :aria-expanded="indexGapMap[video.video_id]?.open ? 'true' : 'false'"
+                @click="checkIndexGap(video)"
+              >
+                <Icon name="shield" :size="14" />{{ indexGapMap[video.video_id]?.loading ? '体检中…' : '检索索引体检' }}
+              </button>
+              <button
+                v-if="video.status === 'PUBLISHED'"
+                type="button"
+                class="btn btn-ghost btn-sm"
                 @click="exportFeedbackHtml(video)"
               >
                 <Icon name="download" :size="14" />反馈 HTML
@@ -668,6 +868,66 @@ onMounted(() => {
               <button v-if="video.status === 'DRAFT'" type="button" class="btn btn-ghost btn-sm" :aria-expanded="expandedCaptionId === video.video_id" @click="toggleCaptionImport(video)">字幕导入</button>
               <button type="button" class="btn btn-ghost btn-sm" @click="openSubmission(video)">{{ video.status === 'DRAFT' ? '继续编辑' : '打开精读' }}</button>
             </div>
+            <section
+              v-if="indexGapMap[video.video_id]?.open"
+              class="pf-index-gap-panel"
+              :data-index-gap-panel="video.video_id"
+              aria-label="检索索引体检详情"
+            >
+              <header class="pf-index-gap-panel__head">
+                <strong>检索索引体检</strong>
+                <span v-if="indexGapMap[video.video_id]?.data" class="pf-badge pf-badge--neutral">
+                  命名空间：{{ indexGapMap[video.video_id].data.active_namespace }}
+                </span>
+                <span
+                  v-if="indexGapMap[video.video_id]?.data"
+                  class="pf-badge"
+                  :class="indexGapMap[video.video_id].data.needs_repair ? 'pf-badge--warn' : 'pf-badge--ok'"
+                >
+                  {{ indexGapMap[video.video_id].data.needs_repair ? '需要补建' : '索引健康' }}
+                </span>
+              </header>
+              <p v-if="indexGapMap[video.video_id]?.loading" class="muted" role="status">正在核对索引覆盖与孤儿记录…</p>
+              <p v-else-if="indexGapMap[video.video_id]?.error" class="message alert-error" role="alert">{{ indexGapMap[video.video_id].error }}</p>
+              <template v-else-if="indexGapMap[video.video_id]?.data">
+                <div class="pf-index-gap-grid pf-tabular">
+                  <span>合格段数 <strong>{{ indexGapMap[video.video_id].data.eligible_segments }}</strong></span>
+                  <span>已索引数 <strong>{{ indexGapMap[video.video_id].data.indexed_segments }}</strong></span>
+                  <span>缺失数 <strong>{{ indexGapMap[video.video_id].data.missing_segments }}</strong></span>
+                  <span>孤儿数 <strong>{{ indexGapMap[video.video_id].data.orphan_segments }}</strong></span>
+                </div>
+                <div v-if="indexGapMap[video.video_id].data.reason_codes?.length" class="pf-index-gap-reasons">
+                  <span
+                    v-for="code in indexGapMap[video.video_id].data.reason_codes"
+                    :key="code"
+                    class="pf-badge pf-badge--neutral"
+                  >
+                    {{ formatIndexReason(code) }}
+                  </span>
+                </div>
+                <p v-if="demoMode || indexGapMap[video.video_id].data.is_demo" class="muted" data-index-gap-demo-note>
+                  演示态仅展示模拟体检，真实补建由自部署 Worker 幂等执行。
+                </p>
+                <div v-else-if="indexGapMap[video.video_id].data.needs_repair" class="pf-inline-actions">
+                  <button
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    :disabled="indexGapMap[video.video_id].repairing"
+                    :data-index-repair-btn="video.video_id"
+                    @click="triggerIndexRepair(video)"
+                  >
+                    {{ indexGapMap[video.video_id].repairing ? '提交补建中…' : '异步补建索引' }}
+                  </button>
+                  <small class="muted">幂等异步任务，重复触发不会重复写入向量。</small>
+                </div>
+                <p v-if="indexGapMap[video.video_id].repairError" class="message alert-error" role="alert">
+                  {{ indexGapMap[video.video_id].repairError }}
+                </p>
+                <p v-if="indexGapMap[video.video_id].repairResult" class="message alert-success" role="status" data-index-repair-result>
+                  {{ indexGapMap[video.video_id].repairResult.message }}
+                </p>
+              </template>
+            </section>
             <CaptionImportPanel
               v-if="video.status === 'DRAFT' && expandedCaptionId === video.video_id"
               :video="video"

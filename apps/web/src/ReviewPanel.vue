@@ -19,10 +19,13 @@ import {httpError} from './lib/http-error.js';
 import {notifyUnauthorized} from './lib/apiClient.js';
 import {copyText} from './lib/clipboard.js';
 import {readPracticeDrafts,writePracticeDrafts} from './lib/practice-drafts.js';
+import GapCourseLinksPanel from './features/workbench/GapCourseLinksPanel.vue';
+import PracticeDiffPanel from './features/workbench/PracticeDiffPanel.vue';
+import {listDemoGapCards} from './features/workbench/workbenchSource.js';
 // PF-UI-05 F3: `transcriptDirty` is computed by the page that owns the transcript draft.
-const props=defineProps({initialTarget:{type:Object,default:null},token:{type:String,required:true},mediaId:{type:String,required:true},mediaName:{type:String,default:''},transcript:{type:Object,default:null},transcriptDirty:{type:Boolean,default:false}});
+const props=defineProps({initialTarget:{type:Object,default:null},token:{type:String,required:true},mediaId:{type:String,required:true},mediaName:{type:String,default:''},transcript:{type:Object,default:null},transcriptDirty:{type:Boolean,default:false},demoMode:{type:Boolean,default:false}});
 // PF-UI-05: the page asks before a transcript save while a review runs, and names a stale boundary.
-const emit=defineEmits(['target-consumed','seek','trace','review-active','outline-binding','transcript-updated']);
+const emit=defineEmits(['target-consumed','seek','trace','review-active','outline-binding','transcript-updated','open-course']);
 const relevanceLabels={ON_TOPIC:'切题',PARTIALLY_OFF_TOPIC:'部分偏题',OFF_TOPIC:'明显答偏',UNCERTAIN:'待确认'};
 const tierLabels={SOLID:'扎实',NEEDS_DEPTH:'待深入',HIGH_RISK:'高风险',INSUFFICIENT_EVIDENCE:'证据不足'};
 function labelOf(map,value){return map[value]||value||'待确认';}
@@ -30,6 +33,96 @@ const outline=ref(null),assignments=ref({}),parents=ref({}),reports=ref([]),sele
 const incrementalPlan=ref(null),incrementalPlanLoading=ref(false);
 const draftOutline=ref(null),draftOutlineBusy=ref(false),saveUnknownDraft=ref(false);
 const followUpAnswer=ref({}),followUpResult=ref({}),followUpHistory=ref({}),followUpBusy=ref({});
+const repracticeContext=ref({}),repracticeContextBusy=ref({}),repracticeContextError=ref({});
+function isReportSourceUsable(item,allowPracticeEditableWithoutSourceStale=true){
+  if(!item||item.source_stale===true)return false;
+  if(item.source_stale===false)return true;
+  if(item.stale===false)return true;
+  return allowPracticeEditableWithoutSourceStale&&item.practice_editable===true;
+}
+function fullOriginalAnswer(question){
+  const refs=Array.isArray(question?.answer_refs)?question.answer_refs:[];
+  return refs.map(ref=>String(ref?.text||'').trim()).filter(Boolean).join('\n');
+}
+function normalizeRepracticeCards(raw){
+  const list=Array.isArray(raw?.course_cards)?raw.course_cards:Array.isArray(raw?.cards)?raw.cards:Array.isArray(raw?.learning_cards)?raw.learning_cards:Array.isArray(raw?.items)?raw.items:Array.isArray(raw)?raw:[];
+  return list.map((card,idx)=>({
+    card_id:card.card_id||card.id||`repractice-card-${idx+1}`,
+    video_id:card.video_id||'',
+    video_title:card.video_title||card.course_title||card.video_id||'公开课依据',
+    source_version:Number(card.source_version)||1,
+    segment_id:card.segment_id??null,
+    start_ms:Number(card.start_ms??card.timestamp_ms??0),
+    end_ms:Number(card.end_ms??0),
+    source_status:String(card.availability||card.source_status||'AVAILABLE').toUpperCase(),
+    snippet:String(card.quote||card.snippet||card.note||''),
+    matched_terms:Array.isArray(card.matched_terms)?card.matched_terms:[],
+  }));
+}
+function repracticeCardsFor(questionId){
+  if(props.demoMode){
+    const stored=listDemoGapCards({mediaId:props.mediaId,questionId});
+    const remote=repracticeContext.value[questionId]||[];
+    return stored.length?stored:remote;
+  }
+  return repracticeContext.value[questionId]||[];
+}
+async function loadRepracticeContext(questionId){
+  if(!questionId||repracticeContextBusy.value[questionId])return;
+  repracticeContextError.value={...repracticeContextError.value,[questionId]:''};
+  if(props.demoMode||!props.token){
+    const stored=listDemoGapCards({mediaId:props.mediaId,questionId});
+    repracticeContext.value={
+      ...repracticeContext.value,
+      [questionId]:stored.length?stored:[{
+        card_id:`demo-synth-${questionId}`,
+        video_id:'demo-course-cache',
+        video_title:'公开课合成补课依据（演示）',
+        source_version:1,
+        segment_id:'demo-seg-1',
+        start_ms:12000,
+        end_ms:32000,
+        source_status:'AVAILABLE',
+        snippet:'先设定本地短 TTL 与失效广播，再明确写放大与陈旧窗口上限。',
+        matched_terms:['TTL','失效','写放大'],
+      }],
+    };
+    return;
+  }
+  const choice=choiceSequence;
+  repracticeContextBusy.value={...repracticeContextBusy.value,[questionId]:true};
+  try{
+    const data=await api(`/questions/${encodeURIComponent(questionId)}/repractice-context`);
+    if(choice!==choiceSequence)return;
+    repracticeContext.value={...repracticeContext.value,[questionId]:normalizeRepracticeCards(data)};
+  }catch(failure){
+    if(choice===choiceSequence)repracticeContextError.value={...repracticeContextError.value,[questionId]:failureMessage(failure)};
+  }finally{
+    if(choice===choiceSequence)repracticeContextBusy.value={...repracticeContextBusy.value,[questionId]:false};
+  }
+}
+function onRepracticeCardCreated(questionId,card){
+  if(props.demoMode){
+    repracticeContext.value={...repracticeContext.value,[questionId]:listDemoGapCards({mediaId:props.mediaId,questionId})};
+    return;
+  }
+  if(card)void loadRepracticeContext(questionId);
+}
+function openCourseFromRepracticeCard(question,card){
+  if(!card?.video_id)return;
+  emit('open-course',{
+    video_id:card.video_id,
+    video_title:card.video_title,
+    source_version:card.source_version||1,
+    start_ms:Number(card.start_ms)||0,
+    end_ms:Number(card.end_ms)||0,
+    interviewContext:{
+      mediaId:props.mediaId,
+      questionId:question.id,
+      gapText:(question.gaps||[]).filter(Boolean).join('；').slice(0,500),
+    },
+  });
+}
 // PF-UI-05 F1: the outcome of the last boundary save, shown next to its button.
 const outlineSaveStatus=ref(null);
 const materials=ref([]),selection=ref({revision:0,materials:[]}),selectedMaterialIds=ref([]),pasteName=ref(''),pasteText=ref(''),practiceDraft=ref({}),practiceRevision=ref({});
@@ -214,7 +307,7 @@ async function load(){if(!props.token||!props.mediaId||!props.transcript)return;
   const target=props.initialTarget;
   if(target?.mediaId===mediaId){
     emit('target-consumed');
-    const matchesCurrent=item=>item.status==='SUCCEEDED'&&item.stale===false&&
+    const matchesCurrent=item=>item.status==='SUCCEEDED'&&isReportSourceUsable(item,true)&&
       item.source_revision===props.transcript.revision;
     const resolvedTaskId=target.taskId
       ?(nextReports.some(item=>item.task_id===target.taskId&&matchesCurrent(item))?target.taskId:null)
@@ -380,6 +473,7 @@ function resetReport(id=''){
   incrementalPlan.value=null;
   activeQuestion.value=-1;expanded.value=false;pollWarning.value=false;
   followUpResult.value={};followUpHistory.value={};followUpAnswer.value={};followUpBusy.value={};
+  repracticeContext.value={};repracticeContextBusy.value={};repracticeContextError.value={};
 }
 async function choose(id,target=null){
   resetReport(id);
@@ -390,7 +484,8 @@ async function choose(id,target=null){
     if(choice!==choiceSequence)return;
     if(item.task_id!==id)throw new Error('报告版本不匹配，请刷新后重试。');
     const index=target?item.report?.questions?.findIndex(q=>q.id===target.questionId)??-1:-1;
-    if(target&&(!current.value||item.status!=='SUCCEEDED'||item.stale!==false||
+    const allowPracticeOnly=!target?.taskId||target?.allowPracticeStale===true;
+    if(target&&(!current.value||item.status!=='SUCCEEDED'||!isReportSourceUsable(item,allowPracticeOnly)||
       item.report?.source_revision!==props.transcript.revision||index<0)){
       resetReport();
       notice.value='报告已变化，请重新核对题目与输入版本。';
@@ -585,16 +680,98 @@ onBeforeUnmount(()=>{clearSession();emit('review-active',false);emit('outline-bi
           <p v-if="pendingAdviceNotice(question)" class="pending-advice" data-pending-advice>{{pendingAdviceNotice(question)}}</p>
           <PracticeCard :question="question" :degradations="selectedReport.report.degradations" @seek="emit('seek',$event)" />
           <h5><Icon name="edit" />文字新版回答（练习稿，断言待核查）</h5><p class="revised-answer"><TimestampText v-if="question.revised_answer?.trim()" :text="question.revised_answer" @seek="emit('seek',{startMs:$event})" /><span v-else>本次生成未包含文字新版回答</span></p>
-          <section v-if="practiceConflicts[question.id]" :data-practice-revision-conflict="question.id" role="status">
-            <p>服务端新版 r{{practiceRevision[question.id]}} 与本地草稿（{{practiceConflicts[question.id].base===null?'基线未知':'基于 r'+practiceConflicts[question.id].base}}）不同。下方编辑框显示服务端正文。</p>
-            <p class="hint">本地草稿：{{practiceConflicts[question.id].local||'（空白）'}}</p>
-            <div class="row">
-              <button type="button" class="btn btn-sm" @click="resolvePractice(question.id,true)">保留本地草稿</button>
-              <button type="button" class="btn btn-sm" @click="resolvePractice(question.id,false)">采用服务端新版</button>
+          <section class="pf-repractice-workbench" :data-repractice-workbench="question.id" aria-label="补课再练三列工作区">
+            <div class="pf-repractice-col" data-repractice-col="fact">
+              <header class="pf-repractice-col__head">
+                <strong>原始录音（事实）</strong>
+                <span class="pf-badge pf-badge--neutral" :data-repractice-status="question.status">{{questionStatusLabel(question.status)}}</span>
+              </header>
+              <p v-if="fullOriginalAnswer(question)" class="pf-repractice-original" data-repractice-original-answer>{{fullOriginalAnswer(question)}}</p>
+              <p v-else class="muted" data-repractice-original-answer>原录音本题暂无考生回答片段</p>
+              <ul v-if="question.gaps?.length" class="pf-plain-list">
+                <li v-for="(g,gIdx) in question.gaps" :key="gIdx">{{g}}</li>
+              </ul>
+            </div>
+
+            <div class="pf-repractice-col" data-repractice-col="evidence">
+              <header class="pf-repractice-col__head">
+                <strong>公开课补课依据</strong>
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-sm"
+                  :disabled="repracticeContextBusy[question.id]"
+                  :data-load-repractice-context="question.id"
+                  @click="loadRepracticeContext(question.id)"
+                >
+                  {{repracticeContextBusy[question.id]?'加载中…':'加载补课卡'}}
+                </button>
+              </header>
+              <p v-if="repracticeContextError[question.id]" class="message alert-error" role="alert">{{repracticeContextError[question.id]}}</p>
+              <ul v-if="repracticeCardsFor(question.id).length" class="pf-repractice-cards" data-repractice-cards>
+                <li v-for="card in repracticeCardsFor(question.id)" :key="card.card_id" class="pf-repractice-card" :data-repractice-card-status="card.source_status">
+                  <div class="pf-repractice-card__top">
+                    <strong>{{card.video_title}}</strong>
+                    <span class="pf-badge" :class="card.source_status==='SOURCE_STALE'?'pf-badge--warn':'pf-badge--ok'">
+                      {{card.source_status==='SOURCE_STALE'?'来源已变 · SOURCE_STALE':'依据有效 · AVAILABLE'}}
+                    </span>
+                  </div>
+                  <p v-if="card.snippet" class="muted">{{card.snippet}}</p>
+                  <button
+                    v-if="card.video_id"
+                    type="button"
+                    class="pf-time-pill pf-tabular"
+                    :data-repractice-card-jump="card.card_id"
+                    @click="openCourseFromRepracticeCard(question,card)"
+                  >
+                    ▶ {{formatStamp(card.start_ms||0)}} 去精读该课
+                  </button>
+                </li>
+              </ul>
+              <p v-else class="muted">点击「加载补课卡」读取关联公开课复习卡，或在下方原地定位补课片段。</p>
+              <GapCourseLinksPanel
+                v-if="question.gaps?.length"
+                :media-id="mediaId"
+                :question-id="question.id"
+                :question-text="question.question_refs?.[0]?.text||question.title||''"
+                :gaps="question.gaps"
+                :token="token"
+                :demo-mode="demoMode"
+                :is-real="!demoMode"
+                :allow-demo-save="true"
+                @open-course="emit('open-course',$event)"
+                @card-created="onRepracticeCardCreated(question.id,$event)"
+              />
+            </div>
+
+            <div class="pf-repractice-col" data-repractice-col="practice">
+              <header class="pf-repractice-col__head">
+                <strong>新版练习与条件核验</strong>
+                <small class="muted">不打综合分</small>
+              </header>
+              <section v-if="practiceConflicts[question.id]" :data-practice-revision-conflict="question.id" role="status">
+                <p>服务端新版 r{{practiceRevision[question.id]}} 与本地草稿（{{practiceConflicts[question.id].base===null?'基线未知':'基于 r'+practiceConflicts[question.id].base}}）不同。下方编辑框显示服务端正文。</p>
+                <p class="hint">本地草稿：{{practiceConflicts[question.id].local||'（空白）'}}</p>
+                <div class="row">
+                  <button type="button" class="btn btn-sm" @click="resolvePractice(question.id,true)">保留本地草稿</button>
+                  <button type="button" class="btn btn-sm" @click="resolvePractice(question.id,false)">采用服务端新版</button>
+                </div>
+              </section>
+              <label class="field">编辑我的文字练习稿<textarea v-model="practiceDraft[question.id]" :readonly="!!practiceConflicts[question.id]" @input="persistPractice(question.id,$event.target.value)" rows="3" :aria-label="`${question.id} 文字练习稿`" :placeholder="question.revised_answer"></textarea></label>
+              <div class="practice-foot"><button class="btn btn-primary btn-sm" :disabled="busy||!practiceEditable||!!practiceConflicts[question.id]||!practiceDraft[question.id]?.trim()" @click="savePractice(question)"><Icon name="check" />保存练习稿修订 {{practiceRevision[question.id]||0}}</button></div>
+              <PracticeDiffPanel
+                :media-id="mediaId"
+                :question-id="question.id"
+                :original-answer="fullOriginalAnswer(question)"
+                :revised-answer="practiceDraft[question.id]||''"
+                :gaps="question.gaps||[]"
+                :token="token"
+                :demo-mode="demoMode"
+                :is-real="!demoMode"
+                :show-repractice-check="true"
+                :reference-cards="repracticeCardsFor(question.id)"
+              />
             </div>
           </section>
-          <label class="field">编辑我的文字练习稿<textarea v-model="practiceDraft[question.id]" :readonly="!!practiceConflicts[question.id]" @input="persistPractice(question.id,$event.target.value)" rows="3" :aria-label="`${question.id} 文字练习稿`" :placeholder="question.revised_answer"></textarea></label>
-          <div class="practice-foot"><button class="btn btn-primary btn-sm" :disabled="busy||!practiceEditable||!!practiceConflicts[question.id]||!practiceDraft[question.id]?.trim()" @click="savePractice(question)"><Icon name="check" />保存练习稿修订 {{practiceRevision[question.id]||0}}</button></div>
           <section class="follow-up-coach" data-follow-up-coach><h5><Icon name="message" />模拟追问教练 <small>AI 建议</small></h5><ol v-if="Array.isArray(followUpHistory[question.id])&&followUpHistory[question.id].length" class="follow-up-history"><li v-for="(turn,turnIndex) in followUpHistory[question.id]" :key="turnIndex"><span>我：{{turn.answer}}</span><em v-if="turn.follow_up">追问：{{turn.follow_up}}</em></li></ol><textarea v-model="followUpAnswer[question.id]" rows="2" placeholder="输入你的练习回答"></textarea><button class="btn btn-ghost btn-sm" :disabled="followUpBusy[question.id]||!followUpAnswer[question.id]?.trim()" @click="askFollowUp(question)">发送练习回答</button><div v-if="followUpResult[question.id]" class="hint"><strong>第 {{followUpResult[question.id].turn_index||1}} 轮 · {{followUpResult[question.id].next_follow_up}}</strong><p>{{(Array.isArray(followUpResult[question.id].coaching_points)?followUpResult[question.id].coaching_points:[]).join('；')}}</p><small>{{followUpResult[question.id].disclaimer}}</small></div></section>
           <div v-if="feedbackView(question).lines.length||feedbackView(question).hint" class="practice-feedback" :data-practice-feedback="question.id">
             <p v-for="(line,lineIndex) in feedbackView(question).lines" :key="lineIndex" :class="lineIndex===0?'practice-feedback-head':'practice-feedback-line'">{{line}}</p>

@@ -1,0 +1,4123 @@
+{
+  "version": "feedback-focus-12-v1",
+  "description": "S29 能力 5 创作者按问题聚焦观众反馈 12 组超预算合成讨论评测集，验证同一总字符预算下无聚焦默认筛选基线与 25% 子预算聚焦补选的召回、楼层完整性、零重复与计数守恒。",
+  "cases": [
+    {
+      "id": "ff-01",
+      "scenario": "low_like_tech_timecode_aligned",
+      "title": "低赞技术排查带时间码对齐权威片段",
+      "video_id": "vid-ff-01",
+      "creator_id": 1001,
+      "source_version": 1,
+      "feedback_revision": 3,
+      "snapshot_id": "snap-ff-01",
+      "duration_ms": 900000,
+      "budget_chars": 1400,
+      "max_items": 10,
+      "focus_query": "Redis 缓存穿透 布隆过滤器 误判",
+      "comments": [
+        {
+          "id": "c01-flood-b06",
+          "author_id": 9105,
+          "parent_id": null,
+          "root_id": "c01-flood-b06",
+          "like_count": 35,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:05:00Z",
+          "body": "作为工作三年的后端研发，听完这期最大的感触是以前太多配置参数都是照抄线上老模板，从来没想过极端流量下会怎么表现，今天把每一个关键阈值背后的取舍逻辑全部补齐了！"
+        },
+        {
+          "id": "c01-flood-b05",
+          "author_id": 9104,
+          "parent_id": null,
+          "root_id": "c01-flood-b05",
+          "like_count": 39,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:04:00Z",
+          "body": "收藏夹里吃灰的教程一大堆，唯独这个频道每一期都认真看完了还动手记了思维导图，希望后面能把监控告警链路、容量压测模板和应急预案演练也做成完整实战系列，必三连支持！"
+        },
+        {
+          "id": "c01-flood-b04",
+          "author_id": 9103,
+          "parent_id": null,
+          "root_id": "c01-flood-b04",
+          "like_count": 43,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:03:00Z",
+          "body": "昨天熬夜一口气追完了四期专题，早上通勤又用音频模式重听了一遍重点章节，讲师每次都会把适用前提和反例讲得很坦诚，不吹嘘银弹架构，这种务实的工程风格真的太难得了！"
+        },
+        {
+          "id": "c01-flood-b03",
+          "author_id": 9102,
+          "parent_id": null,
+          "root_id": "c01-flood-b03",
+          "like_count": 47,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:02:00Z",
+          "body": "强烈建议刚入行的同学不要一上来就盲目背高频面试题清单，跟着这几期把实验自己从头敲一遍，看到真实的指标曲线和日志输出后再去总结复盘，记忆深刻度完全不是一个量级的！"
+        },
+        {
+          "id": "c01-flood-b02",
+          "author_id": 9101,
+          "parent_id": null,
+          "root_id": "c01-flood-b02",
+          "like_count": 51,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:01:00Z",
+          "body": "这系列的演示工程目录结构也写得特别清爽，我照着里面的测试分层思路把我们团队的老服务重构了一轮，代码评审时组长专门表扬了边界验证做得扎实，已经安利给全组同学收藏学习！"
+        },
+        {
+          "id": "c01-flood-b01",
+          "author_id": 9100,
+          "parent_id": null,
+          "root_id": "c01-flood-b01",
+          "like_count": 56,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:00:00Z",
+          "body": "前几天刚好在生产环境遇到一次监控报警波动，把老师之前讲的指标拆解表格套上去逐层排查，不到二十分钟就锁定了慢接口来源，真正体会到把基础原理学透在关键时刻有多省心，感谢分享！"
+        },
+        {
+          "id": "c01-flood12",
+          "author_id": 8111,
+          "parent_id": null,
+          "root_id": "c01-flood12",
+          "like_count": 61,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:11:00Z",
+          "body": "每次遇到线上性能抖动都会回来翻一遍这个合集找思路，讲解清晰克制而且非常严谨，既指出适用前提又标明常见误区，绝对是今年收藏夹里含金量最高的技术频道！"
+        },
+        {
+          "id": "c01-flood11",
+          "author_id": 8110,
+          "parent_id": null,
+          "root_id": "c01-flood11",
+          "like_count": 67,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:10:00Z",
+          "body": "强烈安利给准备春招秋招的同学们，这系列视频把面试官最爱追问的底层细节和实战取舍都讲透了，比买一堆零散面经合集管用太多，我已经收藏并设为特别关注了！"
+        },
+        {
+          "id": "c01-flood10",
+          "author_id": 8109,
+          "parent_id": null,
+          "root_id": "c01-flood10",
+          "like_count": 73,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:09:00Z",
+          "body": "感谢老师持续输出这么硬核的免费公开课，字幕和板书配色都很护眼，地铁上用手机刷也完全不吃力，已经转发给实验室和公司里的好几位小伙伴一起追更，祝频道越办越好！"
+        },
+        {
+          "id": "c01-flood09",
+          "author_id": 8108,
+          "parent_id": null,
+          "root_id": "c01-flood09",
+          "like_count": 81,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:08:00Z",
+          "body": "周末二刷打卡，第一遍跟着听了个大概，第二遍暂停记了四页结构化笔记，感觉很多平时模棱两可的概念终于彻底对齐了，期待后面继续更新线上排障专题与高可用演练！"
+        },
+        {
+          "id": "c01-flood08",
+          "author_id": 8107,
+          "parent_id": null,
+          "root_id": "c01-flood08",
+          "like_count": 89,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:07:00Z",
+          "body": "为什么资深工程师做方案评审前总喜欢先算清吞吐量、内存占用和超时预算的原因，以前觉得有点小题大做，看完这几个压测对比图后彻底服气了，工程直觉果然都是拿数据喂出来的！"
+        },
+        {
+          "id": "c01-flood07",
+          "author_id": 8106,
+          "parent_id": null,
+          "root_id": "c01-flood07",
+          "like_count": 97,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:06:00Z",
+          "body": "分享一个小经验：刚才在老旧笔记本上运行压测脚本一直报错连接池初始化异常，结果是杀毒软件拦截了本地回环端口，关掉防火墙白名单规则后错误立刻消失，大家复现实验时可以留意一下。"
+        },
+        {
+          "id": "c01-flood06",
+          "author_id": 8105,
+          "parent_id": null,
+          "root_id": "c01-flood06",
+          "like_count": 106,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:05:00Z",
+          "body": "刚从业务前端转后端半年，请问平时阅读开源组件源码怎么安排切入步骤不容易劝退，先跑通单测再打断点跟主干链路是不是最稳妥的方法，希望能多分享一些源码阅读心法与调试技巧。"
+        },
+        {
+          "id": "c01-flood05",
+          "author_id": 8104,
+          "parent_id": null,
+          "root_id": "c01-flood05",
+          "like_count": 119,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:04:00Z",
+          "body": "前排三连支持，每次看到新视频推送不管多晚都要先点开刷一遍，老师讲课不念稿不灌水，案例全是一线真实生产场景抽象出来的，听完以后再回头看自己写过的老代码瞬间发现了好多可以优化的点！"
+        },
+        {
+          "id": "c01-flood04",
+          "author_id": 8103,
+          "parent_id": null,
+          "root_id": "c01-flood04",
+          "like_count": 131,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:03:00Z",
+          "body": "打卡学习第十五天，这期节奏控制得恰到好处，既有架构全局观又有实操命令行演示，我已经把整个专栏同步加到团队新人入职必看清单里了，大家一致反馈比干啃官方文档效率高出好几倍！"
+        },
+        {
+          "id": "c01-flood03",
+          "author_id": 8102,
+          "parent_id": null,
+          "root_id": "c01-flood03",
+          "like_count": 146,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:02:00Z",
+          "body": "为什么同样的系统设计题在简历复盘和现场白板追问时难度差别那么大的原因，今天听完老师的边界条件拆解一下子恍然大悟，平时写业务光跑通主流程远远不够，必须多追问极端异常情况！"
+        },
+        {
+          "id": "c01-flood02",
+          "author_id": 8101,
+          "parent_id": null,
+          "root_id": "c01-flood02",
+          "like_count": 161,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:01:00Z",
+          "body": "请问准备后端技术面试应该怎么统筹八股文、手写代码和项目复盘这三个部分的复习步骤，每天下班只有两小时自由学习时间，希望能有一套循序渐进的实践方法帮我把零碎知识点串联成体系。"
+        },
+        {
+          "id": "c01-flood01",
+          "author_id": 8100,
+          "parent_id": null,
+          "root_id": "c01-flood01",
+          "like_count": 176,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:00:00Z",
+          "body": "昨天照着项目结构搭了一套本地演示环境，启动的时候报错提示配置文件路径不对错误，我排查了半小时才发现是工作目录切错了导致初始化异常，记录一下给后面新来的同学避坑，顺便夸一下老师这期画图真的特别清楚！"
+        },
+        {
+          "id": "c01-n1",
+          "author_id": 2001,
+          "parent_id": null,
+          "root_id": "c01-n1",
+          "like_count": 320,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T08:00:00Z",
+          "body": "老师这期并发架构课程节奏特别扎实，从头到尾听下来逻辑非常清楚，我已经三连收藏加转发给组里实习生了，希望后面继续更新高并发实战案例，每次看都能查漏补缺，干货满满太棒了！"
+        },
+        {
+          "id": "c01-n2",
+          "author_id": 2002,
+          "parent_id": null,
+          "root_id": "c01-n2",
+          "like_count": 260,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T08:05:00Z",
+          "body": "顺便问一下大家平时本地跑实验环境报错打不开端口怎么办，我昨天启动示例项目一直提示连接超时错误，后来发现是本地代理软件占用了默认监听端口，切完配置重新启动后日志异常就彻底消失了。"
+        },
+        {
+          "id": "c01-n3",
+          "author_id": 2003,
+          "parent_id": null,
+          "root_id": "c01-n3",
+          "like_count": 210,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T08:10:00Z",
+          "body": "请问学习后端体系应该怎么安排路线和步骤，先学操作系统网络还是先写业务框架，有没有推荐的复习顺序和方法，大三准备春招有点焦虑，希望有经验的前辈分享一下备考节奏与刷题步骤。"
+        },
+        {
+          "id": "c01-n4",
+          "author_id": 2004,
+          "parent_id": null,
+          "root_id": "c01-n4",
+          "like_count": 190,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T08:15:00Z",
+          "body": "为什么很多大厂面试特别喜欢追问线上监控指标和容量评估的原因，我觉得平时写业务很少碰到高流量场景，不过听完这节课终于明白提前做压测和告警阈值设计的底层原因了，收获非常大！"
+        },
+        {
+          "id": "c01-n5",
+          "author_id": 2005,
+          "parent_id": null,
+          "root_id": "c01-n5",
+          "like_count": 165,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T08:20:00Z",
+          "body": "打卡打卡，每天晚饭后跟着刷一节后端精讲视频，笔记已经记了满满三大本，讲师声音很稳听着不累，求多出几期面试高频追问合集，已经把整个系列放进收藏夹准备周末二刷了！"
+        },
+        {
+          "id": "c01-n6",
+          "author_id": 2006,
+          "parent_id": null,
+          "root_id": "c01-n6",
+          "like_count": 140,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T08:25:00Z",
+          "body": "刚看完上一期分布式链路追踪，紧接着追更这一期，画图非常直观，比光啃文档容易理解太多了，评论区氛围也很好，大家一起坚持学习互相监督，祝各位秋招春招都能顺利拿到心仪 offer！"
+        },
+        {
+          "id": "c01-n7",
+          "author_id": 2007,
+          "parent_id": null,
+          "root_id": "c01-n7",
+          "like_count": 115,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T08:30:00Z",
+          "body": "之前在别的平台看过类似课程，经常讲一半直接跳过关键边界条件，这期把压测截图和配置文件都展示得很完整，对我这种工作两年的开发也很有启发，强烈推荐给刚转后端的同学们。"
+        },
+        {
+          "id": "c01-n8",
+          "author_id": 2008,
+          "parent_id": null,
+          "root_id": "c01-n8",
+          "like_count": 95,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T08:35:00Z",
+          "body": "前排留名，讲得太透彻了，等我把手里这周的需求上线之后一定照着仓库把整个实验自己亲手部署一遍，顺便请教一下背景音乐是什么歌，听起来很清爽不会分散注意力。"
+        },
+        {
+          "id": "c01-t1",
+          "author_id": 3001,
+          "parent_id": null,
+          "root_id": "c01-t1",
+          "like_count": 1,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T09:00:00Z",
+          "body": "[04:20] 这里用 Redis 布隆过滤器防缓存穿透，如果数据删除后误判率升高怎么重建？"
+        },
+        {
+          "id": "c01-t2",
+          "author_id": 3002,
+          "parent_id": null,
+          "root_id": "c01-t2",
+          "like_count": 2,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T09:10:00Z",
+          "body": "04:35 提到的空值缓存和布隆过滤器叠加时，极端并发下缓存穿透会不会打穿主库？"
+        }
+      ],
+      "danmu": [
+        {
+          "id": 101,
+          "sender_id": 4001,
+          "playback_ms": 265000,
+          "text_content": "布隆过滤器误判率怎么估算呀"
+        },
+        {
+          "id": 102,
+          "sender_id": 4002,
+          "playback_ms": 120000,
+          "text_content": "老师讲得太清晰了 666"
+        }
+      ],
+      "segments": [
+        {
+          "id": 1001,
+          "start_ms": 250000,
+          "end_ms": 285000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "time_precision": "UTTERANCE",
+          "text_content": "在四分二十秒这里，使用布隆过滤器拦截不存在的 key 可以缓解 Redis 缓存穿透，但需控制误判率并配合空值短 TTL。"
+        },
+        {
+          "id": 1002,
+          "start_ms": 500000,
+          "end_ms": 530000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "time_precision": "UTTERANCE",
+          "text_content": "这一段演示本地连接池超时监控配置。"
+        }
+      ],
+      "watch_items": [
+        {
+          "id": "wi-01-1",
+          "comment_id": "c01-t1",
+          "lane": "NEEDS_REPLY",
+          "primary_reason": "AUDIENCE_QUESTION",
+          "draft_source": "LLM_DRAFT",
+          "status": "PENDING"
+        }
+      ],
+      "expected_comment_ids": [
+        "c01-t1",
+        "c01-t2"
+      ],
+      "required_root_ids": [
+        "c01-t1",
+        "c01-t2"
+      ],
+      "expected_unanchored_root_ids": [],
+      "expected_danmu_ids": [
+        101
+      ],
+      "forbidden_comment_ids": [
+        "c01-n1",
+        "c01-n5"
+      ],
+      "forbidden_segment_ids": []
+    },
+    {
+      "id": "ff-02",
+      "scenario": "deep_reply_pulls_root_context",
+      "title": "子回复藏在长楼内强制补齐根评论与关键回复",
+      "video_id": "vid-ff-02",
+      "creator_id": 1002,
+      "source_version": 2,
+      "feedback_revision": 4,
+      "snapshot_id": "snap-ff-02",
+      "duration_ms": 1200000,
+      "budget_chars": 1600,
+      "max_items": 10,
+      "focus_query": "TIME_WAIT 端口耗尽 tcp_tw_reuse",
+      "comments": [
+        {
+          "id": "c02-flood-b06",
+          "author_id": 9205,
+          "parent_id": null,
+          "root_id": "c02-flood-b06",
+          "like_count": 36,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:05:00Z",
+          "body": "作为工作三年的后端研发，听完这期最大的感触是以前太多配置参数都是照抄线上老模板，从来没想过极端流量下会怎么表现，今天把每一个关键阈值背后的取舍逻辑全部补齐了！"
+        },
+        {
+          "id": "c02-flood-b05",
+          "author_id": 9204,
+          "parent_id": null,
+          "root_id": "c02-flood-b05",
+          "like_count": 40,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:04:00Z",
+          "body": "收藏夹里吃灰的教程一大堆，唯独这个频道每一期都认真看完了还动手记了思维导图，希望后面能把监控告警链路、容量压测模板和应急预案演练也做成完整实战系列，必三连支持！"
+        },
+        {
+          "id": "c02-flood-b04",
+          "author_id": 9203,
+          "parent_id": null,
+          "root_id": "c02-flood-b04",
+          "like_count": 44,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:03:00Z",
+          "body": "昨天熬夜一口气追完了四期专题，早上通勤又用音频模式重听了一遍重点章节，讲师每次都会把适用前提和反例讲得很坦诚，不吹嘘银弹架构，这种务实的工程风格真的太难得了！"
+        },
+        {
+          "id": "c02-flood-b03",
+          "author_id": 9202,
+          "parent_id": null,
+          "root_id": "c02-flood-b03",
+          "like_count": 48,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:02:00Z",
+          "body": "强烈建议刚入行的同学不要一上来就盲目背高频面试题清单，跟着这几期把实验自己从头敲一遍，看到真实的指标曲线和日志输出后再去总结复盘，记忆深刻度完全不是一个量级的！"
+        },
+        {
+          "id": "c02-flood-b02",
+          "author_id": 9201,
+          "parent_id": null,
+          "root_id": "c02-flood-b02",
+          "like_count": 52,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:01:00Z",
+          "body": "这系列的演示工程目录结构也写得特别清爽，我照着里面的测试分层思路把我们团队的老服务重构了一轮，代码评审时组长专门表扬了边界验证做得扎实，已经安利给全组同学收藏学习！"
+        },
+        {
+          "id": "c02-flood-b01",
+          "author_id": 9200,
+          "parent_id": null,
+          "root_id": "c02-flood-b01",
+          "like_count": 57,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:00:00Z",
+          "body": "前几天刚好在生产环境遇到一次监控报警波动，把老师之前讲的指标拆解表格套上去逐层排查，不到二十分钟就锁定了慢接口来源，真正体会到把基础原理学透在关键时刻有多省心，感谢分享！"
+        },
+        {
+          "id": "c02-flood12",
+          "author_id": 8211,
+          "parent_id": null,
+          "root_id": "c02-flood12",
+          "like_count": 62,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:11:00Z",
+          "body": "每次遇到线上性能抖动都会回来翻一遍这个合集找思路，讲解清晰克制而且非常严谨，既指出适用前提又标明常见误区，绝对是今年收藏夹里含金量最高的技术频道！"
+        },
+        {
+          "id": "c02-flood11",
+          "author_id": 8210,
+          "parent_id": null,
+          "root_id": "c02-flood11",
+          "like_count": 68,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:10:00Z",
+          "body": "强烈安利给准备春招秋招的同学们，这系列视频把面试官最爱追问的底层细节和实战取舍都讲透了，比买一堆零散面经合集管用太多，我已经收藏并设为特别关注了！"
+        },
+        {
+          "id": "c02-flood10",
+          "author_id": 8209,
+          "parent_id": null,
+          "root_id": "c02-flood10",
+          "like_count": 74,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:09:00Z",
+          "body": "感谢老师持续输出这么硬核的免费公开课，字幕和板书配色都很护眼，地铁上用手机刷也完全不吃力，已经转发给实验室和公司里的好几位小伙伴一起追更，祝频道越办越好！"
+        },
+        {
+          "id": "c02-flood09",
+          "author_id": 8208,
+          "parent_id": null,
+          "root_id": "c02-flood09",
+          "like_count": 82,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:08:00Z",
+          "body": "周末二刷打卡，第一遍跟着听了个大概，第二遍暂停记了四页结构化笔记，感觉很多平时模棱两可的概念终于彻底对齐了，期待后面继续更新线上排障专题与高可用演练！"
+        },
+        {
+          "id": "c02-flood08",
+          "author_id": 8207,
+          "parent_id": null,
+          "root_id": "c02-flood08",
+          "like_count": 90,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:07:00Z",
+          "body": "为什么资深工程师做方案评审前总喜欢先算清吞吐量、内存占用和超时预算的原因，以前觉得有点小题大做，看完这几个压测对比图后彻底服气了，工程直觉果然都是拿数据喂出来的！"
+        },
+        {
+          "id": "c02-flood07",
+          "author_id": 8206,
+          "parent_id": null,
+          "root_id": "c02-flood07",
+          "like_count": 98,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:06:00Z",
+          "body": "分享一个小经验：刚才在老旧笔记本上运行压测脚本一直报错连接池初始化异常，结果是杀毒软件拦截了本地回环端口，关掉防火墙白名单规则后错误立刻消失，大家复现实验时可以留意一下。"
+        },
+        {
+          "id": "c02-flood06",
+          "author_id": 8205,
+          "parent_id": null,
+          "root_id": "c02-flood06",
+          "like_count": 107,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:05:00Z",
+          "body": "刚从业务前端转后端半年，请问平时阅读开源组件源码怎么安排切入步骤不容易劝退，先跑通单测再打断点跟主干链路是不是最稳妥的方法，希望能多分享一些源码阅读心法与调试技巧。"
+        },
+        {
+          "id": "c02-flood05",
+          "author_id": 8204,
+          "parent_id": null,
+          "root_id": "c02-flood05",
+          "like_count": 120,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:04:00Z",
+          "body": "前排三连支持，每次看到新视频推送不管多晚都要先点开刷一遍，老师讲课不念稿不灌水，案例全是一线真实生产场景抽象出来的，听完以后再回头看自己写过的老代码瞬间发现了好多可以优化的点！"
+        },
+        {
+          "id": "c02-flood04",
+          "author_id": 8203,
+          "parent_id": null,
+          "root_id": "c02-flood04",
+          "like_count": 132,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:03:00Z",
+          "body": "打卡学习第十五天，这期节奏控制得恰到好处，既有架构全局观又有实操命令行演示，我已经把整个专栏同步加到团队新人入职必看清单里了，大家一致反馈比干啃官方文档效率高出好几倍！"
+        },
+        {
+          "id": "c02-flood03",
+          "author_id": 8202,
+          "parent_id": null,
+          "root_id": "c02-flood03",
+          "like_count": 147,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:02:00Z",
+          "body": "为什么同样的系统设计题在简历复盘和现场白板追问时难度差别那么大的原因，今天听完老师的边界条件拆解一下子恍然大悟，平时写业务光跑通主流程远远不够，必须多追问极端异常情况！"
+        },
+        {
+          "id": "c02-flood02",
+          "author_id": 8201,
+          "parent_id": null,
+          "root_id": "c02-flood02",
+          "like_count": 162,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:01:00Z",
+          "body": "请问准备后端技术面试应该怎么统筹八股文、手写代码和项目复盘这三个部分的复习步骤，每天下班只有两小时自由学习时间，希望能有一套循序渐进的实践方法帮我把零碎知识点串联成体系。"
+        },
+        {
+          "id": "c02-flood01",
+          "author_id": 8200,
+          "parent_id": null,
+          "root_id": "c02-flood01",
+          "like_count": 177,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:00:00Z",
+          "body": "昨天照着项目结构搭了一套本地演示环境，启动的时候报错提示配置文件路径不对错误，我排查了半小时才发现是工作目录切错了导致初始化异常，记录一下给后面新来的同学避坑，顺便夸一下老师这期画图真的特别清楚！"
+        },
+        {
+          "id": "c02-n1",
+          "author_id": 2101,
+          "parent_id": null,
+          "root_id": "c02-n1",
+          "like_count": 350,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T10:00:00Z",
+          "body": "网络调优这一讲信息量爆棚，以前每次线上排查接口抖动都只能瞎猜，今天终于把抓包流程彻底梳理明白了，必须给老师一键三连支持一下，期待下一期讲内核调度器！"
+        },
+        {
+          "id": "c02-n2",
+          "author_id": 2102,
+          "parent_id": null,
+          "root_id": "c02-n2",
+          "like_count": 290,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T10:05:00Z",
+          "body": "我在虚拟机里跑压测脚本一直报错提示权限不足错误，后来检查发现是当前用户没加执行权限，顺便问下怎么把日志输出重定向到文件里排查异常更方便一些呢？"
+        },
+        {
+          "id": "c02-n3",
+          "author_id": 2103,
+          "parent_id": null,
+          "root_id": "c02-n3",
+          "like_count": 240,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T10:10:00Z",
+          "body": "请教一下新手怎么系统学习 Linux 网络栈，从哪本书和哪些实验步骤开始上手最合适，光背八股文感觉记不住，还是得像老师这样结合监控指标一步一步复现才行。"
+        },
+        {
+          "id": "c02-n4",
+          "author_id": 2104,
+          "parent_id": null,
+          "root_id": "c02-n4",
+          "like_count": 210,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T10:15:00Z",
+          "body": "为什么生产环境不建议随便复制网上的内核参数模板，听完这节才知道不同业务连接模型差异太大，盲目改参数反而容易引发更难查的隐蔽原因，非常受教！"
+        },
+        {
+          "id": "c02-n5",
+          "author_id": 2105,
+          "parent_id": null,
+          "root_id": "c02-n5",
+          "like_count": 180,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T10:20:00Z",
+          "body": "周末专门腾出半天来把网络专题全刷完了，画出来的状态迁移图特别清晰，建议后面再补一节容器网络排查实验，我们团队最近正好在做微服务容器化迁移，太及时了！"
+        },
+        {
+          "id": "c02-n6",
+          "author_id": 2106,
+          "parent_id": null,
+          "root_id": "c02-n6",
+          "like_count": 150,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T10:25:00Z",
+          "body": "干货密度太高了，暂停记了满满三页笔记，等下班回家再对照着命令行演示重新敲一遍，希望能早日把线上网络延迟问题一次性吃透，感谢老师持续输出优质内容！"
+        },
+        {
+          "id": "c02-n7",
+          "author_id": 2107,
+          "parent_id": null,
+          "root_id": "c02-n7",
+          "like_count": 120,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T10:30:00Z",
+          "body": "每天准时来报到，讲课不水时长也没有废话，案例全是从真实线上事故提炼出来的，听起来特别有代入感，已经推荐给隔壁组的几位后端同事一起追更了。"
+        },
+        {
+          "id": "c02-root",
+          "author_id": 3100,
+          "parent_id": null,
+          "root_id": "c02-root",
+          "like_count": 3,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T11:00:00Z",
+          "body": "跟着 08:10 压测实验跑了一遍，记录下本地踩坑。"
+        },
+        {
+          "id": "c02-r1",
+          "author_id": 3101,
+          "parent_id": "c02-root",
+          "root_id": "c02-root",
+          "like_count": 5,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T11:02:00Z",
+          "body": "同蹲结果，我也在本地复现中。"
+        },
+        {
+          "id": "c02-r2",
+          "author_id": 3102,
+          "parent_id": "c02-root",
+          "root_id": "c02-root",
+          "like_count": 4,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T11:04:00Z",
+          "body": "你用的是哪版内核？"
+        },
+        {
+          "id": "c02-r3",
+          "author_id": 3103,
+          "parent_id": "c02-root",
+          "root_id": "c02-root",
+          "like_count": 1,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T11:06:00Z",
+          "body": "短连接压测 08:15 出现大量 TIME_WAIT 导致临时端口耗尽，开 tcp_tw_reuse 有风险吗？"
+        },
+        {
+          "id": "c02-r4",
+          "author_id": 3104,
+          "parent_id": "c02-root",
+          "root_id": "c02-root",
+          "like_count": 0,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T11:08:00Z",
+          "body": "NAT 环境下开 tcp_tw_reuse 且时间戳乱序，TIME_WAIT 复用会丢包吗？"
+        },
+        {
+          "id": "c02-r5",
+          "author_id": 3105,
+          "parent_id": "c02-root",
+          "root_id": "c02-root",
+          "like_count": 2,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T11:10:00Z",
+          "body": "赞一个，期待老师回复这楼。"
+        }
+      ],
+      "danmu": [
+        {
+          "id": 201,
+          "sender_id": 4101,
+          "playback_ms": 495000,
+          "text_content": "TIME_WAIT 端口耗尽怎么看"
+        }
+      ],
+      "segments": [
+        {
+          "id": 2001,
+          "start_ms": 485000,
+          "end_ms": 515000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "time_precision": "UTTERANCE",
+          "text_content": "高并发短连接容易产生大量 TIME_WAIT 占用本地端口，优先改用长连接池，谨慎评估 tcp_tw_reuse。"
+        }
+      ],
+      "watch_items": [
+        {
+          "id": "wi-02-r3",
+          "comment_id": "c02-r3",
+          "lane": "NEEDS_REPLY",
+          "primary_reason": "AUDIENCE_QUESTION",
+          "draft_source": "TEMPLATE_FALLBACK",
+          "status": "PENDING"
+        }
+      ],
+      "expected_comment_ids": [
+        "c02-r3",
+        "c02-r4"
+      ],
+      "required_root_ids": [
+        "c02-root"
+      ],
+      "expected_unanchored_root_ids": [],
+      "expected_danmu_ids": [
+        201
+      ],
+      "forbidden_comment_ids": [
+        "c02-n1",
+        "c02-n5"
+      ],
+      "forbidden_segment_ids": []
+    },
+    {
+      "id": "ff-03",
+      "scenario": "missing_timestamp_unanchored_candidates",
+      "title": "缺时间码普通评论归入 unanchored_comments 并做候选片段匹配",
+      "video_id": "vid-ff-03",
+      "creator_id": 1003,
+      "source_version": 1,
+      "feedback_revision": 2,
+      "snapshot_id": "snap-ff-03",
+      "duration_ms": 1000000,
+      "budget_chars": 1400,
+      "max_items": 10,
+      "focus_query": "MVCC ReadView 可见性 快照读",
+      "comments": [
+        {
+          "id": "c03-flood-b06",
+          "author_id": 9305,
+          "parent_id": null,
+          "root_id": "c03-flood-b06",
+          "like_count": 37,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:05:00Z",
+          "body": "作为工作三年的后端研发，听完这期最大的感触是以前太多配置参数都是照抄线上老模板，从来没想过极端流量下会怎么表现，今天把每一个关键阈值背后的取舍逻辑全部补齐了！"
+        },
+        {
+          "id": "c03-flood-b05",
+          "author_id": 9304,
+          "parent_id": null,
+          "root_id": "c03-flood-b05",
+          "like_count": 41,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:04:00Z",
+          "body": "收藏夹里吃灰的教程一大堆，唯独这个频道每一期都认真看完了还动手记了思维导图，希望后面能把监控告警链路、容量压测模板和应急预案演练也做成完整实战系列，必三连支持！"
+        },
+        {
+          "id": "c03-flood-b04",
+          "author_id": 9303,
+          "parent_id": null,
+          "root_id": "c03-flood-b04",
+          "like_count": 45,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:03:00Z",
+          "body": "昨天熬夜一口气追完了四期专题，早上通勤又用音频模式重听了一遍重点章节，讲师每次都会把适用前提和反例讲得很坦诚，不吹嘘银弹架构，这种务实的工程风格真的太难得了！"
+        },
+        {
+          "id": "c03-flood-b03",
+          "author_id": 9302,
+          "parent_id": null,
+          "root_id": "c03-flood-b03",
+          "like_count": 49,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:02:00Z",
+          "body": "强烈建议刚入行的同学不要一上来就盲目背高频面试题清单，跟着这几期把实验自己从头敲一遍，看到真实的指标曲线和日志输出后再去总结复盘，记忆深刻度完全不是一个量级的！"
+        },
+        {
+          "id": "c03-flood-b02",
+          "author_id": 9301,
+          "parent_id": null,
+          "root_id": "c03-flood-b02",
+          "like_count": 53,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:01:00Z",
+          "body": "这系列的演示工程目录结构也写得特别清爽，我照着里面的测试分层思路把我们团队的老服务重构了一轮，代码评审时组长专门表扬了边界验证做得扎实，已经安利给全组同学收藏学习！"
+        },
+        {
+          "id": "c03-flood-b01",
+          "author_id": 9300,
+          "parent_id": null,
+          "root_id": "c03-flood-b01",
+          "like_count": 58,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:00:00Z",
+          "body": "前几天刚好在生产环境遇到一次监控报警波动，把老师之前讲的指标拆解表格套上去逐层排查，不到二十分钟就锁定了慢接口来源，真正体会到把基础原理学透在关键时刻有多省心，感谢分享！"
+        },
+        {
+          "id": "c03-flood12",
+          "author_id": 8311,
+          "parent_id": null,
+          "root_id": "c03-flood12",
+          "like_count": 63,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:11:00Z",
+          "body": "每次遇到线上性能抖动都会回来翻一遍这个合集找思路，讲解清晰克制而且非常严谨，既指出适用前提又标明常见误区，绝对是今年收藏夹里含金量最高的技术频道！"
+        },
+        {
+          "id": "c03-flood11",
+          "author_id": 8310,
+          "parent_id": null,
+          "root_id": "c03-flood11",
+          "like_count": 69,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:10:00Z",
+          "body": "强烈安利给准备春招秋招的同学们，这系列视频把面试官最爱追问的底层细节和实战取舍都讲透了，比买一堆零散面经合集管用太多，我已经收藏并设为特别关注了！"
+        },
+        {
+          "id": "c03-flood10",
+          "author_id": 8309,
+          "parent_id": null,
+          "root_id": "c03-flood10",
+          "like_count": 75,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:09:00Z",
+          "body": "感谢老师持续输出这么硬核的免费公开课，字幕和板书配色都很护眼，地铁上用手机刷也完全不吃力，已经转发给实验室和公司里的好几位小伙伴一起追更，祝频道越办越好！"
+        },
+        {
+          "id": "c03-flood09",
+          "author_id": 8308,
+          "parent_id": null,
+          "root_id": "c03-flood09",
+          "like_count": 83,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:08:00Z",
+          "body": "周末二刷打卡，第一遍跟着听了个大概，第二遍暂停记了四页结构化笔记，感觉很多平时模棱两可的概念终于彻底对齐了，期待后面继续更新线上排障专题与高可用演练！"
+        },
+        {
+          "id": "c03-flood08",
+          "author_id": 8307,
+          "parent_id": null,
+          "root_id": "c03-flood08",
+          "like_count": 91,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:07:00Z",
+          "body": "为什么资深工程师做方案评审前总喜欢先算清吞吐量、内存占用和超时预算的原因，以前觉得有点小题大做，看完这几个压测对比图后彻底服气了，工程直觉果然都是拿数据喂出来的！"
+        },
+        {
+          "id": "c03-flood07",
+          "author_id": 8306,
+          "parent_id": null,
+          "root_id": "c03-flood07",
+          "like_count": 99,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:06:00Z",
+          "body": "分享一个小经验：刚才在老旧笔记本上运行压测脚本一直报错连接池初始化异常，结果是杀毒软件拦截了本地回环端口，关掉防火墙白名单规则后错误立刻消失，大家复现实验时可以留意一下。"
+        },
+        {
+          "id": "c03-flood06",
+          "author_id": 8305,
+          "parent_id": null,
+          "root_id": "c03-flood06",
+          "like_count": 108,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:05:00Z",
+          "body": "刚从业务前端转后端半年，请问平时阅读开源组件源码怎么安排切入步骤不容易劝退，先跑通单测再打断点跟主干链路是不是最稳妥的方法，希望能多分享一些源码阅读心法与调试技巧。"
+        },
+        {
+          "id": "c03-flood05",
+          "author_id": 8304,
+          "parent_id": null,
+          "root_id": "c03-flood05",
+          "like_count": 121,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:04:00Z",
+          "body": "前排三连支持，每次看到新视频推送不管多晚都要先点开刷一遍，老师讲课不念稿不灌水，案例全是一线真实生产场景抽象出来的，听完以后再回头看自己写过的老代码瞬间发现了好多可以优化的点！"
+        },
+        {
+          "id": "c03-flood04",
+          "author_id": 8303,
+          "parent_id": null,
+          "root_id": "c03-flood04",
+          "like_count": 133,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:03:00Z",
+          "body": "打卡学习第十五天，这期节奏控制得恰到好处，既有架构全局观又有实操命令行演示，我已经把整个专栏同步加到团队新人入职必看清单里了，大家一致反馈比干啃官方文档效率高出好几倍！"
+        },
+        {
+          "id": "c03-flood03",
+          "author_id": 8302,
+          "parent_id": null,
+          "root_id": "c03-flood03",
+          "like_count": 148,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:02:00Z",
+          "body": "为什么同样的系统设计题在简历复盘和现场白板追问时难度差别那么大的原因，今天听完老师的边界条件拆解一下子恍然大悟，平时写业务光跑通主流程远远不够，必须多追问极端异常情况！"
+        },
+        {
+          "id": "c03-flood02",
+          "author_id": 8301,
+          "parent_id": null,
+          "root_id": "c03-flood02",
+          "like_count": 163,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:01:00Z",
+          "body": "请问准备后端技术面试应该怎么统筹八股文、手写代码和项目复盘这三个部分的复习步骤，每天下班只有两小时自由学习时间，希望能有一套循序渐进的实践方法帮我把零碎知识点串联成体系。"
+        },
+        {
+          "id": "c03-flood01",
+          "author_id": 8300,
+          "parent_id": null,
+          "root_id": "c03-flood01",
+          "like_count": 178,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:00:00Z",
+          "body": "昨天照着项目结构搭了一套本地演示环境，启动的时候报错提示配置文件路径不对错误，我排查了半小时才发现是工作目录切错了导致初始化异常，记录一下给后面新来的同学避坑，顺便夸一下老师这期画图真的特别清楚！"
+        },
+        {
+          "id": "c03-n1",
+          "author_id": 2201,
+          "parent_id": null,
+          "root_id": "c03-n1",
+          "like_count": 310,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T12:00:00Z",
+          "body": "MySQL 系列终于更新到事务章节了，前面索引和锁那几期我反复看了三遍，面试的时候把画出来的执行过程直接复述给面试官，对方连连点头，非常感谢老师的用心制作！"
+        },
+        {
+          "id": "c03-n2",
+          "author_id": 2202,
+          "parent_id": null,
+          "root_id": "c03-n2",
+          "like_count": 240,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T12:05:00Z",
+          "body": "安装数据库客户端的时候报错找不到动态库错误，有没有同学在苹果芯片电脑上遇到同样异常，重新用包管理器装了一遍以后终于启动成功了，折腾了一整个下午。"
+        },
+        {
+          "id": "c03-n3",
+          "author_id": 2203,
+          "parent_id": null,
+          "root_id": "c03-n3",
+          "like_count": 205,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T12:10:00Z",
+          "body": "请问准备数据库面试怎么整理复习步骤效率最高，先把日志架构理顺再看隔离级别是不是更好记，求上岸学长分享一下高频考点清单与刷题方法！"
+        },
+        {
+          "id": "c03-n4",
+          "author_id": 2204,
+          "parent_id": null,
+          "root_id": "c03-n4",
+          "like_count": 175,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T12:15:00Z",
+          "body": "为什么很多业务开发写了好几年增删改查还是分不清不同隔离级别差异的原因，就是平时缺少可视化工具观察事务并发交错的过程，这期动画演练真的太直观了！"
+        },
+        {
+          "id": "c03-n5",
+          "author_id": 2205,
+          "parent_id": null,
+          "root_id": "c03-n5",
+          "like_count": 150,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T12:20:00Z",
+          "body": "三连走起，每次听完一节都感觉打通了任督二脉，希望后面能把分库分表和主从复制的故障切换也做成同款实验课，我已经准备好小本本继续追更了！"
+        },
+        {
+          "id": "c03-n6",
+          "author_id": 2206,
+          "parent_id": null,
+          "root_id": "c03-n6",
+          "like_count": 130,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T12:25:00Z",
+          "body": "听课打卡第八天，讲师语速刚刚好开一点二五倍速听很舒服，比看大部头教材省一半时间，推荐给正在准备暑期实习面试的小伙伴们！"
+        },
+        {
+          "id": "c03-n7",
+          "author_id": 2207,
+          "parent_id": null,
+          "root_id": "c03-n7",
+          "like_count": 100,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T12:30:00Z",
+          "body": "收藏吃灰警告，这次一定在周末前看完做完课后练习，顺便表白一下清晰的板书和配色，手机小屏上看字体也完全不费眼睛。"
+        },
+        {
+          "id": "c03-u1",
+          "author_id": 3201,
+          "parent_id": null,
+          "root_id": "c03-u1",
+          "like_count": 1,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T13:00:00Z",
+          "body": "RR 隔离级别下 MVCC 的 ReadView 在第一次快照读创建后，后续当前读会影响可见性吗？"
+        },
+        {
+          "id": "c03-u2",
+          "author_id": 3202,
+          "parent_id": null,
+          "root_id": "c03-u2",
+          "like_count": 0,
+          "status": "ACTIVE",
+          "created_at": "2026-12-20T13:05:00Z",
+          "body": "RC 和 RR 的 ReadView 生成时机区别导致快照读可见性变化，大事务会不会拉长 undo 链？"
+        }
+      ],
+      "danmu": [],
+      "segments": [
+        {
+          "id": 3001,
+          "start_ms": 310000,
+          "end_ms": 350000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "time_precision": "UTTERANCE",
+          "text_content": "在可重复读隔离级别下，MVCC 会在首次快照读时生成 ReadView，根据活跃事务列表判断 undo 版本链可见性。"
+        },
+        {
+          "id": 3002,
+          "start_ms": 620000,
+          "end_ms": 650000,
+          "source_type": "VISUAL",
+          "origin": "OCR",
+          "time_precision": "KEYFRAME",
+          "text_content": "ReadView 字段：m_ids / min_trx_id / max_trx_id / creator_trx_id 与快照读可见性判定规则"
+        }
+      ],
+      "watch_items": [],
+      "expected_comment_ids": [
+        "c03-u1",
+        "c03-u2"
+      ],
+      "required_root_ids": [
+        "c03-u1",
+        "c03-u2"
+      ],
+      "expected_unanchored_root_ids": [
+        "c03-u1",
+        "c03-u2"
+      ],
+      "expected_danmu_ids": [],
+      "forbidden_comment_ids": [
+        "c03-n1",
+        "c03-n5"
+      ],
+      "forbidden_segment_ids": []
+    },
+    {
+      "id": "ff-04",
+      "scenario": "mixed_anchored_unanchored_and_danmu",
+      "title": "混合场景：带时间码评论 + 缺时间码评论 + 聚焦弹幕同时分流",
+      "video_id": "vid-ff-04",
+      "creator_id": 1004,
+      "source_version": 3,
+      "feedback_revision": 7,
+      "snapshot_id": "snap-ff-04",
+      "duration_ms": 1100000,
+      "budget_chars": 1600,
+      "max_items": 10,
+      "focus_query": "Kafka 分区重平衡 Rebalance 消费停顿",
+      "comments": [
+        {
+          "id": "c04-flood-b06",
+          "author_id": 9405,
+          "parent_id": null,
+          "root_id": "c04-flood-b06",
+          "like_count": 38,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:05:00Z",
+          "body": "作为工作三年的后端研发，听完这期最大的感触是以前太多配置参数都是照抄线上老模板，从来没想过极端流量下会怎么表现，今天把每一个关键阈值背后的取舍逻辑全部补齐了！"
+        },
+        {
+          "id": "c04-flood-b05",
+          "author_id": 9404,
+          "parent_id": null,
+          "root_id": "c04-flood-b05",
+          "like_count": 42,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:04:00Z",
+          "body": "收藏夹里吃灰的教程一大堆，唯独这个频道每一期都认真看完了还动手记了思维导图，希望后面能把监控告警链路、容量压测模板和应急预案演练也做成完整实战系列，必三连支持！"
+        },
+        {
+          "id": "c04-flood-b04",
+          "author_id": 9403,
+          "parent_id": null,
+          "root_id": "c04-flood-b04",
+          "like_count": 46,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:03:00Z",
+          "body": "昨天熬夜一口气追完了四期专题，早上通勤又用音频模式重听了一遍重点章节，讲师每次都会把适用前提和反例讲得很坦诚，不吹嘘银弹架构，这种务实的工程风格真的太难得了！"
+        },
+        {
+          "id": "c04-flood-b03",
+          "author_id": 9402,
+          "parent_id": null,
+          "root_id": "c04-flood-b03",
+          "like_count": 50,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:02:00Z",
+          "body": "强烈建议刚入行的同学不要一上来就盲目背高频面试题清单，跟着这几期把实验自己从头敲一遍，看到真实的指标曲线和日志输出后再去总结复盘，记忆深刻度完全不是一个量级的！"
+        },
+        {
+          "id": "c04-flood-b02",
+          "author_id": 9401,
+          "parent_id": null,
+          "root_id": "c04-flood-b02",
+          "like_count": 54,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:01:00Z",
+          "body": "这系列的演示工程目录结构也写得特别清爽，我照着里面的测试分层思路把我们团队的老服务重构了一轮，代码评审时组长专门表扬了边界验证做得扎实，已经安利给全组同学收藏学习！"
+        },
+        {
+          "id": "c04-flood-b01",
+          "author_id": 9400,
+          "parent_id": null,
+          "root_id": "c04-flood-b01",
+          "like_count": 59,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:00:00Z",
+          "body": "前几天刚好在生产环境遇到一次监控报警波动，把老师之前讲的指标拆解表格套上去逐层排查，不到二十分钟就锁定了慢接口来源，真正体会到把基础原理学透在关键时刻有多省心，感谢分享！"
+        },
+        {
+          "id": "c04-flood12",
+          "author_id": 8411,
+          "parent_id": null,
+          "root_id": "c04-flood12",
+          "like_count": 64,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:11:00Z",
+          "body": "每次遇到线上性能抖动都会回来翻一遍这个合集找思路，讲解清晰克制而且非常严谨，既指出适用前提又标明常见误区，绝对是今年收藏夹里含金量最高的技术频道！"
+        },
+        {
+          "id": "c04-flood11",
+          "author_id": 8410,
+          "parent_id": null,
+          "root_id": "c04-flood11",
+          "like_count": 70,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:10:00Z",
+          "body": "强烈安利给准备春招秋招的同学们，这系列视频把面试官最爱追问的底层细节和实战取舍都讲透了，比买一堆零散面经合集管用太多，我已经收藏并设为特别关注了！"
+        },
+        {
+          "id": "c04-flood10",
+          "author_id": 8409,
+          "parent_id": null,
+          "root_id": "c04-flood10",
+          "like_count": 76,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:09:00Z",
+          "body": "感谢老师持续输出这么硬核的免费公开课，字幕和板书配色都很护眼，地铁上用手机刷也完全不吃力，已经转发给实验室和公司里的好几位小伙伴一起追更，祝频道越办越好！"
+        },
+        {
+          "id": "c04-flood09",
+          "author_id": 8408,
+          "parent_id": null,
+          "root_id": "c04-flood09",
+          "like_count": 84,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:08:00Z",
+          "body": "周末二刷打卡，第一遍跟着听了个大概，第二遍暂停记了四页结构化笔记，感觉很多平时模棱两可的概念终于彻底对齐了，期待后面继续更新线上排障专题与高可用演练！"
+        },
+        {
+          "id": "c04-flood08",
+          "author_id": 8407,
+          "parent_id": null,
+          "root_id": "c04-flood08",
+          "like_count": 92,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:07:00Z",
+          "body": "为什么资深工程师做方案评审前总喜欢先算清吞吐量、内存占用和超时预算的原因，以前觉得有点小题大做，看完这几个压测对比图后彻底服气了，工程直觉果然都是拿数据喂出来的！"
+        },
+        {
+          "id": "c04-flood07",
+          "author_id": 8406,
+          "parent_id": null,
+          "root_id": "c04-flood07",
+          "like_count": 100,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:06:00Z",
+          "body": "分享一个小经验：刚才在老旧笔记本上运行压测脚本一直报错连接池初始化异常，结果是杀毒软件拦截了本地回环端口，关掉防火墙白名单规则后错误立刻消失，大家复现实验时可以留意一下。"
+        },
+        {
+          "id": "c04-flood06",
+          "author_id": 8405,
+          "parent_id": null,
+          "root_id": "c04-flood06",
+          "like_count": 109,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:05:00Z",
+          "body": "刚从业务前端转后端半年，请问平时阅读开源组件源码怎么安排切入步骤不容易劝退，先跑通单测再打断点跟主干链路是不是最稳妥的方法，希望能多分享一些源码阅读心法与调试技巧。"
+        },
+        {
+          "id": "c04-flood05",
+          "author_id": 8404,
+          "parent_id": null,
+          "root_id": "c04-flood05",
+          "like_count": 122,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:04:00Z",
+          "body": "前排三连支持，每次看到新视频推送不管多晚都要先点开刷一遍，老师讲课不念稿不灌水，案例全是一线真实生产场景抽象出来的，听完以后再回头看自己写过的老代码瞬间发现了好多可以优化的点！"
+        },
+        {
+          "id": "c04-flood04",
+          "author_id": 8403,
+          "parent_id": null,
+          "root_id": "c04-flood04",
+          "like_count": 134,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:03:00Z",
+          "body": "打卡学习第十五天，这期节奏控制得恰到好处，既有架构全局观又有实操命令行演示，我已经把整个专栏同步加到团队新人入职必看清单里了，大家一致反馈比干啃官方文档效率高出好几倍！"
+        },
+        {
+          "id": "c04-flood03",
+          "author_id": 8402,
+          "parent_id": null,
+          "root_id": "c04-flood03",
+          "like_count": 149,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:02:00Z",
+          "body": "为什么同样的系统设计题在简历复盘和现场白板追问时难度差别那么大的原因，今天听完老师的边界条件拆解一下子恍然大悟，平时写业务光跑通主流程远远不够，必须多追问极端异常情况！"
+        },
+        {
+          "id": "c04-flood02",
+          "author_id": 8401,
+          "parent_id": null,
+          "root_id": "c04-flood02",
+          "like_count": 164,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:01:00Z",
+          "body": "请问准备后端技术面试应该怎么统筹八股文、手写代码和项目复盘这三个部分的复习步骤，每天下班只有两小时自由学习时间，希望能有一套循序渐进的实践方法帮我把零碎知识点串联成体系。"
+        },
+        {
+          "id": "c04-flood01",
+          "author_id": 8400,
+          "parent_id": null,
+          "root_id": "c04-flood01",
+          "like_count": 179,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:00:00Z",
+          "body": "昨天照着项目结构搭了一套本地演示环境，启动的时候报错提示配置文件路径不对错误，我排查了半小时才发现是工作目录切错了导致初始化异常，记录一下给后面新来的同学避坑，顺便夸一下老师这期画图真的特别清楚！"
+        },
+        {
+          "id": "c04-n1",
+          "author_id": 2301,
+          "parent_id": null,
+          "root_id": "c04-n1",
+          "like_count": 300,
+          "status": "ACTIVE",
+          "created_at": "2026-12-21T08:00:00Z",
+          "body": "消息队列这一套实战课真的含金量拉满，以前只知道发消息收消息，现在对架构取舍和吞吐优化有了立体认识，已经三连收藏准备分享给团队小伙伴一起学习了！"
+        },
+        {
+          "id": "c04-n2",
+          "author_id": 2302,
+          "parent_id": null,
+          "root_id": "c04-n2",
+          "like_count": 250,
+          "status": "ACTIVE",
+          "created_at": "2026-12-21T08:05:00Z",
+          "body": "本地容器启动一直报错提示内存不够用错误，调大分配额度之后才正常跑起来，大家跑演示集群的时候记得提前关掉浏览器多开的标签页防止异常退出。"
+        },
+        {
+          "id": "c04-n3",
+          "author_id": 2303,
+          "parent_id": null,
+          "root_id": "c04-n3",
+          "like_count": 215,
+          "status": "ACTIVE",
+          "created_at": "2026-12-21T08:10:00Z",
+          "body": "请问后端转架构方向应该怎么规划学习步骤，消息中间件和分布式存储先深入哪一块比较好，有没有实践案例和学习方法可以推荐给工作三年的开发？"
+        },
+        {
+          "id": "c04-n4",
+          "author_id": 2304,
+          "parent_id": null,
+          "root_id": "c04-n4",
+          "like_count": 185,
+          "status": "ACTIVE",
+          "created_at": "2026-12-21T08:15:00Z",
+          "body": "为什么很多大流量电商系统都要在下单链路前面加一层异步削峰的原因，看完今天的高峰流量曲线演示一下子就悟了，设计思路非常清晰，赞一个！"
+        },
+        {
+          "id": "c04-n5",
+          "author_id": 2305,
+          "parent_id": null,
+          "root_id": "c04-n5",
+          "like_count": 160,
+          "status": "ACTIVE",
+          "created_at": "2026-12-21T08:20:00Z",
+          "body": "每次更新都第一时间冲过来打卡，讲师的案例贴近生产不浮夸，听着特别舒服，希望今年底前能把整个分布式专题全部完结，祝频道越办越好！"
+        },
+        {
+          "id": "c04-n6",
+          "author_id": 2306,
+          "parent_id": null,
+          "root_id": "c04-n6",
+          "like_count": 135,
+          "status": "ACTIVE",
+          "created_at": "2026-12-21T08:25:00Z",
+          "body": "二刷打卡，第一次听只记住了概念，第二次结合自己公司项目里的坑对照着听，才发现好多配置细节原来大有讲究，真是常看常新！"
+        },
+        {
+          "id": "c04-n7",
+          "author_id": 2307,
+          "parent_id": null,
+          "root_id": "c04-n7",
+          "like_count": 110,
+          "status": "ACTIVE",
+          "created_at": "2026-12-21T08:30:00Z",
+          "body": "画面清晰剪辑紧凑，重点都有高亮标注，听起来一点也不枯燥，已经加入年度宝藏技术频道合集，催更下一期高可用容灾演练！"
+        },
+        {
+          "id": "c04-t1",
+          "author_id": 3301,
+          "parent_id": null,
+          "root_id": "c04-t1",
+          "like_count": 2,
+          "status": "ACTIVE",
+          "created_at": "2026-12-21T09:00:00Z",
+          "body": "11:05 讲的 Kafka 分区重平衡，改用协作式 Rebalance 能消除全局消费停顿吗？"
+        },
+        {
+          "id": "c04-u1",
+          "author_id": 3302,
+          "parent_id": null,
+          "root_id": "c04-u1",
+          "like_count": 1,
+          "status": "ACTIVE",
+          "created_at": "2026-12-21T09:05:00Z",
+          "body": "消费者单批处理太慢触发心跳超时导致反复 Rebalance 和消费停顿，max.poll.interval.ms 怎么定？"
+        }
+      ],
+      "danmu": [
+        {
+          "id": 401,
+          "sender_id": 4301,
+          "playback_ms": 668000,
+          "text_content": "这里分区重平衡会导致全组消费停顿吗"
+        },
+        {
+          "id": 402,
+          "sender_id": 4302,
+          "playback_ms": 672000,
+          "text_content": "Kafka Rebalance 风暴太真实了"
+        },
+        {
+          "id": 403,
+          "sender_id": 4303,
+          "playback_ms": 180000,
+          "text_content": "来了来了前排打卡"
+        }
+      ],
+      "segments": [
+        {
+          "id": 4001,
+          "start_ms": 655000,
+          "end_ms": 685000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "time_precision": "UTTERANCE",
+          "text_content": "十一分左右我们看 Kafka 消费者组触发 Rebalance 分区重平衡时的全组消费停顿与协作式分配优化。"
+        }
+      ],
+      "watch_items": [],
+      "expected_comment_ids": [
+        "c04-t1",
+        "c04-u1"
+      ],
+      "required_root_ids": [
+        "c04-t1",
+        "c04-u1"
+      ],
+      "expected_unanchored_root_ids": [
+        "c04-u1"
+      ],
+      "expected_danmu_ids": [
+        401,
+        402
+      ],
+      "forbidden_comment_ids": [
+        "c04-n1",
+        "c04-n5"
+      ],
+      "forbidden_segment_ids": []
+    },
+    {
+      "id": "ff-05",
+      "scenario": "creator_self_comments_and_danmu_excluded",
+      "title": "作者自身评论与弹幕严格排除（即使高分命中关键词）",
+      "video_id": "vid-ff-05",
+      "creator_id": 1005,
+      "source_version": 1,
+      "feedback_revision": 2,
+      "snapshot_id": "snap-ff-05",
+      "duration_ms": 800000,
+      "budget_chars": 1400,
+      "max_items": 10,
+      "focus_query": "Go channel 死锁 goroutine 泄漏",
+      "comments": [
+        {
+          "id": "c05-flood-b06",
+          "author_id": 9505,
+          "parent_id": null,
+          "root_id": "c05-flood-b06",
+          "like_count": 39,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:05:00Z",
+          "body": "作为工作三年的后端研发，听完这期最大的感触是以前太多配置参数都是照抄线上老模板，从来没想过极端流量下会怎么表现，今天把每一个关键阈值背后的取舍逻辑全部补齐了！"
+        },
+        {
+          "id": "c05-flood-b05",
+          "author_id": 9504,
+          "parent_id": null,
+          "root_id": "c05-flood-b05",
+          "like_count": 43,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:04:00Z",
+          "body": "收藏夹里吃灰的教程一大堆，唯独这个频道每一期都认真看完了还动手记了思维导图，希望后面能把监控告警链路、容量压测模板和应急预案演练也做成完整实战系列，必三连支持！"
+        },
+        {
+          "id": "c05-flood-b04",
+          "author_id": 9503,
+          "parent_id": null,
+          "root_id": "c05-flood-b04",
+          "like_count": 47,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:03:00Z",
+          "body": "昨天熬夜一口气追完了四期专题，早上通勤又用音频模式重听了一遍重点章节，讲师每次都会把适用前提和反例讲得很坦诚，不吹嘘银弹架构，这种务实的工程风格真的太难得了！"
+        },
+        {
+          "id": "c05-flood-b03",
+          "author_id": 9502,
+          "parent_id": null,
+          "root_id": "c05-flood-b03",
+          "like_count": 51,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:02:00Z",
+          "body": "强烈建议刚入行的同学不要一上来就盲目背高频面试题清单，跟着这几期把实验自己从头敲一遍，看到真实的指标曲线和日志输出后再去总结复盘，记忆深刻度完全不是一个量级的！"
+        },
+        {
+          "id": "c05-flood-b02",
+          "author_id": 9501,
+          "parent_id": null,
+          "root_id": "c05-flood-b02",
+          "like_count": 55,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:01:00Z",
+          "body": "这系列的演示工程目录结构也写得特别清爽，我照着里面的测试分层思路把我们团队的老服务重构了一轮，代码评审时组长专门表扬了边界验证做得扎实，已经安利给全组同学收藏学习！"
+        },
+        {
+          "id": "c05-flood-b01",
+          "author_id": 9500,
+          "parent_id": null,
+          "root_id": "c05-flood-b01",
+          "like_count": 60,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:00:00Z",
+          "body": "前几天刚好在生产环境遇到一次监控报警波动，把老师之前讲的指标拆解表格套上去逐层排查，不到二十分钟就锁定了慢接口来源，真正体会到把基础原理学透在关键时刻有多省心，感谢分享！"
+        },
+        {
+          "id": "c05-flood12",
+          "author_id": 8511,
+          "parent_id": null,
+          "root_id": "c05-flood12",
+          "like_count": 65,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:11:00Z",
+          "body": "每次遇到线上性能抖动都会回来翻一遍这个合集找思路，讲解清晰克制而且非常严谨，既指出适用前提又标明常见误区，绝对是今年收藏夹里含金量最高的技术频道！"
+        },
+        {
+          "id": "c05-flood11",
+          "author_id": 8510,
+          "parent_id": null,
+          "root_id": "c05-flood11",
+          "like_count": 71,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:10:00Z",
+          "body": "强烈安利给准备春招秋招的同学们，这系列视频把面试官最爱追问的底层细节和实战取舍都讲透了，比买一堆零散面经合集管用太多，我已经收藏并设为特别关注了！"
+        },
+        {
+          "id": "c05-flood10",
+          "author_id": 8509,
+          "parent_id": null,
+          "root_id": "c05-flood10",
+          "like_count": 77,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:09:00Z",
+          "body": "感谢老师持续输出这么硬核的免费公开课，字幕和板书配色都很护眼，地铁上用手机刷也完全不吃力，已经转发给实验室和公司里的好几位小伙伴一起追更，祝频道越办越好！"
+        },
+        {
+          "id": "c05-flood09",
+          "author_id": 8508,
+          "parent_id": null,
+          "root_id": "c05-flood09",
+          "like_count": 85,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:08:00Z",
+          "body": "周末二刷打卡，第一遍跟着听了个大概，第二遍暂停记了四页结构化笔记，感觉很多平时模棱两可的概念终于彻底对齐了，期待后面继续更新线上排障专题与高可用演练！"
+        },
+        {
+          "id": "c05-flood08",
+          "author_id": 8507,
+          "parent_id": null,
+          "root_id": "c05-flood08",
+          "like_count": 93,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:07:00Z",
+          "body": "为什么资深工程师做方案评审前总喜欢先算清吞吐量、内存占用和超时预算的原因，以前觉得有点小题大做，看完这几个压测对比图后彻底服气了，工程直觉果然都是拿数据喂出来的！"
+        },
+        {
+          "id": "c05-flood07",
+          "author_id": 8506,
+          "parent_id": null,
+          "root_id": "c05-flood07",
+          "like_count": 101,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:06:00Z",
+          "body": "分享一个小经验：刚才在老旧笔记本上运行压测脚本一直报错连接池初始化异常，结果是杀毒软件拦截了本地回环端口，关掉防火墙白名单规则后错误立刻消失，大家复现实验时可以留意一下。"
+        },
+        {
+          "id": "c05-flood06",
+          "author_id": 8505,
+          "parent_id": null,
+          "root_id": "c05-flood06",
+          "like_count": 110,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:05:00Z",
+          "body": "刚从业务前端转后端半年，请问平时阅读开源组件源码怎么安排切入步骤不容易劝退，先跑通单测再打断点跟主干链路是不是最稳妥的方法，希望能多分享一些源码阅读心法与调试技巧。"
+        },
+        {
+          "id": "c05-flood05",
+          "author_id": 8504,
+          "parent_id": null,
+          "root_id": "c05-flood05",
+          "like_count": 123,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:04:00Z",
+          "body": "前排三连支持，每次看到新视频推送不管多晚都要先点开刷一遍，老师讲课不念稿不灌水，案例全是一线真实生产场景抽象出来的，听完以后再回头看自己写过的老代码瞬间发现了好多可以优化的点！"
+        },
+        {
+          "id": "c05-flood04",
+          "author_id": 8503,
+          "parent_id": null,
+          "root_id": "c05-flood04",
+          "like_count": 135,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:03:00Z",
+          "body": "打卡学习第十五天，这期节奏控制得恰到好处，既有架构全局观又有实操命令行演示，我已经把整个专栏同步加到团队新人入职必看清单里了，大家一致反馈比干啃官方文档效率高出好几倍！"
+        },
+        {
+          "id": "c05-flood03",
+          "author_id": 8502,
+          "parent_id": null,
+          "root_id": "c05-flood03",
+          "like_count": 150,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:02:00Z",
+          "body": "为什么同样的系统设计题在简历复盘和现场白板追问时难度差别那么大的原因，今天听完老师的边界条件拆解一下子恍然大悟，平时写业务光跑通主流程远远不够，必须多追问极端异常情况！"
+        },
+        {
+          "id": "c05-flood02",
+          "author_id": 8501,
+          "parent_id": null,
+          "root_id": "c05-flood02",
+          "like_count": 165,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:01:00Z",
+          "body": "请问准备后端技术面试应该怎么统筹八股文、手写代码和项目复盘这三个部分的复习步骤，每天下班只有两小时自由学习时间，希望能有一套循序渐进的实践方法帮我把零碎知识点串联成体系。"
+        },
+        {
+          "id": "c05-flood01",
+          "author_id": 8500,
+          "parent_id": null,
+          "root_id": "c05-flood01",
+          "like_count": 180,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:00:00Z",
+          "body": "昨天照着项目结构搭了一套本地演示环境，启动的时候报错提示配置文件路径不对错误，我排查了半小时才发现是工作目录切错了导致初始化异常，记录一下给后面新来的同学避坑，顺便夸一下老师这期画图真的特别清楚！"
+        },
+        {
+          "id": "c05-owner",
+          "author_id": 1005,
+          "parent_id": null,
+          "root_id": "c05-owner",
+          "like_count": 500,
+          "status": "ACTIVE",
+          "created_at": "2026-12-21T10:00:00Z",
+          "body": "[03:10] 作者置顶勘误：关于 Go channel 死锁与 goroutine 泄漏的示例代码已更新到配套仓库，欢迎对照检查。"
+        },
+        {
+          "id": "c05-n1",
+          "author_id": 2401,
+          "parent_id": null,
+          "root_id": "c05-n1",
+          "like_count": 280,
+          "status": "ACTIVE",
+          "created_at": "2026-12-21T10:05:00Z",
+          "body": "这期并发编程讲得太细致了，配合动图演示一下子就能看懂调度逻辑，已经一键三连支持老师，希望后续继续更新内存管理和性能剖析工具实战系列！"
+        },
+        {
+          "id": "c05-n2",
+          "author_id": 2402,
+          "parent_id": null,
+          "root_id": "c05-n2",
+          "like_count": 230,
+          "status": "ACTIVE",
+          "created_at": "2026-12-21T10:10:00Z",
+          "body": "本地编译演示项目报错提示依赖拉取失败错误，换了国内代理镜像源之后就顺利跑通了，遇到相同网络异常的小伙伴可以试试改下环境变量配置。"
+        },
+        {
+          "id": "c05-n3",
+          "author_id": 2403,
+          "parent_id": null,
+          "root_id": "c05-n3",
+          "like_count": 195,
+          "status": "ACTIVE",
+          "created_at": "2026-12-21T10:15:00Z",
+          "body": "请问转语言做服务端开发应该怎么安排上手步骤，先做个小型网关练手还是先刷标准库源码，求各位前辈指点一下入门方法与项目选题建议！"
+        },
+        {
+          "id": "c05-n4",
+          "author_id": 2404,
+          "parent_id": null,
+          "root_id": "c05-n4",
+          "like_count": 170,
+          "status": "ACTIVE",
+          "created_at": "2026-12-21T10:20:00Z",
+          "body": "为什么大家总说并发程序最难排查的是偶发线上问题的原因，今天看到竞态检测演示后深有体会，写代码前画清数据流向真的太重要了！"
+        },
+        {
+          "id": "c05-n5",
+          "author_id": 2405,
+          "parent_id": null,
+          "root_id": "c05-n5",
+          "like_count": 145,
+          "status": "ACTIVE",
+          "created_at": "2026-12-21T10:25:00Z",
+          "body": "打卡追更，每期都不落，讲课风格沉稳干练不啰嗦，对我今年跳槽准备技术面帮助特别大，衷心祝愿老师频道粉丝早日破百万！"
+        },
+        {
+          "id": "c05-n6",
+          "author_id": 2406,
+          "parent_id": null,
+          "root_id": "c05-n6",
+          "like_count": 120,
+          "status": "ACTIVE",
+          "created_at": "2026-12-21T10:30:00Z",
+          "body": "收藏夹里又多了一个高质量实战教程，周末准备跟着逐行敲一遍，顺便把单元测试也补齐全，感谢老师无私分享这么多一线工程经验！"
+        },
+        {
+          "id": "c05-t1",
+          "author_id": 3401,
+          "parent_id": null,
+          "root_id": "c05-t1",
+          "like_count": 1,
+          "status": "ACTIVE",
+          "created_at": "2026-12-21T11:00:00Z",
+          "body": "03:15 无缓冲 channel 提前 return 没人接收，这里是不是会造成 goroutine 泄漏甚至死锁？"
+        },
+        {
+          "id": "c05-t2",
+          "author_id": 3402,
+          "parent_id": null,
+          "root_id": "c05-t2",
+          "like_count": 0,
+          "status": "ACTIVE",
+          "created_at": "2026-12-21T11:05:00Z",
+          "body": "[03:22] 用 context.WithCancel 退出后，channel 写端阻塞引发的 goroutine 泄漏怎么用 pprof 查？"
+        }
+      ],
+      "danmu": [
+        {
+          "id": 501,
+          "sender_id": 1005,
+          "playback_ms": 192000,
+          "text_content": "作者提醒：注意 Go channel 死锁与 goroutine 泄漏"
+        },
+        {
+          "id": 502,
+          "sender_id": 4401,
+          "playback_ms": 196000,
+          "text_content": "这里无缓冲 channel 会不会 goroutine 泄漏"
+        }
+      ],
+      "segments": [
+        {
+          "id": 5001,
+          "start_ms": 185000,
+          "end_ms": 215000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "time_precision": "UTTERANCE",
+          "text_content": "三分钟这里展示无缓冲 Go channel 缺少接收者时引起的 goroutine 泄漏与阻塞死锁，通过 select 监听 ctx.Done 释放。"
+        }
+      ],
+      "watch_items": [],
+      "expected_comment_ids": [
+        "c05-t1",
+        "c05-t2"
+      ],
+      "required_root_ids": [
+        "c05-t1",
+        "c05-t2"
+      ],
+      "expected_unanchored_root_ids": [],
+      "expected_danmu_ids": [
+        502
+      ],
+      "forbidden_comment_ids": [
+        "c05-owner",
+        "c05-n1"
+      ],
+      "forbidden_segment_ids": []
+    },
+    {
+      "id": "ff-06",
+      "scenario": "non_authoritative_segment_isolation",
+      "title": "非权威片段 INTERACTION/DANMU/KEYFRAME/OCR_FAILED/OCR_EMPTY 严格隔离",
+      "video_id": "vid-ff-06",
+      "creator_id": 1006,
+      "source_version": 2,
+      "feedback_revision": 5,
+      "snapshot_id": "snap-ff-06",
+      "duration_ms": 960000,
+      "budget_chars": 1400,
+      "max_items": 10,
+      "focus_query": "JVM FullGC 停顿 元空间",
+      "comments": [
+        {
+          "id": "c06-flood-b06",
+          "author_id": 9605,
+          "parent_id": null,
+          "root_id": "c06-flood-b06",
+          "like_count": 40,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:05:00Z",
+          "body": "作为工作三年的后端研发，听完这期最大的感触是以前太多配置参数都是照抄线上老模板，从来没想过极端流量下会怎么表现，今天把每一个关键阈值背后的取舍逻辑全部补齐了！"
+        },
+        {
+          "id": "c06-flood-b05",
+          "author_id": 9604,
+          "parent_id": null,
+          "root_id": "c06-flood-b05",
+          "like_count": 44,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:04:00Z",
+          "body": "收藏夹里吃灰的教程一大堆，唯独这个频道每一期都认真看完了还动手记了思维导图，希望后面能把监控告警链路、容量压测模板和应急预案演练也做成完整实战系列，必三连支持！"
+        },
+        {
+          "id": "c06-flood-b04",
+          "author_id": 9603,
+          "parent_id": null,
+          "root_id": "c06-flood-b04",
+          "like_count": 48,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:03:00Z",
+          "body": "昨天熬夜一口气追完了四期专题，早上通勤又用音频模式重听了一遍重点章节，讲师每次都会把适用前提和反例讲得很坦诚，不吹嘘银弹架构，这种务实的工程风格真的太难得了！"
+        },
+        {
+          "id": "c06-flood-b03",
+          "author_id": 9602,
+          "parent_id": null,
+          "root_id": "c06-flood-b03",
+          "like_count": 52,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:02:00Z",
+          "body": "强烈建议刚入行的同学不要一上来就盲目背高频面试题清单，跟着这几期把实验自己从头敲一遍，看到真实的指标曲线和日志输出后再去总结复盘，记忆深刻度完全不是一个量级的！"
+        },
+        {
+          "id": "c06-flood-b02",
+          "author_id": 9601,
+          "parent_id": null,
+          "root_id": "c06-flood-b02",
+          "like_count": 56,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:01:00Z",
+          "body": "这系列的演示工程目录结构也写得特别清爽，我照着里面的测试分层思路把我们团队的老服务重构了一轮，代码评审时组长专门表扬了边界验证做得扎实，已经安利给全组同学收藏学习！"
+        },
+        {
+          "id": "c06-flood-b01",
+          "author_id": 9600,
+          "parent_id": null,
+          "root_id": "c06-flood-b01",
+          "like_count": 61,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:00:00Z",
+          "body": "前几天刚好在生产环境遇到一次监控报警波动，把老师之前讲的指标拆解表格套上去逐层排查，不到二十分钟就锁定了慢接口来源，真正体会到把基础原理学透在关键时刻有多省心，感谢分享！"
+        },
+        {
+          "id": "c06-flood12",
+          "author_id": 8611,
+          "parent_id": null,
+          "root_id": "c06-flood12",
+          "like_count": 66,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:11:00Z",
+          "body": "每次遇到线上性能抖动都会回来翻一遍这个合集找思路，讲解清晰克制而且非常严谨，既指出适用前提又标明常见误区，绝对是今年收藏夹里含金量最高的技术频道！"
+        },
+        {
+          "id": "c06-flood11",
+          "author_id": 8610,
+          "parent_id": null,
+          "root_id": "c06-flood11",
+          "like_count": 72,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:10:00Z",
+          "body": "强烈安利给准备春招秋招的同学们，这系列视频把面试官最爱追问的底层细节和实战取舍都讲透了，比买一堆零散面经合集管用太多，我已经收藏并设为特别关注了！"
+        },
+        {
+          "id": "c06-flood10",
+          "author_id": 8609,
+          "parent_id": null,
+          "root_id": "c06-flood10",
+          "like_count": 78,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:09:00Z",
+          "body": "感谢老师持续输出这么硬核的免费公开课，字幕和板书配色都很护眼，地铁上用手机刷也完全不吃力，已经转发给实验室和公司里的好几位小伙伴一起追更，祝频道越办越好！"
+        },
+        {
+          "id": "c06-flood09",
+          "author_id": 8608,
+          "parent_id": null,
+          "root_id": "c06-flood09",
+          "like_count": 86,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:08:00Z",
+          "body": "周末二刷打卡，第一遍跟着听了个大概，第二遍暂停记了四页结构化笔记，感觉很多平时模棱两可的概念终于彻底对齐了，期待后面继续更新线上排障专题与高可用演练！"
+        },
+        {
+          "id": "c06-flood08",
+          "author_id": 8607,
+          "parent_id": null,
+          "root_id": "c06-flood08",
+          "like_count": 94,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:07:00Z",
+          "body": "为什么资深工程师做方案评审前总喜欢先算清吞吐量、内存占用和超时预算的原因，以前觉得有点小题大做，看完这几个压测对比图后彻底服气了，工程直觉果然都是拿数据喂出来的！"
+        },
+        {
+          "id": "c06-flood07",
+          "author_id": 8606,
+          "parent_id": null,
+          "root_id": "c06-flood07",
+          "like_count": 102,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:06:00Z",
+          "body": "分享一个小经验：刚才在老旧笔记本上运行压测脚本一直报错连接池初始化异常，结果是杀毒软件拦截了本地回环端口，关掉防火墙白名单规则后错误立刻消失，大家复现实验时可以留意一下。"
+        },
+        {
+          "id": "c06-flood06",
+          "author_id": 8605,
+          "parent_id": null,
+          "root_id": "c06-flood06",
+          "like_count": 111,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:05:00Z",
+          "body": "刚从业务前端转后端半年，请问平时阅读开源组件源码怎么安排切入步骤不容易劝退，先跑通单测再打断点跟主干链路是不是最稳妥的方法，希望能多分享一些源码阅读心法与调试技巧。"
+        },
+        {
+          "id": "c06-flood05",
+          "author_id": 8604,
+          "parent_id": null,
+          "root_id": "c06-flood05",
+          "like_count": 124,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:04:00Z",
+          "body": "前排三连支持，每次看到新视频推送不管多晚都要先点开刷一遍，老师讲课不念稿不灌水，案例全是一线真实生产场景抽象出来的，听完以后再回头看自己写过的老代码瞬间发现了好多可以优化的点！"
+        },
+        {
+          "id": "c06-flood04",
+          "author_id": 8603,
+          "parent_id": null,
+          "root_id": "c06-flood04",
+          "like_count": 136,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:03:00Z",
+          "body": "打卡学习第十五天，这期节奏控制得恰到好处，既有架构全局观又有实操命令行演示，我已经把整个专栏同步加到团队新人入职必看清单里了，大家一致反馈比干啃官方文档效率高出好几倍！"
+        },
+        {
+          "id": "c06-flood03",
+          "author_id": 8602,
+          "parent_id": null,
+          "root_id": "c06-flood03",
+          "like_count": 151,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:02:00Z",
+          "body": "为什么同样的系统设计题在简历复盘和现场白板追问时难度差别那么大的原因，今天听完老师的边界条件拆解一下子恍然大悟，平时写业务光跑通主流程远远不够，必须多追问极端异常情况！"
+        },
+        {
+          "id": "c06-flood02",
+          "author_id": 8601,
+          "parent_id": null,
+          "root_id": "c06-flood02",
+          "like_count": 166,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:01:00Z",
+          "body": "请问准备后端技术面试应该怎么统筹八股文、手写代码和项目复盘这三个部分的复习步骤，每天下班只有两小时自由学习时间，希望能有一套循序渐进的实践方法帮我把零碎知识点串联成体系。"
+        },
+        {
+          "id": "c06-flood01",
+          "author_id": 8600,
+          "parent_id": null,
+          "root_id": "c06-flood01",
+          "like_count": 181,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:00:00Z",
+          "body": "昨天照着项目结构搭了一套本地演示环境，启动的时候报错提示配置文件路径不对错误，我排查了半小时才发现是工作目录切错了导致初始化异常，记录一下给后面新来的同学避坑，顺便夸一下老师这期画图真的特别清楚！"
+        },
+        {
+          "id": "c06-n1",
+          "author_id": 2501,
+          "parent_id": null,
+          "root_id": "c06-n1",
+          "like_count": 330,
+          "status": "ACTIVE",
+          "created_at": "2026-12-22T08:00:00Z",
+          "body": "JVM 调优实战太干货了，把监控曲线和堆转储分析结合起来讲，比死记硬背参数有用一百倍，已经三连支持，期待老师下一期深入拆解多线程诊断工具！"
+        },
+        {
+          "id": "c06-n2",
+          "author_id": 2502,
+          "parent_id": null,
+          "root_id": "c06-n2",
+          "like_count": 255,
+          "status": "ACTIVE",
+          "created_at": "2026-12-22T08:05:00Z",
+          "body": "运行监控命令时一直报错找不到进程号错误，后来发现是容器内和宿主机命名空间不同造成的异常，切进容器终端再执行就正常出结果了。"
+        },
+        {
+          "id": "c06-n3",
+          "author_id": 2503,
+          "parent_id": null,
+          "root_id": "c06-n3",
+          "like_count": 210,
+          "status": "ACTIVE",
+          "created_at": "2026-12-22T08:10:00Z",
+          "body": "请问线上性能排查怎么建立标准步骤清单，先看系统负载再看应用日志吗，希望老师整理一份随手可查的排障方法卡片方便大家平时值班使用。"
+        },
+        {
+          "id": "c06-n4",
+          "author_id": 2504,
+          "parent_id": null,
+          "root_id": "c06-n4",
+          "like_count": 180,
+          "status": "ACTIVE",
+          "created_at": "2026-12-22T08:15:00Z",
+          "body": "为什么很多微服务一到大促流量高峰就出现接口延迟毛刺的原因，今天听完资源隔离和预热机制讲解终于豁然开朗，内容质量太高了！"
+        },
+        {
+          "id": "c06-n5",
+          "author_id": 2505,
+          "parent_id": null,
+          "root_id": "c06-n5",
+          "like_count": 150,
+          "status": "ACTIVE",
+          "created_at": "2026-12-22T08:20:00Z",
+          "body": "每天通勤路上听一节技术复盘，感觉功底比半年前扎实很多，讲师讲课很有耐心，案例切入点特别准，已推荐给全组同学订阅学习！"
+        },
+        {
+          "id": "c06-n6",
+          "author_id": 2506,
+          "parent_id": null,
+          "root_id": "c06-n6",
+          "like_count": 125,
+          "status": "ACTIVE",
+          "created_at": "2026-12-22T08:25:00Z",
+          "body": "前排打卡收藏，笔记写完准备周末对照生产脱敏日志再演练一遍，希望能把排查流程练成本能反应，感谢老师的精彩分享！"
+        },
+        {
+          "id": "c06-t1",
+          "author_id": 3501,
+          "parent_id": null,
+          "root_id": "c06-t1",
+          "like_count": 1,
+          "status": "ACTIVE",
+          "created_at": "2026-12-22T09:00:00Z",
+          "body": "[09:30] 动态代理类不断生成把元空间打满触发 JVM FullGC 停顿，MetaspaceSize 设多少合适？"
+        }
+      ],
+      "danmu": [
+        {
+          "id": 601,
+          "sender_id": 4501,
+          "playback_ms": 572000,
+          "text_content": "元空间扩容也会触发 FullGC 停顿吗"
+        }
+      ],
+      "segments": [
+        {
+          "id": 6001,
+          "start_ms": 565000,
+          "end_ms": 575000,
+          "source_type": "INTERACTION",
+          "origin": "INTERACTION",
+          "time_precision": "UNKNOWN",
+          "text_content": "观众互动猜测：JVM FullGC 停顿一定是元空间爆了"
+        },
+        {
+          "id": 6002,
+          "start_ms": 566000,
+          "end_ms": 576000,
+          "source_type": "INTERACTION",
+          "origin": "DANMU",
+          "time_precision": "UNKNOWN",
+          "text_content": "弹幕：FullGC 停顿元空间"
+        },
+        {
+          "id": 6003,
+          "start_ms": 567000,
+          "end_ms": 577000,
+          "source_type": "VISUAL",
+          "origin": "KEYFRAME",
+          "time_precision": "KEYFRAME",
+          "text_content": "关键帧占位：FullGC 元空间"
+        },
+        {
+          "id": 6004,
+          "start_ms": 568000,
+          "end_ms": 578000,
+          "source_type": "VISUAL",
+          "origin": "OCR_FAILED",
+          "time_precision": "KEYFRAME",
+          "text_content": "OCR 识别失败：FullGC 元空间"
+        },
+        {
+          "id": 6005,
+          "start_ms": 569000,
+          "end_ms": 579000,
+          "source_type": "VISUAL",
+          "origin": "OCR_EMPTY",
+          "time_precision": "KEYFRAME",
+          "text_content": "OCR 空文本占位：FullGC"
+        },
+        {
+          "id": 6006,
+          "start_ms": 560000,
+          "end_ms": 585000,
+          "source_type": "NARRATION",
+          "origin": "PUBLISHER_ASR",
+          "time_precision": "IMPORTED_CUE",
+          "text_content": "九分三十秒这里演示动态类加载导致元空间持续增长并触发 JVM FullGC 停顿的日志特征。"
+        },
+        {
+          "id": 6007,
+          "start_ms": 568000,
+          "end_ms": 582000,
+          "source_type": "VISUAL",
+          "origin": "OCR",
+          "time_precision": "KEYFRAME",
+          "text_content": "-XX:MetaspaceSize=256m -XX:MaxMetaspaceSize=512m 避免初始阈值过低引发 FullGC"
+        }
+      ],
+      "watch_items": [],
+      "expected_comment_ids": [
+        "c06-t1"
+      ],
+      "required_root_ids": [
+        "c06-t1"
+      ],
+      "expected_unanchored_root_ids": [],
+      "expected_danmu_ids": [
+        601
+      ],
+      "forbidden_comment_ids": [
+        "c06-n1"
+      ],
+      "forbidden_segment_ids": [
+        6001,
+        6002,
+        6003,
+        6004,
+        6005
+      ]
+    },
+    {
+      "id": "ff-07",
+      "scenario": "multi_reply_same_thread_zero_duplicate",
+      "title": "同楼多条子回复同时命中按 root_comment_id 合并去重且 duplicate_ratio 为 0",
+      "video_id": "vid-ff-07",
+      "creator_id": 1007,
+      "source_version": 1,
+      "feedback_revision": 6,
+      "snapshot_id": "snap-ff-07",
+      "duration_ms": 1000000,
+      "budget_chars": 1600,
+      "max_items": 10,
+      "focus_query": "MySQL 间隙锁 死锁 临键锁",
+      "comments": [
+        {
+          "id": "c07-flood-b06",
+          "author_id": 9705,
+          "parent_id": null,
+          "root_id": "c07-flood-b06",
+          "like_count": 41,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:05:00Z",
+          "body": "作为工作三年的后端研发，听完这期最大的感触是以前太多配置参数都是照抄线上老模板，从来没想过极端流量下会怎么表现，今天把每一个关键阈值背后的取舍逻辑全部补齐了！"
+        },
+        {
+          "id": "c07-flood-b05",
+          "author_id": 9704,
+          "parent_id": null,
+          "root_id": "c07-flood-b05",
+          "like_count": 45,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:04:00Z",
+          "body": "收藏夹里吃灰的教程一大堆，唯独这个频道每一期都认真看完了还动手记了思维导图，希望后面能把监控告警链路、容量压测模板和应急预案演练也做成完整实战系列，必三连支持！"
+        },
+        {
+          "id": "c07-flood-b04",
+          "author_id": 9703,
+          "parent_id": null,
+          "root_id": "c07-flood-b04",
+          "like_count": 49,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:03:00Z",
+          "body": "昨天熬夜一口气追完了四期专题，早上通勤又用音频模式重听了一遍重点章节，讲师每次都会把适用前提和反例讲得很坦诚，不吹嘘银弹架构，这种务实的工程风格真的太难得了！"
+        },
+        {
+          "id": "c07-flood-b03",
+          "author_id": 9702,
+          "parent_id": null,
+          "root_id": "c07-flood-b03",
+          "like_count": 53,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:02:00Z",
+          "body": "强烈建议刚入行的同学不要一上来就盲目背高频面试题清单，跟着这几期把实验自己从头敲一遍，看到真实的指标曲线和日志输出后再去总结复盘，记忆深刻度完全不是一个量级的！"
+        },
+        {
+          "id": "c07-flood-b02",
+          "author_id": 9701,
+          "parent_id": null,
+          "root_id": "c07-flood-b02",
+          "like_count": 57,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:01:00Z",
+          "body": "这系列的演示工程目录结构也写得特别清爽，我照着里面的测试分层思路把我们团队的老服务重构了一轮，代码评审时组长专门表扬了边界验证做得扎实，已经安利给全组同学收藏学习！"
+        },
+        {
+          "id": "c07-flood-b01",
+          "author_id": 9700,
+          "parent_id": null,
+          "root_id": "c07-flood-b01",
+          "like_count": 62,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:00:00Z",
+          "body": "前几天刚好在生产环境遇到一次监控报警波动，把老师之前讲的指标拆解表格套上去逐层排查，不到二十分钟就锁定了慢接口来源，真正体会到把基础原理学透在关键时刻有多省心，感谢分享！"
+        },
+        {
+          "id": "c07-flood12",
+          "author_id": 8711,
+          "parent_id": null,
+          "root_id": "c07-flood12",
+          "like_count": 67,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:11:00Z",
+          "body": "每次遇到线上性能抖动都会回来翻一遍这个合集找思路，讲解清晰克制而且非常严谨，既指出适用前提又标明常见误区，绝对是今年收藏夹里含金量最高的技术频道！"
+        },
+        {
+          "id": "c07-flood11",
+          "author_id": 8710,
+          "parent_id": null,
+          "root_id": "c07-flood11",
+          "like_count": 73,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:10:00Z",
+          "body": "强烈安利给准备春招秋招的同学们，这系列视频把面试官最爱追问的底层细节和实战取舍都讲透了，比买一堆零散面经合集管用太多，我已经收藏并设为特别关注了！"
+        },
+        {
+          "id": "c07-flood10",
+          "author_id": 8709,
+          "parent_id": null,
+          "root_id": "c07-flood10",
+          "like_count": 79,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:09:00Z",
+          "body": "感谢老师持续输出这么硬核的免费公开课，字幕和板书配色都很护眼，地铁上用手机刷也完全不吃力，已经转发给实验室和公司里的好几位小伙伴一起追更，祝频道越办越好！"
+        },
+        {
+          "id": "c07-flood09",
+          "author_id": 8708,
+          "parent_id": null,
+          "root_id": "c07-flood09",
+          "like_count": 87,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:08:00Z",
+          "body": "周末二刷打卡，第一遍跟着听了个大概，第二遍暂停记了四页结构化笔记，感觉很多平时模棱两可的概念终于彻底对齐了，期待后面继续更新线上排障专题与高可用演练！"
+        },
+        {
+          "id": "c07-flood08",
+          "author_id": 8707,
+          "parent_id": null,
+          "root_id": "c07-flood08",
+          "like_count": 95,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:07:00Z",
+          "body": "为什么资深工程师做方案评审前总喜欢先算清吞吐量、内存占用和超时预算的原因，以前觉得有点小题大做，看完这几个压测对比图后彻底服气了，工程直觉果然都是拿数据喂出来的！"
+        },
+        {
+          "id": "c07-flood07",
+          "author_id": 8706,
+          "parent_id": null,
+          "root_id": "c07-flood07",
+          "like_count": 103,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:06:00Z",
+          "body": "分享一个小经验：刚才在老旧笔记本上运行压测脚本一直报错连接池初始化异常，结果是杀毒软件拦截了本地回环端口，关掉防火墙白名单规则后错误立刻消失，大家复现实验时可以留意一下。"
+        },
+        {
+          "id": "c07-flood06",
+          "author_id": 8705,
+          "parent_id": null,
+          "root_id": "c07-flood06",
+          "like_count": 112,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:05:00Z",
+          "body": "刚从业务前端转后端半年，请问平时阅读开源组件源码怎么安排切入步骤不容易劝退，先跑通单测再打断点跟主干链路是不是最稳妥的方法，希望能多分享一些源码阅读心法与调试技巧。"
+        },
+        {
+          "id": "c07-flood05",
+          "author_id": 8704,
+          "parent_id": null,
+          "root_id": "c07-flood05",
+          "like_count": 125,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:04:00Z",
+          "body": "前排三连支持，每次看到新视频推送不管多晚都要先点开刷一遍，老师讲课不念稿不灌水，案例全是一线真实生产场景抽象出来的，听完以后再回头看自己写过的老代码瞬间发现了好多可以优化的点！"
+        },
+        {
+          "id": "c07-flood04",
+          "author_id": 8703,
+          "parent_id": null,
+          "root_id": "c07-flood04",
+          "like_count": 137,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:03:00Z",
+          "body": "打卡学习第十五天，这期节奏控制得恰到好处，既有架构全局观又有实操命令行演示，我已经把整个专栏同步加到团队新人入职必看清单里了，大家一致反馈比干啃官方文档效率高出好几倍！"
+        },
+        {
+          "id": "c07-flood03",
+          "author_id": 8702,
+          "parent_id": null,
+          "root_id": "c07-flood03",
+          "like_count": 152,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:02:00Z",
+          "body": "为什么同样的系统设计题在简历复盘和现场白板追问时难度差别那么大的原因，今天听完老师的边界条件拆解一下子恍然大悟，平时写业务光跑通主流程远远不够，必须多追问极端异常情况！"
+        },
+        {
+          "id": "c07-flood02",
+          "author_id": 8701,
+          "parent_id": null,
+          "root_id": "c07-flood02",
+          "like_count": 167,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:01:00Z",
+          "body": "请问准备后端技术面试应该怎么统筹八股文、手写代码和项目复盘这三个部分的复习步骤，每天下班只有两小时自由学习时间，希望能有一套循序渐进的实践方法帮我把零碎知识点串联成体系。"
+        },
+        {
+          "id": "c07-flood01",
+          "author_id": 8700,
+          "parent_id": null,
+          "root_id": "c07-flood01",
+          "like_count": 182,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:00:00Z",
+          "body": "昨天照着项目结构搭了一套本地演示环境，启动的时候报错提示配置文件路径不对错误，我排查了半小时才发现是工作目录切错了导致初始化异常，记录一下给后面新来的同学避坑，顺便夸一下老师这期画图真的特别清楚！"
+        },
+        {
+          "id": "c07-n1",
+          "author_id": 2601,
+          "parent_id": null,
+          "root_id": "c07-n1",
+          "like_count": 340,
+          "status": "ACTIVE",
+          "created_at": "2026-12-22T10:00:00Z",
+          "body": "数据库锁机制讲解太清晰了，每个场景都用两个终端实操演示，终于不用靠死背规则了，已三连转发给正在备战面试的室友，强烈好评！"
+        },
+        {
+          "id": "c07-n2",
+          "author_id": 2602,
+          "parent_id": null,
+          "root_id": "c07-n2",
+          "like_count": 265,
+          "status": "ACTIVE",
+          "created_at": "2026-12-22T10:05:00Z",
+          "body": "导入测试表脚本时报错编码不支持错误，改成 utf8mb4 后异常消失了，分享一下免得后面同学踩同样的初始化坑，整体实验设计非常流畅。"
+        },
+        {
+          "id": "c07-n3",
+          "author_id": 2603,
+          "parent_id": null,
+          "root_id": "c07-n3",
+          "like_count": 220,
+          "status": "ACTIVE",
+          "created_at": "2026-12-22T10:10:00Z",
+          "body": "请问学习存储引擎应该怎么规划阅读源码和做实验的步骤，有没有适合中级后端工程师循序渐进的练习方法与项目清单可以推荐？"
+        },
+        {
+          "id": "c07-n4",
+          "author_id": 2604,
+          "parent_id": null,
+          "root_id": "c07-n4",
+          "like_count": 190,
+          "status": "ACTIVE",
+          "created_at": "2026-12-22T10:15:00Z",
+          "body": "为什么电商扣减库存这种高并发业务一定要反复验证加锁顺序和索引命中的原因，看完这期血淋淋的真实线上故障复盘瞬间就记牢了！"
+        },
+        {
+          "id": "c07-n5",
+          "author_id": 2605,
+          "parent_id": null,
+          "root_id": "c07-n5",
+          "like_count": 155,
+          "status": "ACTIVE",
+          "created_at": "2026-12-22T10:20:00Z",
+          "body": "连续追更两周，讲师逻辑严密且表达通俗，听完课再去写慢查询优化方案感觉游刃有余多了，希望后面多出这类硬核原理加实战的精品课程！"
+        },
+        {
+          "id": "c07-n6",
+          "author_id": 2606,
+          "parent_id": null,
+          "root_id": "c07-n6",
+          "like_count": 130,
+          "status": "ACTIVE",
+          "created_at": "2026-12-22T10:25:00Z",
+          "body": "打卡留念，干货太多需要分两次慢慢消化，建议大家一边敲命令一边看输出日志，体会比光看画面深刻得多！"
+        },
+        {
+          "id": "c07-root1",
+          "author_id": 3600,
+          "parent_id": null,
+          "root_id": "c07-root1",
+          "like_count": 2,
+          "status": "ACTIVE",
+          "created_at": "2026-12-22T11:00:00Z",
+          "body": "06:40 两个事务并发执行这段，楼里一起核对下锁范围。"
+        },
+        {
+          "id": "c07-r1",
+          "author_id": 3601,
+          "parent_id": "c07-root1",
+          "root_id": "c07-root1",
+          "like_count": 1,
+          "status": "ACTIVE",
+          "created_at": "2026-12-22T11:02:00Z",
+          "body": "MySQL 间隙锁互相兼容，但插入意向锁等待间隙锁时就会触发死锁。"
+        },
+        {
+          "id": "c07-r2",
+          "author_id": 3602,
+          "parent_id": "c07-root1",
+          "root_id": "c07-root1",
+          "like_count": 2,
+          "status": "ACTIVE",
+          "created_at": "2026-12-22T11:04:00Z",
+          "body": "补充：06:45 唯一索引范围查退化为临键锁和间隙锁，容易引起并发死锁。"
+        },
+        {
+          "id": "c07-r3",
+          "author_id": 3603,
+          "parent_id": "c07-root1",
+          "root_id": "c07-root1",
+          "like_count": 0,
+          "status": "ACTIVE",
+          "created_at": "2026-12-22T11:06:00Z",
+          "body": "切 RC 去掉间隙锁是不是就能缓解这类临键锁死锁？"
+        },
+        {
+          "id": "c07-root2",
+          "author_id": 3604,
+          "parent_id": null,
+          "root_id": "c07-root2",
+          "like_count": 1,
+          "status": "ACTIVE",
+          "created_at": "2026-12-22T11:10:00Z",
+          "body": "06:50 MySQL 死锁日志里看到 lock_mode X locks gap before rec 怎么定位对应 SQL？"
+        }
+      ],
+      "danmu": [],
+      "segments": [
+        {
+          "id": 7001,
+          "start_ms": 395000,
+          "end_ms": 425000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "time_precision": "UTTERANCE",
+          "text_content": "六分四十秒这里演示 MySQL 间隙锁与临键锁叠加插入意向锁引发的典型死锁案例。"
+        }
+      ],
+      "watch_items": [],
+      "expected_comment_ids": [
+        "c07-r1",
+        "c07-r2",
+        "c07-r3",
+        "c07-root2"
+      ],
+      "required_root_ids": [
+        "c07-root1",
+        "c07-root2"
+      ],
+      "expected_unanchored_root_ids": [],
+      "expected_danmu_ids": [],
+      "forbidden_comment_ids": [
+        "c07-n1",
+        "c07-n5"
+      ],
+      "forbidden_segment_ids": []
+    },
+    {
+      "id": "ff-08",
+      "scenario": "hour_timecode_and_out_of_range_rejection",
+      "title": "小时级 h:mm:ss 时间码解析与超长越界时间码拒收",
+      "video_id": "vid-ff-08",
+      "creator_id": 1008,
+      "source_version": 1,
+      "feedback_revision": 2,
+      "snapshot_id": "snap-ff-08",
+      "duration_ms": 5400000,
+      "budget_chars": 1400,
+      "max_items": 10,
+      "focus_query": "Raft 日志压缩 快照 InstallSnapshot",
+      "comments": [
+        {
+          "id": "c08-flood-b06",
+          "author_id": 9805,
+          "parent_id": null,
+          "root_id": "c08-flood-b06",
+          "like_count": 42,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:05:00Z",
+          "body": "作为工作三年的后端研发，听完这期最大的感触是以前太多配置参数都是照抄线上老模板，从来没想过极端流量下会怎么表现，今天把每一个关键阈值背后的取舍逻辑全部补齐了！"
+        },
+        {
+          "id": "c08-flood-b05",
+          "author_id": 9804,
+          "parent_id": null,
+          "root_id": "c08-flood-b05",
+          "like_count": 46,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:04:00Z",
+          "body": "收藏夹里吃灰的教程一大堆，唯独这个频道每一期都认真看完了还动手记了思维导图，希望后面能把监控告警链路、容量压测模板和应急预案演练也做成完整实战系列，必三连支持！"
+        },
+        {
+          "id": "c08-flood-b04",
+          "author_id": 9803,
+          "parent_id": null,
+          "root_id": "c08-flood-b04",
+          "like_count": 50,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:03:00Z",
+          "body": "昨天熬夜一口气追完了四期专题，早上通勤又用音频模式重听了一遍重点章节，讲师每次都会把适用前提和反例讲得很坦诚，不吹嘘银弹架构，这种务实的工程风格真的太难得了！"
+        },
+        {
+          "id": "c08-flood-b03",
+          "author_id": 9802,
+          "parent_id": null,
+          "root_id": "c08-flood-b03",
+          "like_count": 54,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:02:00Z",
+          "body": "强烈建议刚入行的同学不要一上来就盲目背高频面试题清单，跟着这几期把实验自己从头敲一遍，看到真实的指标曲线和日志输出后再去总结复盘，记忆深刻度完全不是一个量级的！"
+        },
+        {
+          "id": "c08-flood-b02",
+          "author_id": 9801,
+          "parent_id": null,
+          "root_id": "c08-flood-b02",
+          "like_count": 58,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:01:00Z",
+          "body": "这系列的演示工程目录结构也写得特别清爽，我照着里面的测试分层思路把我们团队的老服务重构了一轮，代码评审时组长专门表扬了边界验证做得扎实，已经安利给全组同学收藏学习！"
+        },
+        {
+          "id": "c08-flood-b01",
+          "author_id": 9800,
+          "parent_id": null,
+          "root_id": "c08-flood-b01",
+          "like_count": 63,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:00:00Z",
+          "body": "前几天刚好在生产环境遇到一次监控报警波动，把老师之前讲的指标拆解表格套上去逐层排查，不到二十分钟就锁定了慢接口来源，真正体会到把基础原理学透在关键时刻有多省心，感谢分享！"
+        },
+        {
+          "id": "c08-flood12",
+          "author_id": 8811,
+          "parent_id": null,
+          "root_id": "c08-flood12",
+          "like_count": 68,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:11:00Z",
+          "body": "每次遇到线上性能抖动都会回来翻一遍这个合集找思路，讲解清晰克制而且非常严谨，既指出适用前提又标明常见误区，绝对是今年收藏夹里含金量最高的技术频道！"
+        },
+        {
+          "id": "c08-flood11",
+          "author_id": 8810,
+          "parent_id": null,
+          "root_id": "c08-flood11",
+          "like_count": 74,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:10:00Z",
+          "body": "强烈安利给准备春招秋招的同学们，这系列视频把面试官最爱追问的底层细节和实战取舍都讲透了，比买一堆零散面经合集管用太多，我已经收藏并设为特别关注了！"
+        },
+        {
+          "id": "c08-flood10",
+          "author_id": 8809,
+          "parent_id": null,
+          "root_id": "c08-flood10",
+          "like_count": 80,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:09:00Z",
+          "body": "感谢老师持续输出这么硬核的免费公开课，字幕和板书配色都很护眼，地铁上用手机刷也完全不吃力，已经转发给实验室和公司里的好几位小伙伴一起追更，祝频道越办越好！"
+        },
+        {
+          "id": "c08-flood09",
+          "author_id": 8808,
+          "parent_id": null,
+          "root_id": "c08-flood09",
+          "like_count": 88,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:08:00Z",
+          "body": "周末二刷打卡，第一遍跟着听了个大概，第二遍暂停记了四页结构化笔记，感觉很多平时模棱两可的概念终于彻底对齐了，期待后面继续更新线上排障专题与高可用演练！"
+        },
+        {
+          "id": "c08-flood08",
+          "author_id": 8807,
+          "parent_id": null,
+          "root_id": "c08-flood08",
+          "like_count": 96,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:07:00Z",
+          "body": "为什么资深工程师做方案评审前总喜欢先算清吞吐量、内存占用和超时预算的原因，以前觉得有点小题大做，看完这几个压测对比图后彻底服气了，工程直觉果然都是拿数据喂出来的！"
+        },
+        {
+          "id": "c08-flood07",
+          "author_id": 8806,
+          "parent_id": null,
+          "root_id": "c08-flood07",
+          "like_count": 104,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:06:00Z",
+          "body": "分享一个小经验：刚才在老旧笔记本上运行压测脚本一直报错连接池初始化异常，结果是杀毒软件拦截了本地回环端口，关掉防火墙白名单规则后错误立刻消失，大家复现实验时可以留意一下。"
+        },
+        {
+          "id": "c08-flood06",
+          "author_id": 8805,
+          "parent_id": null,
+          "root_id": "c08-flood06",
+          "like_count": 113,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:05:00Z",
+          "body": "刚从业务前端转后端半年，请问平时阅读开源组件源码怎么安排切入步骤不容易劝退，先跑通单测再打断点跟主干链路是不是最稳妥的方法，希望能多分享一些源码阅读心法与调试技巧。"
+        },
+        {
+          "id": "c08-flood05",
+          "author_id": 8804,
+          "parent_id": null,
+          "root_id": "c08-flood05",
+          "like_count": 126,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:04:00Z",
+          "body": "前排三连支持，每次看到新视频推送不管多晚都要先点开刷一遍，老师讲课不念稿不灌水，案例全是一线真实生产场景抽象出来的，听完以后再回头看自己写过的老代码瞬间发现了好多可以优化的点！"
+        },
+        {
+          "id": "c08-flood04",
+          "author_id": 8803,
+          "parent_id": null,
+          "root_id": "c08-flood04",
+          "like_count": 138,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:03:00Z",
+          "body": "打卡学习第十五天，这期节奏控制得恰到好处，既有架构全局观又有实操命令行演示，我已经把整个专栏同步加到团队新人入职必看清单里了，大家一致反馈比干啃官方文档效率高出好几倍！"
+        },
+        {
+          "id": "c08-flood03",
+          "author_id": 8802,
+          "parent_id": null,
+          "root_id": "c08-flood03",
+          "like_count": 153,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:02:00Z",
+          "body": "为什么同样的系统设计题在简历复盘和现场白板追问时难度差别那么大的原因，今天听完老师的边界条件拆解一下子恍然大悟，平时写业务光跑通主流程远远不够，必须多追问极端异常情况！"
+        },
+        {
+          "id": "c08-flood02",
+          "author_id": 8801,
+          "parent_id": null,
+          "root_id": "c08-flood02",
+          "like_count": 168,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:01:00Z",
+          "body": "请问准备后端技术面试应该怎么统筹八股文、手写代码和项目复盘这三个部分的复习步骤，每天下班只有两小时自由学习时间，希望能有一套循序渐进的实践方法帮我把零碎知识点串联成体系。"
+        },
+        {
+          "id": "c08-flood01",
+          "author_id": 8800,
+          "parent_id": null,
+          "root_id": "c08-flood01",
+          "like_count": 183,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:00:00Z",
+          "body": "昨天照着项目结构搭了一套本地演示环境，启动的时候报错提示配置文件路径不对错误，我排查了半小时才发现是工作目录切错了导致初始化异常，记录一下给后面新来的同学避坑，顺便夸一下老师这期画图真的特别清楚！"
+        },
+        {
+          "id": "c08-n1",
+          "author_id": 2701,
+          "parent_id": null,
+          "root_id": "c08-n1",
+          "like_count": 360,
+          "status": "ACTIVE",
+          "created_at": "2026-12-23T08:00:00Z",
+          "body": "一个半小时的长课居然一口气听完了完全不困，分布式共识算法能讲得这么通俗易懂真的太难得了，三连献上，准备二刷做思维导图！"
+        },
+        {
+          "id": "c08-n2",
+          "author_id": 2702,
+          "parent_id": null,
+          "root_id": "c08-n2",
+          "like_count": 270,
+          "status": "ACTIVE",
+          "created_at": "2026-12-23T08:05:00Z",
+          "body": "拉实验代码跑单测报错提示超时错误，调高本地并发度之后异常没再出现，提醒各位电脑风扇声音变大是正常的，多节点模拟确实挺吃 CPU。"
+        },
+        {
+          "id": "c08-n3",
+          "author_id": 2703,
+          "parent_id": null,
+          "root_id": "c08-n3",
+          "like_count": 225,
+          "status": "ACTIVE",
+          "created_at": "2026-12-23T08:10:00Z",
+          "body": "请问想手写一个分布式 KV 实验项目应该怎么拆解实现步骤，先写选举模块再写存储层是不是更容易定位问题，求分享一套完整的测试验证方法。"
+        },
+        {
+          "id": "c08-n4",
+          "author_id": 2704,
+          "parent_id": null,
+          "root_id": "c08-n4",
+          "like_count": 195,
+          "status": "ACTIVE",
+          "created_at": "2026-12-23T08:15:00Z",
+          "body": "为什么很多云原生底座都要把元数据一致性单独拆出独立集群的原因，听完今天的架构拆解彻底打消了我之前的疑惑，强推给所有服务端工程师！"
+        },
+        {
+          "id": "c08-n5",
+          "author_id": 2705,
+          "parent_id": null,
+          "root_id": "c08-n5",
+          "like_count": 160,
+          "status": "ACTIVE",
+          "created_at": "2026-12-23T08:20:00Z",
+          "body": "长视频爱好者狂喜，这种把论文推导和工程边界放在一起讲的风格太对胃口了，已经推荐给实验室的师弟师妹们一起看！"
+        },
+        {
+          "id": "c08-n6",
+          "author_id": 2706,
+          "parent_id": null,
+          "root_id": "c08-n6",
+          "like_count": 130,
+          "status": "ACTIVE",
+          "created_at": "2026-12-23T08:25:00Z",
+          "body": "打卡完成，整节内容结构严谨层层递进，感觉之前零散看过的分布式概念终于连成一张完整的知识网络了！"
+        },
+        {
+          "id": "c08-t1",
+          "author_id": 3701,
+          "parent_id": null,
+          "root_id": "c08-t1",
+          "like_count": 2,
+          "status": "ACTIVE",
+          "created_at": "2026-12-23T09:00:00Z",
+          "body": "[1:12:40] Follower 落后太多触发 Raft InstallSnapshot 快照同步，日志压缩期间状态机要阻塞吗？"
+        },
+        {
+          "id": "c08-u1",
+          "author_id": 3702,
+          "parent_id": null,
+          "root_id": "c08-u1",
+          "like_count": 1,
+          "status": "ACTIVE",
+          "created_at": "2026-12-23T09:05:00Z",
+          "body": "我记错时间点了好像在 2:30:00？请问 Raft 日志压缩生成快照时怎么避免磁盘 IO 抖动？"
+        }
+      ],
+      "danmu": [],
+      "segments": [
+        {
+          "id": 8001,
+          "start_ms": 4350000,
+          "end_ms": 4380000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "time_precision": "UTTERANCE",
+          "text_content": "一小时十二分四十秒这一段讲解 Raft 日志压缩触发快照生成，以及 Leader 发送 InstallSnapshot RPC 追赶落后节点的流程。"
+        }
+      ],
+      "watch_items": [],
+      "expected_comment_ids": [
+        "c08-t1",
+        "c08-u1"
+      ],
+      "required_root_ids": [
+        "c08-t1",
+        "c08-u1"
+      ],
+      "expected_unanchored_root_ids": [
+        "c08-u1"
+      ],
+      "expected_danmu_ids": [],
+      "forbidden_comment_ids": [
+        "c08-n1",
+        "c08-n5"
+      ],
+      "forbidden_segment_ids": []
+    },
+    {
+      "id": "ff-09",
+      "scenario": "deleted_hidden_blank_filtered_count_conservation",
+      "title": "已删除/隐藏/空文本过滤与三层计数守恒",
+      "video_id": "vid-ff-09",
+      "creator_id": 1009,
+      "source_version": 2,
+      "feedback_revision": 4,
+      "snapshot_id": "snap-ff-09",
+      "duration_ms": 840000,
+      "budget_chars": 1400,
+      "max_items": 10,
+      "focus_query": "HTTPS TLS 握手 证书链",
+      "comments": [
+        {
+          "id": "c09-flood-b06",
+          "author_id": 9905,
+          "parent_id": null,
+          "root_id": "c09-flood-b06",
+          "like_count": 43,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:05:00Z",
+          "body": "作为工作三年的后端研发，听完这期最大的感触是以前太多配置参数都是照抄线上老模板，从来没想过极端流量下会怎么表现，今天把每一个关键阈值背后的取舍逻辑全部补齐了！"
+        },
+        {
+          "id": "c09-flood-b05",
+          "author_id": 9904,
+          "parent_id": null,
+          "root_id": "c09-flood-b05",
+          "like_count": 47,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:04:00Z",
+          "body": "收藏夹里吃灰的教程一大堆，唯独这个频道每一期都认真看完了还动手记了思维导图，希望后面能把监控告警链路、容量压测模板和应急预案演练也做成完整实战系列，必三连支持！"
+        },
+        {
+          "id": "c09-flood-b04",
+          "author_id": 9903,
+          "parent_id": null,
+          "root_id": "c09-flood-b04",
+          "like_count": 51,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:03:00Z",
+          "body": "昨天熬夜一口气追完了四期专题，早上通勤又用音频模式重听了一遍重点章节，讲师每次都会把适用前提和反例讲得很坦诚，不吹嘘银弹架构，这种务实的工程风格真的太难得了！"
+        },
+        {
+          "id": "c09-flood-b03",
+          "author_id": 9902,
+          "parent_id": null,
+          "root_id": "c09-flood-b03",
+          "like_count": 55,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:02:00Z",
+          "body": "强烈建议刚入行的同学不要一上来就盲目背高频面试题清单，跟着这几期把实验自己从头敲一遍，看到真实的指标曲线和日志输出后再去总结复盘，记忆深刻度完全不是一个量级的！"
+        },
+        {
+          "id": "c09-flood-b02",
+          "author_id": 9901,
+          "parent_id": null,
+          "root_id": "c09-flood-b02",
+          "like_count": 59,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:01:00Z",
+          "body": "这系列的演示工程目录结构也写得特别清爽，我照着里面的测试分层思路把我们团队的老服务重构了一轮，代码评审时组长专门表扬了边界验证做得扎实，已经安利给全组同学收藏学习！"
+        },
+        {
+          "id": "c09-flood-b01",
+          "author_id": 9900,
+          "parent_id": null,
+          "root_id": "c09-flood-b01",
+          "like_count": 64,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:00:00Z",
+          "body": "前几天刚好在生产环境遇到一次监控报警波动，把老师之前讲的指标拆解表格套上去逐层排查，不到二十分钟就锁定了慢接口来源，真正体会到把基础原理学透在关键时刻有多省心，感谢分享！"
+        },
+        {
+          "id": "c09-flood12",
+          "author_id": 8911,
+          "parent_id": null,
+          "root_id": "c09-flood12",
+          "like_count": 69,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:11:00Z",
+          "body": "每次遇到线上性能抖动都会回来翻一遍这个合集找思路，讲解清晰克制而且非常严谨，既指出适用前提又标明常见误区，绝对是今年收藏夹里含金量最高的技术频道！"
+        },
+        {
+          "id": "c09-flood11",
+          "author_id": 8910,
+          "parent_id": null,
+          "root_id": "c09-flood11",
+          "like_count": 75,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:10:00Z",
+          "body": "强烈安利给准备春招秋招的同学们，这系列视频把面试官最爱追问的底层细节和实战取舍都讲透了，比买一堆零散面经合集管用太多，我已经收藏并设为特别关注了！"
+        },
+        {
+          "id": "c09-flood10",
+          "author_id": 8909,
+          "parent_id": null,
+          "root_id": "c09-flood10",
+          "like_count": 81,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:09:00Z",
+          "body": "感谢老师持续输出这么硬核的免费公开课，字幕和板书配色都很护眼，地铁上用手机刷也完全不吃力，已经转发给实验室和公司里的好几位小伙伴一起追更，祝频道越办越好！"
+        },
+        {
+          "id": "c09-flood09",
+          "author_id": 8908,
+          "parent_id": null,
+          "root_id": "c09-flood09",
+          "like_count": 89,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:08:00Z",
+          "body": "周末二刷打卡，第一遍跟着听了个大概，第二遍暂停记了四页结构化笔记，感觉很多平时模棱两可的概念终于彻底对齐了，期待后面继续更新线上排障专题与高可用演练！"
+        },
+        {
+          "id": "c09-flood08",
+          "author_id": 8907,
+          "parent_id": null,
+          "root_id": "c09-flood08",
+          "like_count": 97,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:07:00Z",
+          "body": "为什么资深工程师做方案评审前总喜欢先算清吞吐量、内存占用和超时预算的原因，以前觉得有点小题大做，看完这几个压测对比图后彻底服气了，工程直觉果然都是拿数据喂出来的！"
+        },
+        {
+          "id": "c09-flood07",
+          "author_id": 8906,
+          "parent_id": null,
+          "root_id": "c09-flood07",
+          "like_count": 105,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:06:00Z",
+          "body": "分享一个小经验：刚才在老旧笔记本上运行压测脚本一直报错连接池初始化异常，结果是杀毒软件拦截了本地回环端口，关掉防火墙白名单规则后错误立刻消失，大家复现实验时可以留意一下。"
+        },
+        {
+          "id": "c09-flood06",
+          "author_id": 8905,
+          "parent_id": null,
+          "root_id": "c09-flood06",
+          "like_count": 114,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:05:00Z",
+          "body": "刚从业务前端转后端半年，请问平时阅读开源组件源码怎么安排切入步骤不容易劝退，先跑通单测再打断点跟主干链路是不是最稳妥的方法，希望能多分享一些源码阅读心法与调试技巧。"
+        },
+        {
+          "id": "c09-flood05",
+          "author_id": 8904,
+          "parent_id": null,
+          "root_id": "c09-flood05",
+          "like_count": 127,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:04:00Z",
+          "body": "前排三连支持，每次看到新视频推送不管多晚都要先点开刷一遍，老师讲课不念稿不灌水，案例全是一线真实生产场景抽象出来的，听完以后再回头看自己写过的老代码瞬间发现了好多可以优化的点！"
+        },
+        {
+          "id": "c09-flood04",
+          "author_id": 8903,
+          "parent_id": null,
+          "root_id": "c09-flood04",
+          "like_count": 139,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:03:00Z",
+          "body": "打卡学习第十五天，这期节奏控制得恰到好处，既有架构全局观又有实操命令行演示，我已经把整个专栏同步加到团队新人入职必看清单里了，大家一致反馈比干啃官方文档效率高出好几倍！"
+        },
+        {
+          "id": "c09-flood03",
+          "author_id": 8902,
+          "parent_id": null,
+          "root_id": "c09-flood03",
+          "like_count": 154,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:02:00Z",
+          "body": "为什么同样的系统设计题在简历复盘和现场白板追问时难度差别那么大的原因，今天听完老师的边界条件拆解一下子恍然大悟，平时写业务光跑通主流程远远不够，必须多追问极端异常情况！"
+        },
+        {
+          "id": "c09-flood02",
+          "author_id": 8901,
+          "parent_id": null,
+          "root_id": "c09-flood02",
+          "like_count": 169,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:01:00Z",
+          "body": "请问准备后端技术面试应该怎么统筹八股文、手写代码和项目复盘这三个部分的复习步骤，每天下班只有两小时自由学习时间，希望能有一套循序渐进的实践方法帮我把零碎知识点串联成体系。"
+        },
+        {
+          "id": "c09-flood01",
+          "author_id": 8900,
+          "parent_id": null,
+          "root_id": "c09-flood01",
+          "like_count": 184,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:00:00Z",
+          "body": "昨天照着项目结构搭了一套本地演示环境，启动的时候报错提示配置文件路径不对错误，我排查了半小时才发现是工作目录切错了导致初始化异常，记录一下给后面新来的同学避坑，顺便夸一下老师这期画图真的特别清楚！"
+        },
+        {
+          "id": "c09-del",
+          "author_id": 3899,
+          "parent_id": null,
+          "root_id": "c09-del",
+          "like_count": 10,
+          "status": "DELETED",
+          "created_at": "2026-12-23T10:00:00Z",
+          "body": "[05:00] 已删除评论：HTTPS TLS 握手证书链校验证书吊销列表。"
+        },
+        {
+          "id": "c09-hid",
+          "author_id": 3898,
+          "parent_id": null,
+          "root_id": "c09-hid",
+          "like_count": 10,
+          "status": "HIDDEN",
+          "created_at": "2026-12-23T10:01:00Z",
+          "body": "[05:05] 已隐藏评论：HTTPS TLS 握手证书链中间件配置。"
+        },
+        {
+          "id": "c09-blank",
+          "author_id": 3897,
+          "parent_id": null,
+          "root_id": "c09-blank",
+          "like_count": 1,
+          "status": "ACTIVE",
+          "created_at": "2026-12-23T10:02:00Z",
+          "body": "   "
+        },
+        {
+          "id": "c09-n1",
+          "author_id": 2801,
+          "parent_id": null,
+          "root_id": "c09-n1",
+          "like_count": 310,
+          "status": "ACTIVE",
+          "created_at": "2026-12-23T10:05:00Z",
+          "body": "安全协议这一讲终于把我多年的盲区填平了，流程图一目了然，每次面试问到加密通信都能稳稳答上来了，必须三连转发支持老师！"
+        },
+        {
+          "id": "c09-n2",
+          "author_id": 2802,
+          "parent_id": null,
+          "root_id": "c09-n2",
+          "like_count": 245,
+          "status": "ACTIVE",
+          "created_at": "2026-12-23T10:10:00Z",
+          "body": "本地抓包演示环境一直报错解析失败错误，后来发现是浏览器启用了新协议导致抓包工具解析异常，关掉实验开关就正常显示报文了。"
+        },
+        {
+          "id": "c09-n3",
+          "author_id": 2803,
+          "parent_id": null,
+          "root_id": "c09-n3",
+          "like_count": 200,
+          "status": "ACTIVE",
+          "created_at": "2026-12-23T10:15:00Z",
+          "body": "请问计算机网络复习怎么把握重点步骤，应用层协议和传输层状态机哪部分面试追问更深，希望能整理一份按岗位区分的复习方法！"
+        },
+        {
+          "id": "c09-n4",
+          "author_id": 2804,
+          "parent_id": null,
+          "root_id": "c09-n4",
+          "like_count": 175,
+          "status": "ACTIVE",
+          "created_at": "2026-12-23T10:20:00Z",
+          "body": "为什么现在几乎所有公网接口都强制切加密传输的原因，听完中间人攻击现场复现之后真的太震撼了，安全意识一下子拉满！"
+        },
+        {
+          "id": "c09-n5",
+          "author_id": 2805,
+          "parent_id": null,
+          "root_id": "c09-n5",
+          "like_count": 150,
+          "status": "ACTIVE",
+          "created_at": "2026-12-23T10:25:00Z",
+          "body": "干货满满，讲师的声音和节奏听着特别舒服，准备把整个网络专栏一口气全部刷完，谢谢老师这么用心地准备实验演示！"
+        },
+        {
+          "id": "c09-n6",
+          "author_id": 2806,
+          "parent_id": null,
+          "root_id": "c09-n6",
+          "like_count": 120,
+          "status": "ACTIVE",
+          "created_at": "2026-12-23T10:30:00Z",
+          "body": "前排打卡收藏，已经分享给一起刷面经的朋友们，大家一起上岸！"
+        },
+        {
+          "id": "c09-t1",
+          "author_id": 3801,
+          "parent_id": null,
+          "root_id": "c09-t1",
+          "like_count": 2,
+          "status": "ACTIVE",
+          "created_at": "2026-12-23T11:00:00Z",
+          "body": "05:10 服务端漏配中间证书时，HTTPS TLS 握手校验证书链在移动端为什么比桌面浏览器更容易失败？"
+        },
+        {
+          "id": "c09-t2",
+          "author_id": 3802,
+          "parent_id": null,
+          "root_id": "c09-t2",
+          "like_count": 1,
+          "status": "ACTIVE",
+          "created_at": "2026-12-23T11:05:00Z",
+          "body": "[05:20] TLS 1.3 握手省掉一次 RTT 后，证书链校验和会话复用会不会带来重放风险？"
+        }
+      ],
+      "danmu": [
+        {
+          "id": 901,
+          "sender_id": 4801,
+          "playback_ms": 312000,
+          "text_content": "   "
+        },
+        {
+          "id": 902,
+          "sender_id": 4802,
+          "playback_ms": 315000,
+          "text_content": "漏配中间证书会导致证书链校验失败"
+        }
+      ],
+      "segments": [
+        {
+          "id": 9001,
+          "start_ms": 300000,
+          "end_ms": 330000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "time_precision": "UTTERANCE",
+          "text_content": "五分十分处讲解 HTTPS TLS 握手阶段客户端逐级校验证书链，服务端必须返回完整中间证书链。"
+        }
+      ],
+      "watch_items": [],
+      "expected_comment_ids": [
+        "c09-t1",
+        "c09-t2"
+      ],
+      "required_root_ids": [
+        "c09-t1",
+        "c09-t2"
+      ],
+      "expected_unanchored_root_ids": [],
+      "expected_danmu_ids": [
+        902
+      ],
+      "forbidden_comment_ids": [
+        "c09-del",
+        "c09-hid",
+        "c09-blank",
+        "c09-n1"
+      ],
+      "forbidden_segment_ids": []
+    },
+    {
+      "id": "ff-10",
+      "scenario": "english_word_boundary_protection",
+      "title": "英文词项边界保护：Java 不误命中 JavaScript",
+      "video_id": "vid-ff-10",
+      "creator_id": 1010,
+      "source_version": 1,
+      "feedback_revision": 3,
+      "snapshot_id": "snap-ff-10",
+      "duration_ms": 920000,
+      "budget_chars": 1400,
+      "max_items": 10,
+      "focus_query": "Java 线程池 拒绝策略",
+      "comments": [
+        {
+          "id": "c10-flood-b06",
+          "author_id": 10005,
+          "parent_id": null,
+          "root_id": "c10-flood-b06",
+          "like_count": 44,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:05:00Z",
+          "body": "作为工作三年的后端研发，听完这期最大的感触是以前太多配置参数都是照抄线上老模板，从来没想过极端流量下会怎么表现，今天把每一个关键阈值背后的取舍逻辑全部补齐了！"
+        },
+        {
+          "id": "c10-flood-b05",
+          "author_id": 10004,
+          "parent_id": null,
+          "root_id": "c10-flood-b05",
+          "like_count": 48,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:04:00Z",
+          "body": "收藏夹里吃灰的教程一大堆，唯独这个频道每一期都认真看完了还动手记了思维导图，希望后面能把监控告警链路、容量压测模板和应急预案演练也做成完整实战系列，必三连支持！"
+        },
+        {
+          "id": "c10-flood-b04",
+          "author_id": 10003,
+          "parent_id": null,
+          "root_id": "c10-flood-b04",
+          "like_count": 52,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:03:00Z",
+          "body": "昨天熬夜一口气追完了四期专题，早上通勤又用音频模式重听了一遍重点章节，讲师每次都会把适用前提和反例讲得很坦诚，不吹嘘银弹架构，这种务实的工程风格真的太难得了！"
+        },
+        {
+          "id": "c10-flood-b03",
+          "author_id": 10002,
+          "parent_id": null,
+          "root_id": "c10-flood-b03",
+          "like_count": 56,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:02:00Z",
+          "body": "强烈建议刚入行的同学不要一上来就盲目背高频面试题清单，跟着这几期把实验自己从头敲一遍，看到真实的指标曲线和日志输出后再去总结复盘，记忆深刻度完全不是一个量级的！"
+        },
+        {
+          "id": "c10-flood-b02",
+          "author_id": 10001,
+          "parent_id": null,
+          "root_id": "c10-flood-b02",
+          "like_count": 60,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:01:00Z",
+          "body": "这系列的演示工程目录结构也写得特别清爽，我照着里面的测试分层思路把我们团队的老服务重构了一轮，代码评审时组长专门表扬了边界验证做得扎实，已经安利给全组同学收藏学习！"
+        },
+        {
+          "id": "c10-flood-b01",
+          "author_id": 10000,
+          "parent_id": null,
+          "root_id": "c10-flood-b01",
+          "like_count": 65,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:00:00Z",
+          "body": "前几天刚好在生产环境遇到一次监控报警波动，把老师之前讲的指标拆解表格套上去逐层排查，不到二十分钟就锁定了慢接口来源，真正体会到把基础原理学透在关键时刻有多省心，感谢分享！"
+        },
+        {
+          "id": "c10-flood12",
+          "author_id": 9011,
+          "parent_id": null,
+          "root_id": "c10-flood12",
+          "like_count": 70,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:11:00Z",
+          "body": "每次遇到线上性能抖动都会回来翻一遍这个合集找思路，讲解清晰克制而且非常严谨，既指出适用前提又标明常见误区，绝对是今年收藏夹里含金量最高的技术频道！"
+        },
+        {
+          "id": "c10-flood11",
+          "author_id": 9010,
+          "parent_id": null,
+          "root_id": "c10-flood11",
+          "like_count": 76,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:10:00Z",
+          "body": "强烈安利给准备春招秋招的同学们，这系列视频把面试官最爱追问的底层细节和实战取舍都讲透了，比买一堆零散面经合集管用太多，我已经收藏并设为特别关注了！"
+        },
+        {
+          "id": "c10-flood10",
+          "author_id": 9009,
+          "parent_id": null,
+          "root_id": "c10-flood10",
+          "like_count": 82,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:09:00Z",
+          "body": "感谢老师持续输出这么硬核的免费公开课，字幕和板书配色都很护眼，地铁上用手机刷也完全不吃力，已经转发给实验室和公司里的好几位小伙伴一起追更，祝频道越办越好！"
+        },
+        {
+          "id": "c10-flood09",
+          "author_id": 9008,
+          "parent_id": null,
+          "root_id": "c10-flood09",
+          "like_count": 90,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:08:00Z",
+          "body": "周末二刷打卡，第一遍跟着听了个大概，第二遍暂停记了四页结构化笔记，感觉很多平时模棱两可的概念终于彻底对齐了，期待后面继续更新线上排障专题与高可用演练！"
+        },
+        {
+          "id": "c10-flood08",
+          "author_id": 9007,
+          "parent_id": null,
+          "root_id": "c10-flood08",
+          "like_count": 98,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:07:00Z",
+          "body": "为什么资深工程师做方案评审前总喜欢先算清吞吐量、内存占用和超时预算的原因，以前觉得有点小题大做，看完这几个压测对比图后彻底服气了，工程直觉果然都是拿数据喂出来的！"
+        },
+        {
+          "id": "c10-flood07",
+          "author_id": 9006,
+          "parent_id": null,
+          "root_id": "c10-flood07",
+          "like_count": 106,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:06:00Z",
+          "body": "分享一个小经验：刚才在老旧笔记本上运行压测脚本一直报错连接池初始化异常，结果是杀毒软件拦截了本地回环端口，关掉防火墙白名单规则后错误立刻消失，大家复现实验时可以留意一下。"
+        },
+        {
+          "id": "c10-flood06",
+          "author_id": 9005,
+          "parent_id": null,
+          "root_id": "c10-flood06",
+          "like_count": 115,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:05:00Z",
+          "body": "刚从业务前端转后端半年，请问平时阅读开源组件源码怎么安排切入步骤不容易劝退，先跑通单测再打断点跟主干链路是不是最稳妥的方法，希望能多分享一些源码阅读心法与调试技巧。"
+        },
+        {
+          "id": "c10-flood05",
+          "author_id": 9004,
+          "parent_id": null,
+          "root_id": "c10-flood05",
+          "like_count": 128,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:04:00Z",
+          "body": "前排三连支持，每次看到新视频推送不管多晚都要先点开刷一遍，老师讲课不念稿不灌水，案例全是一线真实生产场景抽象出来的，听完以后再回头看自己写过的老代码瞬间发现了好多可以优化的点！"
+        },
+        {
+          "id": "c10-flood04",
+          "author_id": 9003,
+          "parent_id": null,
+          "root_id": "c10-flood04",
+          "like_count": 140,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:03:00Z",
+          "body": "打卡学习第十五天，这期节奏控制得恰到好处，既有架构全局观又有实操命令行演示，我已经把整个专栏同步加到团队新人入职必看清单里了，大家一致反馈比干啃官方文档效率高出好几倍！"
+        },
+        {
+          "id": "c10-flood03",
+          "author_id": 9002,
+          "parent_id": null,
+          "root_id": "c10-flood03",
+          "like_count": 155,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:02:00Z",
+          "body": "为什么同样的系统设计题在简历复盘和现场白板追问时难度差别那么大的原因，今天听完老师的边界条件拆解一下子恍然大悟，平时写业务光跑通主流程远远不够，必须多追问极端异常情况！"
+        },
+        {
+          "id": "c10-flood02",
+          "author_id": 9001,
+          "parent_id": null,
+          "root_id": "c10-flood02",
+          "like_count": 170,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:01:00Z",
+          "body": "请问准备后端技术面试应该怎么统筹八股文、手写代码和项目复盘这三个部分的复习步骤，每天下班只有两小时自由学习时间，希望能有一套循序渐进的实践方法帮我把零碎知识点串联成体系。"
+        },
+        {
+          "id": "c10-flood01",
+          "author_id": 9000,
+          "parent_id": null,
+          "root_id": "c10-flood01",
+          "like_count": 185,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:00:00Z",
+          "body": "昨天照着项目结构搭了一套本地演示环境，启动的时候报错提示配置文件路径不对错误，我排查了半小时才发现是工作目录切错了导致初始化异常，记录一下给后面新来的同学避坑，顺便夸一下老师这期画图真的特别清楚！"
+        },
+        {
+          "id": "c10-js1",
+          "author_id": 2901,
+          "parent_id": null,
+          "root_id": "c10-js1",
+          "like_count": 390,
+          "status": "ACTIVE",
+          "created_at": "2026-12-24T08:00:00Z",
+          "body": "请问前端同学做 JavaScript 事件循环和微任务队列练习时，和服务端并发模型有什么共通之处，讲得太好了已经一键三连支持！"
+        },
+        {
+          "id": "c10-js2",
+          "author_id": 2902,
+          "parent_id": null,
+          "root_id": "c10-js2",
+          "like_count": 280,
+          "status": "ACTIVE",
+          "created_at": "2026-12-24T08:05:00Z",
+          "body": "写 JavaScript 异步代码时一直报错未捕获异常错误，后来加了全局兜底才解决，感谢老师把并发编程讲得这么生动直观！"
+        },
+        {
+          "id": "c10-n3",
+          "author_id": 2903,
+          "parent_id": null,
+          "root_id": "c10-n3",
+          "like_count": 220,
+          "status": "ACTIVE",
+          "created_at": "2026-12-24T08:10:00Z",
+          "body": "请问零基础转服务端开发应该怎么安排每日刷题和跟练项目的步骤，有没有适合在校生从零搭建作品集的路线方法？"
+        },
+        {
+          "id": "c10-n4",
+          "author_id": 2904,
+          "parent_id": null,
+          "root_id": "c10-n4",
+          "like_count": 185,
+          "status": "ACTIVE",
+          "created_at": "2026-12-24T08:15:00Z",
+          "body": "为什么线上服务流量激增时最怕无界队列把内存撑爆的原因，今天看监控曲线演示完立刻就懂了，讲得实在太通透了！"
+        },
+        {
+          "id": "c10-n5",
+          "author_id": 2905,
+          "parent_id": null,
+          "root_id": "c10-n5",
+          "like_count": 160,
+          "status": "ACTIVE",
+          "created_at": "2026-12-24T08:20:00Z",
+          "body": "三连打卡，已经连续追更一个月了，每一期都既有原理图又有压测数据，比外面花钱买的培训班课实在多了！"
+        },
+        {
+          "id": "c10-n6",
+          "author_id": 2906,
+          "parent_id": null,
+          "root_id": "c10-n6",
+          "like_count": 135,
+          "status": "ACTIVE",
+          "created_at": "2026-12-24T08:25:00Z",
+          "body": "收藏夹已满，准备国庆假期集中二刷一遍，把每个演示案例都亲手敲一遍写进复习笔记里！"
+        },
+        {
+          "id": "c10-t1",
+          "author_id": 3901,
+          "parent_id": null,
+          "root_id": "c10-t1",
+          "like_count": 1,
+          "status": "ACTIVE",
+          "created_at": "2026-12-24T09:00:00Z",
+          "body": "07:30 Java 线程池配置 CallerRunsPolicy 拒绝策略时，核心链路主线程被反压拖慢怎么兜底？"
+        },
+        {
+          "id": "c10-root2",
+          "author_id": 3902,
+          "parent_id": null,
+          "root_id": "c10-root2",
+          "like_count": 2,
+          "status": "ACTIVE",
+          "created_at": "2026-12-24T09:05:00Z",
+          "body": "跟着 07:40 做压测实验，这里有个参数细节想请教。"
+        },
+        {
+          "id": "c10-r2",
+          "author_id": 3903,
+          "parent_id": "c10-root2",
+          "root_id": "c10-root2",
+          "like_count": 1,
+          "status": "ACTIVE",
+          "created_at": "2026-12-24T09:07:00Z",
+          "body": "Java 线程池自定义拒绝策略把任务落盘后，如何避免队列积压和重复消费？"
+        }
+      ],
+      "danmu": [],
+      "segments": [
+        {
+          "id": 10001,
+          "start_ms": 445000,
+          "end_ms": 475000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "time_precision": "UTTERANCE",
+          "text_content": "七分半这里对比 Java 线程池四种内置拒绝策略，指出 CallerRunsPolicy 会反压调用线程需评估超时预算。"
+        }
+      ],
+      "watch_items": [],
+      "expected_comment_ids": [
+        "c10-t1",
+        "c10-r2"
+      ],
+      "required_root_ids": [
+        "c10-t1",
+        "c10-root2"
+      ],
+      "expected_unanchored_root_ids": [],
+      "expected_danmu_ids": [],
+      "forbidden_comment_ids": [
+        "c10-js1",
+        "c10-js2",
+        "c10-n5"
+      ],
+      "forbidden_segment_ids": []
+    },
+    {
+      "id": "ff-11",
+      "scenario": "comment_watch_approval_metadata_attached",
+      "title": "打通值守审批链：透传 watch_item_id/lane/primary_reason/draft_source/status",
+      "video_id": "vid-ff-11",
+      "creator_id": 1011,
+      "source_version": 2,
+      "feedback_revision": 8,
+      "snapshot_id": "snap-ff-11",
+      "duration_ms": 1080000,
+      "budget_chars": 1500,
+      "max_items": 10,
+      "focus_query": "分布式事务 TCC 幂等 空回滚",
+      "comments": [
+        {
+          "id": "c11-flood-b06",
+          "author_id": 10105,
+          "parent_id": null,
+          "root_id": "c11-flood-b06",
+          "like_count": 45,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:05:00Z",
+          "body": "作为工作三年的后端研发，听完这期最大的感触是以前太多配置参数都是照抄线上老模板，从来没想过极端流量下会怎么表现，今天把每一个关键阈值背后的取舍逻辑全部补齐了！"
+        },
+        {
+          "id": "c11-flood-b05",
+          "author_id": 10104,
+          "parent_id": null,
+          "root_id": "c11-flood-b05",
+          "like_count": 49,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:04:00Z",
+          "body": "收藏夹里吃灰的教程一大堆，唯独这个频道每一期都认真看完了还动手记了思维导图，希望后面能把监控告警链路、容量压测模板和应急预案演练也做成完整实战系列，必三连支持！"
+        },
+        {
+          "id": "c11-flood-b04",
+          "author_id": 10103,
+          "parent_id": null,
+          "root_id": "c11-flood-b04",
+          "like_count": 53,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:03:00Z",
+          "body": "昨天熬夜一口气追完了四期专题，早上通勤又用音频模式重听了一遍重点章节，讲师每次都会把适用前提和反例讲得很坦诚，不吹嘘银弹架构，这种务实的工程风格真的太难得了！"
+        },
+        {
+          "id": "c11-flood-b03",
+          "author_id": 10102,
+          "parent_id": null,
+          "root_id": "c11-flood-b03",
+          "like_count": 57,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:02:00Z",
+          "body": "强烈建议刚入行的同学不要一上来就盲目背高频面试题清单，跟着这几期把实验自己从头敲一遍，看到真实的指标曲线和日志输出后再去总结复盘，记忆深刻度完全不是一个量级的！"
+        },
+        {
+          "id": "c11-flood-b02",
+          "author_id": 10101,
+          "parent_id": null,
+          "root_id": "c11-flood-b02",
+          "like_count": 61,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:01:00Z",
+          "body": "这系列的演示工程目录结构也写得特别清爽，我照着里面的测试分层思路把我们团队的老服务重构了一轮，代码评审时组长专门表扬了边界验证做得扎实，已经安利给全组同学收藏学习！"
+        },
+        {
+          "id": "c11-flood-b01",
+          "author_id": 10100,
+          "parent_id": null,
+          "root_id": "c11-flood-b01",
+          "like_count": 66,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:00:00Z",
+          "body": "前几天刚好在生产环境遇到一次监控报警波动，把老师之前讲的指标拆解表格套上去逐层排查，不到二十分钟就锁定了慢接口来源，真正体会到把基础原理学透在关键时刻有多省心，感谢分享！"
+        },
+        {
+          "id": "c11-flood12",
+          "author_id": 9111,
+          "parent_id": null,
+          "root_id": "c11-flood12",
+          "like_count": 71,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:11:00Z",
+          "body": "每次遇到线上性能抖动都会回来翻一遍这个合集找思路，讲解清晰克制而且非常严谨，既指出适用前提又标明常见误区，绝对是今年收藏夹里含金量最高的技术频道！"
+        },
+        {
+          "id": "c11-flood11",
+          "author_id": 9110,
+          "parent_id": null,
+          "root_id": "c11-flood11",
+          "like_count": 77,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:10:00Z",
+          "body": "强烈安利给准备春招秋招的同学们，这系列视频把面试官最爱追问的底层细节和实战取舍都讲透了，比买一堆零散面经合集管用太多，我已经收藏并设为特别关注了！"
+        },
+        {
+          "id": "c11-flood10",
+          "author_id": 9109,
+          "parent_id": null,
+          "root_id": "c11-flood10",
+          "like_count": 83,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:09:00Z",
+          "body": "感谢老师持续输出这么硬核的免费公开课，字幕和板书配色都很护眼，地铁上用手机刷也完全不吃力，已经转发给实验室和公司里的好几位小伙伴一起追更，祝频道越办越好！"
+        },
+        {
+          "id": "c11-flood09",
+          "author_id": 9108,
+          "parent_id": null,
+          "root_id": "c11-flood09",
+          "like_count": 91,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:08:00Z",
+          "body": "周末二刷打卡，第一遍跟着听了个大概，第二遍暂停记了四页结构化笔记，感觉很多平时模棱两可的概念终于彻底对齐了，期待后面继续更新线上排障专题与高可用演练！"
+        },
+        {
+          "id": "c11-flood08",
+          "author_id": 9107,
+          "parent_id": null,
+          "root_id": "c11-flood08",
+          "like_count": 99,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:07:00Z",
+          "body": "为什么资深工程师做方案评审前总喜欢先算清吞吐量、内存占用和超时预算的原因，以前觉得有点小题大做，看完这几个压测对比图后彻底服气了，工程直觉果然都是拿数据喂出来的！"
+        },
+        {
+          "id": "c11-flood07",
+          "author_id": 9106,
+          "parent_id": null,
+          "root_id": "c11-flood07",
+          "like_count": 107,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:06:00Z",
+          "body": "分享一个小经验：刚才在老旧笔记本上运行压测脚本一直报错连接池初始化异常，结果是杀毒软件拦截了本地回环端口，关掉防火墙白名单规则后错误立刻消失，大家复现实验时可以留意一下。"
+        },
+        {
+          "id": "c11-flood06",
+          "author_id": 9105,
+          "parent_id": null,
+          "root_id": "c11-flood06",
+          "like_count": 116,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:05:00Z",
+          "body": "刚从业务前端转后端半年，请问平时阅读开源组件源码怎么安排切入步骤不容易劝退，先跑通单测再打断点跟主干链路是不是最稳妥的方法，希望能多分享一些源码阅读心法与调试技巧。"
+        },
+        {
+          "id": "c11-flood05",
+          "author_id": 9104,
+          "parent_id": null,
+          "root_id": "c11-flood05",
+          "like_count": 129,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:04:00Z",
+          "body": "前排三连支持，每次看到新视频推送不管多晚都要先点开刷一遍，老师讲课不念稿不灌水，案例全是一线真实生产场景抽象出来的，听完以后再回头看自己写过的老代码瞬间发现了好多可以优化的点！"
+        },
+        {
+          "id": "c11-flood04",
+          "author_id": 9103,
+          "parent_id": null,
+          "root_id": "c11-flood04",
+          "like_count": 141,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:03:00Z",
+          "body": "打卡学习第十五天，这期节奏控制得恰到好处，既有架构全局观又有实操命令行演示，我已经把整个专栏同步加到团队新人入职必看清单里了，大家一致反馈比干啃官方文档效率高出好几倍！"
+        },
+        {
+          "id": "c11-flood03",
+          "author_id": 9102,
+          "parent_id": null,
+          "root_id": "c11-flood03",
+          "like_count": 156,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:02:00Z",
+          "body": "为什么同样的系统设计题在简历复盘和现场白板追问时难度差别那么大的原因，今天听完老师的边界条件拆解一下子恍然大悟，平时写业务光跑通主流程远远不够，必须多追问极端异常情况！"
+        },
+        {
+          "id": "c11-flood02",
+          "author_id": 9101,
+          "parent_id": null,
+          "root_id": "c11-flood02",
+          "like_count": 171,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:01:00Z",
+          "body": "请问准备后端技术面试应该怎么统筹八股文、手写代码和项目复盘这三个部分的复习步骤，每天下班只有两小时自由学习时间，希望能有一套循序渐进的实践方法帮我把零碎知识点串联成体系。"
+        },
+        {
+          "id": "c11-flood01",
+          "author_id": 9100,
+          "parent_id": null,
+          "root_id": "c11-flood01",
+          "like_count": 186,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:00:00Z",
+          "body": "昨天照着项目结构搭了一套本地演示环境，启动的时候报错提示配置文件路径不对错误，我排查了半小时才发现是工作目录切错了导致初始化异常，记录一下给后面新来的同学避坑，顺便夸一下老师这期画图真的特别清楚！"
+        },
+        {
+          "id": "c11-n1",
+          "author_id": 2951,
+          "parent_id": null,
+          "root_id": "c11-n1",
+          "like_count": 340,
+          "status": "ACTIVE",
+          "created_at": "2026-12-24T10:00:00Z",
+          "body": "支付链路架构实战讲得太到位了，把补偿和账务对账的边界条件梳理得明明白白，三连支持老师继续更新高可靠系统设计专栏！"
+        },
+        {
+          "id": "c11-n2",
+          "author_id": 2952,
+          "parent_id": null,
+          "root_id": "c11-n2",
+          "like_count": 260,
+          "status": "ACTIVE",
+          "created_at": "2026-12-24T10:05:00Z",
+          "body": "跑示例微服务的时候一直报错端口冲突错误，检查后发现后台旧实例没关，清掉残留进程后异常就消失了，给大家提个醒。"
+        },
+        {
+          "id": "c11-n3",
+          "author_id": 2953,
+          "parent_id": null,
+          "root_id": "c11-n3",
+          "like_count": 215,
+          "status": "ACTIVE",
+          "created_at": "2026-12-24T10:10:00Z",
+          "body": "请问做交易系统面试准备应该怎么拆解复习步骤，高可用方案和状态机设计怎么结合自己的项目讲出亮点和方法？"
+        },
+        {
+          "id": "c11-n4",
+          "author_id": 2954,
+          "parent_id": null,
+          "root_id": "c11-n4",
+          "like_count": 180,
+          "status": "ACTIVE",
+          "created_at": "2026-12-24T10:15:00Z",
+          "body": "为什么真实生产环境宁可用最终一致性加异步对账也很少强上全局大锁的原因，今天听完吞吐对比曲线彻底明白了，讲得太透彻！"
+        },
+        {
+          "id": "c11-n5",
+          "author_id": 2955,
+          "parent_id": null,
+          "root_id": "c11-n5",
+          "like_count": 150,
+          "status": "ACTIVE",
+          "created_at": "2026-12-24T10:20:00Z",
+          "body": "准时签到，每周最期待的就是老师的架构复盘课，案例真实接地气，希望早日出配套实验手册！"
+        },
+        {
+          "id": "c11-n6",
+          "author_id": 2956,
+          "parent_id": null,
+          "root_id": "c11-n6",
+          "like_count": 125,
+          "status": "ACTIVE",
+          "created_at": "2026-12-24T10:25:00Z",
+          "body": "已收藏加入周末复习计划，画出来的时序图特别清晰，截图存下来准备开技术评审会参考！"
+        },
+        {
+          "id": "c11-t1",
+          "author_id": 3951,
+          "parent_id": null,
+          "root_id": "c11-t1",
+          "like_count": 1,
+          "status": "ACTIVE",
+          "created_at": "2026-12-24T11:00:00Z",
+          "body": "[10:15] 分布式事务 TCC 阶段 Cancel 先于 Try 到达时，防空回滚和防悬挂表怎么保证幂等？"
+        },
+        {
+          "id": "c11-u1",
+          "author_id": 3952,
+          "parent_id": null,
+          "root_id": "c11-u1",
+          "like_count": 0,
+          "status": "ACTIVE",
+          "created_at": "2026-12-24T11:05:00Z",
+          "body": "TCC Confirm 重试和空回滚并发写事务日志表时，唯一索引冲突怎么保证幂等安全？"
+        }
+      ],
+      "danmu": [],
+      "segments": [
+        {
+          "id": 11001,
+          "start_ms": 605000,
+          "end_ms": 635000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "time_precision": "UTTERANCE",
+          "text_content": "十分十五秒这里介绍 TCC 分布式事务通过分支事务控制表同时解决幂等、空回滚与资源悬挂问题。"
+        }
+      ],
+      "watch_items": [
+        {
+          "id": "wi-11-t1",
+          "comment_id": "c11-t1",
+          "lane": "NEEDS_REPLY",
+          "primary_reason": "AUDIENCE_QUESTION",
+          "draft_source": "LLM_DRAFT",
+          "status": "PENDING"
+        },
+        {
+          "id": "wi-11-u1",
+          "comment_id": "c11-u1",
+          "lane": "NEEDS_REPLY",
+          "primary_reason": "AUDIENCE_QUESTION",
+          "draft_source": "TEMPLATE_FALLBACK",
+          "status": "PENDING"
+        }
+      ],
+      "expected_comment_ids": [
+        "c11-t1",
+        "c11-u1"
+      ],
+      "required_root_ids": [
+        "c11-t1",
+        "c11-u1"
+      ],
+      "expected_unanchored_root_ids": [
+        "c11-u1"
+      ],
+      "expected_danmu_ids": [],
+      "forbidden_comment_ids": [
+        "c11-n1",
+        "c11-n5"
+      ],
+      "forbidden_segment_ids": []
+    },
+    {
+      "id": "ff-12",
+      "scenario": "extreme_chatter_flood_strict_25pct_subbudget",
+      "title": "极端高赞灌水淹没下严守 25% 子预算上限精准捞出 0 赞边界提问",
+      "video_id": "vid-ff-12",
+      "creator_id": 1012,
+      "source_version": 1,
+      "feedback_revision": 9,
+      "snapshot_id": "snap-ff-12",
+      "duration_ms": 1150000,
+      "budget_chars": 1600,
+      "max_items": 10,
+      "focus_query": "Netty 零拷贝 ByteBuf 内存泄漏",
+      "comments": [
+        {
+          "id": "c12-flood-b06",
+          "author_id": 10205,
+          "parent_id": null,
+          "root_id": "c12-flood-b06",
+          "like_count": 46,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:05:00Z",
+          "body": "作为工作三年的后端研发，听完这期最大的感触是以前太多配置参数都是照抄线上老模板，从来没想过极端流量下会怎么表现，今天把每一个关键阈值背后的取舍逻辑全部补齐了！"
+        },
+        {
+          "id": "c12-flood-b05",
+          "author_id": 10204,
+          "parent_id": null,
+          "root_id": "c12-flood-b05",
+          "like_count": 50,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:04:00Z",
+          "body": "收藏夹里吃灰的教程一大堆，唯独这个频道每一期都认真看完了还动手记了思维导图，希望后面能把监控告警链路、容量压测模板和应急预案演练也做成完整实战系列，必三连支持！"
+        },
+        {
+          "id": "c12-flood-b04",
+          "author_id": 10203,
+          "parent_id": null,
+          "root_id": "c12-flood-b04",
+          "like_count": 54,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:03:00Z",
+          "body": "昨天熬夜一口气追完了四期专题，早上通勤又用音频模式重听了一遍重点章节，讲师每次都会把适用前提和反例讲得很坦诚，不吹嘘银弹架构，这种务实的工程风格真的太难得了！"
+        },
+        {
+          "id": "c12-flood-b03",
+          "author_id": 10202,
+          "parent_id": null,
+          "root_id": "c12-flood-b03",
+          "like_count": 58,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:02:00Z",
+          "body": "强烈建议刚入行的同学不要一上来就盲目背高频面试题清单，跟着这几期把实验自己从头敲一遍，看到真实的指标曲线和日志输出后再去总结复盘，记忆深刻度完全不是一个量级的！"
+        },
+        {
+          "id": "c12-flood-b02",
+          "author_id": 10201,
+          "parent_id": null,
+          "root_id": "c12-flood-b02",
+          "like_count": 62,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:01:00Z",
+          "body": "这系列的演示工程目录结构也写得特别清爽，我照着里面的测试分层思路把我们团队的老服务重构了一轮，代码评审时组长专门表扬了边界验证做得扎实，已经安利给全组同学收藏学习！"
+        },
+        {
+          "id": "c12-flood-b01",
+          "author_id": 10200,
+          "parent_id": null,
+          "root_id": "c12-flood-b01",
+          "like_count": 67,
+          "status": "ACTIVE",
+          "created_at": "2026-12-18T09:00:00Z",
+          "body": "前几天刚好在生产环境遇到一次监控报警波动，把老师之前讲的指标拆解表格套上去逐层排查，不到二十分钟就锁定了慢接口来源，真正体会到把基础原理学透在关键时刻有多省心，感谢分享！"
+        },
+        {
+          "id": "c12-flood12",
+          "author_id": 9211,
+          "parent_id": null,
+          "root_id": "c12-flood12",
+          "like_count": 72,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:11:00Z",
+          "body": "每次遇到线上性能抖动都会回来翻一遍这个合集找思路，讲解清晰克制而且非常严谨，既指出适用前提又标明常见误区，绝对是今年收藏夹里含金量最高的技术频道！"
+        },
+        {
+          "id": "c12-flood11",
+          "author_id": 9210,
+          "parent_id": null,
+          "root_id": "c12-flood11",
+          "like_count": 78,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:10:00Z",
+          "body": "强烈安利给准备春招秋招的同学们，这系列视频把面试官最爱追问的底层细节和实战取舍都讲透了，比买一堆零散面经合集管用太多，我已经收藏并设为特别关注了！"
+        },
+        {
+          "id": "c12-flood10",
+          "author_id": 9209,
+          "parent_id": null,
+          "root_id": "c12-flood10",
+          "like_count": 84,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:09:00Z",
+          "body": "感谢老师持续输出这么硬核的免费公开课，字幕和板书配色都很护眼，地铁上用手机刷也完全不吃力，已经转发给实验室和公司里的好几位小伙伴一起追更，祝频道越办越好！"
+        },
+        {
+          "id": "c12-flood09",
+          "author_id": 9208,
+          "parent_id": null,
+          "root_id": "c12-flood09",
+          "like_count": 92,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:08:00Z",
+          "body": "周末二刷打卡，第一遍跟着听了个大概，第二遍暂停记了四页结构化笔记，感觉很多平时模棱两可的概念终于彻底对齐了，期待后面继续更新线上排障专题与高可用演练！"
+        },
+        {
+          "id": "c12-flood08",
+          "author_id": 9207,
+          "parent_id": null,
+          "root_id": "c12-flood08",
+          "like_count": 100,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:07:00Z",
+          "body": "为什么资深工程师做方案评审前总喜欢先算清吞吐量、内存占用和超时预算的原因，以前觉得有点小题大做，看完这几个压测对比图后彻底服气了，工程直觉果然都是拿数据喂出来的！"
+        },
+        {
+          "id": "c12-flood07",
+          "author_id": 9206,
+          "parent_id": null,
+          "root_id": "c12-flood07",
+          "like_count": 108,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:06:00Z",
+          "body": "分享一个小经验：刚才在老旧笔记本上运行压测脚本一直报错连接池初始化异常，结果是杀毒软件拦截了本地回环端口，关掉防火墙白名单规则后错误立刻消失，大家复现实验时可以留意一下。"
+        },
+        {
+          "id": "c12-flood06",
+          "author_id": 9205,
+          "parent_id": null,
+          "root_id": "c12-flood06",
+          "like_count": 117,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:05:00Z",
+          "body": "刚从业务前端转后端半年，请问平时阅读开源组件源码怎么安排切入步骤不容易劝退，先跑通单测再打断点跟主干链路是不是最稳妥的方法，希望能多分享一些源码阅读心法与调试技巧。"
+        },
+        {
+          "id": "c12-flood05",
+          "author_id": 9204,
+          "parent_id": null,
+          "root_id": "c12-flood05",
+          "like_count": 130,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:04:00Z",
+          "body": "前排三连支持，每次看到新视频推送不管多晚都要先点开刷一遍，老师讲课不念稿不灌水，案例全是一线真实生产场景抽象出来的，听完以后再回头看自己写过的老代码瞬间发现了好多可以优化的点！"
+        },
+        {
+          "id": "c12-flood04",
+          "author_id": 9203,
+          "parent_id": null,
+          "root_id": "c12-flood04",
+          "like_count": 142,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:03:00Z",
+          "body": "打卡学习第十五天，这期节奏控制得恰到好处，既有架构全局观又有实操命令行演示，我已经把整个专栏同步加到团队新人入职必看清单里了，大家一致反馈比干啃官方文档效率高出好几倍！"
+        },
+        {
+          "id": "c12-flood03",
+          "author_id": 9202,
+          "parent_id": null,
+          "root_id": "c12-flood03",
+          "like_count": 157,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:02:00Z",
+          "body": "为什么同样的系统设计题在简历复盘和现场白板追问时难度差别那么大的原因，今天听完老师的边界条件拆解一下子恍然大悟，平时写业务光跑通主流程远远不够，必须多追问极端异常情况！"
+        },
+        {
+          "id": "c12-flood02",
+          "author_id": 9201,
+          "parent_id": null,
+          "root_id": "c12-flood02",
+          "like_count": 172,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:01:00Z",
+          "body": "请问准备后端技术面试应该怎么统筹八股文、手写代码和项目复盘这三个部分的复习步骤，每天下班只有两小时自由学习时间，希望能有一套循序渐进的实践方法帮我把零碎知识点串联成体系。"
+        },
+        {
+          "id": "c12-flood01",
+          "author_id": 9200,
+          "parent_id": null,
+          "root_id": "c12-flood01",
+          "like_count": 187,
+          "status": "ACTIVE",
+          "created_at": "2026-12-19T08:00:00Z",
+          "body": "昨天照着项目结构搭了一套本地演示环境，启动的时候报错提示配置文件路径不对错误，我排查了半小时才发现是工作目录切错了导致初始化异常，记录一下给后面新来的同学避坑，顺便夸一下老师这期画图真的特别清楚！"
+        },
+        {
+          "id": "c12-n01",
+          "author_id": 5001,
+          "parent_id": null,
+          "root_id": "c12-n01",
+          "like_count": 480,
+          "status": "ACTIVE",
+          "created_at": "2026-12-25T08:00:00Z",
+          "body": "高并发网络框架系列太顶了，从底层事件循环到实战压测全链路打通，已经一键三连加充电支持，催更下一期把压测调优也讲讲！"
+        },
+        {
+          "id": "c12-n02",
+          "author_id": 5002,
+          "parent_id": null,
+          "root_id": "c12-n02",
+          "like_count": 430,
+          "status": "ACTIVE",
+          "created_at": "2026-12-25T08:02:00Z",
+          "body": "跑客户端连接示例时报错连接拒绝错误，检查后发现服务端启动端口改过但配置没同步，重新编译启动后异常就彻底消失了。"
+        },
+        {
+          "id": "c12-n03",
+          "author_id": 5003,
+          "parent_id": null,
+          "root_id": "c12-n03",
+          "like_count": 390,
+          "status": "ACTIVE",
+          "created_at": "2026-12-25T08:04:00Z",
+          "body": "请问想深入学习高性能网络框架应该怎么安排阅读源码和写玩具项目的步骤，有没有循序渐进的学习方法和实验建议分享？"
+        },
+        {
+          "id": "c12-n04",
+          "author_id": 5004,
+          "parent_id": null,
+          "root_id": "c12-n04",
+          "like_count": 350,
+          "status": "ACTIVE",
+          "created_at": "2026-12-25T08:06:00Z",
+          "body": "为什么传统阻塞式模型在万级长连接场景下线程上下文切换开销这么大的原因，看完今天的对比压测结果一目了然，太震撼了！"
+        },
+        {
+          "id": "c12-n05",
+          "author_id": 5005,
+          "parent_id": null,
+          "root_id": "c12-n05",
+          "like_count": 310,
+          "status": "ACTIVE",
+          "created_at": "2026-12-25T08:08:00Z",
+          "body": "打卡打卡，这周把前面六期一口气全补完了，讲师功底深厚又不炫技，每个知识点都落到实际线上问题上，真心推荐！"
+        },
+        {
+          "id": "c12-n06",
+          "author_id": 5006,
+          "parent_id": null,
+          "root_id": "c12-n06",
+          "like_count": 280,
+          "status": "ACTIVE",
+          "created_at": "2026-12-25T08:10:00Z",
+          "body": "前排三连，干货浓度高到必须零点七五倍速记笔记，打算把配套代码拉下来周末好好调试一遍！"
+        },
+        {
+          "id": "c12-n07",
+          "author_id": 5007,
+          "parent_id": null,
+          "root_id": "c12-n07",
+          "like_count": 250,
+          "status": "ACTIVE",
+          "created_at": "2026-12-25T08:12:00Z",
+          "body": "面试前突击复习全靠老师这个专栏续命，今天刚面完二面被问到多路复用，直接按视频里的画图思路回答拿到了好评！"
+        },
+        {
+          "id": "c12-n08",
+          "author_id": 5008,
+          "parent_id": null,
+          "root_id": "c12-n08",
+          "like_count": 220,
+          "status": "ACTIVE",
+          "created_at": "2026-12-25T08:14:00Z",
+          "body": "收藏了这么久终于点开看了，后悔没有早点刷，之前看文档一直模模糊糊的概念几分钟就讲透了！"
+        },
+        {
+          "id": "c12-n09",
+          "author_id": 5009,
+          "parent_id": null,
+          "root_id": "c12-n09",
+          "like_count": 195,
+          "status": "ACTIVE",
+          "created_at": "2026-12-25T08:16:00Z",
+          "body": "讲得真好，配图配色也很舒服，上班午休刚好刷完一节，下午写业务代码都更有底气了！"
+        },
+        {
+          "id": "c12-n10",
+          "author_id": 5010,
+          "parent_id": null,
+          "root_id": "c12-n10",
+          "like_count": 170,
+          "status": "ACTIVE",
+          "created_at": "2026-12-25T08:18:00Z",
+          "body": "已转发团队技术分享群，大家一致评价这期是今年看过最扎实的网络编程实战视频！"
+        },
+        {
+          "id": "c12-n11",
+          "author_id": 5011,
+          "parent_id": null,
+          "root_id": "c12-n11",
+          "like_count": 145,
+          "status": "ACTIVE",
+          "created_at": "2026-12-25T08:20:00Z",
+          "body": "追更第十二天，老师语速稳重吐字清晰，完全不需要外挂字幕就能轻松跟上节奏，太赞了！"
+        },
+        {
+          "id": "c12-n12",
+          "author_id": 5012,
+          "parent_id": null,
+          "root_id": "c12-n12",
+          "like_count": 120,
+          "status": "ACTIVE",
+          "created_at": "2026-12-25T08:22:00Z",
+          "body": "二刷报到，每次重看都能在细节处发现新启发，强烈建议大家动手把压测脚本也跑一跑！"
+        },
+        {
+          "id": "c12-n13",
+          "author_id": 5013,
+          "parent_id": null,
+          "root_id": "c12-n13",
+          "like_count": 100,
+          "status": "ACTIVE",
+          "created_at": "2026-12-25T08:24:00Z",
+          "body": "催更催更，什么时候讲网关限流和熔断降级，板凳已经搬好了！"
+        },
+        {
+          "id": "c12-n14",
+          "author_id": 5014,
+          "parent_id": null,
+          "root_id": "c12-n14",
+          "like_count": 85,
+          "status": "ACTIVE",
+          "created_at": "2026-12-25T08:26:00Z",
+          "body": "感谢分享，刚入职半年的应届生表示收获超级大，希望自己一年后也能把原理吃这么透！"
+        },
+        {
+          "id": "c12-t1",
+          "author_id": 6001,
+          "parent_id": null,
+          "root_id": "c12-t1",
+          "like_count": 0,
+          "status": "ACTIVE",
+          "created_at": "2026-12-25T09:00:00Z",
+          "body": "07:15 Netty 零拷贝用 CompositeByteBuf 切片后，ByteBuf 引用计数没释放会内存泄漏吗？"
+        },
+        {
+          "id": "c12-root2",
+          "author_id": 6002,
+          "parent_id": null,
+          "root_id": "c12-root2",
+          "like_count": 0,
+          "status": "ACTIVE",
+          "created_at": "2026-12-25T09:05:00Z",
+          "body": "07:20 压测堆外内存监控记录，楼下补充现象。"
+        },
+        {
+          "id": "c12-r2",
+          "author_id": 6003,
+          "parent_id": "c12-root2",
+          "root_id": "c12-root2",
+          "like_count": 0,
+          "status": "ACTIVE",
+          "created_at": "2026-12-25T09:07:00Z",
+          "body": "堆外 ByteBuf 内存泄漏用 ResourceLeakDetector PARANOID 排查开销大吗？"
+        }
+      ],
+      "danmu": [
+        {
+          "id": 1201,
+          "sender_id": 7001,
+          "playback_ms": 438000,
+          "text_content": "CompositeByteBuf 零拷贝记得 release 防泄漏"
+        }
+      ],
+      "segments": [
+        {
+          "id": 12001,
+          "start_ms": 425000,
+          "end_ms": 455000,
+          "source_type": "NARRATION",
+          "origin": "ASR",
+          "time_precision": "UTTERANCE",
+          "text_content": "七分十五秒讲解 Netty 零拷贝 CompositeByteBuf 与堆外 ByteBuf 引用计数管理，防止忘记释放造成内存泄漏。"
+        }
+      ],
+      "watch_items": [],
+      "expected_comment_ids": [
+        "c12-t1",
+        "c12-r2"
+      ],
+      "required_root_ids": [
+        "c12-t1",
+        "c12-root2"
+      ],
+      "expected_unanchored_root_ids": [],
+      "expected_danmu_ids": [
+        1201
+      ],
+      "forbidden_comment_ids": [
+        "c12-n01",
+        "c12-n02",
+        "c12-n05",
+        "c12-n10"
+      ],
+      "forbidden_segment_ids": []
+    }
+  ]
+}

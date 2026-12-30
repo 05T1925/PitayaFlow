@@ -6,9 +6,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.lang.Nullable;
@@ -39,10 +40,23 @@ public final class CommentWatchController {
             @JsonAlias({"reply_overrides", "replyOverrides"}) @Nullable Map<String, String> replyOverrides,
             @JsonAlias({"review_revisions", "reviewRevisions"}) @Nullable Map<String, String> reviewRevisions) {}
 
+    public record FocusFeedbackBody(
+            @JsonAlias({"focus_query", "focusQuery"}) @Nullable String focus_query,
+            @JsonAlias({"snapshot_id", "snapshotId"}) @Nullable String snapshot_id,
+            @JsonAlias({"max_items", "maxItems"}) @Nullable Integer max_items) {}
+
     private final CommentWatchService watch;
+    @Nullable
+    private final FeedbackFocusService feedbackFocus;
 
     public CommentWatchController(CommentWatchService watch) {
+        this(watch, null);
+    }
+
+    @Autowired
+    public CommentWatchController(CommentWatchService watch, FeedbackFocusService feedbackFocus) {
         this.watch = watch;
+        this.feedbackFocus = feedbackFocus;
     }
 
     private static long requireCreator(HttpServletRequest req) {
@@ -131,6 +145,27 @@ public final class CommentWatchController {
             HttpServletRequest req, HttpServletResponse response) {
         response.setHeader("Cache-Control", "private, no-store");
         return watch.latestFeedbackReport(requireCreator(req), videoId);
+    }
+
+    @PostMapping("/videos/{videoId}/feedback-focus")
+    public Map<String, Object> focusFeedback(
+            @PathVariable String videoId,
+            @RequestBody FocusFeedbackBody input,
+            HttpServletRequest req,
+            HttpServletResponse response) {
+        response.setHeader("Cache-Control", "private, no-store");
+        if (input == null) {
+            throw ApiError.bad("WATCH_INPUT_INVALID");
+        }
+        if (feedbackFocus == null) {
+            throw ApiError.serviceUnavailable("SERVICE_UNAVAILABLE");
+        }
+        return feedbackFocus.focusFeedback(
+                requireCreator(req),
+                videoId,
+                input.focus_query(),
+                input.snapshot_id(),
+                input.max_items());
     }
 }
 

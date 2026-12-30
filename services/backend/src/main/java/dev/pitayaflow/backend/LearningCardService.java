@@ -19,8 +19,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 final class LearningCardService {
     private static final Set<String> SOURCE_KINDS = Set.of("VIDEO_SEGMENT", "COURSE_NOTE", "VIDEO_QA", "INTERVIEW_GAP");
-    private static final String DUE = "(next_review_at IS NULL OR next_review_at <= NOW(3))";
-    private static final String SELECT_CARD = "SELECT *, " + DUE + " AS is_due FROM pf_learning_card ";
+    private static final String DUE = "(c.next_review_at IS NULL OR c.next_review_at <= NOW(3))";
+    private static final String SELECT_CARD =
+            "SELECT c.id, c.owner_id, c.video_id, c.source_version, c.segment_id, c.start_ms, c.end_ms, "
+            + "c.question, c.note, c.current_revision, c.mastery_level, c.review_count, c.next_review_at, "
+            + "c.source_kind, c.interview_media_id, c.interview_question_id, c.interview_gap_text, "
+            + DUE + " AS is_due, v.title AS video_title "
+            + "FROM pf_learning_card c "
+            + "LEFT JOIN pf_public_video v ON v.id = c.video_id AND v.status = 'PUBLISHED' AND v.source_version = c.source_version ";
     private final JdbcTemplate db;
     private final PublicVideoService videos;
     private final TransactionTemplate transaction;
@@ -32,11 +38,13 @@ final class LearningCardService {
     private record Card(String id, long ownerId, String videoId, long sourceVersion, long segmentId,
                         long startMs, long endMs, String question, String note, long revision,
                         int masteryLevel, int reviewCount, String nextReviewAt, String sourceKind,
-                        String interviewMediaId, String interviewQuestionId, String interviewGapText, boolean isDue) {
+                        String interviewMediaId, String interviewQuestionId, String interviewGapText,
+                        boolean isDue, String videoTitle) {
         Map<String, Object> view(String availability) {
             var out = new java.util.LinkedHashMap<String, Object>();
             out.put("card_id", id);
             out.put("video_id", videoId);
+            out.put("video_title", "AVAILABLE".equals(availability) ? videoTitle : null);
             out.put("source_version", sourceVersion);
             out.put("segment_id", segmentId);
             out.put("start_ms", startMs);
@@ -45,6 +53,7 @@ final class LearningCardService {
             out.put("note", note);
             out.put("revision", revision);
             out.put("source_status", availability);
+            out.put("source_availability", availability);
             out.put("mastery_level", masteryLevel);
             out.put("review_count", reviewCount);
             out.put("next_review_at", nextReviewAt);
@@ -64,7 +73,8 @@ final class LearningCardService {
                 rs.getLong("current_revision"), rs.getInt("mastery_level"), rs.getInt("review_count"),
                 UtcTimestamps.format(rs.getTimestamp("next_review_at")),
                 rs.getString("source_kind"), rs.getString("interview_media_id"),
-                rs.getString("interview_question_id"), rs.getString("interview_gap_text"), rs.getBoolean("is_due"));
+                rs.getString("interview_question_id"), rs.getString("interview_gap_text"),
+                rs.getBoolean("is_due"), rs.getString("video_title"));
     }
 
     // Dynamic source资格: only the current published version of the same video,
@@ -151,11 +161,41 @@ final class LearningCardService {
     }
 
     List<Map<String, Object>> list(long owner, boolean dueOnly) {
-        String queue = dueOnly ? " AND " + DUE + " ORDER BY next_review_at, updated_at, id" : " ORDER BY updated_at DESC, id DESC";
+        return list(owner, dueOnly, null, null);
+    }
+
+    List<Map<String, Object>> list(long owner, boolean dueOnly, String interviewMediaId, String interviewQuestionId) {
+        String cleanMediaId = blankToNull(interviewMediaId);
+        String cleanQuestionId = blankToNull(interviewQuestionId);
+        if (cleanMediaId != null && cleanMediaId.length() > 64) {
+            throw ApiError.bad("BAD_REQUEST");
+        }
+        if (cleanQuestionId != null && !cleanQuestionId.matches("[A-Za-z0-9_-]{1,64}")) {
+            throw ApiError.bad("invalid question");
+        }
+        StringBuilder sql = new StringBuilder(SELECT_CARD).append("WHERE c.owner_id=?");
+        List<Object> params = new java.util.ArrayList<>(3);
+        params.add(owner);
+        if (cleanMediaId != null) {
+            sql.append(" AND c.interview_media_id=?");
+            params.add(cleanMediaId);
+        }
+        if (cleanQuestionId != null) {
+            sql.append(" AND c.interview_question_id=?");
+            params.add(cleanQuestionId);
+        }
+        if (dueOnly) {
+            sql.append(" AND ").append(DUE).append(" ORDER BY c.next_review_at, c.updated_at, c.id");
+        } else {
+            sql.append(" ORDER BY c.updated_at DESC, c.id DESC");
+        }
+        sql.append(" LIMIT 200");
         // Collect rows first so the outer ResultSet/connection closes before batch availability lookups
         // (avoids HikariCP dual-connection starvation deadlock and 200x N+1 queries).
-        List<Card> cards = db.query(SELECT_CARD + "WHERE owner_id=?" + queue + " LIMIT 200", (rs, n) -> row(rs), owner);
-        if (cards.isEmpty()) return List.of();
+        List<Card> cards = db.query(sql.toString(), (rs, n) -> row(rs), params.toArray());
+        if (cards.isEmpty()) {
+            return List.of();
+        }
         Map<String, String> availabilities = batchAvailability(cards);
         List<Map<String, Object>> views = new java.util.ArrayList<>(cards.size());
         for (Card c : cards) {
@@ -198,8 +238,10 @@ final class LearningCardService {
     }
 
     private Card ownedCard(long owner, String cardId) {
-        var rows = db.query(SELECT_CARD + "WHERE id=? AND owner_id=?", (rs, n) -> row(rs), cardId, owner);
-        if (rows.size() != 1) throw ApiError.missing();
+        var rows = db.query(SELECT_CARD + "WHERE c.id=? AND c.owner_id=?", (rs, n) -> row(rs), cardId, owner);
+        if (rows.size() != 1) {
+            throw ApiError.missing();
+        }
         return rows.getFirst();
     }
 
