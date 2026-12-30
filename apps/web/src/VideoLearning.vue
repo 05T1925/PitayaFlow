@@ -22,9 +22,9 @@ import {NARRATION_POLL_MS,acceptRefusalText,coverageText,formatWindowRange,isAct
 import {MAX_SEARCH_CHARS,SEARCH_HINT,searchFailureText,searchPath,searchScope} from './lib/video-search.js';
 import {QA_POLL_MS} from './lib/video-qa.js';
 import {httpError} from './lib/http-error.js';
-import {notifyUnauthorized} from './lib/apiClient.js';
+import {apiJson,notifyUnauthorized} from './lib/apiClient.js';
 
-const emit = defineEmits(['open-interview']);
+const emit = defineEmits(['open-interview','open-course']);
 
 const props=defineProps({token:{type:String,required:true},playerReady:{type:Boolean,required:true},
   initialDueOnly:{type:Boolean,default:false},
@@ -432,6 +432,26 @@ async function runSearch(){
   }
 }
 function cardSeek(ms){seek(ms);}
+let cardRequest=0;
+async function openCardCourse(source){
+  const request=++cardRequest;
+  const token=props.token;
+  const {video_id:videoId,source_version:version,start_ms:startMs}=source;
+  let segmentId=source.segment_id;
+  // 旧回源事件只提供版本和时间。同一起点可能有多个片段，只采用唯一匹配的卡片来源。
+  if(segmentId===null||segmentId===undefined){
+    try{
+      const cards=await apiJson(props.initialDueOnly?'/learning-cards?dueOnly=true':'/learning-cards',{token});
+      const ids=new Set(cards.filter(card=>card.video_id===videoId&&card.source_version===version&&card.start_ms===startMs
+        &&card.source_status==='AVAILABLE').map(card=>card.segment_id));
+      if(ids.size===1)segmentId=ids.values().next().value;
+    }catch(failure){
+      if(request!==cardRequest||token!==props.token||failure.status===401)return;
+      notice.value='片段编号暂不可用，将按已核验的时间码定位。';
+    }
+  }
+  if(request===cardRequest&&token===props.token)emit('open-course',{videoId,startMs,segmentId:segmentId??null},version);
+}
 /** PF-LV-13: a NO_EVIDENCE answer hands its question to the in-video search (no model involved). */
 function searchFromQa(text){
   if(!searchMode.value)return;
@@ -439,6 +459,7 @@ function searchFromQa(text){
   void runSearch();
 }
 watch(()=>props.token,()=>{
+  cardRequest++;
   panelGeneration++;
   selected.value=null;published.value=[];mine.value=[];segments.value=[];
   detailKey='';publishedNext.value=mineNext.value=null;
@@ -448,7 +469,7 @@ watch(()=>props.token,()=>{
   question.value=sourceText.value=danmuText.value='';
   void act(refresh);
 });
-onBeforeUnmount(()=>{panelGeneration++;listGeneration++;});
+onBeforeUnmount(()=>{panelGeneration++;listGeneration++;cardRequest++;});
 onMounted(()=>{void act(async()=>{
   const token=props.token;
   await refresh();
@@ -652,7 +673,7 @@ onMounted(()=>{void act(async()=>{
          was withdrawn: the viewer's own notes must never disappear with the
          public object. Creation needs a selected published video; the list and
          SOURCE_STALE state do not. -->
-    <LearningCards ref="cardsPanel" :token="props.token" :video="selected" :segments="segments" :initial-due-only="props.initialDueOnly" @seek="cardSeek" @open-interview="emit('open-interview', $event)" />
+    <LearningCards ref="cardsPanel" :token="props.token" :video="selected" :segments="segments" :initial-due-only="props.initialDueOnly" @seek="cardSeek" @open-course="openCardCourse" @open-interview="emit('open-interview', $event)" />
 
     <!-- PF-UI-06 P2: the section tabs and sort stay pinned while the grid scrolls. -->
     <div class="video-toolbar">

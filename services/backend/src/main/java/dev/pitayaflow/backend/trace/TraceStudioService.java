@@ -46,6 +46,13 @@ public final class TraceStudioService {
     private static final Set<String> VALID_USAGE_STATUS = Set.of("REPORTED", "PARTIAL", "UNREPORTED");
     private static final Set<String> VALID_REASONING_EFFORTS = Set.of("off", "low", "medium", "high");
     private static final Pattern SAFE_BUCKET_KEY = Pattern.compile("^[A-Za-z][A-Za-z0-9_-]{0,31}$");
+    // The reserved key cannot be supplied by a context bucket and never participates in token totals.
+    private static final String SPAN_STATUS_SQL = "IF(JSON_VALID(m.context_breakdown_json), "
+            + "JSON_UNQUOTE(JSON_EXTRACT(m.context_breakdown_json, '$._span_status')), NULL)";
+    private static final String UPDATE_BREAKDOWN = "context_breakdown_json=IF("
+            + "JSON_EXTRACT(IF(JSON_VALID(context_breakdown_json), context_breakdown_json, '{}'), '$._span_status') IS NOT NULL, "
+            + "JSON_MERGE_PATCH(JSON_OBJECT('_span_status',JSON_EXTRACT(context_breakdown_json,'$._span_status')),"
+            + "COALESCE(VALUES(context_breakdown_json),JSON_OBJECT())),VALUES(context_breakdown_json))";
 
     public record AttemptMetricsInput(
             String attemptId,
@@ -110,17 +117,24 @@ public final class TraceStudioService {
         this(db, mapper, attemptTraces, redis, new PipelineCheckpointStore(db), true);
     }
 
+    private static String scenarioAlias(@Nullable String raw) {
+        if (raw == null || raw.isBlank()) return "UNKNOWN";
+        String value = raw.strip().replaceAll("\\s+", "_");
+        if ("companion".equalsIgnoreCase(value)) return "COMPANION_CHAT";
+        return value.length() > 64 ? value.substring(0, 64) : value;
+    }
+
+    public static String normalizeScenario(@Nullable String raw) {
+        return scenarioAlias(raw).replace('-', '_').toUpperCase(Locale.ROOT);
+    }
+
     /** Persist sanitized numeric metrics for an attempt (zero raw text). */
     public void recordMetrics(AttemptMetricsInput input) {
         if (input == null || input.attemptId() == null || input.attemptId().isBlank() || input.ownerId() <= 0) {
             throw ApiError.bad("attemptId and ownerId are required");
         }
-        String scenario = (input.scenario() == null || input.scenario().isBlank())
-                ? "UNKNOWN"
-                : input.scenario().trim();
-        if (scenario.length() > 64) {
-            scenario = scenario.substring(0, 64);
-        }
+        // Canonicalize the scenario column at insertion, retaining the original slot binding.
+        String scenario = scenarioAlias(input.scenario());
         String usageStatus = input.usageStatus() == null
                 ? "UNREPORTED"
                 : input.usageStatus().trim().toUpperCase(Locale.ROOT);
@@ -134,7 +148,9 @@ public final class TraceStudioService {
         Integer cachedTokens = unreported || input.cachedTokens() == null ? null : Math.max(0, input.cachedTokens());
         Double clampedRatio = "REPORTED".equals(usageStatus) && inputTokens != null && inputTokens > 0 && cachedTokens != null
                 ? round4(Math.clamp((double) cachedTokens / inputTokens, 0.0, 1.0)) : null;
-        String breakdownJson = serializeBreakdown(input.contextBreakdown());
+        var inline = immutableTraceCache.get(input.ownerId() + ":" + input.attemptId().trim());
+        String breakdownJson = serializeBreakdown(input.contextBreakdown(),
+                inline == null || "VIDEO_ASR".equals(normalizeScenario(scenario)) ? null : spanStatus(extractSpans(inline)));
         String modelSlot = normalizeModelSlot(input.modelSlot());
         String reasoningEffort = normalizeReasoningEffort(input.reasoningEffort());
         Integer fittedOutputCap = normalizeFittedOutputCap(input.fittedOutputCap());
@@ -145,12 +161,12 @@ public final class TraceStudioService {
             db.update(
                     "INSERT INTO pf_attempt_metrics(attempt_id, owner_id, scenario, ttft_ms, total_ms, input_tokens, "
                             + "output_tokens, cached_tokens, prefix_hit_ratio, usage_status, context_breakdown_json) "
-                            + "VALUES(?,?,?,?,?,?,?,?,?,?,?) "
+                            + "VALUES(?,?,UPPER(REPLACE(?, '-', '_')),?,?,?,?,?,?,?,?) "
                             + "ON DUPLICATE KEY UPDATE scenario=VALUES(scenario), ttft_ms=VALUES(ttft_ms), "
                             + "total_ms=VALUES(total_ms), input_tokens=VALUES(input_tokens), "
                             + "output_tokens=VALUES(output_tokens), cached_tokens=VALUES(cached_tokens), "
                             + "prefix_hit_ratio=VALUES(prefix_hit_ratio), usage_status=VALUES(usage_status), "
-                            + "context_breakdown_json=VALUES(context_breakdown_json)",
+                            + UPDATE_BREAKDOWN,
                     input.attemptId().trim(),
                     input.ownerId(),
                     scenario,
@@ -169,12 +185,12 @@ public final class TraceStudioService {
                 "INSERT INTO pf_attempt_metrics(attempt_id, owner_id, scenario, ttft_ms, total_ms, input_tokens, "
                         + "output_tokens, cached_tokens, prefix_hit_ratio, usage_status, context_breakdown_json, "
                         + "model_slot, reasoning_effort, fitted_output_cap, cap_reduced) "
-                        + "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+                        + "VALUES(?,?,UPPER(REPLACE(?, '-', '_')),?,?,?,?,?,?,?,?,?,?,?,?) "
                         + "ON DUPLICATE KEY UPDATE scenario=VALUES(scenario), ttft_ms=VALUES(ttft_ms), "
                         + "total_ms=VALUES(total_ms), input_tokens=VALUES(input_tokens), "
                         + "output_tokens=VALUES(output_tokens), cached_tokens=VALUES(cached_tokens), "
                         + "prefix_hit_ratio=VALUES(prefix_hit_ratio), usage_status=VALUES(usage_status), "
-                        + "context_breakdown_json=VALUES(context_breakdown_json), "
+                        + UPDATE_BREAKDOWN + ", "
                         + "model_slot=VALUES(model_slot), reasoning_effort=VALUES(reasoning_effort), "
                         + "fitted_output_cap=VALUES(fitted_output_cap), cap_reduced=VALUES(cap_reduced)",
                 input.attemptId().trim(),
@@ -201,36 +217,38 @@ public final class TraceStudioService {
                         + "m.cached_tokens, m.prefix_hit_ratio, m.usage_status, "
                         + "m.model_slot, m.reasoning_effort, m.fitted_output_cap, m.cap_reduced, m.created_at, "
                         + "t.job_id, t.span_count, t.tool_count, t.model_count, t.error_count, "
-                        + "j.status AS job_status "
+                        + "j.status AS job_status, t.object_key AS trace_object_key, " + SPAN_STATUS_SQL + " AS span_status "
                         + "FROM pf_attempt_metrics m "
-                        + "LEFT JOIN pf_attempt_trace t ON t.attempt_id = m.attempt_id "
-                        + "LEFT JOIN pf_job j ON j.id = t.job_id "
+                        + "LEFT JOIN pf_attempt_trace t ON t.attempt_id = m.attempt_id AND t.owner_id=m.owner_id "
+                        + "LEFT JOIN pf_job j ON j.id = t.job_id AND j.owner_id=m.owner_id "
                         + "WHERE m.owner_id=? "
                         + "ORDER BY m.created_at DESC, m.attempt_id DESC LIMIT ?",
                 ownerId, RECENT_LIMIT);
 
         List<Map<String, Object>> fallbackRows = db.queryForList(
                 "SELECT t.attempt_id, t.job_id, t.span_count, t.tool_count, t.model_count, t.error_count, "
-                        + "t.total_ms, t.created_at, j.operation, j.status AS job_status "
+                        + "t.total_ms, t.created_at, j.operation, j.status AS job_status, t.object_key AS trace_object_key "
                         + "FROM pf_attempt_trace t "
-                        + "LEFT JOIN pf_attempt_metrics m ON m.attempt_id = t.attempt_id "
-                        + "LEFT JOIN pf_job j ON j.id = t.job_id "
+                        + "LEFT JOIN pf_attempt_metrics m ON m.attempt_id = t.attempt_id AND m.owner_id=t.owner_id "
+                        + "LEFT JOIN pf_job j ON j.id = t.job_id AND j.owner_id=t.owner_id "
                         + "WHERE t.owner_id=? AND m.attempt_id IS NULL "
                         + "ORDER BY t.created_at DESC, t.attempt_id DESC LIMIT ?",
                 ownerId, RECENT_LIMIT);
 
         List<Map<String, Object>> items = new ArrayList<>(rows.size() + fallbackRows.size());
         Set<String> seenAttemptIds = new HashSet<>();
-        for (Map<String, Object> row : rows) {
+        var allRows = new ArrayList<>(rows);
+        allRows.addAll(fallbackRows);
+        for (Map<String, Object> row : allRows) {
             String attemptId = String.valueOf(row.get("attempt_id"));
-            seenAttemptIds.add(attemptId);
+            if (!seenAttemptIds.add(attemptId)) continue;
             int errorCount = intOrZero(row.get("error_count"));
-            String derivedStatus = deriveStatus(row.get("job_status"), errorCount);
+            RunOutcome outcome = summarizeRun(ownerId, row);
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("attempt_id", attemptId);
             if (row.get("job_id") != null) item.put("job_id", row.get("job_id"));
-            item.put("scenario", row.get("scenario"));
-            item.put("status", derivedStatus);
+            item.put("scenario", outcome.scenario());
+            item.put("status", outcome.status());
             String rowUsageStatus = row.get("usage_status") == null ? "UNREPORTED" : String.valueOf(row.get("usage_status"));
             boolean rowUnreported = "UNREPORTED".equals(rowUsageStatus);
             item.put("ttft_ms", nullableLong(row.get("ttft_ms")));
@@ -244,34 +262,6 @@ public final class TraceStudioService {
             if (row.get("reasoning_effort") != null) item.put("reasoning_effort", row.get("reasoning_effort"));
             if (row.get("fitted_output_cap") != null) item.put("fitted_output_cap", nullableInt(row.get("fitted_output_cap")));
             item.put("cap_reduced", nullableBoolean(row.get("cap_reduced")));
-            item.put("span_count", intOrZero(row.get("span_count")));
-            item.put("tool_count", intOrZero(row.get("tool_count")));
-            item.put("model_count", intOrZero(row.get("model_count")));
-            item.put("error_count", errorCount);
-            if (row.get("created_at") != null) item.put("created_at", UtcTimestamps.format(row.get("created_at")));
-            items.add(item);
-        }
-        for (Map<String, Object> row : fallbackRows) {
-            String attemptId = String.valueOf(row.get("attempt_id"));
-            if (!seenAttemptIds.add(attemptId)) continue;
-            int errorCount = intOrZero(row.get("error_count"));
-            String derivedStatus = deriveStatus(row.get("job_status"), errorCount);
-            String scenario = row.get("operation") == null || String.valueOf(row.get("operation")).isBlank()
-                    ? "UNKNOWN"
-                    : String.valueOf(row.get("operation"));
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("attempt_id", attemptId);
-            if (row.get("job_id") != null) item.put("job_id", row.get("job_id"));
-            item.put("scenario", scenario);
-            item.put("status", derivedStatus);
-            item.put("ttft_ms", null);
-            item.put("total_ms", longOrZero(row.get("total_ms")));
-            item.put("input_tokens", null);
-            item.put("output_tokens", null);
-            item.put("cached_tokens", null);
-            item.put("usage_status", "UNREPORTED");
-            item.put("prefix_hit_ratio", null);
-            item.put("cap_reduced", null);
             item.put("span_count", intOrZero(row.get("span_count")));
             item.put("tool_count", intOrZero(row.get("tool_count")));
             item.put("model_count", intOrZero(row.get("model_count")));
@@ -309,7 +299,7 @@ public final class TraceStudioService {
             Map<String, Object> meta = new LinkedHashMap<>();
             meta.put("kind", "meta");
             meta.put("schema", 2);
-            meta.put("scenario", scenario == null || scenario.isBlank() ? "AGENT" : scenario.trim());
+            meta.put("scenario", scenario == null || scenario.isBlank() ? "AGENT" : normalizeScenario(scenario));
             List<JsonNode> spanNodes = new ArrayList<>(spans.size());
             for (Map<String, Object> s : spans) {
                 spanNodes.add(mapper.valueToTree(s));
@@ -365,6 +355,50 @@ public final class TraceStudioService {
         }
     }
 
+    @Nullable
+    private Map<String, Object> loadTrace(long ownerId, String attemptId, @Nullable Map<String, Object> row)
+            throws Exception {
+        String key = ownerId + ":" + attemptId;
+        Map<String, Object> payload = immutableTraceCache.get(key);
+        if (payload != null) return payload;
+        payload = readInlineTraceFromRedis(key);
+        boolean metricsOnly = row != null && row.containsKey("trace_object_key")
+                && row.get("trace_object_key") == null && row.get("trace_created_at") == null;
+        if (payload == null && !metricsOnly) payload = readSpansIfAvailable(attemptId, ownerId);
+        if (payload != null) immutableTraceCache.put(key, payload);
+        return payload;
+    }
+
+    private record RunOutcome(String scenario, String status) {}
+
+    private RunOutcome summarizeRun(long ownerId, Map<String, Object> row) {
+        String rawScenario = (String) row.get("scenario");
+        String observed = null;
+        // Legacy rows and trace-only writes have no summary. Use the same owner-checked source as detail.
+        if (row.get("span_status") == null && row.get("attempt_id") instanceof String id) {
+            try {
+                var payload = loadTrace(ownerId, id, row);
+                if (rawScenario == null) rawScenario = (String) extractMeta(payload).get("scenario");
+                observed = observedStatus(row, payload, extractSpans(payload));
+            } catch (Exception failure) {
+                log.warn("trace_summary_unavailable attempt_id={} type={}", id, failure.getClass().getSimpleName());
+                observed = "INCOMPLETE";
+            }
+        }
+        String scenario = normalizeScenario(rawScenario == null ? (String) row.get("operation") : rawScenario);
+        return new RunOutcome(scenario, deriveUnifiedStatus(row.get("job_status"), intOrZero(row.get("error_count")),
+                row.get("span_status"), observed, scenario));
+    }
+
+    private static String observedStatus(Map<String, Object> row, @Nullable Map<String, Object> payload,
+            List<JsonNode> spans) {
+        if (payload == null && spans.isEmpty() && row.get("span_status") == null
+                && row.get("trace_object_key") != null && intOrZero(row.get("span_count")) > 0) {
+            return "INCOMPLETE";
+        }
+        return spanStatus(spans);
+    }
+
     /**
      * Read complete owner-verified diagnostics for one attempt: execution DAG/timeline,
      * TTFT vs generation latency split, context composition percentages, and token/prefix metrics.
@@ -381,6 +415,7 @@ public final class TraceStudioService {
                         + "m.output_tokens, m.cached_tokens, m.prefix_hit_ratio, m.usage_status, "
                         + "m.context_breakdown_json, m.model_slot, m.reasoning_effort, "
                         + "m.fitted_output_cap, m.cap_reduced, m.created_at, "
+                        + "t.error_count, t.span_count, " + SPAN_STATUS_SQL + " AS span_status, "
                         + "t.job_id AS trace_job_id, t.created_at AS trace_created_at, t.object_key AS trace_object_key, "
                         + "j.status AS job_status, j.created_at AS job_created_at, j.updated_at AS job_updated_at, "
                         + "o.created_at AS outbox_created_at, o.delivered_at AS outbox_delivered_at "
@@ -401,28 +436,11 @@ public final class TraceStudioService {
             metricsRow = candidate;
         }
 
-        String cacheKey = ownerId + ":" + cleanAttemptId;
-        Map<String, Object> tracePayload = immutableTraceCache.get(cacheKey);
-        if (tracePayload == null) {
-            tracePayload = readInlineTraceFromRedis(cacheKey);
-            if (tracePayload != null) {
-                immutableTraceCache.put(cacheKey, tracePayload);
-            }
-        }
-        if (tracePayload == null) {
-            boolean skipTraceLookup = metricsRow != null
-                    && metricsRow.containsKey("trace_object_key")
-                    && metricsRow.get("trace_object_key") == null
-                    && metricsRow.get("trace_created_at") == null;
-            tracePayload = skipTraceLookup ? null : readSpansIfAvailable(cleanAttemptId, ownerId);
-            if (tracePayload != null) {
-                immutableTraceCache.put(cacheKey, tracePayload);
-            }
-        }
+        Map<String, Object> tracePayload = loadTrace(ownerId, cleanAttemptId, metricsRow);
         List<JsonNode> spans = extractSpans(tracePayload);
         Map<String, Object> traceMeta = extractMeta(tracePayload);
-        String scenario = String.valueOf(metricsRow == null ? traceMeta.getOrDefault("scenario", "UNKNOWN")
-                : metricsRow.get("scenario"));
+        String scenario = normalizeScenario((String) (metricsRow == null ? traceMeta.get("scenario")
+                : metricsRow.get("scenario")));
         // The task id is already visible during admission, before the first span can be persisted.
         Map<String, Object> narrationJob = null;
         if (metricsRow == null && tracePayload == null) {
@@ -458,6 +476,10 @@ public final class TraceStudioService {
 
         NarrationSnapshot narration = null;
         Object jobStatus = metricsRow == null ? null : metricsRow.get("job_status");
+        if (metricsRow == null && linkedJob != null && !"VIDEO_ASR".equals(scenario)) {
+            var jobs = db.queryForList("SELECT status FROM pf_job WHERE id=? AND owner_id=?", linkedJob, ownerId);
+            if (!jobs.isEmpty()) jobStatus = jobs.getFirst().get("status");
+        }
         if ("VIDEO_ASR".equals(scenario) && resolvedJobId != null) {
             var job = narrationJob == null ? loadNarrationJob(resolvedJobId, ownerId) : narrationJob;
             jobStatus = job.get("status");
@@ -474,9 +496,9 @@ public final class TraceStudioService {
             }
         }
         Map<String, Object> dag = buildExecutionDag(spans);
-        int errorCount = intOrZero(dag.get("error_count"));
-        int blockedCount = intOrZero(dag.get("blocked_count"));
-        String status = deriveStatus(jobStatus, errorCount, blockedCount);
+        Map<String, Object> summary = metricsRow == null ? traceMeta : metricsRow;
+        String status = deriveUnifiedStatus(jobStatus, intOrZero(summary.get("error_count")),
+                summary.get("span_status"), observedStatus(summary, tracePayload, spans), scenario);
 
         Long modelDurationMs = sumModelSpanMs(spans);
         Long modelDecodeMs = (modelDurationMs != null && ttftMs != null && modelDurationMs >= ttftMs)
@@ -537,6 +559,9 @@ public final class TraceStudioService {
         detail.put("planned_tool_calls", dag.get("planned_tool_calls"));
         detail.put("executed_tool_calls", dag.get("executed_tool_calls"));
         detail.put("not_executed_tool_calls", dag.get("not_executed_tool_calls"));
+        detail.put("blocked_tool_calls", dag.get("blocked_tool_calls"));
+        detail.put("skipped_tool_calls", dag.get("skipped_tool_calls"));
+        detail.put("tool_plan", dag.get("tool_plan"));
         detail.put("stage_breakdown", stageBreakdown(ownerId, cleanAttemptId, metricsRow, tracePayload, spans, ledgerRawRows));
         detail.put("call_ledger", toCallLedgerViews(ledgerRawRows));
         if (narration != null) narration.addTo(detail, resolvedJobId);
@@ -834,6 +859,14 @@ public final class TraceStudioService {
         }
     }
 
+    public static String toolGroup(String status) {
+        String normalized = status.toLowerCase(Locale.ROOT);
+        return switch (normalized) {
+            case "not_executed", "blocked", "skipped" -> normalized;
+            default -> "executed";
+        };
+    }
+
     private Map<String, Object> buildExecutionDag(List<JsonNode> spans) {
         List<Map<String, Object>> nodes = new ArrayList<>(spans.size());
         List<Map<String, Object>> edges = new ArrayList<>();
@@ -841,9 +874,10 @@ public final class TraceStudioService {
         String lastNodeId = null;
         String lastModelNodeId = null;
         int modelCount = 0;
-        int toolCount = 0;
-        int executedToolCount = 0;
-        int notExecutedToolCount = 0;
+        Map<String, List<String>> tools = new LinkedHashMap<>();
+        for (String group : List.of("planned", "executed", "not_executed", "blocked", "skipped")) {
+            tools.put(group, new ArrayList<>());
+        }
         int errorCount = 0;
         int blockedCount = 0;
         String bottleneckNodeId = null;
@@ -861,13 +895,12 @@ public final class TraceStudioService {
             String nodeId = "span-" + seq;
 
             if ("model".equals(type)) modelCount++;
-            if ("tool".equals(type)) toolCount++;
             if ("tool".equals(type)) {
-                if (notExecuted) notExecutedToolCount++;
-                else executedToolCount++;
+                tools.get("planned").add(nodeId);
+                tools.get(toolGroup(status)).add(nodeId);
             }
-            if ("error".equals(status)) errorCount++;
-            if ("blocked".equals(status)) blockedCount++;
+            if ("error".equalsIgnoreCase(status)) errorCount++;
+            if ("blocked".equalsIgnoreCase(status)) blockedCount++;
 
             long dur = span.has("duration_ms") && span.path("duration_ms").isNumber()
                     ? Math.max(0L, span.path("duration_ms").asLong()) : 0L;
@@ -950,10 +983,15 @@ public final class TraceStudioService {
         dag.put("edges", edges);
         dag.put("span_count", nodes.size());
         dag.put("model_count", modelCount);
-        dag.put("tool_count", toolCount);
-        dag.put("planned_tool_calls", toolCount);
-        dag.put("executed_tool_calls", executedToolCount);
-        dag.put("not_executed_tool_calls", notExecutedToolCount);
+        dag.put("tool_count", tools.get("planned").size());
+        Map<String, Object> plan = new LinkedHashMap<>(tools);
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        tools.forEach((kind, ids) -> {
+            counts.put(kind, ids.size());
+            dag.put(kind + "_tool_calls", ids.size());
+        });
+        plan.put("counts", counts);
+        dag.put("tool_plan", plan);
         dag.put("error_count", errorCount);
         dag.put("blocked_count", blockedCount);
         dag.put("bottleneck_node_id", bottleneckNodeId);
@@ -1010,19 +1048,21 @@ public final class TraceStudioService {
         List<Map<String, Object>> runs = db.queryForList("""
                 SELECT CAST(DATE(m.created_at) AS CHAR) AS run_date, m.scenario, m.total_ms,
                        m.input_tokens, m.output_tokens, m.cached_tokens, m.usage_status, t.error_count,
-                       j.status AS job_status
+                       j.status AS job_status, m.attempt_id, t.object_key AS trace_object_key,
+                       %s AS span_status, NULL AS operation, t.span_count
                 FROM pf_attempt_metrics m
                 LEFT JOIN pf_attempt_trace t ON t.attempt_id=m.attempt_id AND t.owner_id=m.owner_id
                 LEFT JOIN pf_job j ON j.id=t.job_id AND j.owner_id=m.owner_id
                 WHERE m.owner_id=? AND m.created_at>=? AND m.created_at<?
                 UNION ALL
-                SELECT CAST(DATE(t.created_at) AS CHAR), COALESCE(j.operation, 'UNKNOWN'), t.total_ms,
-                       NULL, NULL, NULL, 'UNREPORTED', t.error_count, j.status
+                SELECT CAST(DATE(t.created_at) AS CHAR), NULL, t.total_ms,
+                       NULL, NULL, NULL, 'UNREPORTED', t.error_count, j.status, t.attempt_id, t.object_key,
+                       NULL, j.operation, t.span_count
                 FROM pf_attempt_trace t
                 LEFT JOIN pf_attempt_metrics m ON m.attempt_id=t.attempt_id AND m.owner_id=t.owner_id
                 LEFT JOIN pf_job j ON j.id=t.job_id AND j.owner_id=t.owner_id
                 WHERE t.owner_id=? AND t.created_at>=? AND t.created_at<? AND m.attempt_id IS NULL
-                """, ownerId, from, until, ownerId, from, until);
+                """.formatted(SPAN_STATUS_SQL), ownerId, from, until, ownerId, from, until);
         Map<String, List<Long>> durationsByDay = new LinkedHashMap<>();
         Map<String, Integer> successesByDay = new LinkedHashMap<>();
         Map<String, List<Long>> durationsByScenario = new LinkedHashMap<>();
@@ -1032,14 +1072,17 @@ public final class TraceStudioService {
         int succeeded = 0;
         int failed = 0;
         int blocked = 0;
+        int incomplete = 0;
+        int cancelled = 0;
         double prefixSum = 0.0;
         int prefixCount = 0;
 
         for (Map<String, Object> item : runs) {
-            String scenario = String.valueOf(item.getOrDefault("scenario", "UNKNOWN"));
+            RunOutcome outcome = summarizeRun(ownerId, item);
+            String scenario = outcome.scenario();
             String date = String.valueOf(item.get("run_date"));
             long dur = longOrZero(item.get("total_ms"));
-            String st = deriveStatus(item.get("job_status"), intOrZero(item.get("error_count")));
+            String st = outcome.status();
             allDurations.add(dur);
             durationsByDay.computeIfAbsent(date, k -> new ArrayList<>()).add(dur);
             durationsByScenario.computeIfAbsent(scenario, k -> new ArrayList<>()).add(dur);
@@ -1048,6 +1091,10 @@ public final class TraceStudioService {
                 errorsByScenario.merge(scenario, 1, Integer::sum);
             } else if ("BLOCKED".equals(st)) {
                 blocked++;
+            } else if ("INCOMPLETE".equals(st)) {
+                incomplete++;
+            } else if ("CANCELLED".equals(st)) {
+                cancelled++;
             } else if ("SUCCEEDED".equals(st)) {
                 succeeded++;
                 successesByDay.merge(date, 1, Integer::sum);
@@ -1099,6 +1146,8 @@ public final class TraceStudioService {
         out.put("succeeded_count", succeeded);
         out.put("failed_count", failed);
         out.put("blocked_count", blocked);
+        out.put("incomplete_count", incomplete);
+        out.put("cancelled_count", cancelled);
         out.put("success_rate", successRate(succeeded, runs.size()));
         out.put("p50_ms", percentileMs(allDurations, 0.50));
         out.put("p95_ms", percentileMs(allDurations, 0.95));
@@ -1146,19 +1195,31 @@ public final class TraceStudioService {
             stageDiff.put(stage, sItem);
         }
 
-        boolean scenarioMatch = nonBlank(a.get("scenario")) && a.get("scenario").equals(b.get("scenario"));
+        boolean scenarioMatch = !"UNKNOWN".equals(a.get("scenario")) && a.get("scenario").equals(b.get("scenario"));
         Object slotA = a.get("model_slot");
         Object slotB = b.get("model_slot");
         boolean bothSlotsKnown = nonBlank(slotA) && nonBlank(slotB);
         boolean modelSlotMatch = bothSlotsKnown && slotA.equals(slotB);
-        String mismatch = !scenarioMatch ? "SCENARIO_MISMATCH"
-                : bothSlotsKnown && !modelSlotMatch ? "MODEL_SLOT_MISMATCH" : null;
-        boolean comparable = mismatch == null;
+        boolean outcomeMatch = a.get("status").equals(b.get("status"));
+        boolean usageMatch = tokA.get("usage_status").equals(tokB.get("usage_status"));
+        List<String> reasons = new ArrayList<>();
+        if (!scenarioMatch) reasons.add("SCENARIO_MISMATCH");
+        if (bothSlotsKnown && !modelSlotMatch) reasons.add("MODEL_SLOT_MISMATCH");
+        if (!outcomeMatch) {
+            reasons.add("OUTCOME_MISMATCH");
+        } else if (!"SUCCEEDED".equals(a.get("status"))) {
+            reasons.add("OUTCOME_NOT_SUCCEEDED");
+        }
+        if (!usageMatch) reasons.add("USAGE_STATUS_MISMATCH");
+        boolean comparable = reasons.isEmpty();
         Map<String, Object> comparability = new LinkedHashMap<>();
         comparability.put("comparable", comparable);
         comparability.put("scenario_match", scenarioMatch);
         comparability.put("model_slot_match", modelSlotMatch);
-        comparability.put("reason", mismatch);
+        comparability.put("outcome_match", outcomeMatch);
+        comparability.put("usage_status_match", usageMatch);
+        comparability.put("reason", comparable ? null : reasons.getFirst());
+        comparability.put("incomparable_reasons", reasons);
 
         long deltaTotal = totalB - totalA;
         String verdict = !comparable ? "DESCRIPTIVE_ONLY" : Math.abs(deltaTotal) <= Math.max(5L, totalA / 20L)
@@ -1169,7 +1230,7 @@ public final class TraceStudioService {
         diff.put("total_ms_pct_change", totalPct);
         diff.put("total_ms_pct", totalPct);
         diff.put("ttft_ms_delta", (ttftA != null && ttftB != null) ? (ttftB - ttftA) : null);
-        diff.put("total_tokens_delta", (totalTokA != null && totalTokB != null) ? (totalTokB - totalTokA) : null);
+        diff.put("total_tokens_delta", (usageMatch && totalTokA != null && totalTokB != null) ? (totalTokB - totalTokA) : null);
         diff.put("verdict", verdict);
         diff.put("stage_diff", stageDiff);
 
@@ -1179,6 +1240,9 @@ public final class TraceStudioService {
         out.put("baseline", a);
         out.put("candidate", b);
         out.put("comparability", comparability);
+        out.put("comparable", comparable);
+        out.put("incomparable_reasons", reasons);
+        out.put("verdict", verdict);
         out.put("diff", diff);
         return out;
     }
@@ -1235,9 +1299,11 @@ public final class TraceStudioService {
     }
 
     @Nullable
-    private String serializeBreakdown(@Nullable Map<String, Integer> raw) {
-        if (raw == null || raw.isEmpty()) return null;
-        Map<String, Integer> sanitized = new TreeMap<>();
+    private String serializeBreakdown(@Nullable Map<String, Integer> raw, @Nullable String spanStatus) {
+        if (raw == null) raw = Map.of();
+        if (raw.isEmpty() && spanStatus == null) return null;
+        Map<String, Object> sanitized = new TreeMap<>();
+        if (spanStatus != null) sanitized.put("_span_status", spanStatus);
         for (Map.Entry<String, Integer> entry : raw.entrySet()) {
             String key = entry.getKey();
             Integer value = entry.getValue();
@@ -1277,18 +1343,45 @@ public final class TraceStudioService {
         return Map.of();
     }
 
-    private static String deriveStatus(@Nullable Object jobStatus, int errorCount) {
-        return deriveStatus(jobStatus, errorCount, 0);
+    /** Span evidence only. A job may finish after these spans are recorded. */
+    public static String spanStatus(List<JsonNode> spans) {
+        boolean failed = false;
+        boolean cancelled = false;
+        boolean incomplete = false;
+        for (JsonNode span : spans) {
+            String status = span.path("status").asText("").toLowerCase(Locale.ROOT);
+            if ("blocked".equals(status)) return "BLOCKED";
+            if ("error".equals(status) || "failed".equals(status)) failed = true;
+            if ("cancelled".equals(status) || "USER_CANCELLED".equals(span.path("reason_code").asText())) {
+                cancelled = true;
+            }
+            if ("interrupted".equals(status) || "incomplete".equals(status) || "running".equals(status)
+                    || "TOOL_RESULT_MISSING".equals(span.path("error_code").asText())) {
+                incomplete = true;
+            }
+        }
+        if (failed) return "FAILED";
+        if (cancelled) return "CANCELLED";
+        return incomplete ? "INCOMPLETE" : "SUCCEEDED";
     }
 
-    private static String deriveStatus(@Nullable Object jobStatus, int errorCount, int blockedCount) {
-        if (jobStatus != null && !String.valueOf(jobStatus).isBlank()) {
-            return String.valueOf(jobStatus);
-        }
-        if (blockedCount > 0 && errorCount == 0) {
+    private static String deriveUnifiedStatus(@Nullable Object jobStatus, int errorCount,
+            @Nullable Object persisted, @Nullable String observed, String scenario) {
+        if ("BLOCKED".equals(jobStatus) || "BLOCKED".equals(persisted) || "BLOCKED".equals(observed)
+                || "BLOCKED".equals(scenario) || scenario.endsWith("_BLOCKED")) {
             return "BLOCKED";
         }
-        return errorCount > 0 ? "FAILED" : "SUCCEEDED";
+        if (errorCount > 0 || "FAILED".equals(jobStatus) || "FAILED".equals(persisted) || "FAILED".equals(observed)) {
+            return "FAILED";
+        }
+        if ("CANCELLED".equals(jobStatus) || "CANCELLED".equals(persisted) || "CANCELLED".equals(observed)) {
+            return "CANCELLED";
+        }
+        if ("INCOMPLETE".equals(persisted) || "INCOMPLETE".equals(observed)
+                || "INCOMPLETE".equals(jobStatus) || "INCOMPLETE".equals(scenario)) {
+            return "INCOMPLETE";
+        }
+        return nonBlank(jobStatus) ? jobStatus.toString() : "SUCCEEDED";
     }
 
     private static int intOrZero(@Nullable Object value) {

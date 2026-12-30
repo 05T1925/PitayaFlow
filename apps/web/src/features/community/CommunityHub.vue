@@ -1722,7 +1722,8 @@ onBeforeUnmount(() => {
         :data-immersive-video="immersiveVideo.video_id"
       >
         <div class="pf-immersive-stage">
-          <img v-if="immersiveVideo.cover_url" :src="immersiveVideo.cover_url" :alt="immersiveVideo.title" class="pf-immersive-stage__img" />
+          <img v-if="immersiveVideo.cover_url && !coverErrors.has(immersiveVideo.video_id)" :src="immersiveVideo.cover_url"
+            :alt="immersiveVideo.title" class="pf-immersive-stage__img" @error="onCoverError(immersiveVideo)" />
           <AudioCover v-else-if="immersiveVideo.media_kind === 'MP3'" :seed="immersiveVideo.video_id || immersiveVideo.title" />
           <div class="pf-immersive-stage__copy">
             <div class="pf-immersive-top">
@@ -1731,6 +1732,10 @@ onBeforeUnmount(() => {
               <span class="pf-hero-stat pf-tabular">{{ formatDuration(immersiveVideo.duration_ms || 0) }}</span>
             </div>
             <h2 class="pf-immersive-title" data-immersive-title>{{ immersiveVideo.title }}</h2>
+            <div v-if="coverErrors.has(immersiveVideo.video_id)" class="pf-inline-actions" role="status">
+              <span>封面加载失败</span>
+              <button type="button" class="btn btn-sm" data-immersive-cover-retry @click="retryCover(immersiveVideo)">重新加载封面</button>
+            </div>
             <p class="pf-immersive-subtitle">{{ coverMetaFor(immersiveVideo).headline }} · {{ formatCount(immersiveVideo.play_count || 0) }} 播放 · {{ formatCount(immersiveVideo.danmu_count || 0) }} 弹幕</p>
             <ul v-if="immersiveVideo.chapters?.length" class="pf-immersive-chapters">
               <li v-for="ch in immersiveVideo.chapters" :key="ch.id">

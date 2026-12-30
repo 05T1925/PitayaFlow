@@ -1,5 +1,6 @@
 package dev.pitayaflow.backend.assistant;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import dev.pitayaflow.backend.ApiError;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
@@ -24,9 +25,11 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @RequestMapping("/api/v1/companion")
 public final class CompanionAssistantController {
     private final CompanionAssistantService companion;
+    private final CourseComparisonService comparisons;
 
-    public CompanionAssistantController(CompanionAssistantService companion) {
+    public CompanionAssistantController(CompanionAssistantService companion, CourseComparisonService comparisons) {
         this.companion = companion;
+        this.comparisons = comparisons;
     }
 
     public record ChatBody(
@@ -34,10 +37,24 @@ public final class CompanionAssistantController {
             @Nullable String video_id,
             @Nullable Long source_version,
             @Nullable String media_id,
-            @Nullable Long played_ms,
+            @JsonAlias("playback_ms") @Nullable Long played_ms,
             @Nullable List<Map<String, String>> history,
             @Nullable String session_id,
-            @Nullable Boolean persist) {}
+            @Nullable Boolean persist,
+            @Nullable Long focus_start_ms,
+            @Nullable Long focus_end_ms,
+            @Nullable Long expected_turn_seq) {}
+
+    public record CompareCoursesBody(String left_video_id, String right_video_id, String topic,
+            @Nullable Long left_source_version, @Nullable Long right_source_version) {}
+
+    @PostMapping("/compare-courses")
+    public CourseComparisonService.Comparison compareCourses(@RequestBody CompareCoursesBody body,
+            HttpServletRequest request) {
+        long ownerId = requireUser(request);
+        return comparisons.compareCourses(ownerId, body.left_video_id(), body.right_video_id(), body.topic(),
+                body.left_source_version(), body.right_source_version());
+    }
 
     public record RenameSessionBody(String title) {}
 
@@ -88,7 +105,10 @@ public final class CompanionAssistantController {
                 body == null ? null : body.played_ms(),
                 body == null ? null : body.history(),
                 body == null ? null : body.session_id(),
-                body == null ? null : body.persist());
+                body == null ? null : body.persist(),
+                body == null ? null : body.focus_start_ms(),
+                body == null ? null : body.focus_end_ms(),
+                body == null ? null : body.expected_turn_seq());
     }
 
     private static long requireUser(HttpServletRequest request) {

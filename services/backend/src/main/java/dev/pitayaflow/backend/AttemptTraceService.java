@@ -141,6 +141,7 @@ public final class AttemptTraceService {
                         + "error_count=VALUES(error_count),total_ms=VALUES(total_ms),object_key=VALUES(object_key)",
                 attemptId, ownerId, jobId, spans.size(), tools, models, errors, total, key);
         syncTraceStudioMetrics(attemptId, jobId, ownerId, header, total);
+        saveSpanStatus(attemptId, ownerId, spans);
         log.info("agent_trace_recorded attempt_id={} spans={} tools={} models={} errors={} total_ms={}",
                 attemptId, spans.size(), tools, models, errors, total);
     }
@@ -162,7 +163,7 @@ public final class AttemptTraceService {
         Map<String, Object> header = new LinkedHashMap<>();
         header.put("kind", "meta");
         header.put("schema", 2);
-        header.put("scenario", scenario == null || scenario.isBlank() ? "AGENT" : scenario.trim());
+        header.put("scenario", scenario == null || scenario.isBlank() ? "AGENT" : TraceStudioService.normalizeScenario(scenario));
         jsonl.append(mapper.writeValueAsString(header)).append('\n');
 
         int tools = 0;
@@ -170,6 +171,7 @@ public final class AttemptTraceService {
         int errors = 0;
         long total = 0L;
         int seq = 0;
+        List<JsonNode> spans = new ArrayList<>(rawSpans.size());
         for (Map<String, Object> raw : rawSpans) {
             if (raw == null) {
                 continue;
@@ -185,7 +187,9 @@ public final class AttemptTraceService {
                 }
             }
             clean.putIfAbsent("seq", seq);
-            validateCause(mapper.valueToTree(clean));
+            JsonNode span = mapper.valueToTree(clean);
+            validateCause(span);
+            spans.add(span);
             String type = String.valueOf(clean.getOrDefault("type", "turn"));
             if ("tool".equals(type)) tools++;
             if ("model".equals(type)) models++;
@@ -205,8 +209,17 @@ public final class AttemptTraceService {
                         + "VALUES(?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE span_count=VALUES(span_count),tool_count=VALUES(tool_count),"
                         + "model_count=VALUES(model_count),error_count=VALUES(error_count),total_ms=VALUES(total_ms),object_key=VALUES(object_key)",
                 attemptId.trim(), ownerId, jobId, seq, tools, models, errors, total, key);
+        saveSpanStatus(attemptId.trim(), ownerId, spans);
         log.info("inline_trace_recorded attempt_id={} scenario={} spans={} tools={} models={} total_ms={}",
                 attemptId, scenario, seq, tools, models, total);
+    }
+
+    private void saveSpanStatus(String attemptId, long ownerId, List<JsonNode> spans) {
+        db.update("""
+                UPDATE pf_attempt_metrics SET context_breakdown_json = JSON_SET(
+                    COALESCE(context_breakdown_json, JSON_OBJECT()), '$._span_status', ?)
+                WHERE attempt_id=? AND owner_id=? AND (context_breakdown_json IS NULL OR JSON_VALID(context_breakdown_json))
+                """, TraceStudioService.spanStatus(spans), attemptId, ownerId);
     }
 
     private static void validateCause(JsonNode span) {
@@ -256,15 +269,15 @@ public final class AttemptTraceService {
 
     private String resolveScenario(JsonNode header, String jobId) {
         String fromHeader = header.path("scenario").asText("");
-        if (!fromHeader.isBlank()) return fromHeader.trim();
+        if (!fromHeader.isBlank()) return TraceStudioService.normalizeScenario(fromHeader);
         String fromMode = header.path("mode").asText("");
-        if (!fromMode.isBlank()) return fromMode.trim();
+        if (!fromMode.isBlank()) return TraceStudioService.normalizeScenario(fromMode);
         if (db != null) {
             try {
                 List<Map<String, Object>> jobs = db.queryForList("SELECT operation FROM pf_job WHERE id=?", jobId);
                 if (!jobs.isEmpty() && jobs.getFirst().get("operation") != null) {
                     String op = String.valueOf(jobs.getFirst().get("operation")).trim();
-                    if (!op.isEmpty()) return op;
+                    if (!op.isEmpty()) return TraceStudioService.normalizeScenario(op);
                 }
             } catch (RuntimeException ignored) {
                 return "AGENT";
@@ -306,23 +319,25 @@ public final class AttemptTraceService {
         meta.put("attempt_id", attemptId);
         meta.put("job_id", row.get("job_id"));
         meta.put("schema", fileMeta == null ? 1 : fileMeta.path("schema").asInt(1));
-        if (fileMeta != null && "VIDEO_ASR".equals(fileMeta.path("scenario").asText())) {
-            meta.put("scenario", "VIDEO_ASR");
+        String scenario = fileMeta == null ? "" : fileMeta.path("scenario").asText(fileMeta.path("mode").asText(""));
+        if (scenario.matches("[A-Za-z0-9_-]{1,64}")) {
+            meta.put("scenario", TraceStudioService.normalizeScenario(scenario));
+        }
+        if (row.get("job_id") != null && !meta.containsKey("scenario")) {
+            var jobs = db.queryForList("SELECT operation FROM pf_job WHERE id=? AND owner_id=?", row.get("job_id"), owner);
+            if (!jobs.isEmpty()) meta.put("scenario", TraceStudioService.normalizeScenario((String) jobs.getFirst().get("operation")));
         }
         meta.put("span_count", ((Number) row.get("span_count")).intValue());
         meta.put("tool_count", ((Number) row.get("tool_count")).intValue());
-        int plannedTools = 0;
-        int executedTools = 0;
-        int notExecutedTools = 0;
+        Map<String, Integer> tools = new LinkedHashMap<>();
         for (JsonNode span : spans) {
             if (!"tool".equals(span.path("type").asText(""))) continue;
-            plannedTools++;
-            if ("not_executed".equalsIgnoreCase(span.path("status").asText(""))) notExecutedTools++;
-            else executedTools++;
+            tools.merge("planned", 1, Integer::sum);
+            tools.merge(TraceStudioService.toolGroup(span.path("status").asText("")), 1, Integer::sum);
         }
-        meta.put("planned_tool_calls", plannedTools);
-        meta.put("executed_tool_calls", executedTools);
-        meta.put("not_executed_tool_calls", notExecutedTools);
+        for (String group : List.of("planned", "executed", "not_executed", "blocked", "skipped")) {
+            meta.put(group + "_tool_calls", tools.getOrDefault(group, 0));
+        }
         meta.put("model_count", ((Number) row.get("model_count")).intValue());
         meta.put("error_count", ((Number) row.get("error_count")).intValue());
         meta.put("total_ms", ((Number) row.get("total_ms")).longValue());

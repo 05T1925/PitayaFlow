@@ -906,6 +906,22 @@ class UploadAndImportTest {
                     return List.of(new LinkedHashMap<>(row));
                 }
             }
+            if (sql.contains("AS active_count") && sql.contains("FROM pf_upload_session")) {
+                long ownerId = ((Number) args[1]).longValue();
+                int activeCount = 0;
+                long activeBytes = 0L;
+                for (Map<String, Object> row : store.values()) {
+                    String status = String.valueOf(row.get("status"));
+                    boolean expired = Integer.valueOf(1).equals(row.get("is_expired"));
+                    if (Long.valueOf(ownerId).equals(row.get("owner_id"))
+                            && ("OPEN".equals(status) || "MERGING".equals(status))
+                            && !expired) {
+                        activeCount++;
+                        activeBytes += ((Number) row.get("total_size")).longValue();
+                    }
+                }
+                return List.of(Map.of("active_count", activeCount, "active_bytes", activeBytes));
+            }
             return List.of();
         });
         return db;

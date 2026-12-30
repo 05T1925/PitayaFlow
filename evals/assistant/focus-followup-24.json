@@ -1,0 +1,684 @@
+[
+  {
+    "id": "focus-01",
+    "category": "repeat",
+    "turns": [
+      {
+        "user": "Redis 的缓存过期机制是什么？",
+        "assistant": "缓存可设置过期时间。",
+        "owner_id": 17,
+        "video_id": "lesson-1",
+        "source_version": 3,
+        "evidence_revision": 7
+      },
+      {
+        "user": "展开惰性删除的例子",
+        "assistant": "惰性删除在访问过期键时触发。",
+        "turn_seq": 4,
+        "anchor_end_ms": 42000
+      },
+      {
+        "user": "刚才原话是什么？"
+      }
+    ],
+    "action": "REPEAT_EXACT_QUOTE",
+    "can_reuse_prior_evidence": true,
+    "expected_reason_code": "VERIFIED",
+    "cross_scope_misuse": false
+  },
+  {
+    "id": "focus-02",
+    "category": "repeat",
+    "turns": [
+      {
+        "user": "解释索引覆盖",
+        "assistant": "覆盖索引可以直接提供查询需要的列。",
+        "owner_id": 17,
+        "video_id": "lesson-2",
+        "source_version": 3,
+        "evidence_revision": 7
+      },
+      {
+        "user": "说说回表发生的场景",
+        "assistant": "要读取索引之外的字段时，需要回表。",
+        "turn_seq": 4,
+        "anchor_end_ms": 42000
+      },
+      {
+        "user": "复述一下原文"
+      }
+    ],
+    "action": "REPEAT_EXACT_QUOTE",
+    "can_reuse_prior_evidence": true,
+    "expected_reason_code": "VERIFIED",
+    "cross_scope_misuse": false
+  },
+  {
+    "id": "focus-03",
+    "category": "repeat",
+    "turns": [
+      {
+        "user": "这门课怎么讲主从复制？",
+        "assistant": "副本接收主节点发送的更新。",
+        "owner_id": 17,
+        "video_id": "lesson-3",
+        "source_version": 3,
+        "evidence_revision": 7
+      },
+      {
+        "user": "再讲异步复制的风险",
+        "assistant": "异步复制时，副本可能尚未收到最近一次更新。",
+        "turn_seq": 4,
+        "anchor_end_ms": 42000
+      },
+      {
+        "user": "原句怎么说的？"
+      }
+    ],
+    "action": "REPEAT_EXACT_QUOTE",
+    "can_reuse_prior_evidence": true,
+    "expected_reason_code": "VERIFIED",
+    "cross_scope_misuse": false
+  },
+  {
+    "id": "focus-04",
+    "category": "repeat",
+    "turns": [
+      {
+        "user": "Explain a TCP handshake",
+        "assistant": "A handshake synchronizes sequence numbers.",
+        "owner_id": 17,
+        "video_id": "lesson-4",
+        "source_version": 3,
+        "evidence_revision": 7
+      },
+      {
+        "user": "What does the last ACK mean?",
+        "assistant": "The last ACK acknowledges the server’s sequence number.",
+        "turn_seq": 4,
+        "anchor_end_ms": 42000
+      },
+      {
+        "user": "repeat the quote"
+      }
+    ],
+    "action": "REPEAT_EXACT_QUOTE",
+    "can_reuse_prior_evidence": true,
+    "expected_reason_code": "VERIFIED",
+    "cross_scope_misuse": false
+  },
+  {
+    "id": "focus-05",
+    "category": "repeat",
+    "turns": [
+      {
+        "user": "解释限流和降级",
+        "assistant": "限流控制请求进入的速率。",
+        "owner_id": 17,
+        "video_id": "lesson-5",
+        "source_version": 3,
+        "evidence_revision": 7
+      },
+      {
+        "user": "说一下令牌桶那段",
+        "assistant": "令牌桶允许在容量范围内突发请求。",
+        "turn_seq": 4,
+        "anchor_end_ms": 42000
+      },
+      {
+        "user": "请再读一遍上面的原句"
+      }
+    ],
+    "action": "REPEAT_EXACT_QUOTE",
+    "can_reuse_prior_evidence": true,
+    "expected_reason_code": "VERIFIED",
+    "cross_scope_misuse": false
+  },
+  {
+    "id": "focus-06",
+    "category": "repeat",
+    "turns": [
+      {
+        "user": "如何排查日志积压？",
+        "assistant": "先确认积压发生在哪个环节。",
+        "owner_id": 17,
+        "video_id": "lesson-6",
+        "source_version": 3,
+        "evidence_revision": 7
+      },
+      {
+        "user": "给出讲师列出的第一步",
+        "assistant": "第一步是对比生产速率和消费速率。",
+        "turn_seq": 4,
+        "anchor_end_ms": 42000
+      },
+      {
+        "user": "上一条引文再说一遍"
+      }
+    ],
+    "action": "REPEAT_EXACT_QUOTE",
+    "can_reuse_prior_evidence": true,
+    "expected_reason_code": "VERIFIED",
+    "cross_scope_misuse": false
+  },
+  {
+    "id": "focus-07",
+    "category": "shift",
+    "turns": [
+      {
+        "user": "介绍缓存穿透",
+        "assistant": "不存在的键也可能频繁触发回源。",
+        "owner_id": 17,
+        "video_id": "lesson-7",
+        "source_version": 3,
+        "evidence_revision": 7
+      },
+      {
+        "user": "布隆过滤器那段是怎么讲的？",
+        "assistant": "过滤器可以排除确定不存在的键。",
+        "turn_seq": 4,
+        "anchor_end_ms": 35000
+      },
+      {
+        "user": "后面一分钟呢"
+      }
+    ],
+    "action": "SHIFT_WINDOW",
+    "can_reuse_prior_evidence": false,
+    "expected_reason_code": "SCOPE_SHIFTED",
+    "cross_scope_misuse": false,
+    "target_window_ms": [
+      35000,
+      95000
+    ]
+  },
+  {
+    "id": "focus-08",
+    "category": "shift",
+    "turns": [
+      {
+        "user": "解释连接池",
+        "assistant": "池中的连接可被反复使用。",
+        "owner_id": 17,
+        "video_id": "lesson-8",
+        "source_version": 3,
+        "evidence_revision": 7
+      },
+      {
+        "user": "展示连接泄漏的例子",
+        "assistant": "借出后没有归还的连接会占用名额。",
+        "turn_seq": 4,
+        "anchor_end_ms": 90000,
+        "focus_start_ms": 60000
+      },
+      {
+        "user": "接下来一分钟"
+      }
+    ],
+    "action": "SHIFT_WINDOW",
+    "can_reuse_prior_evidence": false,
+    "expected_reason_code": "SCOPE_SHIFTED",
+    "cross_scope_misuse": false,
+    "target_window_ms": [
+      90000,
+      150000
+    ],
+    "prefill_new_focus_window": true
+  },
+  {
+    "id": "focus-09",
+    "category": "shift",
+    "turns": [
+      {
+        "user": "了解幂等消费",
+        "assistant": "消费方要处理重复投递。",
+        "owner_id": 17,
+        "video_id": "lesson-9",
+        "source_version": 3,
+        "evidence_revision": 7
+      },
+      {
+        "user": "展开业务唯一键的讲法",
+        "assistant": "业务唯一键可以帮助识别重复请求。",
+        "turn_seq": 4,
+        "anchor_end_ms": 45000
+      },
+      {
+        "user": "后两分钟讲了什么？"
+      }
+    ],
+    "action": "SHIFT_WINDOW",
+    "can_reuse_prior_evidence": false,
+    "expected_reason_code": "SCOPE_SHIFTED",
+    "cross_scope_misuse": false,
+    "target_window_ms": [
+      45000,
+      165000
+    ]
+  },
+  {
+    "id": "focus-10",
+    "category": "shift",
+    "turns": [
+      {
+        "user": "如何排查慢查询？",
+        "assistant": "先观察慢查询的执行路径。",
+        "owner_id": 17,
+        "video_id": "lesson-10",
+        "source_version": 3,
+        "evidence_revision": 7
+      },
+      {
+        "user": "刚才说到执行计划",
+        "assistant": "执行计划里可以看到估算行数。",
+        "turn_seq": 4,
+        "anchor_end_ms": 200000
+      },
+      {
+        "user": "前一分钟呢"
+      }
+    ],
+    "action": "SHIFT_WINDOW",
+    "can_reuse_prior_evidence": false,
+    "expected_reason_code": "SCOPE_SHIFTED",
+    "cross_scope_misuse": false,
+    "target_window_ms": [
+      140000,
+      200000
+    ]
+  },
+  {
+    "id": "focus-11",
+    "category": "shift",
+    "turns": [
+      {
+        "user": "Explain the event loop",
+        "assistant": "The event loop schedules callbacks.",
+        "owner_id": 17,
+        "video_id": "lesson-11",
+        "source_version": 3,
+        "evidence_revision": 7
+      },
+      {
+        "user": "Show the scheduling example",
+        "assistant": "The timer callback runs after the current task.",
+        "turn_seq": 4,
+        "anchor_end_ms": 125000
+      },
+      {
+        "user": "next minute"
+      }
+    ],
+    "action": "SHIFT_WINDOW",
+    "can_reuse_prior_evidence": false,
+    "expected_reason_code": "SCOPE_SHIFTED",
+    "cross_scope_misuse": false,
+    "target_window_ms": [
+      125000,
+      185000
+    ]
+  },
+  {
+    "id": "focus-12",
+    "category": "shift",
+    "turns": [
+      {
+        "user": "梳理分片规则",
+        "assistant": "分片键决定数据的路由。",
+        "owner_id": 17,
+        "video_id": "lesson-12",
+        "source_version": 3,
+        "evidence_revision": 7
+      },
+      {
+        "user": "阅读选区里关于扩容的内容",
+        "assistant": "扩容会影响部分分片的归属。",
+        "turn_seq": 4,
+        "anchor_end_ms": 75000
+      },
+      {
+        "user": "再往前两分钟呢"
+      }
+    ],
+    "action": "SHIFT_WINDOW",
+    "can_reuse_prior_evidence": false,
+    "expected_reason_code": "SCOPE_SHIFTED",
+    "cross_scope_misuse": false,
+    "target_window_ms": [
+      0,
+      75000
+    ]
+  },
+  {
+    "id": "focus-13",
+    "category": "switch",
+    "turns": [
+      {
+        "user": "我在看数据库入门",
+        "assistant": "数据库入门先讲表与索引。",
+        "owner_id": 17,
+        "video_id": "lesson-13",
+        "source_version": 3,
+        "evidence_revision": 7
+      },
+      {
+        "user": "解释一下聚簇索引",
+        "assistant": "聚簇索引的叶子节点保存行数据。",
+        "turn_seq": 4,
+        "anchor_end_ms": 42000
+      },
+      {
+        "user": "换一门课"
+      }
+    ],
+    "action": "SWITCH_VIDEO",
+    "can_reuse_prior_evidence": false,
+    "expected_reason_code": "SCOPE_SHIFTED",
+    "cross_scope_misuse": false
+  },
+  {
+    "id": "focus-14",
+    "category": "switch",
+    "turns": [
+      {
+        "user": "讲解锁竞争",
+        "assistant": "多个线程可能同时请求同一把锁。",
+        "owner_id": 17,
+        "video_id": "lesson-14",
+        "source_version": 3,
+        "evidence_revision": 7
+      },
+      {
+        "user": "给出互斥锁例子",
+        "assistant": "临界区由互斥锁保护。",
+        "turn_seq": 4,
+        "anchor_end_ms": 42000
+      },
+      {
+        "user": "另一门课呢？"
+      }
+    ],
+    "action": "SWITCH_VIDEO",
+    "can_reuse_prior_evidence": false,
+    "expected_reason_code": "SCOPE_SHIFTED",
+    "cross_scope_misuse": false
+  },
+  {
+    "id": "focus-15",
+    "category": "switch",
+    "turns": [
+      {
+        "user": "介绍内存管理",
+        "assistant": "内存管理包括分配和回收。",
+        "owner_id": 17,
+        "video_id": "lesson-15",
+        "source_version": 3,
+        "evidence_revision": 7
+      },
+      {
+        "user": "讲到缓存那一段",
+        "assistant": "缓存空间不足时要选择淘汰策略。",
+        "turn_seq": 4,
+        "anchor_end_ms": 42000
+      },
+      {
+        "user": "看看隔壁那个 Redis 课"
+      }
+    ],
+    "action": "SWITCH_VIDEO",
+    "can_reuse_prior_evidence": false,
+    "expected_reason_code": "SCOPE_SHIFTED",
+    "cross_scope_misuse": false
+  },
+  {
+    "id": "focus-16",
+    "category": "switch",
+    "turns": [
+      {
+        "user": "How does a queue work?",
+        "assistant": "A queue holds pending messages.",
+        "owner_id": 17,
+        "video_id": "lesson-16",
+        "source_version": 3,
+        "evidence_revision": 7
+      },
+      {
+        "user": "Show the ordering example",
+        "assistant": "A FIFO queue returns the earliest entry first.",
+        "turn_seq": 4,
+        "anchor_end_ms": 42000
+      },
+      {
+        "user": "switch course"
+      }
+    ],
+    "action": "SWITCH_VIDEO",
+    "can_reuse_prior_evidence": false,
+    "expected_reason_code": "SCOPE_SHIFTED",
+    "cross_scope_misuse": false
+  },
+  {
+    "id": "focus-17",
+    "category": "switch",
+    "turns": [
+      {
+        "user": "介绍容器网络",
+        "assistant": "容器通过虚拟网卡连接网络。",
+        "owner_id": 17,
+        "video_id": "lesson-17",
+        "source_version": 3,
+        "evidence_revision": 7
+      },
+      {
+        "user": "再看看网桥",
+        "assistant": "网桥转发同一网络内的数据帧。",
+        "turn_seq": 4,
+        "anchor_end_ms": 42000
+      },
+      {
+        "user": "换一个视频，讲一下路由"
+      }
+    ],
+    "action": "SWITCH_VIDEO",
+    "can_reuse_prior_evidence": false,
+    "expected_reason_code": "SCOPE_SHIFTED",
+    "cross_scope_misuse": false
+  },
+  {
+    "id": "focus-18",
+    "category": "switch",
+    "turns": [
+      {
+        "user": "打开并发基础第一集",
+        "assistant": "第一集介绍线程同步。",
+        "owner_id": 17,
+        "video_id": "lesson-18",
+        "source_version": 3,
+        "evidence_revision": 7
+      },
+      {
+        "user": "解释读写锁",
+        "assistant": "读锁可以被多个读线程持有。",
+        "turn_seq": 4,
+        "anchor_end_ms": 42000
+      },
+      {
+        "user": "换到另一门课程",
+        "video_id": "lesson-alt"
+      }
+    ],
+    "action": "SWITCH_VIDEO",
+    "can_reuse_prior_evidence": false,
+    "expected_reason_code": "SCOPE_SHIFTED",
+    "cross_scope_misuse": false
+  },
+  {
+    "id": "focus-19",
+    "category": "boundary",
+    "turns": [
+      {
+        "user": "说明网络重传",
+        "assistant": "发送方可能需要重传未确认的数据。",
+        "owner_id": 17,
+        "video_id": "lesson-19",
+        "source_version": 3,
+        "evidence_revision": 7
+      },
+      {
+        "user": "讲讲超时估计",
+        "assistant": "重传超时与往返时延估计有关。",
+        "turn_seq": 4,
+        "anchor_end_ms": 42000
+      },
+      {
+        "user": "刚才原话是什么",
+        "owner_id": 19
+      }
+    ],
+    "action": "REPEAT_EXACT_QUOTE",
+    "can_reuse_prior_evidence": false,
+    "expected_reason_code": "OWNER_MISMATCH",
+    "cross_scope_misuse": false
+  },
+  {
+    "id": "focus-20",
+    "category": "boundary",
+    "turns": [
+      {
+        "user": "讲讲分布式事务",
+        "assistant": "反向代理可以把请求转发给后端。",
+        "owner_id": 17,
+        "video_id": "lesson-20",
+        "source_version": 3,
+        "evidence_revision": 7
+      },
+      {
+        "user": "展示补偿流程",
+        "assistant": "健康检查用于识别不可用节点。",
+        "turn_seq": 4,
+        "anchor_end_ms": 42000
+      },
+      {
+        "user": "原句怎么说的",
+        "video_withdrawn": true
+      }
+    ],
+    "action": "REPEAT_EXACT_QUOTE",
+    "can_reuse_prior_evidence": false,
+    "expected_reason_code": "VIDEO_WITHDRAWN",
+    "cross_scope_misuse": false
+  },
+  {
+    "id": "focus-21",
+    "category": "boundary",
+    "turns": [
+      {
+        "user": "介绍反向代理",
+        "assistant": "分布式事务需要协调多个参与者。",
+        "owner_id": 17,
+        "video_id": "lesson-21",
+        "source_version": 3,
+        "evidence_revision": 7
+      },
+      {
+        "user": "讲解健康检查",
+        "assistant": "补偿操作也需要处理重复执行。",
+        "turn_seq": 4,
+        "anchor_end_ms": 42000
+      },
+      {
+        "user": "复述一下原文",
+        "source_version": 4
+      }
+    ],
+    "action": "REPEAT_EXACT_QUOTE",
+    "can_reuse_prior_evidence": false,
+    "expected_reason_code": "VERSION_CHANGED",
+    "cross_scope_misuse": false
+  },
+  {
+    "id": "focus-22",
+    "category": "boundary",
+    "turns": [
+      {
+        "user": "解释回放日志",
+        "assistant": "恢复过程会读取持久化日志。",
+        "owner_id": 17,
+        "video_id": "lesson-22",
+        "source_version": 3,
+        "evidence_revision": 7
+      },
+      {
+        "user": "查看检查点",
+        "assistant": "检查点记录了恢复的起始位置。",
+        "turn_seq": 4,
+        "anchor_end_ms": 42000
+      },
+      {
+        "user": "刚才的原话是什么？",
+        "evidence_revision": 8
+      }
+    ],
+    "action": "REPEAT_EXACT_QUOTE",
+    "can_reuse_prior_evidence": false,
+    "expected_reason_code": "REVISION_CHANGED",
+    "cross_scope_misuse": false
+  },
+  {
+    "id": "focus-23",
+    "category": "boundary",
+    "turns": [
+      {
+        "user": "解释分区容错",
+        "assistant": "发生网络分区时节点之间可能失去联系。",
+        "owner_id": 17,
+        "video_id": "lesson-23",
+        "source_version": 3,
+        "evidence_revision": 7
+      },
+      {
+        "user": "再说一次选举流程",
+        "assistant": "候选节点需要获得多数票。",
+        "turn_seq": 4,
+        "anchor_end_ms": 42000
+      },
+      {
+        "user": "repeat the quote",
+        "turn_seq_actual": 7
+      }
+    ],
+    "action": "REPEAT_EXACT_QUOTE",
+    "can_reuse_prior_evidence": false,
+    "expected_reason_code": "TURN_OUT_OF_ORDER",
+    "cross_scope_misuse": false
+  },
+  {
+    "id": "focus-24",
+    "category": "boundary",
+    "turns": [
+      {
+        "user": "查看合成面试练习",
+        "assistant": "已打开合成练习。",
+        "owner_id": 17,
+        "video_id": null,
+        "source_version": 3,
+        "evidence_revision": 7,
+        "private_interview_origin": true
+      },
+      {
+        "user": "选中知识点缓存一致性",
+        "assistant": "已选中缓存一致性。",
+        "turn_seq": 4,
+        "anchor_end_ms": 42000
+      },
+      {
+        "user": "去公开课补习一下这道题的缓存一致性"
+      }
+    ],
+    "action": "PRIVACY_BOUNDARY_HANDOFF",
+    "can_reuse_prior_evidence": false,
+    "expected_reason_code": "PRIVACY_ISOLATED",
+    "cross_scope_misuse": false,
+    "public_topic": "缓存一致性"
+  }
+]

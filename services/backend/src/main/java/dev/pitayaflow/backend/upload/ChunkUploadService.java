@@ -57,6 +57,10 @@ public final class ChunkUploadService {
     private static final long DEFAULT_MERGE_LEASE_SECONDS = 120L;
     private static final int DEFAULT_IN_FLIGHT_UPLOADS = 16;
     private static final int DEFAULT_IN_FLIGHT_UPLOADS_PER_USER = 4;
+    private static final int DEFAULT_IN_FLIGHT_MERGES = 4;
+    private static final int DEFAULT_MAX_OPEN_SESSIONS_PER_USER = 8;
+    private static final long DEFAULT_MAX_OPEN_BYTES_PER_USER = 512L * 1024 * 1024;
+    private static final int REMOTE_CHUNK_PENDING_TTL_SECONDS = 1_800;
     private static final int STREAM_BUFFER_SIZE = 64 * 1024;
     private static final int MAX_FILENAME_LENGTH = 255;
     private static final int MAX_CONTENT_TYPE_LENGTH = 128;
@@ -80,8 +84,11 @@ public final class ChunkUploadService {
     private final long maxTotalSize;
     private final boolean remoteChunkStaging;
     private final Semaphore inFlightUploads;
+    private final Semaphore inFlightMerges;
     private final ConcurrentHashMap<Long, AtomicInteger> inFlightByUser = new ConcurrentHashMap<>();
     private final int maxInFlightUploadsPerUser;
+    private final int maxOpenSessionsPerUser;
+    private final long maxOpenBytesPerUser;
     @Value("${pf.upload.merge-lease-seconds:120}")
     private long mergeLeaseSeconds = DEFAULT_MERGE_LEASE_SECONDS;
 
@@ -98,10 +105,14 @@ public final class ChunkUploadService {
             @Value("${pf.upload.max-total-bytes:167772160}") long maxTotalSize,
             @Value("${pf.upload.remote-staging-enabled:true}") boolean remoteChunkStaging,
             @Value("${pf.upload.max-in-flight:16}") int maxInFlightUploads,
-            @Value("${pf.upload.max-in-flight-per-user:4}") int maxInFlightUploadsPerUser) {
+            @Value("${pf.upload.max-in-flight-per-user:4}") int maxInFlightUploadsPerUser,
+            @Value("${pf.upload.max-in-flight-merges:4}") int maxInFlightMerges,
+            @Value("${pf.upload.max-open-sessions-per-user:8}") int maxOpenSessionsPerUser,
+            @Value("${pf.upload.max-open-bytes-per-user:536870912}") long maxOpenBytesPerUser) {
         this(db, transaction, mapper, objectStore, media, artifactCleanup, metrics,
                 resolveStagingRoot(stagingDir), maxTotalSize, remoteChunkStaging,
-                maxInFlightUploads, maxInFlightUploadsPerUser);
+                maxInFlightUploads, maxInFlightUploadsPerUser,
+                maxInFlightMerges, maxOpenSessionsPerUser, maxOpenBytesPerUser);
     }
 
     public ChunkUploadService(
@@ -170,6 +181,27 @@ public final class ChunkUploadService {
             boolean remoteChunkStaging,
             int maxInFlightUploads,
             int maxInFlightUploadsPerUser) {
+        this(db, transaction, mapper, objectStore, media, artifactCleanup, metrics, stagingRoot, maxTotalSize,
+                remoteChunkStaging, maxInFlightUploads, maxInFlightUploadsPerUser,
+                DEFAULT_IN_FLIGHT_MERGES, DEFAULT_MAX_OPEN_SESSIONS_PER_USER, DEFAULT_MAX_OPEN_BYTES_PER_USER);
+    }
+
+    public ChunkUploadService(
+            JdbcTemplate db,
+            TransactionTemplate transaction,
+            ObjectMapper mapper,
+            @Nullable ObjectStore objectStore,
+            @Nullable MediaService media,
+            @Nullable ArtifactCleanupService artifactCleanup,
+            @Nullable PitayaMetrics metrics,
+            Path stagingRoot,
+            long maxTotalSize,
+            boolean remoteChunkStaging,
+            int maxInFlightUploads,
+            int maxInFlightUploadsPerUser,
+            int maxInFlightMerges,
+            int maxOpenSessionsPerUser,
+            long maxOpenBytesPerUser) {
         this.db = db;
         this.transaction = transaction;
         this.mapper = mapper;
@@ -181,7 +213,10 @@ public final class ChunkUploadService {
         this.maxTotalSize = maxTotalSize <= 0 ? MAX_TOTAL_SIZE : Math.min(maxTotalSize, MAX_TOTAL_SIZE);
         this.remoteChunkStaging = remoteChunkStaging && objectStore != null;
         this.inFlightUploads = new Semaphore(Math.max(1, maxInFlightUploads), true);
+        this.inFlightMerges = new Semaphore(Math.max(1, maxInFlightMerges), true);
         this.maxInFlightUploadsPerUser = Math.max(1, maxInFlightUploadsPerUser);
+        this.maxOpenSessionsPerUser = Math.max(1, maxOpenSessionsPerUser);
+        this.maxOpenBytesPerUser = maxOpenBytesPerUser <= 0 ? DEFAULT_MAX_OPEN_BYTES_PER_USER : maxOpenBytesPerUser;
     }
 
     public ChunkUploadService(
@@ -253,13 +288,29 @@ public final class ChunkUploadService {
         }
         int totalChunks = (int) computedChunks;
         String uploadId = UUID.randomUUID().toString();
-        db.update(
-                "INSERT INTO pf_upload_session("
-                        + "upload_id, owner_id, filename, content_type, total_size, chunk_size, total_chunks, "
-                        + "manifest_sha256, received_chunks_json, fence_token, status, expires_at, public_title, public_rights_confirmed_at) "
-                        + "VALUES(?,?,?,?,?,?,?,?,'[]',1,'OPEN', DATE_ADD(NOW(3), INTERVAL ? HOUR),?,IF(? IS NULL,NULL,NOW(3)))",
-                uploadId, ownerId, filename, contentType, totalSize, chunkSize, totalChunks, manifestSha256, SESSION_TTL_HOURS,
-                publicTitle, publicTitle);
+        transaction.execute(txStatus -> {
+            db.queryForList("SELECT id FROM pf_user WHERE id=? FOR UPDATE", ownerId);
+            List<Map<String, Object>> quotaRows = db.queryForList(
+                    "SELECT COUNT(*) AS active_count, COALESCE(SUM(total_size), 0) AS active_bytes "
+                            + "FROM pf_upload_session WHERE owner_id=? AND status IN ('OPEN','MERGING') AND expires_at>NOW(3)",
+                    ownerId);
+            if (!quotaRows.isEmpty()) {
+                Map<String, Object> quota = quotaRows.getFirst();
+                int activeCount = ((Number) quota.get("active_count")).intValue();
+                long activeBytes = ((Number) quota.get("active_bytes")).longValue();
+                if (activeCount >= maxOpenSessionsPerUser || activeBytes + totalSize > maxOpenBytesPerUser) {
+                    throw ApiError.tooManyRequests("TOO_MANY_REQUESTS");
+                }
+            }
+            db.update(
+                    "INSERT INTO pf_upload_session("
+                            + "upload_id, owner_id, filename, content_type, total_size, chunk_size, total_chunks, "
+                            + "manifest_sha256, received_chunks_json, fence_token, status, expires_at, public_title, public_rights_confirmed_at) "
+                            + "VALUES(?,?,?,?,?,?,?,?,'[]',1,'OPEN', DATE_ADD(NOW(3), INTERVAL ? HOUR),?,IF(? IS NULL,NULL,NOW(3)))",
+                    uploadId, ownerId, filename, contentType, totalSize, chunkSize, totalChunks, manifestSha256, SESSION_TTL_HOURS,
+                    publicTitle, publicTitle);
+            return null;
+        });
         var view = buildView(uploadId, filename, contentType, totalSize, chunkSize, totalChunks, List.of(), manifestSha256, null, 1L, "OPEN", null);
         return withDestination(view, publicTitle, null);
     }
@@ -372,6 +423,7 @@ public final class ChunkUploadService {
         }
         // Remote object-store I/O remains outside the row lock. The digest and exact size were verified before entry.
         boolean stagedBeforeLock = false;
+        String remoteWriteId = null;
         if (remoteChunkStaging) {
             SessionRow snapshot = loadOwnedSession(ownerId, safeId, false);
             int preflightSize = expectedChunkSize(snapshot, index);
@@ -380,11 +432,17 @@ public final class ChunkUploadService {
             }
             TreeSet<Integer> preflightReceived = parseReceivedChunks(snapshot.receivedChunksJson());
             if (!preflightReceived.contains(index)) {
+                if (artifactCleanup != null) {
+                    remoteWriteId = artifactCleanup.registerPendingWrite(
+                            ownerId, "UPLOAD_CHUNK", safeId, "OBJECT",
+                            remotePartKey(safeId, index, chunkSha256), REMOTE_CHUNK_PENDING_TTL_SECONDS);
+                }
                 writeChunkPart(safeId, index, chunkSha256, staged);
                 stagedBeforeLock = true;
             }
         }
         final boolean alreadyStagedRemotely = stagedBeforeLock;
+        final String pendingRemoteWriteId = remoteWriteId;
         final boolean[] verifyDuplicateOutsideLock = {false};
         Map<String, Object> result;
         try {
@@ -396,15 +454,20 @@ public final class ChunkUploadService {
                 }
                 TreeSet<Integer> received = parseReceivedChunks(locked.receivedChunksJson());
                 if (remoteChunkStaging) {
-                    List<Map<String,Object>> bindings = db.queryForList(
+                    List<Map<String, Object>> bindings = db.queryForList(
                             "SELECT sha256,object_key,size_bytes FROM pf_upload_chunk_binding WHERE upload_id=? AND part_index=? FOR UPDATE",
                             safeId, index);
                     if (!bindings.isEmpty()) {
                         String boundSha = String.valueOf(bindings.getFirst().get("sha256"));
-                        if (!boundSha.equals(chunkSha256)) throw ApiError.conflict("UPLOAD_CHUNK_CONFLICT");
+                        if (!boundSha.equals(chunkSha256)) {
+                            throw ApiError.conflict("UPLOAD_CHUNK_CONFLICT");
+                        }
                     } else {
                         db.update("INSERT INTO pf_upload_chunk_binding(upload_id,part_index,sha256,object_key,size_bytes) VALUES(?,?,?,?,?)",
                                 safeId, index, chunkSha256, remotePartKey(safeId, index, chunkSha256), payloadSize);
+                    }
+                    if (artifactCleanup != null && pendingRemoteWriteId != null) {
+                        artifactCleanup.commitWrite(pendingRemoteWriteId);
                     }
                 }
                 if (received.contains(index)) {
@@ -455,6 +518,26 @@ public final class ChunkUploadService {
         if (expectedFenceToken < 1) {
             throw ApiError.bad("invalid fence_token");
         }
+
+        boolean mergePermitAcquired = false;
+        try {
+            mergePermitAcquired = inFlightMerges.tryAcquire(2, TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw ApiError.tooManyRequests("TOO_MANY_REQUESTS");
+        }
+        if (!mergePermitAcquired) {
+            throw ApiError.tooManyRequests("TOO_MANY_REQUESTS");
+        }
+        try {
+            return completeSessionWithPermit(ownerId, safeId, expectedFenceToken, publicDrafts);
+        } finally {
+            inFlightMerges.release();
+        }
+    }
+
+    private Map<String, Object> completeSessionWithPermit(long ownerId, String safeId, long expectedFenceToken,
+                                                          @Nullable PublicVideoService publicDrafts) {
 
         // Phase 1 (short transaction): validate fence token & chunk completeness, claim MERGING state.
         MergeClaim claim = Objects.requireNonNull(transaction.execute(txStatus -> {

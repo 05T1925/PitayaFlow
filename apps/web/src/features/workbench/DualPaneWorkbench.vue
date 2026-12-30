@@ -807,9 +807,35 @@ function mapDemoVideoToSource(video) {
   };
 }
 
+const narrationOrigins = new Set(['ASR', 'PUBLISHER_ASR', 'COMMUNITY_SUB', 'AUTHOR_FILE', 'LOCAL_ASR', 'MANUAL', 'SYNTHETIC', 'SYNTHETIC_SCRIPT']);
+
+// 视频需要保留版本化片段的 origin 和 time_precision，通用转写映射只保留文本与时间。
+async function readCourseSegments(source, signal) {
+  const namespace = props.token ? '/videos/' : '/public/videos/';
+  const path = namespace + encodeURIComponent(source.id) + '/segments?sourceVersion=' + source.source_version;
+  const rows = await apiJson(path, {token: props.token, signal});
+  const segments = rows.map((row, index) => ({
+    segment_id: row.segment_id ?? row.id ?? 'segment-' + (index + 1),
+    source_type: row.source_type, origin: row.origin, time_precision: row.time_precision,
+    start_ms: Number(row.start_ms ?? row.startMs ?? 0), end_ms: Number(row.end_ms ?? row.endMs ?? 0),
+    text: row.text || '', role: row.role,
+  }));
+  return {segments};
+}
+
+function openFullAssistant() {
+  const source = currentSource.value;
+  if (source?.kind !== 'VIDEO' || !source.id || !Number.isSafeInteger(source.source_version)) return;
+  emit('open-assistant', '__FULL__', {
+    videoId: source.id, sourceVersion: source.source_version,
+    playbackMs: Math.max(0, Math.round(currentMs.value)), title: source.title,
+  });
+}
+
 function buildRealVideoSource(video) {
   const cached = snapshot.value.key === `VIDEO:${video.video_id}:${video.source_version}` ? snapshot.value : {};
-  const rawSegments = cached.segments || [];
+  const rawSegments = (cached.segments || []).filter(segment => segment.source_type !== 'INTERACTION');
+  const captions = rawSegments.filter(segment => segment.source_type === 'NARRATION' && narrationOrigins.has(segment.origin));
   const chapters = rawSegments.map((seg, i) => ({
     id: seg.segment_id,
     title: `片段 ${i + 1}`,
@@ -842,15 +868,7 @@ function buildRealVideoSource(video) {
     // Community listings omit status. The versioned public segments request gates the study panel.
     rawRef: {...video, status: video.status ?? 'PUBLISHED'},
     chapters,
-    captions: rawSegments.filter(segment => segment.source_type !== 'VISUAL').map(segment => ({
-      segment_id: segment.segment_id,
-      start_ms: segment.start_ms,
-      end_ms: segment.end_ms,
-      text: segment.text,
-      source_type: segment.source_type || 'UNKNOWN',
-      origin: segment.origin,
-      time_precision: segment.time_precision,
-    })),
+    captions,
     keyframes: [],
     danmaku: Array.isArray(video.danmaku) ? video.danmaku : [],
     segments: rawSegments,
@@ -1076,6 +1094,13 @@ const selectedCaptionTrack = computed(() => currentSource.value?.captionTracks?.
 const captionList = computed(() => {
   const track = selectedCaptionTrack.value;
   return sortCaptions(track ? track.cues.map((c,i) => ({...c, segment_id: currentSource.value.id + '-cap-' + i, origin: track.origin})) : currentSource.value?.captions || []);
+});
+// 逐字稿组件在空字幕时回退到 segments。旧版无类型、无出处的片段仅供文本检索和定位。
+const studySource = computed(() => {
+  const source = currentSource.value;
+  if (!source?.isReal || source.kind !== 'VIDEO' || source.captions.length) return source;
+  const legacy = source.segments.filter(segment => !segment.source_type && !segment.origin);
+  return {...source, segments: legacy};
 });
 const storyboardPreview = computed(() => storyboardFrame(currentSource.value?.storyboard, scrubPreview.value?.ms || 0));
 function storyboardStyle(frame) {
@@ -1680,9 +1705,10 @@ watch([sourceKey, () => props.token, () => props.transcript?.revision, refreshTi
   const resume = source?.kind === 'VIDEO' ? Number(
     props.selectedVideo?.video_id === source.id ? props.selectedVideo.resume_ms ?? source.rawRef?.resume_ms : source.rawRef?.resume_ms
   ) : 0;
+  const atStart = source?.kind === 'VIDEO' && props.selectedVideo?.video_id === source.id && props.selectedVideo.resume_ms === 0;
   currentMs.value = pending !== null
     ? Math.max(0, Math.min(Number(source?.duration_ms) || 0, Math.round(pending)))
-    : resume > 0 && resume < source.duration_ms ? resume : source?.chapters?.[0]?.start_ms || 0;
+    : atStart || (resume > 0 && resume < source.duration_ms) ? resume : source?.chapters?.[0]?.start_ms || 0;
   void ensureSyntheticMedia(source).then(engine => {
     engine?.setTime?.(currentMs.value);
     engine?.setRate?.(playbackRate.value);
@@ -1736,7 +1762,9 @@ watch([sourceKey, () => props.token, () => props.transcript?.revision, refreshTi
       .catch(() => {});
   }
   try {
-    const data = await readWorkbenchSource(source, props.token, controller.signal);
+    const data = source.kind === 'VIDEO'
+      ? await readCourseSegments(source, controller.signal)
+      : await readWorkbenchSource(source, props.token, controller.signal);
     if (!controller.signal.aborted) snapshot.value = { ...data, key, duration: snapshot.value.duration };
   } catch (err) {
     if (!controller.signal.aborted) snapshot.value = { key, error: String(err?.message || err) };
@@ -2100,7 +2128,7 @@ defineExpose({ seekTo });
               :position-ms="currentMs"
               v-show="activeTab === 'report'"
               :key="sourceKey"
-              :source="currentSource"
+              :source="studySource"
               :token="token"
               :captions="captionList"
               :caption-tracks="currentSource.captionTracks || []"
@@ -2254,7 +2282,7 @@ defineExpose({ seekTo });
             <button type="button" class="pf-ui-docked-assistant__open" :title="dockedChatOpen ? '收起内嵌对话' : '原地展开对话'" @click="dockedChatOpen = !dockedChatOpen">
               {{ dockedChatOpen ? '−' : '+' }}
             </button>
-            <button type="button" class="pf-ui-docked-assistant__open" aria-label="打开全页个人助手" title="打开全页助手" data-docked-open-full-assistant @click="emit('open-assistant', '__FULL__')">↗</button>
+            <button type="button" class="pf-ui-docked-assistant__open" aria-label="打开全页个人助手" title="打开全页助手" data-docked-open-full-assistant @click="openFullAssistant">↗</button>
           </div>
           <p class="muted pf-ui-docked-assistant__sub">已自动锁定当前课程与播放时间锚点，点击一键提问或直接在下方对话：</p>
           <div class="pf-ui-docked-assistant__prompts">
