@@ -148,6 +148,7 @@ const {nextCursor: commentCursor, resetPages: resetCommentPages, loadMore: loadM
 const watchCommentsTotal = ref(0);
 const watchCommentSort = ref('hot');
 const watchCommentBusy = ref(false);
+const watchAuthPrompt = ref('');
 
 async function ensureDemoModule() {
   if (!demoModuleRef.value) {
@@ -356,6 +357,12 @@ function saveWatchDemo(src) {
     rememberDemoPosts(video);
   }
 }
+function requireWatchSignIn() {
+  if (!currentSource.value?.isReal || props.demoMode || props.token) return false;
+  watchAuthPrompt.value = '请先登录，再点赞、收藏、讨论或提问。';
+  return true;
+}
+
 async function loadWatchComments(videoId, sort = watchCommentSort.value) {
   if (videoId && videoId !== currentSource.value?.id) return;
   const ticket = ++watchRevision;
@@ -365,7 +372,7 @@ async function loadWatchComments(videoId, sort = watchCommentSort.value) {
     watchCommentsTotal.value = 0;
     return;
   }
-  if (props.demoMode || !props.token || !currentSource.value?.isReal) {
+  if (props.demoMode || !currentSource.value?.isReal) {
     const mod = await ensureDemoModule();
     if (ticket !== watchRevision) return;
     const demoVideo = currentSource.value?.rawRef?.long_demo ? currentSource.value.rawRef : (mod.getSharedDemoState().videos || []).find(v => v.video_id === videoId);
@@ -391,11 +398,12 @@ async function loadWatchComments(videoId, sort = watchCommentSort.value) {
 }
 
 async function onWatchPostComment({ body, parentId, replyToUserId, replyToUsername, onSuccess }) {
+  if (requireWatchSignIn()) return;
   const src = currentSource.value;
   if (!src || src.kind !== 'VIDEO') return;
   watchCommentBusy.value = true;
   try {
-    if (props.demoMode || !props.token || !src.isReal) {
+    if (props.demoMode || !src.isReal) {
       const mod = await ensureDemoModule();
       if (src.id !== currentSource.value?.id) return;
       const cid = `cm-w-${Date.now()}`;
@@ -432,9 +440,10 @@ async function onWatchPostComment({ body, parentId, replyToUserId, replyToUserna
 }
 
 async function onWatchTogglePin(comment) {
+  if (requireWatchSignIn()) return;
   const src = currentSource.value;
   if (!src || src.kind !== 'VIDEO' || !comment?.comment_id) return;
-  if (props.demoMode || !props.token || !src.isReal) {
+  if (props.demoMode || !src.isReal) {
     const nextPinned = !comment.is_pinned;
     watchComments.value = watchComments.value.map(node => ({
       ...node,
@@ -458,11 +467,12 @@ async function onWatchTogglePin(comment) {
 }
 
 async function onWatchEditComment({ commentId, body }) {
+  if (requireWatchSignIn()) return;
   const src = currentSource.value;
   if (!src || !commentId) return;
   watchCommentBusy.value = true;
   try {
-    if (props.demoMode || !props.token || !src.isReal) {
+    if (props.demoMode || !src.isReal) {
       const nowIso = new Date().toISOString();
       for (const node of watchComments.value) {
         if (node.comment_id === commentId) { node.body = body; node.edited_at = nowIso; }
@@ -485,9 +495,10 @@ async function onWatchEditComment({ commentId, body }) {
 }
 
 async function onWatchDeleteComment(commentId) {
+  if (requireWatchSignIn()) return;
   const src = currentSource.value;
   if (!src || !commentId) return;
-  if (props.demoMode || !props.token || !src.isReal) {
+  if (props.demoMode || !src.isReal) {
     watchComments.value = watchComments.value.filter(n => n.comment_id !== commentId).map(n => ({
       ...n, replies: (n.replies || []).filter(r => r.comment_id !== commentId),
     }));
@@ -504,9 +515,10 @@ async function onWatchDeleteComment(commentId) {
 }
 
 async function onWatchToggleCommentLike(comment) {
+  if (requireWatchSignIn()) return;
   if (!comment?.comment_id) return;
   const liked = Boolean(comment.viewer_liked);
-  if (props.demoMode || !props.token || !currentSource.value?.isReal) {
+  if (props.demoMode || !currentSource.value?.isReal) {
     comment.viewer_liked = !liked;
     comment.like_count = Math.max(0, (Number(comment.like_count) || 0) + (liked ? -1 : 1));
     return;
@@ -606,10 +618,10 @@ async function copyShareLink() {
 
 async function toggleCourseReaction(kind) {
   const source = currentSource.value;
-  if (!source || source.kind !== 'VIDEO' || reactionBusy.value) return;
+  if (!source || source.kind !== 'VIDEO' || reactionBusy.value || requireWatchSignIn()) return;
   const isLike = kind === 'LIKE';
   const current = isLike ? courseLiked.value : courseFavorited.value;
-  if (!source.isReal || props.demoMode || !props.token) {
+  if (!source.isReal || props.demoMode) {
     const mod = await ensureDemoModule();
     const shared = mod.getSharedDemoState();
     const demoItem = (shared.videos || []).find(v => v.video_id === source.id);
@@ -648,8 +660,8 @@ async function toggleCourseReaction(kind) {
 async function toggleCourseFollow() {
   const source = currentSource.value;
   const ownerId = source?.owner_id;
-  if (!ownerId || followBusy.value) return;
-  if (!source.isReal || props.demoMode || !props.token) {
+  if (!ownerId || followBusy.value || requireWatchSignIn()) return;
+  if (!source.isReal || props.demoMode) {
     courseFollowing.value = !courseFollowing.value;
     return;
   }
@@ -744,12 +756,12 @@ function submitDemoFollowUp(question) {
 }
 
 const isRealLoggedIn = computed(() => Boolean(props.token && !props.demoMode));
-const mediaMountAllowed = computed(() => Boolean(!currentSource.value?.isReal || props.playerReady));
+const mediaMountAllowed = computed(() => Boolean(!currentSource.value?.isReal || currentSource.value.kind === 'VIDEO' || props.playerReady));
 const hasNativeMedia = computed(() => Boolean(currentSource.value?.playbackUrl && mediaMountAllowed.value && !syntheticEngine.value));
 const hasRealInputs = computed(() =>
   Boolean(props.selectedVideo || props.selectedMedia || (Array.isArray(props.mediaList) && props.mediaList.length > 0)),
 );
-const useOnlyRealSources = computed(() => isRealLoggedIn.value && (props.strictReal || hasRealInputs.value));
+const useOnlyRealSources = computed(() => !props.demoMode && (props.strictReal || (isRealLoggedIn.value && hasRealInputs.value)));
 
 function mapDemoVideoToSource(video) {
   const chapters = Array.isArray(video.chapters) ? video.chapters : [];
@@ -912,11 +924,11 @@ const SOURCES = computed(() => {
       seen.add(props.selectedVideo.video_id);
       list.push(buildRealVideoSource(props.selectedVideo));
     }
-    if (props.selectedMedia?.media_id && !seen.has(props.selectedMedia.media_id)) {
+    if (props.token && props.selectedMedia?.media_id && !seen.has(props.selectedMedia.media_id)) {
       seen.add(props.selectedMedia.media_id);
       list.push(buildRealMediaSource(props.selectedMedia));
     }
-    for (const item of props.mediaList || []) {
+    for (const item of props.token ? props.mediaList : []) {
       if (item?.media_id && !seen.has(item.media_id)) {
         seen.add(item.media_id);
         list.push(buildRealMediaSource(item));
@@ -1242,7 +1254,7 @@ const dynamicWaveformBars = computed(() => {
 
 async function sendDockedPrompt(explicitText = null) {
   const clean = String(explicitText ?? dockedInput.value ?? '').trim();
-  if (!clean || dockedSending.value) return;
+  if (!clean || dockedSending.value || requireWatchSignIn()) return;
   dockedChatOpen.value = true;
   dockedInput.value = '';
   dockedMessages.value = [...dockedMessages.value, { id: `du-${Date.now()}`, role: 'user', text: clean }];
@@ -1635,6 +1647,7 @@ watch(sourceKey, (nextKey, previousKey) => {
 
 watch([sourceKey, () => props.token, () => props.transcript?.revision, refreshTick], async (_current, _previous, onCleanup) => {
   stopPlayback();
+  watchAuthPrompt.value = '';
   captionLanguage.value = currentSource.value?.captionTracks?.[0]?.lang || '';
   failedSourceUrls.clear();
   remoteDensity.value = null;
@@ -1693,7 +1706,7 @@ watch([sourceKey, () => props.token, () => props.transcript?.revision, refreshTi
     });
   }
 
-  if (!source?.isReal || !isRealLoggedIn.value) return;
+  if (!source?.isReal || (source.kind !== 'VIDEO' && !isRealLoggedIn.value)) return;
   const controller = new AbortController();
   onCleanup(() => controller.abort());
   const key = sourceKey.value;
@@ -1911,7 +1924,7 @@ defineExpose({ seekTo });
                 <button v-if="playbackError" type="button" class="btn btn-ghost btn-sm" data-playback-retry @click="retryPlayback">重试</button>
               </p>
               <div class="pf-player-controls">
-                <button type="button" :disabled="(currentSource.isReal && !playerReady) || (publicAudio && !currentSource.playbackUrl)" class="btn btn-primary btn-sm pf-play-btn" data-workbench-play @click="togglePlay">
+                <button type="button" :disabled="!mediaMountAllowed || (publicAudio && !currentSource.playbackUrl)" class="btn btn-primary btn-sm pf-play-btn" data-workbench-play @click="togglePlay">
                   <Icon :name="playing ? 'pause' : 'play'" :size="15" />{{ playing ? '暂停' : (hasNativeMedia || currentSource.isReal || publicAudio) ? '播放' : '模拟播放' }}
                 </button>
                 <div class="pf-scrubber-wrap" @mousemove="onScrubberMouseMove" @mouseleave="onScrubberMouseLeave">
@@ -2180,6 +2193,7 @@ defineExpose({ seekTo });
         </div>
 
         <!-- S14 P0 修复：课程播放页左列直挂楼中楼评论区（支持时间码点击跳播、编辑、点赞） -->
+        <p v-if="watchAuthPrompt" class="message" role="status" data-watch-auth-prompt>{{ watchAuthPrompt }}</p>
         <div ref="commentsSection" tabindex="-1" class="panel panel-compact pf-watch-comments-card" data-watch-comment-section>
           <CommentThread
             :next-cursor="commentCursor"
@@ -2189,7 +2203,7 @@ defineExpose({ seekTo });
             :total-active="watchCommentsTotal"
             :busy="watchCommentBusy"
             :can-post="Boolean(token || demoMode)"
-            :can-pin="demoMode || (viewerId !== null && String(viewerId) === String(currentSource.owner_id))"
+            :can-pin="demoMode || (Boolean(token) && viewerId !== null && String(viewerId) === String(currentSource.owner_id))"
             :video-owner-id="currentSource.owner_id"
             :max-ms="currentSource.duration_ms || undefined"
             :current-ms="currentMs"
@@ -2478,7 +2492,7 @@ defineExpose({ seekTo });
             <button v-if="playbackError" type="button" class="btn btn-ghost btn-sm" data-playback-retry @click="retryPlayback">重试</button>
           </p>
           <div class="pf-player-controls">
-            <button type="button" :disabled="currentSource.isReal && !playerReady" class="btn btn-primary btn-sm pf-play-btn" data-workbench-play @click="togglePlay">
+            <button type="button" :disabled="!mediaMountAllowed" class="btn btn-primary btn-sm pf-play-btn" data-workbench-play @click="togglePlay">
               <Icon :name="playing ? 'pause' : 'play'" :size="15" />{{ playing ? '暂停' : (hasNativeMedia || currentSource.isReal) ? '播放' : '模拟播放' }}
             </button>
             <div class="pf-scrubber-wrap">

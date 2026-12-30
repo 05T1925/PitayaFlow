@@ -20,7 +20,8 @@ function worker(){
     requests.push(request);
     const owner=request.headers.get('Authorization')?.slice(7);
     const media=/\/(?:media|videos)\/a\//.test(new URL(request.url).pathname)?'owner-a':'owner-b';
-    return new Response('',{status:owner===media?206:404});
+    const published=/\/(?:public\/)?videos\/a\//.test(new URL(request.url).pathname);
+    return new Response('',{status:owner===media||(!owner&&published)?206:404});
   }});
   const message=(id,token)=>handlers.message({source:clients.get(id),data:{type:'PF_TOKEN',token}});
   const play=async(id,resource='a',kind='media')=>{
@@ -70,8 +71,17 @@ test('cover requests use the tab-scoped token when signed in and allow anonymous
   current.message('tab-a','');
   // Anonymous cover passthrough sends no Authorization header (backend verifies PUBLISHED status).
   const anonCover=await current.request('tab-a','/api/v1/videos/a/cover?sourceVersion=1');
-  expect(anonCover.status).toBe(404);
+  expect(anonCover.status).toBe(206);
   expect(current.requests.at(-1).headers.get('Authorization')).toBeNull();
+  for (const path of ['/api/v1/videos/a/play', '/api/v1/public/videos/a/playback', '/api/v1/public/videos/a/keyframes/f/image']) {
+    const response=await current.request('tab-a',path,{Range:'bytes=100-199'});
+    expect(response.status).toBe(206);
+    expect(current.requests.at(-1).headers.get('Authorization')).toBeNull();
+    expect(current.requests.at(-1).headers.get('Range')).toBe('bytes=100-199');
+    expect((await current.request('tab-b',path)).status).toBe(404);
+    expect(current.requests.at(-1).headers.get('Authorization')).toBe('Bearer owner-b');
+  }
+  expect((await current.play('tab-a','unpublished','public/videos')).status).toBe(404);
   // Private media playback still strictly fails closed without a token.
   expect((await current.play('tab-a','a')).status).toBe(401);
   // Non-media paths are never intercepted: the worker must not fetch them on its own.

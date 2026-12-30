@@ -1,13 +1,14 @@
 <script setup>
-import {computed, onMounted, ref, watch} from 'vue';
+import {computed, onMounted, onBeforeUnmount, ref, useId, watch} from 'vue';
 import Icon from '../../Icon.vue';
+import {getBasePrefix} from '../../router.js';
 import ContextDonut from './ContextDonut.vue';
 import LatencyDonut from './LatencyDonut.vue';
 import TraceDagGraph from './TraceDagGraph.vue';
 import {formatDateTime, formatStamp} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
-import {getAllDemoTraces} from './liveDemoTraces.js';
-import {isNotExecutedNode, normalizeTraceDetail, normalizeTraceNode} from './trace-contract.js';
+import {getAllDemoTraces, localAnalytics} from './liveDemoTraces.js';
+import {isNotExecutedNode, normalizeTraceDetail, sanitizeImportedTraceDetail, sanitizeImportedSpan, parseImportedTrace, MAX_TRACE_FILE_BYTES} from './trace-contract.js';
 
 const props = defineProps({
   token: { type: String, default: '' },
@@ -97,6 +98,39 @@ const loadingDetail = ref(false);
 const analytics = ref(null);
 const loadingAnalytics = ref(false);
 const errorText = ref('');
+const detailError = ref(false);
+const healthError = ref(false);
+const analyticsError = ref(false);
+let detailSeq = 0;
+let dataSeq = 0;
+const mobileQuery = window.matchMedia?.('(max-width: 768px)');
+const healthExpanded = ref(!mobileQuery?.matches);
+const analyticsExpanded = ref(!mobileQuery?.matches);
+function onViewportChange(event) {
+  healthExpanded.value = analyticsExpanded.value = !event.matches;
+}
+const traceId = useId();
+const viewTabs = [
+  {id: 'dag', label: '执行图', view: 'tree'},
+  {id: 'raw', label: '原始节点'},
+  {id: 'timeline', label: '时间轴', view: 'timeline'},
+  {id: 'compare', label: 'A/B 对比', view: 'compare'},
+];
+const activeTab = computed(() => viewMode.value === 'tree' ? graphSubMode.value : viewMode.value);
+function activateTab(tab) {
+  if (tab === 'compare') enterCompareMode();
+  else if (tab === 'timeline') viewMode.value = tab;
+  else { viewMode.value = 'tree'; graphSubMode.value = tab; }
+}
+function onTabKey(event, index) {
+  const last = viewTabs.length - 1;
+  const next = {ArrowLeft: (index + last) % viewTabs.length, ArrowRight: (index + 1) % viewTabs.length, Home: 0, End: last}[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  activateTab(viewTabs[next].id);
+  event.currentTarget.parentElement.querySelectorAll('[role=tab]')[next]?.focus();
+}
+
 const compareIdA = ref('');
 const compareIdB = ref('');
 const compareResult = ref(null);
@@ -104,48 +138,32 @@ const compareLoading = ref(false);
 const showRawJson = ref(false);
 const mdCopied = ref(false);
 
-const analyticsRows = computed(() => {
-  const rows = analytics.value?.days || analytics.value?.series || analytics.value?.points || analytics.value?.items;
-  return Array.isArray(rows) ? rows.slice(-30) : [];
-});
-
-/** 统一 P50 与 P95 共享同一 Y 轴上限，杜绝 P50/P95 各自归一化削平为等高砖块。 */
+const SOURCE_LABELS = {LIVE: '真实数据', DEMO_SYNTHETIC: '演示合成', STALE: '降级缓存'};
+const pointKeys = ['points', 'days', 'series', 'items'];
+const formatRate = value => Number.isFinite(value) ? (value <= 1 ? value * 100 : value).toFixed(1) + '%' : '—';
+const isEmptyDay = row => row.run_count === 0 || row.p50_ms === null || row.p95_ms === null;
+function analyticsDayLabel(row) {
+  return row.date + (isEmptyDay(row) ? ' · 当日无样本' : ' · P50 ' + row.p50_ms + ' ms · P95 ' + row.p95_ms + ' ms · 成功率 ' + formatRate(row.success_rate));
+}
+const analyticsRows = computed(() => analytics.value?.points.slice(-30) || []);
 const analyticsChartMax = computed(() => {
-  let maxVal = 0;
-  for (const row of analyticsRows.value) {
-    maxVal = Math.max(
-      maxVal,
-      Number(row?.p95_ms ?? row?.p95) || 0,
-      Number(row?.p50_ms ?? row?.p50) || 0,
-    );
-  }
-  if (maxVal <= 0) maxVal = Math.max(100, Number(analytics.value?.p95_ms ?? analytics.value?.p95) || 100);
-  return Math.ceil((maxVal * 1.12) / 10) * 10;
+  const values = analyticsRows.value.filter(row => !isEmptyDay(row)).flatMap(row => [row.p50_ms, row.p95_ms]);
+  const max = Math.max(0, ...values) || Math.max(100, analytics.value?.p95_ms ?? 0);
+  return Math.ceil(max * 1.12 / 10) * 10;
 });
-
 const analyticsSummary = computed(() => {
   const source = analytics.value || {};
-  const latest = analyticsRows.value[analyticsRows.value.length - 1] || {};
-  const toMetric = (...values) => {
-    const raw = values.find(value => value !== null && value !== undefined && value !== '');
-    const value = Number(raw);
-    return Number.isFinite(value) ? value : null;
-  };
-  const p50 = toMetric(source.p50_ms, source.p50, latest.p50_ms, latest.p50);
-  const p95 = toMetric(source.p95_ms, source.p95, latest.p95_ms, latest.p95);
-  const success = toMetric(source.success_rate, source.successRate, latest.success_rate, latest.successRate);
-  return {
-    p50: Number.isFinite(p50) ? Math.round(p50) : null,
-    p95: Number.isFinite(p95) ? Math.round(p95) : null,
-    success: Number.isFinite(success) ? (success <= 1 ? success * 100 : success) : null,
-  };
+  const latest = analyticsRows.value.findLast(row => !isEmptyDay(row)) || {};
+  const p50 = source.p50_ms ?? source.p50 ?? latest.p50_ms;
+  const p95 = source.p95_ms ?? source.p95 ?? latest.p95_ms;
+  const success = source.success_rate ?? source.successRate ?? (source.sample_count > 0 && Number.isFinite(source.succeeded_count)
+    ? source.succeeded_count / source.sample_count : latest.success_rate);
+  return {p50: Number.isFinite(p50) ? Math.round(p50) : null, p95: Number.isFinite(p95) ? Math.round(p95) : null, success};
 });
-
-function analyticsBarStyle(row, metric = 'p95') {
-  const value = Number(metric === 'p50' ? (row?.p50_ms ?? row?.p50) : (row?.p95_ms ?? row?.p95)) || 0;
-  const max = Math.max(1, analyticsChartMax.value);
-  const pct = Math.max(6, Math.min(100, (value / max) * 100));
-  return { height: `${pct.toFixed(1)}%` };
+function analyticsBarStyle(row, metric) {
+  if (isEmptyDay(row)) return {height: '0%'};
+  const value = metric === 'p50' ? row.p50_ms : row.p95_ms;
+  return {height: Math.max(0, Math.min(100, value / analyticsChartMax.value * 100)).toFixed(1) + '%'};
 }
 
 const filteredRuns = computed(() => {
@@ -191,19 +209,64 @@ const bottleneckInfo = computed(() => {
 });
 
 function pickDefaultComparePair(list) {
-  if (!Array.isArray(list) || list.length < 2) return [list?.[0]?.attempt_id || '', ''];
-  const first = list[0];
-  const distinct = list.find(r => r.attempt_id !== first.attempt_id && r.status === 'SUCCEEDED' && Math.abs((Number(r.total_ms) || 0) - (Number(first.total_ms) || 0)) >= 200)
-    || list.find(r => r.attempt_id !== first.attempt_id);
-  return [first.attempt_id, distinct?.attempt_id || ''];
+  for (const [index, first] of list.entries()) {
+    if (!first.scenario) continue;
+    const same = list.slice(index + 1).find(run => run.scenario === first.scenario && run.attempt_id !== first.attempt_id);
+    if (same) return [first.attempt_id, same.attempt_id];
+  }
+  return [list[0]?.attempt_id || '', list[1]?.attempt_id || ''];
+}
+
+const compareChanged = ref(false);
+let compareSeq = 0;
+watch([compareIdA, compareIdB], () => {
+  compareSeq += 1;
+  compareLoading.value = false;
+  compareResult.value = null;
+  compareChanged.value = true;
+}, {flush: 'sync'});
+
+function normalizeCompare(result) {
+  const base = result?.baseline || result?.attempt_a;
+  const cand = result?.candidate || result?.attempt_b;
+  if (!base || !cand) throw new Error('对比结果缺少运行记录');
+  const side = run => ({
+    ...run,
+    total_ms: run.total_ms ?? run.latency?.total_ms,
+    ttft_ms: run.ttft_ms ?? run.latency?.ttft_ms,
+    decode_tps: run.decode_tps ?? run.latency?.decode_tokens_per_sec,
+    total_tokens: run.total_tokens ?? run.tokens?.total_tokens,
+    prefix_hit_ratio: run.prefix_hit_ratio ?? run.tokens?.prefix_hit_ratio,
+    span_count: run.span_count ?? run.dag?.span_count,
+    error_count: run.error_count ?? run.dag?.error_count,
+  });
+  const diff = result.diff || {};
+  const scenarioA = base.scenario ?? runs.value.find(r => r.attempt_id === compareIdA.value)?.scenario;
+  const scenarioB = cand.scenario ?? runs.value.find(r => r.attempt_id === compareIdB.value)?.scenario;
+  const descriptive = (scenarioA && scenarioB && scenarioA !== scenarioB)
+    || (base.model_slot && cand.model_slot && base.model_slot !== cand.model_slot)
+    || result.comparability?.comparable === false || diff.verdict === 'DESCRIPTIVE_ONLY';
+  return {
+    baseline: side(base), candidate: side(cand),
+    diff: {...diff, total_ms_pct: diff.total_ms_pct ?? diff.total_ms_pct_change, verdict: descriptive ? 'DESCRIPTIVE_ONLY' : diff.verdict},
+  };
+}
+
+function compareDeltaClass(value) {
+  if (compareResult.value?.diff.verdict === 'DESCRIPTIVE_ONLY') return '';
+  return value < 0 ? 'pf-text-ok' : value > 0 ? 'pf-text-conflict' : '';
 }
 
 async function runCompare() {
-  if (!compareIdA.value || !compareIdB.value) return;
+  const [idA, idB] = [compareIdA.value, compareIdB.value];
+  if (!idA || !idB || idA === idB) return;
+  const seq = ++compareSeq;
+  compareChanged.value = false;
+  compareResult.value = null;
   compareLoading.value = true;
   errorText.value = '';
   try {
-    if (props.demoMode || !props.token) {
+    if (props.demoMode) {
       const demoTraces = loadDemoTraces();
       const a = (runs.value.find(t => t.attempt_id === compareIdA.value) || demoTraces.find(t => t.attempt_id === compareIdA.value))?.detail;
       const b = (runs.value.find(t => t.attempt_id === compareIdB.value) || demoTraces.find(t => t.attempt_id === compareIdB.value))?.detail;
@@ -220,10 +283,11 @@ async function runCompare() {
       const tokA = hasTokA ? (Number(a.tokens?.total_tokens) || 0) : null;
       const tokB = hasTokB ? (Number(b.tokens?.total_tokens) || 0) : null;
       const tokDelta = tokA !== null && tokB !== null ? tokB - tokA : null;
-      compareResult.value = {
+      compareResult.value = normalizeCompare({
         baseline: {
           attempt_id: a.attempt_id,
           scenario: a.scenario,
+          model_slot: a.model_slot,
           status: a.status,
           total_ms: totalA,
           ttft_ms: hasTtftA ? Number(a.latency.ttft_ms) : null,
@@ -236,6 +300,7 @@ async function runCompare() {
         candidate: {
           attempt_id: b.attempt_id,
           scenario: b.scenario,
+          model_slot: b.model_slot,
           status: b.status,
           total_ms: totalB,
           ttft_ms: hasTtftB ? Number(b.latency.ttft_ms) : null,
@@ -252,17 +317,18 @@ async function runCompare() {
           total_tokens_delta: tokDelta,
           verdict: totalDelta <= -30 ? 'FASTER' : (totalDelta >= 30 ? 'SLOWER' : 'SIMILAR'),
         },
-      };
+      });
       return;
     }
-    compareResult.value = await apiJson(
-      `/traces/compare?a=${encodeURIComponent(compareIdA.value)}&b=${encodeURIComponent(compareIdB.value)}`,
+    const result = await apiJson(
+      `/traces/compare?a=${encodeURIComponent(idA)}&b=${encodeURIComponent(idB)}`,
       { token: props.token },
     );
+    if (seq === compareSeq) compareResult.value = normalizeCompare(result);
   } catch (err) {
-    errorText.value = String(err?.message || err);
+    if (seq === compareSeq) errorText.value = String(err?.message || err);
   } finally {
-    compareLoading.value = false;
+    if (seq === compareSeq) compareLoading.value = false;
   }
 }
 
@@ -270,10 +336,10 @@ function enterCompareMode() {
   viewMode.value = 'compare';
   if (!compareIdA.value || !compareIdB.value || compareIdA.value === compareIdB.value) {
     const [a, b] = pickDefaultComparePair(runs.value);
-    if (!compareIdA.value) compareIdA.value = a;
-    if (!compareIdB.value || compareIdB.value === compareIdA.value) compareIdB.value = b;
+    compareIdA.value = a;
+    compareIdB.value = b;
+    if (a && b) void runCompare();
   }
-  if (compareIdA.value && compareIdB.value) void runCompare();
 }
 
 async function copyMarkdownSummary() {
@@ -325,9 +391,13 @@ const blockedByNode = computed(() => {
   const id = selectedNode.value?.blocked_by;
   return id ? nodes.value.find(node => node.node_id === id) || null : null;
 });
-const plannedToolCalls = computed(() => Array.isArray(detail.value?.planned_tool_calls) ? detail.value.planned_tool_calls : []);
-const executedToolCalls = computed(() => Array.isArray(detail.value?.executed_tool_calls) ? detail.value.executed_tool_calls : []);
-const notExecutedToolCalls = computed(() => Array.isArray(detail.value?.not_executed_tool_calls) ? detail.value.not_executed_tool_calls : []);
+function toolCalls(key) {
+  const items = detail.value?.[key + '_tool_calls'] ?? detail.value?.tool_plan?.[key];
+  return Array.isArray(items) ? items : [];
+}
+const plannedToolCalls = computed(() => toolCalls('planned'));
+const executedToolCalls = computed(() => toolCalls('executed'));
+const notExecutedToolCalls = computed(() => toolCalls('not_executed'));
 
 function selectBlockedBy() {
   if (blockedByNode.value) selectedNodeId.value = blockedByNode.value.node_id;
@@ -473,98 +543,77 @@ function timelineBarStyle(node) {
   return { left: `${left.toFixed(2)}%`, width: `${width.toFixed(2)}%` };
 }
 
-function percentile(sortedAsc, p) {
-  if (!sortedAsc.length) return 0;
-  const idx = Math.min(sortedAsc.length - 1, Math.max(0, Math.ceil((p / 100) * sortedAsc.length) - 1));
-  return sortedAsc[idx];
+function initialAttempt() {
+  return new URLSearchParams(window.location.search).get('attempt') || props.initialAttemptId;
 }
 
-function localAnalytics() {
-  const currentRuns = runs.value || [];
-  const durations = currentRuns.map(r => Math.max(10, Number(r.total_ms) || 0)).sort((a, b) => a - b);
-  const liveP50 = durations.length ? Math.round(percentile(durations, 50)) : 1180;
-  const liveP95 = durations.length ? Math.round(percentile(durations, 95)) : 2980;
-  const succCount = currentRuns.filter(r => r.status === 'SUCCEEDED').length;
-  const liveRate = currentRuns.length ? succCount / currentRuns.length : 0.875;
-
-  // 生成有真实工作日/周末高低起伏的近 30 天确定性趋势，最后一天直接反映当前列表的实测汇总
-  const today = new Date();
-  const days = [];
-  const pattern = [0.74, 0.82, 0.91, 0.78, 1.04, 0.62, 0.58, 0.85, 0.94, 1.12, 0.88, 0.79, 0.65, 0.60, 0.92, 1.18, 0.96, 0.84, 0.89, 0.68, 0.61, 0.86, 1.06, 0.95, 0.83, 0.90, 0.72, 0.66, 0.93, 1.0];
-  for (let i = 0; i < 30; i += 1) {
-    const offset = 29 - i;
-    const date = new Date(today);
-    date.setDate(today.getDate() - offset);
-    const factor = pattern[i];
-    const isLast = i === 29;
-    const p50 = isLast ? liveP50 : Math.max(180, Math.round(liveP50 * (0.72 + factor * 0.34)));
-    const p95 = isLast ? liveP95 : Math.max(p50 + 240, Math.round(liveP95 * factor));
-    const rate = isLast ? liveRate : Math.min(0.99, Math.max(0.75, 0.88 + ((i % 5) - 2) * 0.025));
-    days.push({
-      date: date.toISOString().slice(0, 10),
-      p50_ms: p50,
-      p95_ms: p95,
-      success_rate: Number(rate.toFixed(3)),
-      run_count: isLast ? Math.max(1, currentRuns.length) : 14 + Math.round(factor * 28),
-    });
-  }
-  const allP50 = days.map(d => d.p50_ms).sort((a, b) => a - b);
-  const allP95 = days.map(d => d.p95_ms).sort((a, b) => a - b);
-  const avgSuccess = days.reduce((s, d) => s + d.success_rate, 0) / days.length;
-  return {
-    days,
-    p50_ms: Math.round(percentile(allP50, 50)),
-    p95_ms: Math.round(percentile(allP95, 90)),
-    success_rate: Number(avgSuccess.toFixed(3)),
-  };
+function syncAttemptUrl(attemptId) {
+  const prefix = getBasePrefix();
+  const url = new URL(window.location.href);
+  const path = url.pathname.slice(prefix.length).replace(/\/+$/, '');
+  if (path === '/creator') {
+    url.searchParams.set('tab', 'traces');
+    url.searchParams.set('attempt', attemptId);
+  } else if (/^\/traces(?:\/|$)/.test(path)) {
+    if (/^[A-Za-z0-9_-]{1,64}$/.test(attemptId)) {
+      url.pathname = prefix + '/traces/' + encodeURIComponent(attemptId);
+      url.searchParams.delete('attempt');
+    } else {
+      url.pathname = prefix + '/traces';
+      url.searchParams.set('attempt', attemptId);
+    }
+  } else return;
+  window.history.replaceState(window.history.state, '', url);
 }
 
 async function loadRuns() {
+  const seq = dataSeq;
+  const selection = detailSeq;
   loadingList.value = true;
   errorText.value = '';
   try {
-    if (props.demoMode) {
-      runs.value = loadDemoTraces();
-      const preferred = props.initialAttemptId || runs.value[0]?.attempt_id;
-      if (preferred) await selectRun(preferred);
-      return;
-    }
-    const res = await apiJson('/traces', { token: props.token });
-    runs.value = Array.isArray(res?.items) ? res.items : [];
-    const preferred = props.initialAttemptId || runs.value[0]?.attempt_id;
-    if (preferred) await selectRun(preferred);
+    const items = props.demoMode ? loadDemoTraces() : (await apiJson('/traces', {token: props.token}))?.items;
+    if (seq !== dataSeq) return;
+    const imported = runs.value.filter(run => run._imported);
+    runs.value = [...imported, ...(Array.isArray(items) ? items.filter(run => !imported.some(local => local.attempt_id === run.attempt_id)) : [])];
+    const preferred = selectedAttemptId.value || initialAttempt() || runs.value[0]?.attempt_id;
+    if (preferred && selection === detailSeq) void selectRun(preferred);
   } catch (err) {
-    errorText.value = String(err?.message || err);
+    if (seq === dataSeq) {
+      errorText.value = String(err?.message || err);
+      const preferred = selectedAttemptId.value || initialAttempt();
+      if (preferred && selection === detailSeq) void selectRun(preferred);
+    }
   } finally {
-    loadingList.value = false;
+    if (seq === dataSeq) loadingList.value = false;
   }
 }
 
-async function selectRun(attemptId) {
+async function selectRun(attemptId, {preferFirstNode = false} = {}) {
+  const seq = ++detailSeq;
+  detail.value = null;
+  selectedNodeId.value = '';
+  hoveredNodeId.value = '';
+  showRawJson.value = false;
+  detailError.value = false;
   selectedAttemptId.value = attemptId;
   importedNotice.value = '';
   loadingDetail.value = true;
-  errorText.value = '';
+  syncAttemptUrl(attemptId);
   try {
-    if (props.demoMode) {
-      const demoTraces = loadDemoTraces();
-      const found = runs.value.find(item => item.attempt_id === attemptId)
-        || demoTraces.find(item => item.attempt_id === attemptId);
-      detail.value = normalizeTraceDetail(found?.detail || null);
-    } else {
-      const localImported = runs.value.find(item => item.attempt_id === attemptId && item._imported);
-      if (localImported) {
-        detail.value = normalizeTraceDetail(localImported.detail);
-      } else {
-        detail.value = normalizeTraceDetail(await apiJson(`/traces/${encodeURIComponent(attemptId)}`, { token: props.token }));
-      }
-    }
-    const defaultNode = nodes.value.find(n => n.type === 'model') || nodes.value[0];
+    const local = runs.value.find(run => run.attempt_id === attemptId && (props.demoMode || run._imported));
+    const loaded = local?.detail || (props.demoMode
+      ? loadDemoTraces().find(run => run.attempt_id === attemptId)?.detail
+      : await apiJson('/traces/' + encodeURIComponent(attemptId), {token: props.token}));
+    if (seq !== detailSeq) return;
+    if (!loaded || loaded.attempt_id !== attemptId) throw new Error('运行不存在');
+    detail.value = normalizeTraceDetail(loaded);
+    const defaultNode = (preferFirstNode ? null : nodes.value.find(n => n.type === 'model')) || nodes.value[0];
     selectedNodeId.value = defaultNode?.node_id || '';
-  } catch (err) {
-    errorText.value = String(err?.message || err);
+  } catch {
+    if (seq === detailSeq) detailError.value = true;
   } finally {
-    loadingDetail.value = false;
+    if (seq === detailSeq) loadingDetail.value = false;
   }
 }
 
@@ -581,97 +630,30 @@ function triggerImportFile() {
 async function onImportTraceFile(event) {
   const file = event.target?.files?.[0];
   if (!file) return;
+  const scope = dataSeq;
   errorText.value = '';
   try {
+    if (file.size > MAX_TRACE_FILE_BYTES) throw new Error('日志文件不得超过 2 MiB');
     const raw = await file.text();
-    let parsedDetail = null;
-    const trimmed = raw.trim();
-    try {
-      const standard = JSON.parse(trimmed);
-      parsedDetail = standard.detail || standard;
-    } catch {
-      // Fall through to JSONL parsing below.
-    }
-    if (!parsedDetail && trimmed.startsWith('{')) {
-      const lines = raw.trim().split(/\r?\n/).filter(Boolean);
-      if (lines.length > 1) {
-        const objs = lines.map(l => JSON.parse(l));
-        const meta = objs.find(o => o.kind === 'meta') || {};
-        const rawSpans = objs.filter(o => o.kind !== 'meta');
-        const spanObjs = rawSpans.map((s, idx) => {
-          const seqNum = s.seq || idx + 1;
-          const parentId = s.parent_seq
-            ? `span-${s.parent_seq}`
-            : (idx > 0 ? `span-${rawSpans[idx - 1]?.seq || idx}` : null);
-          return {
-            node_id: `span-${seqNum}`,
-            parent_id: parentId,
-            seq: seqNum,
-            type: s.type || 'turn',
-            name: s.name || s.type || 'span',
-            at_ms: Number(s.at_ms) || 0,
-            duration_ms: Number(s.duration_ms) || 0,
-            status: normalizeTraceNode({status: s.status || 'ok', reason_code: s.reason_code, blocked_by: s.blocked_by}).status,
-            error_code: s.error_code || null,
-            reason_code: s.reason_code || (String(s.status || '').toLowerCase() === 'skipped' ? 'OUT_OF_SCOPE' : null),
-            blocked_by: s.blocked_by || null,
-            cache_state: s.cache_state || null,
-            hit_count: s.hit_count ?? null,
-            bytes: s.bytes ?? null,
-          };
-        });
-        const totalMs = spanObjs.reduce((m, s) => Math.max(m, s.at_ms + s.duration_ms), 0);
-        parsedDetail = {
-          attempt_id: meta.attempt_id || `imported-${Date.now()}`,
-          scenario: meta.scenario || 'IMPORTED_JSONL',
-          status: spanObjs.some(s => s.status === 'error') ? 'FAILED' : 'SUCCEEDED',
-          spans_available: true,
-          created_at: new Date().toISOString(),
-          latency: { ttft_ms: null, generation_ms: null, total_ms: totalMs },
-          tokens: { usage_status: 'UNREPORTED' },
-          context_breakdown: { total_context_tokens: 0, segments: [] },
-          stage_breakdown: {},
-          dag: {
-            span_count: spanObjs.length,
-            model_count: spanObjs.filter(s => s.type === 'model').length,
-            tool_count: spanObjs.filter(s => s.type === 'tool').length,
-            error_count: spanObjs.filter(s => s.status === 'error').length,
-            nodes: spanObjs,
-            edges: spanObjs.slice(1).map((n, i) => ({
-              from: spanObjs[i].node_id,
-              to: n.node_id,
-              relation: n.type === 'tool' ? 'TOOL_DISPATCH' : 'SEQUENCE',
-            })),
-          },
-          timeline: spanObjs,
-          call_ledger: [],
-        };
-      } else {
-        const obj = JSON.parse(raw);
-        parsedDetail = obj.detail || obj;
-      }
-    }
-    if (!parsedDetail || !parsedDetail.attempt_id) {
-      throw new Error('不支持的日志格式：请导入 PitayaFlow Trace JSON 或脱敏 JSONL 文件');
-    }
-    parsedDetail = normalizeTraceDetail(parsedDetail);
-    const syntheticRun = {
-      attempt_id: parsedDetail.attempt_id,
-      scenario: parsedDetail.scenario || 'IMPORTED',
-      status: parsedDetail.status || 'SUCCEEDED',
-      total_ms: parsedDetail.latency?.total_ms || 0,
-      ttft_ms: parsedDetail.latency?.ttft_ms ?? null,
-      model_slot: parsedDetail.model_slot || null,
-      detail: parsedDetail,
+    if (scope !== dataSeq) return;
+    const parsed = parseImportedTrace(raw);
+    const run = {
+      attempt_id: parsed.attempt_id,
+      scenario: parsed.scenario || 'IMPORTED',
+      status: parsed.status || 'SUCCEEDED',
+      total_ms: parsed.latency?.total_ms || 0,
+      ttft_ms: parsed.latency?.ttft_ms ?? null,
+      model_slot: parsed.model_slot || null,
+      detail: parsed,
       _imported: true,
     };
-    runs.value = [syntheticRun, ...runs.value.filter(r => r.attempt_id !== syntheticRun.attempt_id)];
-    selectedAttemptId.value = syntheticRun.attempt_id;
-    detail.value = parsedDetail;
-    selectedNodeId.value = nodes.value[0]?.node_id || '';
-    importedNotice.value = `已离线载入日志 ${file.name}（零后端写入）`;
+    runs.value = [run, ...runs.value.filter(r => r.attempt_id !== run.attempt_id)];
+    await selectRun(run.attempt_id, {preferFirstNode: true});
+    if (scope === dataSeq && detail.value?.attempt_id === run.attempt_id) {
+      importedNotice.value = '已离线载入日志 ' + String(file.name || '').slice(0, 120) + '（零后端写入）';
+    }
   } catch (err) {
-    errorText.value = String(err?.message || err);
+    if (scope === dataSeq) errorText.value = String(err?.message || err);
   } finally {
     if (event.target) event.target.value = '';
   }
@@ -679,69 +661,112 @@ async function onImportTraceFile(event) {
 
 function exportTraceJson() {
   if (!detail.value) return;
-  const blob = new Blob([JSON.stringify(detail.value, null, 2)], { type: 'application/json;charset=utf-8' });
+  const safe = sanitizeImportedTraceDetail(detail.value);
+  const blob = new Blob([JSON.stringify(safe, null, 2)], {type: 'application/json;charset=utf-8'});
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `pitayaflow-trace-${detail.value.attempt_id || 'run'}.json`;
+  a.download = 'pitayaflow-trace-' + (safe.attempt_id || 'run') + '.json';
   a.click();
   URL.revokeObjectURL(url);
 }
 
-async function loadHealth() {
-  loadingHealth.value = true;
-  if (props.demoMode) {
-    const ledger = (runs.value || []).flatMap(r => r.detail?.call_ledger || []);
-    const committed = ledger.filter(c => c.state === 'COMMITTED').length || 7;
-    const unknown = ledger.filter(c => c.state === 'UNKNOWN').length || 1;
-    const reported = ledger.filter(c => c.usage_status === 'REPORTED').length || 7;
-    const unreported = ledger.filter(c => c.usage_status !== 'REPORTED').length || 1;
-    health.value = {
-      budgets: [{scope: 'INTERVIEW_REVIEW', budget_units: 100, reserved_units: 12, used_units: 38, unknown_charged_units: 3}],
-      call_ledger: {by_state: {COMMITTED: committed, UNKNOWN: unknown}, by_usage_status: {REPORTED: reported, ESTIMATED: 0, UNKNOWN: unreported}},
-      outbox: {pending_count: 1, retrying_count: 1, dead_lettered_count: 0, oldest_pending_age_ms: 4200},
-    };
-    loadingHealth.value = false;
-    return;
-  }
+function normalizeEnvelope(data, demo) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('统计数据格式无效');
+  const source = demo ? 'DEMO_SYNTHETIC' : (Object.hasOwn(SOURCE_LABELS, data.source) ? data.source : 'LIVE');
+  return {...data, source, receivedAt: new Date().toISOString()};
+}
+
+async function loadSummary(key, target, loading, error, demoData, adapt) {
+  const seq = dataSeq;
+  const demo = props.demoMode;
+  loading.value = true;
+  error.value = false;
   try {
-    health.value = await apiJson('/traces/health', {token: props.token});
-  } catch (err) {
-    errorText.value = String(err?.message || err);
+    const raw = demo ? demoData() : await apiJson('/traces/' + key, {token: props.token});
+    if (seq !== dataSeq) return;
+    target.value = adapt(normalizeEnvelope(raw, demo));
+  } catch {
+    if (seq !== dataSeq) return;
+    error.value = true;
+    target.value = target.value && ['LIVE', 'STALE'].includes(target.value.source)
+      ? {...target.value, source: 'STALE'} : null;
   } finally {
-    loadingHealth.value = false;
+    if (seq === dataSeq) loading.value = false;
   }
 }
 
-async function loadAnalytics() {
-  loadingAnalytics.value = true;
-  try {
-    if (props.demoMode || !props.token) {
-      analytics.value = localAnalytics();
-      return;
-    }
-    const res = await apiJson('/traces/analytics', {token: props.token});
-    analytics.value = res && typeof res === 'object' ? res : localAnalytics();
-  } catch {
-    analytics.value = localAnalytics();
-  } finally {
-    loadingAnalytics.value = false;
-  }
+function demoHealth() {
+  const ledger = runs.value.flatMap(r => r.detail?.call_ledger || []);
+  return {
+    sample_count: ledger.length,
+    budgets: [{scope: 'INTERVIEW_REVIEW', budget_units: 100, reserved_units: 12, used_units: 38, unknown_charged_units: 3}],
+    call_ledger: {by_state: {
+      COMMITTED: ledger.filter(c => c.state === 'COMMITTED').length,
+      UNKNOWN: ledger.filter(c => c.state === 'UNKNOWN').length,
+    }, by_usage_status: {
+      REPORTED: ledger.filter(c => c.usage_status === 'REPORTED').length,
+      ESTIMATED: 0, UNKNOWN: ledger.filter(c => c.usage_status !== 'REPORTED').length,
+    }},
+    outbox: {pending_count: 1, retrying_count: 1, dead_lettered_count: 0, oldest_pending_age_ms: 4200},
+  };
+}
+
+function loadHealth() {
+  return loadSummary('health', health, loadingHealth, healthError, demoHealth, data => {
+    if (!Array.isArray(data.budgets) && !data.call_ledger && !data.outbox) throw new Error('健康摘要格式无效');
+    return data;
+  });
+}
+
+function loadAnalytics() {
+  hoveredDay.value = null;
+  return loadSummary('analytics', analytics, loadingAnalytics, analyticsError,
+    () => localAnalytics(runs.value.filter(run => !run._imported)), data => {
+      const points = pointKeys.map(key => data[key]).find(Array.isArray);
+      if (!points && !['sample_count', 'p50_ms', 'p95_ms'].some(key => Object.hasOwn(data, key))) throw new Error('延迟趋势格式无效');
+      return {...data, points: (points || []).filter(row => row && typeof row === 'object').map(row => ({
+        date: row.date ?? row.day,
+        run_count: row.run_count ?? row.sample_count ?? null,
+        p50_ms: row.p50_ms ?? row.p50 ?? null,
+        p95_ms: row.p95_ms ?? row.p95 ?? null,
+        success_rate: row.success_rate ?? row.successRate ?? null,
+      }))};
+    });
 }
 
 async function refreshAll() {
-  await loadRuns();
-  await Promise.all([loadHealth(), loadAnalytics()]);
+  if (props.demoMode) await loadRuns();
+  await Promise.all([...(props.demoMode ? [] : [loadRuns()]), loadHealth(), loadAnalytics()]);
 }
 
 watch(() => props.initialAttemptId, id => {
-  if (id && id !== selectedAttemptId.value) {
-    void selectRun(id);
-  }
+  if (id && id !== selectedAttemptId.value) void selectRun(id);
 });
+watch([() => props.token, () => props.demoMode], () => {
+  dataSeq += 1;
+  detailSeq += 1;
+  compareSeq += 1;
+  compareResult.value = null;
+  compareLoading.value = false;
+  compareIdA.value = compareIdB.value = '';
+  selectedAttemptId.value = '';
+  runs.value = [];
+  detail.value = health.value = analytics.value = null;
+  detailError.value = loadingDetail.value = false;
+  importedNotice.value = '';
+  void refreshAll();
+}, {flush: 'sync'});
 
 onMounted(() => {
+  mobileQuery?.addEventListener?.('change', onViewportChange);
   void refreshAll();
+});
+onBeforeUnmount(() => {
+  dataSeq += 1;
+  detailSeq += 1;
+  compareSeq += 1;
+  mobileQuery?.removeEventListener?.('change', onViewportChange);
 });
 </script>
 
@@ -751,7 +776,7 @@ onMounted(() => {
     <header class="pf-page-bar pf-trace-topbar">
       <div class="pf-trace-topbar__left">
         <h1><Icon name="activity" :size="18" />Trace Studio 运行追踪</h1>
-        <button type="button" class="btn btn-ghost btn-sm" :disabled="loadingList || loadingHealth" data-trace-refresh @click="refreshAll">
+        <button type="button" class="btn btn-ghost btn-sm" :disabled="loadingList || loadingHealth || loadingAnalytics" data-trace-refresh @click="refreshAll">
           <Icon name="refresh" :size="14" />刷新运行列表
         </button>
         <form class="pf-trace-lookup" @submit.prevent="lookupTraceById">
@@ -788,57 +813,88 @@ onMounted(() => {
     <p v-if="importedNotice" class="message" role="status">{{ importedNotice }}</p>
     <p v-if="errorText" class="message alert-error" role="alert"><Icon name="alert" /><span>{{ errorText }}</span></p>
 
-    <section class="pf-trace-health" aria-label="账本与投递健康摘要" data-trace-health>
-      <div class="pf-trace-health__title">账本与投递健康摘要</div>
-      <p v-if="health === null" class="muted" role="status">{{ loadingHealth ? '正在读取健康摘要…' : '健康摘要暂不可用' }}</p>
-      <div v-else class="pf-trace-health__metrics pf-tabular">
-        <span>预算 {{ healthBudgetTotal('reserved_units') }}/{{ healthBudgetTotal('budget_units') }} 已预留</span>
-        <span>已用 {{ healthBudgetTotal('used_units') }} · 未知 {{ healthBudgetTotal('unknown_charged_units') }}</span>
-        <span>调用 COMMITTED {{ healthCount('by_state', 'COMMITTED') }} · UNKNOWN {{ healthCount('by_state', 'UNKNOWN') }}</span>
-        <span>用量上报 {{ healthCount('by_usage_status', 'REPORTED') }} · 估算 {{ healthCount('by_usage_status', 'ESTIMATED') }} · 未知 {{ healthCount('by_usage_status', 'UNKNOWN') }}</span>
-        <span>Outbox 待投递 {{ healthValue('pending_count') }} · 重试 {{ healthValue('retrying_count') }} · 死信 {{ healthValue('dead_lettered_count') }}</span>
-      </div>
-    </section>
+    <details class="pf-trace-health pf-trace-summary" :open="healthExpanded" data-trace-health @toggle="healthExpanded = $event.target.open">
+      <summary class="pf-trace-health__title">账本与投递健康摘要
+        <span v-if="health" class="pf-badge pf-badge--neutral">{{ health.source }} · {{ SOURCE_LABELS[health.source] }}</span>
+      </summary>
+      <p v-if="healthError || health?.source === 'STALE'" class="muted" role="status">
+        {{ health ? '健康摘要更新失败，显示上次有效数据。' : '健康摘要暂不可用，请重试。' }}
+        <button type="button" class="btn btn-ghost btn-sm" :disabled="loadingHealth" @click="loadHealth">重试</button>
+      </p>
+      <p v-if="loadingHealth" class="muted" role="status">正在读取健康摘要…</p>
+      <template v-if="health">
+        <p class="pf-trace-summary__meta muted">{{ health.updated_at ? '更新于' : '读取于' }} <time :datetime="health.updated_at || health.receivedAt">{{ formatDateTime(health.updated_at || health.receivedAt) }}</time>
+          <span v-if="health.sample_count != null"> · {{ health.sample_count }} 个样本</span>
+          <span v-if="health.window_start && health.window_end"> · {{ health.window_start }} 至 {{ health.window_end }}</span>
+        </p>
+        <div class="pf-trace-health__metrics pf-tabular">
+          <span>预算 {{ healthBudgetTotal('reserved_units') }}/{{ healthBudgetTotal('budget_units') }} 已预留</span>
+          <span>已用 {{ healthBudgetTotal('used_units') }} · 未知 {{ healthBudgetTotal('unknown_charged_units') }}</span>
+          <span>调用 COMMITTED {{ healthCount('by_state', 'COMMITTED') }} · UNKNOWN {{ healthCount('by_state', 'UNKNOWN') }}</span>
+          <span>用量上报 {{ healthCount('by_usage_status', 'REPORTED') }} · 估算 {{ healthCount('by_usage_status', 'ESTIMATED') }} · 未知 {{ healthCount('by_usage_status', 'UNKNOWN') }}</span>
+          <span>Outbox 待投递 {{ healthValue('pending_count') }} · 重试 {{ healthValue('retrying_count') }} · 死信 {{ healthValue('dead_lettered_count') }}</span>
+        </div>
+      </template>
+    </details>
 
-    <section class="pf-trace-analytics" aria-label="近 30 天延迟趋势" data-trace-analytics>
-      <div class="pf-subcard__head">
-        <h3>近 30 天 P50 / P95 延迟趋势</h3>
-        <div class="pf-trace-analytics__legend">
-          <span class="pf-trace-analytics__dot is-p50"><i></i>P50 中位</span>
-          <span class="pf-trace-analytics__dot is-p95"><i></i>P95 长尾</span>
-          <span class="pf-badge pf-badge--neutral">{{ loadingAnalytics ? '读取中…' : '同坐标系聚合' }}</span>
+    <details class="pf-trace-analytics pf-trace-summary" :open="analyticsExpanded" data-trace-analytics @toggle="analyticsExpanded = $event.target.open">
+      <summary class="pf-trace-health__title">近 30 天 P50 / P95 延迟趋势
+        <span v-if="analytics" class="pf-badge pf-badge--neutral">{{ analytics.source }} · {{ SOURCE_LABELS[analytics.source] }}</span>
+      </summary>
+      <p v-if="analyticsError || analytics?.source === 'STALE'" class="muted" role="status">
+        {{ analytics ? '延迟趋势更新失败，显示上次有效数据。' : '延迟趋势暂不可用，请重试。' }}
+        <button type="button" class="btn btn-ghost btn-sm" :disabled="loadingAnalytics" @click="loadAnalytics">重试</button>
+      </p>
+      <p v-if="loadingAnalytics" class="muted" role="status">正在读取延迟趋势…</p>
+      <template v-if="analytics">
+        <p class="pf-trace-summary__meta muted">{{ analytics.updated_at ? '更新于' : '读取于' }} <time :datetime="analytics.updated_at || analytics.receivedAt">{{ formatDateTime(analytics.updated_at || analytics.receivedAt) }}</time>
+          <span v-if="analytics.sample_count != null"> · {{ analytics.sample_count }} 个样本</span>
+          <span v-if="analytics.window_start && analytics.window_end"> · {{ analytics.window_start }} 至 {{ analytics.window_end }}</span>
+        </p>
+        <div class="pf-trace-analytics__summary pf-tabular">
+          <span><strong>{{ analyticsSummary.p50 ?? '—' }}</strong> ms P50</span>
+          <span><strong>{{ analyticsSummary.p95 ?? '—' }}</strong> ms P95</span>
+          <span><strong>{{ formatRate(analyticsSummary.success) }}</strong> 成功率</span>
+          <span v-if="hoveredDay" class="pf-trace-analytics__hover" data-analytics-hover>{{ analyticsDayLabel(hoveredDay) }}</span>
         </div>
-      </div>
-      <div class="pf-trace-analytics__summary pf-tabular">
-        <span><strong>{{ analyticsSummary.p50 ?? '—' }}</strong> ms P50</span>
-        <span><strong>{{ analyticsSummary.p95 ?? '—' }}</strong> ms P95</span>
-        <span><strong>{{ analyticsSummary.success === null ? '—' : analyticsSummary.success.toFixed(1) + '%' }}</strong> 成功率</span>
-        <span v-if="hoveredDay" class="pf-trace-analytics__hover" data-analytics-hover>
-          {{ hoveredDay.date }} · P50 {{ hoveredDay.p50_ms }}ms · P95 {{ hoveredDay.p95_ms }}ms · 成功率 {{ (Number(hoveredDay.success_rate) <= 1 ? Number(hoveredDay.success_rate) * 100 : Number(hoveredDay.success_rate)).toFixed(1) }}%
-        </span>
-        <span v-else class="muted">固定窗口 30 天 · 纵轴上限 {{ analyticsChartMax }} ms · 悬停柱条查看当日明细</span>
-      </div>
-      <div class="pf-trace-analytics__plot">
-        <div class="pf-trace-analytics__yaxis pf-tabular" aria-hidden="true">
-          <span>{{ analyticsChartMax }} ms</span>
-          <span>{{ Math.round(analyticsChartMax / 2) }} ms</span>
-          <span>0</span>
-        </div>
-        <div class="pf-trace-analytics__chart" role="img" aria-label="P50 和 P95 近三十天趋势" @mouseleave="hoveredDay = null">
-          <span
-            v-for="row in analyticsRows"
-            :key="row.date"
-            class="pf-trace-analytics__day"
-            :class="{ 'is-hovered': hoveredDay?.date === row.date }"
-            :title="`${row.date} · P50 ${row.p50_ms ?? row.p50} ms · P95 ${row.p95_ms ?? row.p95} ms`"
-            @mouseenter="hoveredDay = row"
-          >
-            <i class="pf-trace-analytics__bar is-p50" :style="analyticsBarStyle(row, 'p50')"></i>
-            <i class="pf-trace-analytics__bar is-p95" :style="analyticsBarStyle(row, 'p95')"></i>
-          </span>
-        </div>
-      </div>
-    </section>
+        <template v-if="analyticsRows.length">
+          <div class="pf-trace-analytics__legend">
+            <span class="pf-trace-analytics__dot is-p50"><i></i>P50 中位</span>
+            <span class="pf-trace-analytics__dot is-p95"><i></i>P95 长尾</span>
+          </div>
+          <div class="pf-trace-analytics__plot">
+            <div class="pf-trace-analytics__yaxis pf-tabular" aria-hidden="true">
+              <span>{{ analyticsChartMax }} ms</span>
+              <span>{{ Math.round(analyticsChartMax / 2) }} ms</span>
+              <span>0</span>
+            </div>
+            <div class="pf-trace-analytics__chart" role="img" aria-label="P50 和 P95 近三十天趋势" @mouseleave="hoveredDay = null">
+              <span v-for="row in analyticsRows" :key="row.date" class="pf-trace-analytics__day"
+                :class="{ 'is-hovered': hoveredDay?.date === row.date, 'is-empty': isEmptyDay(row) }"
+                :title="analyticsDayLabel(row)" @mouseenter="hoveredDay = row">
+                <i class="pf-trace-analytics__bar is-p50" :style="analyticsBarStyle(row, 'p50')"></i>
+                <i class="pf-trace-analytics__bar is-p95" :style="analyticsBarStyle(row, 'p95')"></i>
+              </span>
+            </div>
+          </div>
+          <details class="pf-trace-analytics__table-details">
+            <summary>查看每日数据表</summary>
+            <table class="pf-ledger-table pf-tabular">
+              <caption class="muted">每日延迟与成功率</caption>
+              <thead><tr><th scope="col">日期</th><th scope="col">样本数</th><th scope="col">P50</th><th scope="col">P95</th><th scope="col">成功率</th></tr></thead>
+              <tbody>
+                <tr v-for="row in analyticsRows" :key="row.date">
+                  <th scope="row">{{ row.date }}</th><td>{{ row.run_count ?? '—' }}</td>
+                  <td>{{ isEmptyDay(row) ? '—' : row.p50_ms + ' ms' }}</td><td>{{ isEmptyDay(row) ? '—' : row.p95_ms + ' ms' }}</td>
+                  <td>{{ row.run_count === 0 ? '—' : formatRate(row.success_rate) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </details>
+        </template>
+        <p v-else class="muted">暂无按日趋势数据。</p>
+      </template>
+    </details>
 
     <div class="pf-trace-grid">
       <!-- 左侧：运行列表 + 场景/异常筛选 -->
@@ -901,49 +957,13 @@ onMounted(() => {
             </p>
           </div>
           <div class="pf-mode-switch" role="tablist" aria-label="视图模式">
-            <button
-              type="button"
-              role="tab"
-              class="pf-chip-btn"
-              :class="{ 'is-active': viewMode === 'tree' && graphSubMode === 'dag' }"
-              :aria-selected="viewMode === 'tree' && graphSubMode === 'dag' ? 'true' : 'false'"
-              data-trace-view="tree"
-              @click="viewMode = 'tree'; graphSubMode = 'dag'"
-            >
-              执行图
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="pf-chip-btn"
-              :class="{ 'is-active': viewMode === 'tree' && graphSubMode === 'raw' }"
-              :aria-selected="viewMode === 'tree' && graphSubMode === 'raw' ? 'true' : 'false'"
-              data-trace-subview="raw"
-              @click="viewMode = 'tree'; graphSubMode = 'raw'"
-            >
-              原始节点
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="pf-chip-btn"
-              :class="{ 'is-active': viewMode === 'timeline' }"
-              :aria-selected="viewMode === 'timeline' ? 'true' : 'false'"
-              data-trace-view="timeline"
-              @click="viewMode = 'timeline'"
-            >
-              时间轴
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="pf-chip-btn"
-              :class="{ 'is-active': viewMode === 'compare' }"
-              :aria-selected="viewMode === 'compare' ? 'true' : 'false'"
-              data-trace-view="compare"
-              @click="enterCompareMode"
-            >
-              A/B 对比
+            <button v-for="(tab, index) in viewTabs" :id="traceId + '-tab-' + tab.id" :key="tab.id"
+              type="button" role="tab" class="pf-chip-btn"
+              :class="{ 'is-active': activeTab === tab.id }" :aria-selected="activeTab === tab.id"
+              :aria-controls="traceId + '-panel-' + tab.id" :tabindex="activeTab === tab.id ? 0 : -1"
+              :data-trace-view="tab.view" :data-trace-subview="tab.id === 'raw' ? 'raw' : undefined"
+              @click="activateTab(tab.id)" @keydown="onTabKey($event, index)">
+              {{ tab.label }}
             </button>
           </div>
         </div>
@@ -963,6 +983,9 @@ onMounted(() => {
           </div>
         </div>
 
+        <div v-for="tab in viewTabs" :id="traceId + '-panel-' + tab.id" :key="tab.id" role="tabpanel"
+          :aria-labelledby="traceId + '-tab-' + tab.id" :hidden="activeTab !== tab.id" tabindex="0">
+          <template v-if="activeTab === tab.id">
         <!-- A/B 对比面板 -->
         <section v-if="viewMode === 'compare'" class="pf-trace-compare-panel" data-trace-compare-panel>
           <div class="pf-trace-compare-controls">
@@ -982,27 +1005,28 @@ onMounted(() => {
                 </option>
               </select>
             </label>
-            <button type="button" class="btn btn-primary btn-sm" :disabled="compareLoading || !compareIdA || !compareIdB" @click="runCompare">
+            <button type="button" class="btn btn-primary btn-sm" :disabled="compareLoading || !compareIdA || !compareIdB || compareIdA === compareIdB" @click="runCompare">
               {{ compareLoading ? '对比中…' : '执行对比' }}
             </button>
           </div>
+          <p v-if="compareChanged && !compareResult" class="muted" role="status">对比对象已变更，点击执行对比刷新</p>
           <div v-if="compareResult" class="pf-trace-compare-grid pf-tabular" data-trace-compare-result>
             <div class="panel panel-compact pf-compare-kpi">
               <span class="muted">综合判定</span>
               <strong class="pf-badge" :class="compareResult.diff?.verdict === 'FASTER' ? 'pf-badge--ok' : (compareResult.diff?.verdict === 'SLOWER' ? 'pf-badge--conflict' : 'pf-badge--neutral')">
-                {{ compareResult.diff?.verdict === 'FASTER' ? '候选更快 (FASTER)' : (compareResult.diff?.verdict === 'SLOWER' ? '候选变慢 (SLOWER)' : '性能相近 (SIMILAR)') }}
+                {{ {FASTER: '候选更快 (FASTER)', SLOWER: '候选变慢 (SLOWER)', SIMILAR: '性能相近 (SIMILAR)', DESCRIPTIVE_ONLY: '描述性对照（跨场景/不同槽位）'}[compareResult.diff?.verdict] || '未提供判定' }}
               </strong>
             </div>
             <div class="panel panel-compact pf-compare-kpi">
               <span class="muted">总耗时变化 (B - A)</span>
-              <strong :class="(compareResult.diff?.total_ms_delta ?? 0) < 0 ? 'pf-text-ok' : ((compareResult.diff?.total_ms_delta ?? 0) > 0 ? 'pf-text-conflict' : '')">
+              <strong :class="compareDeltaClass(compareResult.diff?.total_ms_delta)">
                 {{ compareResult.diff?.total_ms_delta > 0 ? '+' : '' }}{{ compareResult.diff?.total_ms_delta ?? 0 }} ms
                 <small v-if="compareResult.diff?.total_ms_pct != null">({{ compareResult.diff.total_ms_pct > 0 ? '+' : '' }}{{ compareResult.diff.total_ms_pct }}%)</small>
               </strong>
             </div>
             <div class="panel panel-compact pf-compare-kpi">
               <span class="muted">首字 TTFT 变化</span>
-              <strong :class="(compareResult.diff?.ttft_ms_delta ?? 0) < 0 ? 'pf-text-ok' : ((compareResult.diff?.ttft_ms_delta ?? 0) > 0 ? 'pf-text-conflict' : '')">
+              <strong :class="compareDeltaClass(compareResult.diff?.ttft_ms_delta)">
                 {{ compareResult.diff?.ttft_ms_delta != null ? `${compareResult.diff.ttft_ms_delta > 0 ? '+' : ''}${compareResult.diff.ttft_ms_delta} ms` : '未上报' }}
               </strong>
             </div>
@@ -1048,8 +1072,8 @@ onMounted(() => {
           </span>
         </div>
 
-        <p v-if="loadingDetail" class="muted">正在载入运行诊断…</p>
-        <p v-else-if="!nodes.length" class="muted">该运行暂未记录结构化 Span。</p>
+        <p v-if="loadingDetail && viewMode !== 'compare'" class="muted">正在载入运行诊断…</p>
+        <p v-else-if="viewMode !== 'compare' && detail && !nodes.length" class="muted">该运行暂未记录结构化 Span。</p>
 
         <!-- 交互式 SVG DAG 执行图 -->
         <TraceDagGraph
@@ -1139,6 +1163,9 @@ onMounted(() => {
           </div>
         </div>
 
+          </template>
+        </div>
+
         <section v-if="detail" class="pf-stage-breakdown" aria-label="六阶段耗时瀑布图" data-stage-breakdown>
           <div class="pf-subcard__head">
             <h4>六阶段耗时瀑布图</h4>
@@ -1200,6 +1227,10 @@ onMounted(() => {
 
       <!-- 右侧：选中节点详情置顶 + 双 SVG 甜甜圈 + Token 堆叠条 + 模型配置卡 -->
       <aside class="pf-trace-inspector" aria-label="诊断详情检视">
+        <article v-if="detailError" class="panel panel-compact" data-trace-detail-error>
+          <p role="alert">无法载入该运行的诊断详情。</p>
+          <button type="button" class="btn btn-ghost btn-sm" @click="selectRun(selectedAttemptId)">重新加载</button>
+        </article>
         <article v-if="selectedNode" class="panel panel-compact pf-span-hero-card" data-span-inspector>
           <div class="pf-subcard__head">
             <h4>{{ selectedNode.name }}</h4>
@@ -1231,7 +1262,7 @@ onMounted(() => {
           <button type="button" class="pf-link-btn" @click="showRawJson = !showRawJson">
             {{ showRawJson ? '收起脱敏 Span JSON' : '查看脱敏 Span JSON' }}
           </button>
-          <pre v-if="showRawJson" class="pf-span-raw-json">{{ JSON.stringify(selectedNode, null, 2) }}</pre>
+          <pre v-if="showRawJson" class="pf-span-raw-json">{{ JSON.stringify(sanitizeImportedSpan(selectedNode), null, 2) }}</pre>
         </article>
 
         <div v-if="detail" class="pf-dual-donuts">

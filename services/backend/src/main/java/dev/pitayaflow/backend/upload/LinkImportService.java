@@ -57,11 +57,13 @@ public final class LinkImportService {
     @Autowired
     public LinkImportService(
             JdbcTemplate db,
-            @Nullable TransactionTemplate transaction,
-            @Nullable QueueAdmissionService queueAdmission,
+            TransactionTemplate transaction,
+            QueueAdmissionService queueAdmission,
             @Value("${pf.import.allowed-hosts:ocw.aca.ntu.edu.tw,ocw.mit.edu}")
                     String allowedHostsCsv) {
-        this(db, transaction, queueAdmission, parseAllowedHosts(allowedHostsCsv));
+        this(db, Objects.requireNonNull(transaction, "link import transaction is required"),
+                Objects.requireNonNull(queueAdmission, "link import queue admission is required"),
+                parseAllowedHosts(allowedHostsCsv));
     }
 
     public LinkImportService(

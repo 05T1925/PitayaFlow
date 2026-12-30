@@ -57,6 +57,41 @@ test('a result without a matching call still produces one visible span', () => {
   assert.equal(spans[0].error_code, 'TOOL_ERROR')
 })
 
+test('not_executed spans retain a safe cause and link to the earlier blocker span', () => {
+  const spans = toSpans([
+    {type: 'request/header', at_ms: 0},
+    {type: 'tool/call', at_ms: 1, data: {id: 'call-1', name: 'read'}},
+    {type: 'tool/result', at_ms: 3, data: {id: 'call-1', error: {code: 'TOOL_FAILURE'}}},
+    {type: 'tool/call', at_ms: 4, data: {id: 'call-2', name: 'read'}},
+    {type: 'tool/result', at_ms: 5, data: {id: 'call-2', handler_executed: false,
+      reason_code: 'CIRCUIT_OPEN', blocked_by: 'call-1'}},
+    {type: 'tool/call', at_ms: 6, data: {id: 'call-3', status: 'NOT_EXECUTED', reason: 'USER_CANCELLED'}},
+  ])
+  assert.deepEqual(spans[2], {seq: 3, type: 'tool', name: 'read', at_ms: 4, status: 'not_executed',
+    reason_code: 'CIRCUIT_OPEN', blocked_by: 'span-2', error_code: 'CIRCUIT_OPEN:call-1'})
+  assert.equal(spans[3].reason_code, 'USER_CANCELLED')
+})
+
+test('not_executed cause fields reject arbitrary text, control characters, and oversized identifiers', () => {
+  const markers = ['private body', 'private\n', 'x'.repeat(65)]
+  for (const marker of markers) {
+    const [span] = toSpans([{type: 'tool/result', data: {
+      status: 'NOT_EXECUTED', reason: marker, blocked_by: marker,
+    }}])
+    assert.equal(span.reason_code, 'NOT_EXECUTED')
+    assert.equal(span.error_code, 'NOT_EXECUTED')
+    assert.equal('blocked_by' in span, false)
+  }
+  const id = 'x'.repeat(64)
+  const [span] = toSpans([{type: 'gate/admission', data: {
+    handler_executed: false, blocked_by: id, reason: 'OUT_OF_SCOPE',
+  }}])
+  assert.equal(span.status, 'not_executed')
+  assert.equal(span.blocked_by, id)
+  assert.equal(span.reason_code, 'OUT_OF_SCOPE')
+  assert.equal(span.error_code.length, 64)
+})
+
 test('field allow-list: a body-carrying event never leaks text/content/prompt/transcript/message', () => {
   const spans = toSpans([{
     type: 'tool/result',

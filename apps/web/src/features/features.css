@@ -4258,3 +4258,16 @@
 .pf-trace-analytics__day.is-hovered .pf-trace-analytics__bar { opacity: 1; }
 .pf-trace-analytics__bar.is-p50 { background: var(--chart-2); }
 .pf-trace-analytics__bar.is-p95 { background: var(--chart-1); }
+
+.pf-trace-summary { display: block; }
+.pf-trace-summary summary,
+.pf-trace-analytics__table-details summary { cursor: pointer; }
+.pf-trace-summary > summary { min-height: 24px; white-space: normal; }
+.pf-trace-summary__meta { margin: 6px 0; }
+.pf-trace-analytics__day.is-empty { border-bottom: 1px solid var(--border-1); }
+.pf-trace-analytics__table-details { margin-top: 10px; overflow-x: auto; }
+.pf-trace-analytics__table-details caption { text-align: left; }
+
+@media (max-width: 768px) {
+  .pf-trace-summary { margin: 4px 0; padding: 6px 10px; }
+}

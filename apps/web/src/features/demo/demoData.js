@@ -204,7 +204,14 @@ export const DEMO_MEMORIES = [
   {id: 'mem-demo-3', category: 'PREFERENCE', fact_key: 'feedback_style', content: '复盘输出先列证据不足与数字冲突，再给口播改进框架。', source_kind: 'USER_MANUAL', version: 3, status: 'ACTIVE', updated_at: '2026-12-21T18:30:00Z'},
 ];
 export const DEMO_ASSISTANT_THREADS = AUTHENTIC_ASSISTANT_THREADS;
-export function createDemoState() { return structuredClone({channels: DEMO_CHANNELS, interview: DEMO_INTERVIEW_SESSION, videos: DEMO_VIDEOS, longVideos: DEMO_LONG_VIDEOS, series: DEMO_SERIES, hotSearches: DEMO_HOT_SEARCHES, history: DEMO_WATCH_HISTORY, watchPortal: DEMO_WATCH_PORTAL, watchItems: DEMO_WATCH_ITEMS, feedbackReports: DEMO_FEEDBACK_REPORTS, traces: DEMO_TRACES, assistantThreads: DEMO_ASSISTANT_THREADS, activeTasks: DEMO_ACTIVE_TASKS, memories: DEMO_MEMORIES}); }
+function copyLongVideo(video) {
+  return {...video, comments: structuredClone(video.comments), danmaku: structuredClone(video.danmaku)};
+}
+
+export function createDemoState() {
+  const state = structuredClone({channels: DEMO_CHANNELS, interview: DEMO_INTERVIEW_SESSION, videos: DEMO_VIDEOS, series: DEMO_SERIES, hotSearches: DEMO_HOT_SEARCHES, history: DEMO_WATCH_HISTORY, watchPortal: DEMO_WATCH_PORTAL, watchItems: DEMO_WATCH_ITEMS, feedbackReports: DEMO_FEEDBACK_REPORTS, traces: DEMO_TRACES, assistantThreads: DEMO_ASSISTANT_THREADS, activeTasks: DEMO_ACTIVE_TASKS, memories: DEMO_MEMORIES});
+  return {...state, longVideos: DEMO_LONG_VIDEOS.map(copyLongVideo)};
+}
 let sharedDemoInstance = null;
 export function getSharedDemoState() {
   if (!sharedDemoInstance) {
@@ -244,7 +251,9 @@ export async function findDemoVideo(id) {
   const {findLongVideo} = await import('./longDemo.js');
   const found = await findLongVideo(id, DEMO_VIDEOS);
   if (found && !shared.longVideos.some(v => v.video_id === found.video_id)) {
-    shared.longVideos.push(found);
+    const copy = copyLongVideo(found);
+    shared.longVideos.push(copy);
+    return copy;
   }
   return found;
 }

@@ -10,6 +10,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -18,16 +19,37 @@ final class Probe {
     private final String executable;
     private final int timeoutSeconds;
     private final boolean faultStreamPackets;
+    @Nullable
+    private final MediaProcessGuard processGuard;
     Probe(ObjectMapper mapper,String executable,int timeoutSeconds) {this(mapper,executable,timeoutSeconds,false);}
+    Probe(ObjectMapper mapper, String executable, int timeoutSeconds, boolean faultStreamPackets) {
+        this(mapper, executable, timeoutSeconds, faultStreamPackets, null);
+    }
     @Autowired Probe(ObjectMapper mapper, @Value("${pf.probe.executable}") String executable,
             @Value("${pf.probe.timeout-seconds}") int timeoutSeconds,
-            @Value("${pf.probe.fault-stream-packets:false}") boolean faultStreamPackets) {
+            @Value("${pf.probe.fault-stream-packets:false}") boolean faultStreamPackets,
+            @Nullable MediaProcessGuard processGuard) {
         this.mapper = mapper; this.executable = executable; this.timeoutSeconds = timeoutSeconds;this.faultStreamPackets=faultStreamPackets;
+        this.processGuard = processGuard;
     }
     Map<String,Object> inspect(Path path, Duration budget) throws IOException, InterruptedException {
         return inspect(path, budget, () -> false);
     }
     Map<String,Object> inspect(Path path, Duration budget, BooleanSupplier cancelled) throws IOException, InterruptedException {
+        if (processGuard == null) return inspectNative(path, budget, cancelled);
+        long waitStarted = System.nanoTime();
+        try {
+            return processGuard.withFfprobePermit(() ->
+                    inspectNative(path, budget.minusNanos(System.nanoTime() - waitStarted), cancelled));
+        } catch (IOException | InterruptedException | RuntimeException error) {
+            throw error;
+        } catch (Exception error) {
+            throw new IllegalStateException("unexpected probe failure", error);
+        }
+    }
+
+    private Map<String, Object> inspectNative(Path path, Duration budget, BooleanSupplier cancelled)
+            throws IOException, InterruptedException {
         long millis = Math.min(budget.toMillis(), timeoutSeconds * 1000L);
         if (millis <= 0) throw ApiError.bad("probe deadline exceeded");
         if (cancelled.getAsBoolean()) throw ApiError.conflict("probe cancelled");

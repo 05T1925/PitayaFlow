@@ -16,6 +16,8 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import org.slf4j.Logger;
@@ -35,6 +37,7 @@ import org.springframework.stereotype.Service;
 @Service
 public final class TraceStudioService {
     public static final int RECENT_LIMIT = 30;
+    private static final int ANALYTICS_WINDOW_DAYS = 30;
     private static final Logger log = LoggerFactory.getLogger(TraceStudioService.class);
     private static final Set<String> VALID_USAGE_STATUS = Set.of("REPORTED", "PARTIAL", "UNREPORTED");
     private static final Set<String> VALID_REASONING_EFFORTS = Set.of("off", "low", "medium", "high");
@@ -741,6 +744,7 @@ public final class TraceStudioService {
     private Map<String, Object> buildExecutionDag(List<JsonNode> spans) {
         List<Map<String, Object>> nodes = new ArrayList<>(spans.size());
         List<Map<String, Object>> edges = new ArrayList<>();
+        Set<String> precedingNodeIds = new HashSet<>();
         String lastNodeId = null;
         String lastModelNodeId = null;
         int modelCount = 0;
@@ -760,12 +764,13 @@ public final class TraceStudioService {
             String name = span.path("name").asText(type);
             long atMs = span.path("at_ms").asLong(0L);
             String status = span.path("status").asText("ok");
+            boolean notExecuted = "not_executed".equalsIgnoreCase(status);
             String nodeId = "span-" + seq;
 
             if ("model".equals(type)) modelCount++;
             if ("tool".equals(type)) toolCount++;
             if ("tool".equals(type)) {
-                if ("not_executed".equals(status)) notExecutedToolCount++;
+                if (notExecuted) notExecutedToolCount++;
                 else executedToolCount++;
             }
             if ("error".equals(status)) errorCount++;
@@ -773,9 +778,9 @@ public final class TraceStudioService {
 
             long dur = span.has("duration_ms") && span.path("duration_ms").isNumber()
                     ? Math.max(0L, span.path("duration_ms").asLong()) : 0L;
-            if (!"turn".equals(type)) {
+            if (!"turn".equals(type) && !notExecuted) {
                 sumDurationMs += dur;
-                if (dur > bottleneckMs && !"skipped".equals(status) && !"not_executed".equals(status)) {
+                if (dur > bottleneckMs && !"skipped".equals(status)) {
                     bottleneckMs = dur;
                     bottleneckNodeId = nodeId;
                 }
@@ -804,9 +809,7 @@ public final class TraceStudioService {
                 node.put("duration_ms", span.path("duration_ms").asLong());
             }
             node.put("status", status);
-            if (span.has("error_code") && span.path("error_code").isTextual()) {
-                node.put("error_code", span.path("error_code").asText());
-            }
+            copySpanCause(span, node);
             if (span.has("bytes") && span.path("bytes").isNumber()) {
                 node.put("bytes", span.path("bytes").asLong());
             }
@@ -818,13 +821,19 @@ public final class TraceStudioService {
             }
             nodes.add(node);
 
-            if (parentId != null) {
+            Object blocker = node.get("blocked_by");
+            boolean hasBlocker = blocker instanceof String && precedingNodeIds.contains(blocker) && !nodeId.equals(blocker);
+            if (parentId != null && !(hasBlocker && parentId.equals(blocker))) {
                 Map<String, Object> edge = new LinkedHashMap<>();
                 edge.put("from", parentId);
                 edge.put("to", nodeId);
                 edge.put("relation", relation);
                 edges.add(edge);
             }
+            if (hasBlocker) {
+                edges.add(Map.of("from", blocker, "to", nodeId, "relation", "BLOCKED_BY"));
+            }
+            precedingNodeIds.add(nodeId);
             if ("model".equals(type)) {
                 lastModelNodeId = nodeId;
             }
@@ -837,7 +846,7 @@ public final class TraceStudioService {
             long dur = n.get("duration_ms") instanceof Number num ? num.longValue() : 0L;
             boolean isBottleneck = bottleneckNodeId != null && bottleneckNodeId.equals(n.get("node_id"));
             n.put("is_bottleneck", isBottleneck);
-            if (!"skipped".equals(st) && !"not_executed".equals(st)
+            if (!"skipped".equals(st) && !"not_executed".equalsIgnoreCase(st)
                     && (isBottleneck || "error".equals(st) || "blocked".equals(st)
                     || (sumDurationMs > 0 && dur * 4 >= sumDurationMs))) {
                 criticalPath.add(String.valueOf(n.get("node_id")));
@@ -862,6 +871,27 @@ public final class TraceStudioService {
         return dag;
     }
 
+    private static void copySpanCause(JsonNode span, Map<String, Object> node) {
+        String legacy = span.path("error_code").textValue();
+        if (!"not_executed".equalsIgnoreCase(span.path("status").asText())) {
+            if (legacy != null) node.put("error_code", legacy);
+            return;
+        }
+        String reason = span.path("reason_code").textValue();
+        String blocker = span.path("blocked_by").textValue();
+        if (legacy != null) {
+            if (TraceSpanCause.isLegacyCode(legacy)) node.put("error_code", legacy);
+            int split = legacy.indexOf(':');
+            String legacyReason = split < 0 ? legacy : legacy.substring(0, split);
+            if (!TraceSpanCause.isReason(reason)) reason = legacyReason;
+            if (split >= 0 && TraceSpanCause.isReason(legacyReason) && !TraceSpanCause.isBlocker(blocker)) {
+                blocker = legacy.substring(split + 1);
+            }
+        }
+        if (TraceSpanCause.isReason(reason)) node.put("reason_code", reason);
+        if (TraceSpanCause.isBlocker(blocker)) node.put("blocked_by", blocker);
+    }
+
     @Nullable
     private static Long sumModelSpanMs(List<JsonNode> spans) {
         long sum = 0L;
@@ -876,13 +906,35 @@ public final class TraceStudioService {
         return found ? sum : null;
     }
 
-    /** S14: Owner-scoped Trace Analytics aggregating recent runs by scenario with P50/P95 latency & error rates. */
+    /** Owner-scoped Trace Analytics over calendar days in UTC, independent of the recent list cap. */
     public Map<String, Object> analytics(long ownerId) {
-        List<Map<String, Object>> recent = listRecent(ownerId);
+        Instant updatedAt = Instant.now();
+        LocalDate today = updatedAt.atOffset(ZoneOffset.UTC).toLocalDate();
+        LocalDate start = today.minusDays(ANALYTICS_WINDOW_DAYS - 1L);
+        LocalDateTime from = start.atStartOfDay();
+        LocalDateTime until = today.plusDays(1).atStartOfDay();
+        // The database session is pinned to UTC. Each branch uses its owner/created_at index.
+        List<Map<String, Object>> runs = db.queryForList("""
+                SELECT CAST(DATE(m.created_at) AS CHAR) AS run_date, m.scenario, m.total_ms,
+                       m.input_tokens, m.output_tokens, m.cached_tokens, m.usage_status, t.error_count,
+                       j.status AS job_status
+                FROM pf_attempt_metrics m
+                LEFT JOIN pf_attempt_trace t ON t.attempt_id=m.attempt_id AND t.owner_id=m.owner_id
+                LEFT JOIN pf_job j ON j.id=t.job_id AND j.owner_id=m.owner_id
+                WHERE m.owner_id=? AND m.created_at>=? AND m.created_at<?
+                UNION ALL
+                SELECT CAST(DATE(t.created_at) AS CHAR), COALESCE(j.operation, 'UNKNOWN'), t.total_ms,
+                       NULL, NULL, NULL, 'UNREPORTED', t.error_count, j.status
+                FROM pf_attempt_trace t
+                LEFT JOIN pf_attempt_metrics m ON m.attempt_id=t.attempt_id AND m.owner_id=t.owner_id
+                LEFT JOIN pf_job j ON j.id=t.job_id AND j.owner_id=t.owner_id
+                WHERE t.owner_id=? AND t.created_at>=? AND t.created_at<? AND m.attempt_id IS NULL
+                """, ownerId, from, until, ownerId, from, until);
+        Map<String, List<Long>> durationsByDay = new LinkedHashMap<>();
+        Map<String, Integer> successesByDay = new LinkedHashMap<>();
         Map<String, List<Long>> durationsByScenario = new LinkedHashMap<>();
-        Map<String, Integer> countsByScenario = new LinkedHashMap<>();
         Map<String, Integer> errorsByScenario = new LinkedHashMap<>();
-        List<Long> allDurations = new ArrayList<>(recent.size());
+        List<Long> allDurations = new ArrayList<>(runs.size());
         long totalTokens = 0L;
         int succeeded = 0;
         int failed = 0;
@@ -890,55 +942,83 @@ public final class TraceStudioService {
         double prefixSum = 0.0;
         int prefixCount = 0;
 
-        for (Map<String, Object> item : recent) {
+        for (Map<String, Object> item : runs) {
             String scenario = String.valueOf(item.getOrDefault("scenario", "UNKNOWN"));
+            String date = String.valueOf(item.get("run_date"));
             long dur = longOrZero(item.get("total_ms"));
-            String st = String.valueOf(item.getOrDefault("status", "SUCCEEDED"));
+            String st = deriveStatus(item.get("job_status"), intOrZero(item.get("error_count")));
             allDurations.add(dur);
+            durationsByDay.computeIfAbsent(date, k -> new ArrayList<>()).add(dur);
             durationsByScenario.computeIfAbsent(scenario, k -> new ArrayList<>()).add(dur);
-            countsByScenario.merge(scenario, 1, Integer::sum);
             if ("FAILED".equals(st)) {
                 failed++;
                 errorsByScenario.merge(scenario, 1, Integer::sum);
             } else if ("BLOCKED".equals(st)) {
                 blocked++;
-            } else {
+            } else if ("SUCCEEDED".equals(st)) {
                 succeeded++;
+                successesByDay.merge(date, 1, Integer::sum);
             }
-            Integer inTok = nullableInt(item.get("input_tokens"));
-            Integer outTok = nullableInt(item.get("output_tokens"));
-            if (inTok != null) totalTokens += inTok;
-            if (outTok != null) totalTokens += outTok;
-            if (item.get("prefix_hit_ratio") instanceof Number r) {
-                prefixSum += r.doubleValue();
+            if (!"UNREPORTED".equals(item.get("usage_status"))) {
+                totalTokens += longOrZero(item.get("input_tokens")) + longOrZero(item.get("output_tokens"));
+            }
+            Double ratio = cacheHitRatio(item);
+            if (ratio != null) {
+                prefixSum += ratio;
                 prefixCount++;
             }
         }
 
         List<Map<String, Object>> byScenario = new ArrayList<>();
         for (Map.Entry<String, List<Long>> e : durationsByScenario.entrySet()) {
-            List<Long> vals = new ArrayList<>(e.getValue());
+            List<Long> vals = e.getValue();
             java.util.Collections.sort(vals);
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("scenario", e.getKey());
-            row.put("runs", countsByScenario.getOrDefault(e.getKey(), 0));
+            row.put("runs", vals.size());
             row.put("error_runs", errorsByScenario.getOrDefault(e.getKey(), 0));
             row.put("p50_ms", percentileMs(vals, 0.50));
             row.put("p95_ms", percentileMs(vals, 0.95));
             byScenario.add(row);
         }
+        List<Map<String, Object>> points = new ArrayList<>(ANALYTICS_WINDOW_DAYS);
+        for (int i = 0; i < ANALYTICS_WINDOW_DAYS; i++) {
+            String date = start.plusDays(i).toString();
+            List<Long> vals = durationsByDay.getOrDefault(date, List.of());
+            if (!vals.isEmpty()) java.util.Collections.sort(vals);
+            Map<String, Object> point = new LinkedHashMap<>();
+            point.put("date", date);
+            point.put("run_count", vals.size());
+            point.put("sample_count", vals.size());
+            point.put("p50_ms", percentileMs(vals, 0.50));
+            point.put("p95_ms", percentileMs(vals, 0.95));
+            point.put("success_rate", successRate(successesByDay.getOrDefault(date, 0), vals.size()));
+            points.add(point);
+        }
         java.util.Collections.sort(allDurations);
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("sample_count", recent.size());
+        out.put("source", "LIVE");
+        out.put("window_days", ANALYTICS_WINDOW_DAYS);
+        out.put("window_start", start.toString());
+        out.put("window_end", today.toString());
+        out.put("updated_at", updatedAt.toString());
+        out.put("sample_count", runs.size());
         out.put("succeeded_count", succeeded);
         out.put("failed_count", failed);
         out.put("blocked_count", blocked);
+        out.put("success_rate", successRate(succeeded, runs.size()));
         out.put("p50_ms", percentileMs(allDurations, 0.50));
         out.put("p95_ms", percentileMs(allDurations, 0.95));
         out.put("total_reported_tokens", totalTokens);
         out.put("avg_prefix_hit_ratio", prefixCount > 0 ? round4(prefixSum / prefixCount) : null);
         out.put("by_scenario", byScenario);
+        out.put("points", points);
         return out;
+    }
+
+    @Nullable
+    private static Double successRate(int succeeded, int samples) {
+        return samples > 0 ? round4((double) succeeded / samples) : null;
     }
 
     /** S14: Strict dual-owner-verified Before/After trace diff for comparing two attempts side-by-side. */
@@ -973,12 +1053,28 @@ public final class TraceStudioService {
             stageDiff.put(stage, sItem);
         }
 
+        boolean scenarioMatch = nonBlank(a.get("scenario")) && a.get("scenario").equals(b.get("scenario"));
+        Object slotA = a.get("model_slot");
+        Object slotB = b.get("model_slot");
+        boolean bothSlotsKnown = nonBlank(slotA) && nonBlank(slotB);
+        boolean modelSlotMatch = bothSlotsKnown && slotA.equals(slotB);
+        String mismatch = !scenarioMatch ? "SCENARIO_MISMATCH"
+                : bothSlotsKnown && !modelSlotMatch ? "MODEL_SLOT_MISMATCH" : null;
+        boolean comparable = mismatch == null;
+        Map<String, Object> comparability = new LinkedHashMap<>();
+        comparability.put("comparable", comparable);
+        comparability.put("scenario_match", scenarioMatch);
+        comparability.put("model_slot_match", modelSlotMatch);
+        comparability.put("reason", mismatch);
+
         long deltaTotal = totalB - totalA;
-        String verdict = Math.abs(deltaTotal) <= Math.max(5L, totalA / 20L)
+        String verdict = !comparable ? "DESCRIPTIVE_ONLY" : Math.abs(deltaTotal) <= Math.max(5L, totalA / 20L)
                 ? "SIMILAR" : (deltaTotal < 0 ? "FASTER" : "SLOWER");
+        Double totalPct = totalA > 0 ? round2((deltaTotal * 100.0) / totalA) : null;
         Map<String, Object> diff = new LinkedHashMap<>();
         diff.put("total_ms_delta", deltaTotal);
-        diff.put("total_ms_pct_change", totalA > 0 ? round2((deltaTotal * 100.0) / totalA) : null);
+        diff.put("total_ms_pct_change", totalPct);
+        diff.put("total_ms_pct", totalPct);
         diff.put("ttft_ms_delta", (ttftA != null && ttftB != null) ? (ttftB - ttftA) : null);
         diff.put("total_tokens_delta", (totalTokA != null && totalTokB != null) ? (totalTokB - totalTokA) : null);
         diff.put("verdict", verdict);
@@ -987,8 +1083,15 @@ public final class TraceStudioService {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("attempt_a", a);
         out.put("attempt_b", b);
+        out.put("baseline", a);
+        out.put("candidate", b);
+        out.put("comparability", comparability);
         out.put("diff", diff);
         return out;
+    }
+
+    private static boolean nonBlank(@Nullable Object value) {
+        return value instanceof String text && !text.isBlank();
     }
 
     @Nullable

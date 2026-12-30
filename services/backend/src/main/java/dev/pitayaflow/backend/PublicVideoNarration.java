@@ -59,6 +59,7 @@ final class PublicVideoNarration {
     @Nullable private final DurableCallLedgerService ledger;
     @Nullable private final SegmentedNarrationPlanner segmentedPlanner;
     @Nullable private final PipelineCheckpointStore checkpointStore;
+    @Nullable private final MediaProcessGuard mediaProcessGuard;
     private final boolean segmentedCourseEnabled;
     private record Dispatch(String callId,String attemptId,long fence) {}
     private final Semaphore slots=new Semaphore(2);
@@ -68,9 +69,19 @@ final class PublicVideoNarration {
             @Nullable QueueAdmissionService queueAdmission,@Nullable QuotaGuardService quotaGuard,
             @Nullable LocalHybridVectorRetriever vectorRetriever, @Nullable DurableCallLedgerService ledger,
             @Nullable SegmentedNarrationPlanner segmentedPlanner, @Nullable PipelineCheckpointStore checkpointStore,
-            @Value("${pf.asr.segmented-course-enabled:true}") boolean segmentedCourseEnabled) {
+            @Value("${pf.asr.segmented-course-enabled:true}") boolean segmentedCourseEnabled,
+            @Nullable MediaProcessGuard mediaProcessGuard) {
         this(db,tx,objects,probe,temps,leases,asr,mapper,policies,ffmpeg,()->{},queueAdmission,quotaGuard,
-                vectorRetriever,ledger,segmentedPlanner,checkpointStore,segmentedCourseEnabled);
+                vectorRetriever,ledger,segmentedPlanner,checkpointStore,segmentedCourseEnabled,mediaProcessGuard);
+    }
+    PublicVideoNarration(JdbcTemplate db,TransactionTemplate tx,ObjectStore objects,Probe probe,ProbeTempFiles temps,
+            JobLease leases,DeepgramAsr asr,ObjectMapper mapper,PolicySnapshots policies,String ffmpeg,
+            @Nullable QueueAdmissionService queueAdmission,@Nullable QuotaGuardService quotaGuard,
+            @Nullable LocalHybridVectorRetriever vectorRetriever,@Nullable DurableCallLedgerService ledger,
+            @Nullable SegmentedNarrationPlanner segmentedPlanner,@Nullable PipelineCheckpointStore checkpointStore,
+            boolean segmentedCourseEnabled) {
+        this(db,tx,objects,probe,temps,leases,asr,mapper,policies,ffmpeg,queueAdmission,quotaGuard,
+                vectorRetriever,ledger,segmentedPlanner,checkpointStore,segmentedCourseEnabled,null);
     }
     PublicVideoNarration(JdbcTemplate db,TransactionTemplate tx,ObjectStore objects,Probe probe,ProbeTempFiles temps,
             JobLease leases,DeepgramAsr asr,ObjectMapper mapper,PolicySnapshots policies,String ffmpeg) {
@@ -98,10 +109,20 @@ final class PublicVideoNarration {
             @Nullable LocalHybridVectorRetriever vectorRetriever,@Nullable DurableCallLedgerService ledger,
             @Nullable SegmentedNarrationPlanner segmentedPlanner,@Nullable PipelineCheckpointStore checkpointStore,
             boolean segmentedCourseEnabled) {
+        this(db,tx,objects,probe,temps,leases,asr,mapper,policies,ffmpeg,beforeCommit,queueAdmission,quotaGuard,
+                vectorRetriever,ledger,segmentedPlanner,checkpointStore,segmentedCourseEnabled,null);
+    }
+    private PublicVideoNarration(JdbcTemplate db,TransactionTemplate tx,ObjectStore objects,Probe probe,ProbeTempFiles temps,
+            JobLease leases,DeepgramAsr asr,ObjectMapper mapper,PolicySnapshots policies,String ffmpeg,Runnable beforeCommit,
+            @Nullable QueueAdmissionService queueAdmission,@Nullable QuotaGuardService quotaGuard,
+            @Nullable LocalHybridVectorRetriever vectorRetriever,@Nullable DurableCallLedgerService ledger,
+            @Nullable SegmentedNarrationPlanner segmentedPlanner,@Nullable PipelineCheckpointStore checkpointStore,
+            boolean segmentedCourseEnabled,@Nullable MediaProcessGuard mediaProcessGuard) {
         this.db=db;this.tx=tx;this.objects=objects;this.probe=probe;this.temps=temps;this.leases=leases;this.asr=asr;
         this.mapper=mapper;this.policies=policies;this.ffmpeg=ffmpeg;this.beforeCommit=beforeCommit;
         this.queueAdmission=queueAdmission;this.quotaGuard=quotaGuard;this.vectorRetriever=vectorRetriever;this.ledger=ledger;
         this.segmentedPlanner=segmentedPlanner;this.checkpointStore=checkpointStore;
+        this.mediaProcessGuard=mediaProcessGuard;
         this.segmentedCourseEnabled=segmentedCourseEnabled && segmentedPlanner != null;
     }
 
@@ -209,7 +230,7 @@ final class PublicVideoNarration {
                 result = segmentedOutcome.metaResult();
             } else {
                 wav=temps.create();
-                AudioExtract.toWavWindow(ffmpeg, source, wav, 0, 0, asr.multichannel(),
+                AudioExtract.toWavWindow(mediaProcessGuard, ffmpeg, source, wav, 0, 0, asr.multichannel(),
                         () -> !leases.renew(claim, SUBJECT));
                 Duration budget = remainingBudget(claim, startedNanos, 20);
                 Dispatch dispatch=beginDispatch(ownerId,asr.configVersion());
@@ -292,7 +313,7 @@ final class PublicVideoNarration {
         if (firstSampleMs >= window.endMs()) return new WindowResult(1, "", "", List.of());
         Path wav = temps.create();
         try {
-            AudioExtract.toWavWindow(ffmpeg, source, wav, window.startMs(), window.endMs() - window.startMs(),
+            AudioExtract.toWavWindow(mediaProcessGuard, ffmpeg, source, wav, window.startMs(), window.endMs() - window.startMs(),
                     asr.multichannel(), () -> !leases.renew(claim, SUBJECT));
             if (!leases.renew(claim, SUBJECT)) throw new DeepgramAsr.Failure("ASR_CANCELLED");
             Duration budget = remainingBudget(claim, startedNanos, 15);

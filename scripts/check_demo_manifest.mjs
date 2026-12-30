@@ -7,7 +7,16 @@ const SHORT_DIR = path.join(root, 'apps/web/public/demo-media');
 const LONG_DIR = path.join(root, 'apps/web/public/demo-media-long');
 const SHORT_MAX_FILE_BYTES = 1 * 1024 * 1024;
 const SHORT_MAX_TOTAL_BYTES = 10 * 1024 * 1024;
+const LONG_MAX_FILE_BYTES = 2 * 1024 * 1024;
 const LONG_MAX_TOTAL_BYTES = 8 * 1024 * 1024;
+const POSTER_NAMES = [
+  'lc-otel-zero-code-poster.jpg',
+  'lc-vllm-tool-use-poster.jpg',
+  'lc-java-jfr-ebpf-poster.jpg',
+  'lc-f1-postmortem-poster.jpg',
+];
+const POSTER_MIN_WIDTH = 960;
+const POSTER_MIN_HEIGHT = 540;
 const MEDIA_SUFFIXES = new Set(['.mp3', '.mp4', '.m4a', '.mov', '.wav', '.webm', '.flac', '.ogg']);
 const IMAGE_SUFFIXES = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 const errors = [];
@@ -39,6 +48,74 @@ function fileSize(relativePath) {
     fail(relativePath + ': file is missing');
     return null;
   }
+}
+
+function jpegDimensions(bytes) {
+  if (bytes.length < 4 || bytes.readUInt16BE(0) !== 0xffd8) return null;
+  let dimensions = null;
+  let seenScan = false;
+  let inScan = false;
+  let scanHasData = false;
+  let offset = 2;
+  // Scan segment boundaries, skipping stuffed bytes and restart markers in image data.
+  while (offset < bytes.length) {
+    if (inScan) {
+      const next = bytes.indexOf(0xff, offset);
+      scanHasData ||= next > offset;
+      offset = next;
+    }
+    if (offset < 0 || bytes[offset++] !== 0xff) return null;
+    while (bytes[offset] === 0xff) offset++;
+    const marker = bytes[offset++];
+    if (inScan) {
+      if (marker === 0x00) scanHasData = true;
+      if (marker === 0x00 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+      if (!scanHasData) return null;
+      inScan = false;
+    }
+    if (marker === 0xd9) return seenScan ? dimensions : null;
+    if (marker === undefined || marker < 0xc0 || (marker >= 0xd0 && marker <= 0xd8)) return null;
+    if (offset + 2 > bytes.length) return null;
+    const length = bytes.readUInt16BE(offset);
+    if (length < 2 || offset + length > bytes.length) return null;
+    if (marker === 0xc0 || marker === 0xc2) {
+      if (dimensions || length < 11 || length !== 8 + 3 * bytes[offset + 7]) return null;
+      dimensions = {width: bytes.readUInt16BE(offset + 5), height: bytes.readUInt16BE(offset + 3)};
+      if (!dimensions.width || !dimensions.height) return null;
+    } else if (marker === 0xda) {
+      if (!dimensions || length < 8 || length !== 6 + 2 * bytes[offset + 2]) return null;
+      seenScan = true;
+      inScan = true;
+      scanHasData = false;
+    }
+    offset += length;
+  }
+  return null;
+}
+
+function validatePosters() {
+  return POSTER_NAMES.flatMap(name => {
+    const relativePath = 'apps/web/public/demo-media-long/storyboard/' + name;
+    const size = fileSize(relativePath);
+    if (size === null || size > LONG_MAX_FILE_BYTES) return [];
+    let dimensions;
+    try {
+      dimensions = jpegDimensions(readFileSync(path.join(root, relativePath)));
+    } catch (error) {
+      fail(relativePath + ': cannot read JPEG (' + error.message + ')');
+      return [];
+    }
+    if (!dimensions) {
+      fail(relativePath + ': expected a valid baseline or progressive JPEG');
+      return [];
+    }
+    const {width, height} = dimensions;
+    if (width < POSTER_MIN_WIDTH || height < POSTER_MIN_HEIGHT) {
+      fail(relativePath + ': JPEG is ' + width + 'x' + height + ', expected at least '
+        + POSTER_MIN_WIDTH + 'x' + POSTER_MIN_HEIGHT);
+    }
+    return [{file: name, width, height}];
+  });
 }
 
 function isNonEmptyString(value) {
@@ -153,7 +230,8 @@ function validateShortCatalog(catalog) {
 }
 
 function validateLongCatalog(index, extra) {
-  const result = {core_items: 0, extra_items: 0, merged_items: 0, video_storyboards: 0, duration_ms: 0, bytes: 0};
+  const result = {core_items: 0, extra_items: 0, merged_items: 0, video_storyboards: 0, duration_ms: 0, bytes: 0,
+    posters: validatePosters()};
   if (!index || index.schema !== 'pitayaflow.long-demo-index.v1' || !Array.isArray(index.items)) {
     fail('apps/web/public/demo-media-long/index.json: invalid schema or items array');
     return result;
@@ -190,7 +268,7 @@ function validateLongCatalog(index, extra) {
     }
     const storyboardPath = 'apps/web/public/demo-media-long/storyboard/' + item?.id + '-sb0.jpg';
     const storyboardSize = fileSize(storyboardPath);
-    if (storyboardSize !== null && storyboardSize > 2 * 1024 * 1024) fail(storyboardPath + ': exceeds 2097152 bytes');
+    if (storyboardSize !== null && storyboardSize > LONG_MAX_FILE_BYTES) fail(storyboardPath + ': exceeds ' + LONG_MAX_FILE_BYTES + ' bytes');
   }
 
   const merged = [...index.items, ...extra.items];
@@ -209,10 +287,11 @@ function validateLongCatalog(index, extra) {
   let longFiles = [];
   try {
     const walk = directory => {
-      for (const name of readdirSync(directory, {withFileTypes: true})) {
-        const absolute = path.join(directory, name.name);
-        if (name.isDirectory()) walk(absolute);
-        else if (name.isFile()) longFiles.push(absolute);
+      for (const entry of readdirSync(directory, {withFileTypes: true})) {
+        const absolute = path.join(directory, entry.name);
+        if (entry.isDirectory()) walk(absolute);
+        else if (entry.isFile()) longFiles.push(absolute);
+        else fail(path.relative(root, absolute) + ': expected a regular file or directory');
       }
     };
     walk(LONG_DIR);
@@ -220,11 +299,13 @@ function validateLongCatalog(index, extra) {
     fail('apps/web/public/demo-media-long: directory is missing');
   }
   for (const absolute of longFiles) {
-    const size = statSync(absolute).size;
+    const relativePath = path.relative(root, absolute);
+    const size = fileSize(relativePath);
+    if (size === null) continue;
     totalBytes += size;
     const suffix = path.extname(absolute).toLowerCase();
-    if (MEDIA_SUFFIXES.has(suffix)) fail(path.relative(root, absolute) + ': large audio/video files are forbidden');
-    if (size > 2 * 1024 * 1024) fail(path.relative(root, absolute) + ': exceeds 2097152 bytes');
+    if (MEDIA_SUFFIXES.has(suffix)) fail(relativePath + ': large audio/video files are forbidden');
+    if (size > LONG_MAX_FILE_BYTES) fail(relativePath + ': exceeds ' + LONG_MAX_FILE_BYTES + ' bytes');
   }
   if (totalBytes > LONG_MAX_TOTAL_BYTES) fail('demo-media-long total exceeds ' + LONG_MAX_TOTAL_BYTES + ' bytes');
   result.bytes = totalBytes;

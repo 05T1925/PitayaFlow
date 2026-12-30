@@ -649,7 +649,7 @@ describe('CommunityHub', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  test('C06: anonymous non-demo viewer gets friendly Chinese login guidance instead of 401 on study or interactions', async () => {
+  test('C06: anonymous non-demo viewer can open public playback and sees login guidance for interactions', async () => {
     const opened = vi.fn();
     const writeCalls = [];
     vi.stubGlobal('fetch', vi.fn(async (url, options = {}) => {
@@ -693,11 +693,11 @@ describe('CommunityHub', () => {
     mount(CommunityHub, { token: '', demoMode: false, onOpenWorkbench: opened });
     await settle();
 
-    // Clicking study CTA shows login guidance and does not emit open-workbench into 401 player.
+    // Opening a public course is a read action.
     document.querySelector('[data-study-video="v-anon-1"]').click();
     await settle();
-    expect(opened).not.toHaveBeenCalled();
-    expect(document.querySelector('[data-community-login-hint]')?.textContent).toContain('登录');
+    expect(opened).toHaveBeenCalledWith(expect.objectContaining({video_id: 'v-anon-1'}));
+    expect(document.querySelector('[data-community-login-hint]')).toBeNull();
 
     // Clicking like, favorite, follow shows guidance and fires zero write requests.
     document.querySelector('[data-like-btn="v-anon-1"]').click();

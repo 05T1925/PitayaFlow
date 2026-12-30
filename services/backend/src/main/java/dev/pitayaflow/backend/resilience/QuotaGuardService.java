@@ -1,14 +1,21 @@
 package dev.pitayaflow.backend.resilience;
 
 import dev.pitayaflow.backend.ApiError;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.lang.Nullable;
@@ -16,10 +23,12 @@ import org.springframework.stereotype.Service;
 
 /**
  * Per-user and global per-minute AI quota guard with unique reservation tickets
- * so rejected or deduplicated submissions can refund both scopes accurately.
+ * so rejected or deduplicated submissions can refund both scopes accurately. The normalized
+ * {@code safeScope} gives each business lane its own user and global limits.
  */
 @Service
 public final class QuotaGuardService {
+    private static final Logger log = LoggerFactory.getLogger(QuotaGuardService.class);
     public static final DefaultRedisScript<Long> RESERVE_SCRIPT = new DefaultRedisScript<>(
             "local uKey, gKey = KEYS[1], KEYS[2] "
                     + "local ticket, uLimit, gLimit, ttl = ARGV[1], tonumber(ARGV[2]), tonumber(ARGV[3]), tonumber(ARGV[4]) "
@@ -41,12 +50,20 @@ public final class QuotaGuardService {
     private final int globalPerMinuteLimit;
     private final Clock clock;
     private final Map<String, Set<String>> localBuckets = new ConcurrentHashMap<>();
+    private final AtomicLong refundErrorCount = new AtomicLong();
+    @Nullable
+    private final Counter refundErrors;
 
     @Autowired
     public QuotaGuardService(
             @Nullable StringRedisTemplate redis,
             @Value("${pf.quota.user-per-minute:12}") int userPerMinuteLimit,
-            @Value("${pf.quota.global-per-minute:200}") int globalPerMinuteLimit) {
+            @Value("${pf.quota.global-per-minute:200}") int globalPerMinuteLimit,
+            @Nullable MeterRegistry meterRegistry) {
+        this(redis, userPerMinuteLimit, globalPerMinuteLimit, Clock.systemUTC(), meterRegistry);
+    }
+
+    public QuotaGuardService(@Nullable StringRedisTemplate redis, int userPerMinuteLimit, int globalPerMinuteLimit) {
         this(redis, userPerMinuteLimit, globalPerMinuteLimit, Clock.systemUTC());
     }
 
@@ -55,15 +72,21 @@ public final class QuotaGuardService {
             int userPerMinuteLimit,
             int globalPerMinuteLimit,
             Clock clock) {
+        this(redis, userPerMinuteLimit, globalPerMinuteLimit, clock, null);
+    }
+
+    QuotaGuardService(@Nullable StringRedisTemplate redis, int userPerMinuteLimit, int globalPerMinuteLimit,
+            Clock clock, @Nullable MeterRegistry meterRegistry) {
         this.redis = redis;
         this.userPerMinuteLimit = Math.max(1, userPerMinuteLimit);
         this.globalPerMinuteLimit = Math.max(1, globalPerMinuteLimit);
         this.clock = clock == null ? Clock.systemUTC() : clock;
+        this.refundErrors = meterRegistry == null ? null : meterRegistry.counter("pf_quota_refund_errors_total");
     }
 
     public Reservation reserve(long ownerId, String scope) {
         long minuteBucket = clock.millis() / 60_000L;
-        String safeScope = (scope == null || scope.isBlank()) ? "ai" : scope.trim().toLowerCase();
+        String safeScope = (scope == null || scope.isBlank()) ? "ai" : scope.trim().toLowerCase(Locale.ROOT);
         String userKey = "pf:quota:" + safeScope + ":u:" + ownerId + ":" + minuteBucket;
         String globalKey = "pf:quota:" + safeScope + ":g:" + minuteBucket;
         String ticket = UUID.randomUUID().toString();
@@ -77,7 +100,7 @@ public final class QuotaGuardService {
                         String.valueOf(userPerMinuteLimit),
                         String.valueOf(globalPerMinuteLimit),
                         "90");
-            } catch (org.springframework.dao.DataAccessException error) {
+            } catch (DataAccessException error) {
                 throw ApiError.serviceUnavailable("SERVICE_UNAVAILABLE");
             }
             if (Long.valueOf(-1L).equals(outcome)) {
@@ -109,8 +132,12 @@ public final class QuotaGuardService {
         if (redis != null) {
             try {
                 redis.execute(REFUND_SCRIPT, List.of(reservation.userKey(), reservation.globalKey()), reservation.ticket());
-            } catch (org.springframework.dao.DataAccessException ignored) {
-                // Best-effort refund when Redis is transiently unavailable; TTL expires the bucket naturally.
+            } catch (DataAccessException error) {
+                long failures = refundErrorCount.incrementAndGet();
+                if (refundErrors != null) refundErrors.increment();
+                // A failed acknowledgement must not trigger a fallback credit or mask the submission result.
+                log.warn("quota_refund_failed redis_type={} errors={} action=let_reservation_expire_if_still_charged",
+                        error.getClass().getSimpleName(), failures);
             }
             return;
         }
@@ -120,6 +147,10 @@ public final class QuotaGuardService {
             Set<String> globalSet = localBuckets.get(reservation.globalKey());
             if (globalSet != null) globalSet.remove(reservation.ticket());
         }
+    }
+
+    public long getRefundErrorCount() {
+        return refundErrorCount.get();
     }
 
     public int localBucketCount() {

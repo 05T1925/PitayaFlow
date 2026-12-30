@@ -329,7 +329,7 @@ export function mapLongVideo(item, legacy) {
     preview_url: item.kind === 'audio' ? null : (legacy?.playback_url || null),
     has_audio: true,
     license_attribution: item.publisher + ' · ' + item.license,
-    cover_url: legacy?.cover_url || null,
+    cover_url: item.poster ? longMediaUrl(item.poster) : (legacy?.cover_url || null),
     cover_sprite: coverSprite,
     legacy_preview: legacy || null,
     caption_tracks: captions,

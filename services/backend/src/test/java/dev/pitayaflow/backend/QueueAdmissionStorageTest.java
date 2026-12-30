@@ -157,7 +157,7 @@ class QueueAdmissionStorageTest {
     }
 
     private static LinkImportService imports(JdbcTemplate jdbc) {
-        return new LinkImportService(jdbc, tx, new QueueAdmissionService(jdbc, tx), LinkImportService.DEFAULT_ALLOWED_HOSTS);
+        return new LinkImportService(jdbc, tx, new QueueAdmissionService(jdbc, tx), "ocw.mit.edu");
     }
 
     private static long newOwner() {
