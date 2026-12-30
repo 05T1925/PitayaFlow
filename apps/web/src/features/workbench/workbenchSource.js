@@ -50,7 +50,8 @@ export async function readWorkbenchSource(source, token, signal) {
   const id = encodeURIComponent(source.id);
   const read = path => apiJson(path, { token, signal });
   if (source.kind === 'VIDEO') {
-    const list = await read(`/videos/${id}/segments?sourceVersion=${source.source_version}`);
+    const namespace = token ? '/videos/' : '/public/videos/';
+    const list = await read(`${namespace}${id}/segments?sourceVersion=${source.source_version}`);
     return { segments: list.map(segment) };
   }
 

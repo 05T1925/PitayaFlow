@@ -1,8 +1,12 @@
 package dev.pitayaflow.backend;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
+import dev.pitayaflow.backend.trace.TraceSpanCause;
 import dev.pitayaflow.backend.trace.TraceStudioService;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -31,13 +35,15 @@ import org.springframework.stereotype.Service;
 @Service
 public final class AttemptTraceService {
     private static final Logger log = LoggerFactory.getLogger(AttemptTraceService.class);
+    static final int MAX_TRACE_BYTES = 1024 * 1024;
+    static final int MAX_TRACE_LINES = 2_000;
     /**
      * Defence in depth: allow only structural non-text metadata fields; refuse prompts, transcripts,
      * messages, or secrets at the persistence boundary.
      */
     private static final Set<String> SPAN_FIELDS = Set.of(
             "seq", "type", "name", "at_ms", "duration_ms", "status", "error_code", "bytes",
-            "parent_seq", "edge_type", "cache_state", "hit_count");
+            "parent_seq", "edge_type", "cache_state", "hit_count", "reason_code", "blocked_by");
     private final JdbcTemplate db;
     private final ObjectStore store;
     private final ObjectMapper mapper;
@@ -78,12 +84,21 @@ public final class AttemptTraceService {
     /** Best-effort write: callers log and continue, a trace must never fail a run. */
     void record(String attemptId, String jobId, long ownerId, Path file) throws Exception {
         if (attemptId == null || attemptId.isBlank() || jobId == null || jobId.isBlank() || ownerId <= 0 || file == null) return;
-        if (!Files.isRegularFile(file) || Files.size(file) == 0) return;
-        List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        if (!Files.isRegularFile(file)) return;
+        byte[] payload;
+        try (var input = Files.newInputStream(file)) {
+            payload = input.readNBytes(MAX_TRACE_BYTES + 1);
+        }
+        if (payload.length > MAX_TRACE_BYTES) throw new IllegalStateException("trace exceeds byte limit");
+        String jsonl = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(payload)).toString();
+        List<String> lines = jsonl.lines().limit(MAX_TRACE_LINES + 1L).toList();
+        if (lines.size() > MAX_TRACE_LINES) throw new IllegalStateException("trace exceeds line limit");
         if (lines.isEmpty()) return;
+        ObjectReader reader = mapper.reader().with(
+                DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
         JsonNode header;
         try {
-            header = mapper.readTree(lines.getFirst());
+            header = reader.readTree(lines.getFirst());
         } catch (Exception malformed) {
             throw new IllegalStateException("trace meta line is not JSON", malformed);
         }
@@ -93,7 +108,7 @@ public final class AttemptTraceService {
             String line = lines.get(index);
             if (line == null || line.isBlank()) continue;
             try {
-                spans.add(mapper.readTree(line));
+                spans.add(reader.readTree(line));
             } catch (Exception malformed) {
                 throw new IllegalStateException("trace span line is not JSON", malformed);
             }
@@ -103,11 +118,13 @@ public final class AttemptTraceService {
         int errors = 0;
         long total = 0;
         for (JsonNode span : spans) {
+            if (!span.isObject()) throw new IllegalStateException("trace span must be an object");
             var names = span.fieldNames();
             while (names.hasNext()) {
                 String field = names.next();
                 if (!SPAN_FIELDS.contains(field)) throw new IllegalStateException("trace span contains a non-structural field: " + field);
             }
+            validateCause(span);
             String type = span.path("type").asText("");
             if ("tool".equals(type)) tools++;
             if ("model".equals(type)) models++;
@@ -117,7 +134,7 @@ public final class AttemptTraceService {
             total = Math.max(total, at + (duration > 0 ? duration : 0));
         }
         String key = "trace/" + attemptId + ".jsonl";
-        store.put(key, file);
+        store.putBytes(key, payload);
         db.update(
                 "INSERT INTO pf_attempt_trace(attempt_id,owner_id,job_id,span_count,tool_count,model_count,error_count,total_ms,object_key) "
                         + "VALUES(?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE span_count=VALUES(span_count),tool_count=VALUES(tool_count),model_count=VALUES(model_count),"
@@ -130,7 +147,7 @@ public final class AttemptTraceService {
 
     /**
      * S12-01: persist structural spans directly for interactive non-job runs (such as COMPANION_CHAT)
-     * enforcing the exact same 8-field allow-list (zero prompts, transcripts, or secrets persisted).
+     * enforcing the same structural allow-list (zero prompts, transcripts, or secrets persisted).
      */
     public void recordInlineSpans(
             String attemptId,
@@ -168,6 +185,7 @@ public final class AttemptTraceService {
                 }
             }
             clean.putIfAbsent("seq", seq);
+            validateCause(mapper.valueToTree(clean));
             String type = String.valueOf(clean.getOrDefault("type", "turn"));
             if ("tool".equals(type)) tools++;
             if ("model".equals(type)) models++;
@@ -189,6 +207,19 @@ public final class AttemptTraceService {
                 attemptId.trim(), ownerId, jobId, seq, tools, models, errors, total, key);
         log.info("inline_trace_recorded attempt_id={} scenario={} spans={} tools={} models={} total_ms={}",
                 attemptId, scenario, seq, tools, models, total);
+    }
+
+    private static void validateCause(JsonNode span) {
+        boolean notExecuted = "not_executed".equalsIgnoreCase(span.path("status").asText());
+        if (span.has("reason_code") && (!notExecuted || !TraceSpanCause.isReason(span.path("reason_code").textValue()))) {
+            throw new IllegalStateException("trace reason_code is not a permitted reason");
+        }
+        if (span.has("blocked_by") && (!notExecuted || !TraceSpanCause.isBlocker(span.path("blocked_by").textValue()))) {
+            throw new IllegalStateException("trace blocked_by is not a permitted identifier");
+        }
+        if (notExecuted && span.has("error_code") && !TraceSpanCause.isLegacyCode(span.path("error_code").textValue())) {
+            throw new IllegalStateException("trace error_code is not a permitted cause");
+        }
     }
 
     private void syncTraceStudioMetrics(
@@ -283,7 +314,7 @@ public final class AttemptTraceService {
         for (JsonNode span : spans) {
             if (!"tool".equals(span.path("type").asText(""))) continue;
             plannedTools++;
-            if ("not_executed".equals(span.path("status").asText(""))) notExecutedTools++;
+            if ("not_executed".equalsIgnoreCase(span.path("status").asText(""))) notExecutedTools++;
             else executedTools++;
         }
         meta.put("planned_tool_calls", plannedTools);

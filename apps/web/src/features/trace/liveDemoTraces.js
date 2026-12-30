@@ -726,3 +726,53 @@ export function getAllDemoTraces() {
   const seen = new Set(live.map(item => item.attempt_id));
   return [...live, ...DEMO_BASELINE_TRACES.filter(item => !seen.has(item.attempt_id))];
 }
+
+function percentile(sortedAsc, p) {
+  if (!sortedAsc.length) return 0;
+  const idx = Math.min(sortedAsc.length - 1, Math.max(0, Math.ceil((p / 100) * sortedAsc.length) - 1));
+  return sortedAsc[idx];
+}
+
+export function localAnalytics(currentRuns) {
+  const durations = currentRuns.map(r => Math.max(10, Number(r.total_ms) || 0)).sort((a, b) => a - b);
+  const liveP50 = durations.length ? Math.round(percentile(durations, 50)) : 1180;
+  const liveP95 = durations.length ? Math.round(percentile(durations, 95)) : 2980;
+  const succCount = currentRuns.filter(r => r.status === 'SUCCEEDED').length;
+  const liveRate = currentRuns.length ? succCount / currentRuns.length : 0.875;
+
+  // 生成有真实工作日/周末高低起伏的近 30 天确定性趋势，最后一天直接反映当前列表的实测汇总
+  const today = new Date();
+  const days = [];
+  const pattern = [0.74, 0.82, 0.91, 0.78, 1.04, 0.62, 0.58, 0.85, 0.94, 1.12, 0.88, 0.79, 0.65, 0.60, 0.92, 1.18, 0.96, 0.84, 0.89, 0.68, 0.61, 0.86, 1.06, 0.95, 0.83, 0.90, 0.72, 0.66, 0.93, 1.0];
+  for (let i = 0; i < 30; i += 1) {
+    const offset = 29 - i;
+    const date = new Date(today);
+    date.setDate(today.getDate() - offset);
+    const factor = pattern[i];
+    const isLast = i === 29;
+    const p50 = isLast ? liveP50 : Math.max(180, Math.round(liveP50 * (0.72 + factor * 0.34)));
+    const p95 = isLast ? liveP95 : Math.max(p50 + 240, Math.round(liveP95 * factor));
+    const rate = isLast ? liveRate : Math.min(0.99, Math.max(0.75, 0.88 + ((i % 5) - 2) * 0.025));
+    days.push({
+      date: date.toISOString().slice(0, 10),
+      p50_ms: p50,
+      p95_ms: p95,
+      success_rate: Number(rate.toFixed(3)),
+      run_count: isLast ? Math.max(1, currentRuns.length) : 14 + Math.round(factor * 28),
+    });
+  }
+  const allP50 = days.map(d => d.p50_ms).sort((a, b) => a - b);
+  const allP95 = days.map(d => d.p95_ms).sort((a, b) => a - b);
+  const avgSuccess = days.reduce((s, d) => s + d.success_rate, 0) / days.length;
+  return {
+    points: days,
+    source: 'DEMO_SYNTHETIC',
+    sample_count: days.reduce((sum, day) => sum + day.run_count, 0),
+    window_start: days[0].date,
+    window_end: days.at(-1).date,
+    updated_at: today.toISOString(),
+    p50_ms: Math.round(percentile(allP50, 50)),
+    p95_ms: Math.round(percentile(allP95, 95)),
+    success_rate: Number(avgSuccess.toFixed(3)),
+  };
+}

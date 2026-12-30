@@ -4,6 +4,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import org.springframework.lang.Nullable;
 
 /**
  * PF-LV-10: the first audio track as 16 kHz PCM WAV, moved out of TranscriptService unchanged so the
@@ -13,12 +14,14 @@ import java.util.function.BooleanSupplier;
 final class AudioExtract {
     private AudioExtract() {}
     private static final long MAX_WAV_BYTES = 160L * 1024 * 1024;
-    static void toWav(String ffmpeg,Path source,Path wav,BooleanSupplier leaseLost) throws Exception {
-        toWavWindow(ffmpeg, source, wav, 0L, 0L, true, leaseLost);
+    static void toWav(@Nullable MediaProcessGuard guard, String ffmpeg, Path source, Path wav,
+            BooleanSupplier leaseLost) throws Exception {
+        toWavWindow(guard, ffmpeg, source, wav, 0L, 0L, true, leaseLost);
     }
 
     /** Keep private channels. A single-channel course request downmixes before the WAV is written. */
     static void toWavWindow(
+            @Nullable MediaProcessGuard guard,
             String ffmpeg,
             Path source,
             Path wav,
@@ -26,6 +29,25 @@ final class AudioExtract {
             long durationMs,
             boolean preserveChannels,
             BooleanSupplier leaseLost) throws Exception {
+        if (guard == null) {
+            extract(ffmpeg, source, wav, startMs, durationMs, preserveChannels, leaseLost);
+        } else {
+            guard.withFfmpegPermit(() -> {
+                extract(ffmpeg, source, wav, startMs, durationMs, preserveChannels, leaseLost);
+                return null;
+            });
+        }
+    }
+
+    private static void extract(
+            String ffmpeg,
+            Path source,
+            Path wav,
+            long startMs,
+            long durationMs,
+            boolean preserveChannels,
+            BooleanSupplier leaseLost) throws Exception {
+        if (leaseLost.getAsBoolean()) throw new DeepgramAsr.Failure("ASR_CANCELLED");
         java.util.List<String> cmd = new java.util.ArrayList<>();
         cmd.add(ffmpeg);
         cmd.add("-nostdin");

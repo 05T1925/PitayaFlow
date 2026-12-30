@@ -1,6 +1,6 @@
 const tokens=new Map();
-const mediaPath=/^\/api\/v1\/(?:media\/[^/]+\/(?:play|download)|videos\/[^/]+\/(?:play|cover))$/;
-const publicCoverPath=/^\/api\/v1\/videos\/[^/]+\/cover$/;
+const privateMediaPath=/^\/api\/v1\/media\//;
+const publicVideoPath=/^\/api\/v1\/(?:public\/)?videos\/[^/]+\/(?:play|playback|cover|keyframes\/[^/]+\/image)$/;
 const ownClient=client=>client?.id&&new URL(client.url).origin===self.location.origin;
 
 self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
@@ -34,11 +34,11 @@ async function tokenFor(clientId){
 
 self.addEventListener('fetch',event=>{
   const url=new URL(event.request.url);
-  if(url.origin!==self.location.origin||!mediaPath.test(url.pathname)||event.request.method!=='GET')return;
+  if(url.origin!==self.location.origin||!(privateMediaPath.test(url.pathname)||publicVideoPath.test(url.pathname))||event.request.method!=='GET')return;
   event.respondWith((async()=>{
     const token=await tokenFor(event.clientId);
     if(!token){
-      if(publicCoverPath.test(url.pathname))return fetch(event.request);
+      if(publicVideoPath.test(url.pathname))return fetch(event.request);
       return new Response('login required',{status:401});
     }
     const headers=new Headers(event.request.headers);

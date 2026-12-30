@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.pitayaflow.backend.trace.TraceStudioService;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -92,7 +95,8 @@ class AttemptTraceStorageTest {
                 const events = [
                   {type: 'request/header', at: 1000, data: {model: 'pf-scripted', responseText: 'SECRET-MODEL-BODY'}},
                   {type: 'tool/call', at: 1010, data: {id: 'c1', name: 'read_review_transcript', input: {text: 'SECRET-TOOL-INPUT'}}},
-                  {type: 'tool/result', at: 1120, data: {id: 'c1', message: {isError: false, content: [{type: 'text', text: 'SECRET-TOOL-RESULT'}]}}},
+                  {type: 'tool/result', at: 1120, data: {id: 'c1', error: {code: 'TOOL_FAILURE'}, message: {isError: true, content: [{type: 'text', text: 'SECRET-TOOL-RESULT'}]}}},
+                  {type: 'tool/result', at: 1125, data: {id: 'c2', name: 'read_review_transcript', status: 'NOT_EXECUTED', reason: 'CIRCUIT_OPEN', blocked_by: 'c1'}},
                   {type: 'turn/end', at: 1150, data: {reason: {type: 'stop'}, text: 'SECRET-FINAL-TEXT'}},
                 ]
                 writeTrace(file, toSpans(events, {attemptId: attempt, startedAt: 1000}), {attemptId: attempt})
@@ -112,14 +116,16 @@ class AttemptTraceStorageTest {
         traces.record(attemptId, jobId, owner, file);
         var view = traces.read(attemptId, owner);
         var meta = (java.util.Map<?, ?>) view.get("meta");
-        assertEquals(3, meta.get("span_count"));
-        assertEquals(1, meta.get("tool_count"));
+        assertEquals(4, meta.get("span_count"));
+        assertEquals(2, meta.get("tool_count"));
+        assertEquals(1, meta.get("not_executed_tool_calls"));
         assertEquals(1, meta.get("model_count"));
-        assertEquals(0, meta.get("error_count"));
+        assertEquals(1, meta.get("error_count"));
         assertEquals(150L, meta.get("total_ms"));
         @SuppressWarnings("unchecked") var spans = (List<JsonNode>) view.get("spans");
-        assertEquals(3, spans.size());
-        Set<String> allowed = Set.of("seq", "type", "name", "at_ms", "duration_ms", "status", "error_code", "bytes");
+        assertEquals(4, spans.size());
+        Set<String> allowed = Set.of("seq", "type", "name", "at_ms", "duration_ms", "status", "error_code", "bytes",
+                "reason_code", "blocked_by");
         List<String> types = new ArrayList<>();
         for (JsonNode span : spans) {
             span.fieldNames().forEachRemaining(name -> assertTrue(allowed.contains(name), "unexpected span field: " + name));
@@ -127,8 +133,15 @@ class AttemptTraceStorageTest {
             assertEquals(false, span.has("text"), "span must never carry text");
             assertEquals(false, span.has("content"), "span must never carry content");
         }
-        assertEquals(List.of("model", "tool", "turn"), types);
+        assertEquals(List.of("model", "tool", "tool", "turn"), types);
         assertEquals(110, spans.get(1).path("duration_ms").asLong());
+        assertEquals("CIRCUIT_OPEN:c1", spans.get(2).path("error_code").asText());
+        assertEquals("CIRCUIT_OPEN", spans.get(2).path("reason_code").asText());
+        assertEquals("span-2", spans.get(2).path("blocked_by").asText());
+        var studio = new TraceStudioService(db, mapper, traces);
+        JsonNode detail = mapper.valueToTree(studio.getDetail(owner, attemptId));
+        assertEquals("span-2", detail.at("/dag/nodes/2/blocked_by").asText());
+        assertEquals("BLOCKED_BY", detail.at("/dag/edges/2/relation").asText());
 
         String raw = new String(store.get("trace/" + attemptId + ".jsonl"), StandardCharsets.UTF_8);
         assertFalse(raw.contains("SECRET-MODEL-BODY"), "model response body leaked into the object");
@@ -147,6 +160,51 @@ class AttemptTraceStorageTest {
         ApiError missing = assertThrows(ApiError.class, () -> traces.read(UUID.randomUUID().toString(), owner));
         assertEquals(HttpStatus.NOT_FOUND, missing.getStatusCode());
         assertTrue(missing.getReason() != null && missing.getReason().contains("未记录追踪"), missing.getReason());
+    }
+
+    @Test void analyticsUsesTheFullUtcWindowAcrossBothSourcesWithoutDuplicatesOrOtherOwners() throws Exception {
+        var studio = new TraceStudioService(db, mapper, traces);
+        LocalDate recentDay = LocalDate.now(ZoneOffset.UTC).minusDays(1);
+        var ids = new ArrayList<String>();
+        try {
+            for (int i = 1; i <= 32; i++) {
+                String id = UUID.randomUUID().toString();
+                ids.add(id);
+                db.update("INSERT INTO pf_attempt_metrics(attempt_id,owner_id,scenario,total_ms,created_at) VALUES(?,?,'AGENT',?,?)",
+                        id, other, 10 * i, recentDay.atStartOfDay());
+            }
+            var lowerBound = recentDay.minusDays(28).atStartOfDay();
+            var upperBound = recentDay.plusDays(2).atStartOfDay();
+            String fallback = UUID.randomUUID().toString();
+            ids.add(fallback);
+            db.update("""
+                    INSERT INTO pf_attempt_trace(attempt_id,owner_id,job_id,span_count,tool_count,model_count,error_count,total_ms,object_key,created_at)
+                    VALUES(?,?,?,0,0,0,0,42,'trace/synthetic.jsonl',?),(?,?,?,0,0,0,0,40,'trace/synthetic.jsonl',?)
+                    """, fallback, other, jobId, lowerBound, ids.getFirst(), other, jobId, recentDay.atStartOfDay());
+            for (var boundary : List.of(lowerBound.minusNanos(1_000_000), upperBound, recentDay.atStartOfDay())) {
+                String id = UUID.randomUUID().toString();
+                ids.add(id);
+                long rowOwner = boundary.equals(recentDay.atStartOfDay()) ? owner : other;
+                db.update("INSERT INTO pf_attempt_metrics(attempt_id,owner_id,scenario,total_ms,created_at) VALUES(?,?,'AGENT',999,?)",
+                        id, rowOwner, boundary);
+            }
+
+            JsonNode result = mapper.valueToTree(studio.analytics(other));
+            assertEquals(33, result.path("sample_count").asInt());
+            assertEquals(33, result.path("succeeded_count").asInt());
+            assertEquals(1.0, result.path("success_rate").asDouble());
+            assertEquals(1, result.at("/points/0/run_count").asInt());
+            assertEquals(42, result.at("/points/0/p95_ms").asInt());
+            assertEquals(32, result.at("/points/28/run_count").asInt());
+            assertEquals(160, result.at("/points/28/p50_ms").asInt());
+            assertEquals(310, result.at("/points/28/p95_ms").asInt());
+            assertEquals(0, result.at("/points/29/run_count").asInt());
+        } finally {
+            for (String id : ids) {
+                db.update("DELETE FROM pf_attempt_trace WHERE attempt_id=?", id);
+                db.update("DELETE FROM pf_attempt_metrics WHERE attempt_id=?", id);
+            }
+        }
     }
 
     @Test void anEmptyTraceFileDoesNotCreateARecord() throws Exception {

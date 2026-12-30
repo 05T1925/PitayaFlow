@@ -83,3 +83,22 @@
   .pf-discover .pf-comm-card__title { font-size: 13px; }
   .pf-demo-banner .pf-demo-banner__text { white-space: normal; line-height: 1.45; }
 }
+
+.pf-discover .pf-comm-cover-frame { position: relative; }
+.pf-discover .pf-comm-cover-frame:hover > .pf-ui-watchlater-btn { opacity: 1; }
+.pf-discover .pf-comm-cover-retry {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 4;
+  color: var(--cover-ink);
+  background: var(--danmu-pill-bg);
+}
+.pf-discover .pf-ui-hero-carousel__media:focus-visible,
+.pf-discover .pf-ui-hero-carousel__title:focus-visible,
+.pf-discover .pf-comm-card__cover:focus-visible {
+  outline: 3px solid var(--cover-ink);
+  outline-offset: -4px;
+}
+.pf-discover .pf-ui-hero-carousel__panel > h3 { margin: 0; }
+.pf-discover .pf-ui-hero-carousel__title { display: inline-block; }

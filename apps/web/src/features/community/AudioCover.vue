@@ -1,12 +1,23 @@
 <script setup>
+import {computed} from 'vue';
 import Icon from '../../Icon.vue';
+
+const props = defineProps({seed: {type: String, default: ''}});
+const heights = computed(() => {
+  let hash = 2166136261;
+  for (const character of props.seed) hash = Math.imul(hash ^ character.codePointAt(0), 16777619);
+  return Array.from({length: 24}, () => {
+    hash = Math.imul(hash, 1664525) + 1013904223 | 0;
+    return 4 + (hash >>> 16) % 24;
+  });
+});
 </script>
 
 <template>
   <span class="pf-listening-art" data-audio-cover>
     <svg viewBox="0 0 200 64" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
       <path d="M2 32h196" stroke="currentColor" opacity=".35" />
-      <path v-for="(height, i) in [4,8,14,6,10,22,8,18,27,15,20,9,4,7,11,17,8,10,24,13,15,8,4,6]"
+      <path v-for="(height, i) in heights"
             :key="i" :d="`M${8 + i * 8} ${32 - height}v${2 * height}`"
             stroke="currentColor" stroke-width="3" stroke-linecap="round" />
     </svg>

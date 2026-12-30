@@ -40,17 +40,25 @@ final class TranscriptService {
     @Nullable private final QueueAdmissionService queueAdmission;
     @Nullable private final QuotaGuardService quotaGuard;
     @Nullable private final DurableCallLedgerService ledger;
+    @Nullable private final MediaProcessGuard mediaProcessGuard;
     private record Dispatch(String callId, String attemptId, long fence) {}
     private final Semaphore slots=new Semaphore(2);
     @Autowired TranscriptService(JdbcTemplate db,TransactionTemplate tx,MediaService media,ObjectStore objects,Probe probe,
             ProbeTempFiles temps,JobLease leases,DeepgramAsr asr,ObjectMapper mapper,TranscriptEvents events,
             @Value("${pf.asr.ffmpeg:ffmpeg}") String ffmpeg,PolicySnapshots policies,
             @Nullable QueueAdmissionService queueAdmission,@Nullable QuotaGuardService quotaGuard,
-            @Nullable DurableCallLedgerService ledger) {
+            @Nullable DurableCallLedgerService ledger, @Nullable MediaProcessGuard mediaProcessGuard) {
         this.db=db;this.tx=tx;this.media=media;this.objects=objects;this.probe=probe;this.temps=temps;
         this.leases=leases;this.asr=asr;this.mapper=mapper;this.events=events;this.ffmpeg=ffmpeg;this.policies=policies;
         this.queueAdmission=queueAdmission;this.quotaGuard=quotaGuard;
         this.ledger=ledger;
+        this.mediaProcessGuard=mediaProcessGuard;
+    }
+    TranscriptService(JdbcTemplate db,TransactionTemplate tx,MediaService media,ObjectStore objects,Probe probe,
+            ProbeTempFiles temps,JobLease leases,DeepgramAsr asr,ObjectMapper mapper,TranscriptEvents events,
+            String ffmpeg,PolicySnapshots policies,@Nullable QueueAdmissionService queueAdmission,
+            @Nullable QuotaGuardService quotaGuard,@Nullable DurableCallLedgerService ledger) {
+        this(db,tx,media,objects,probe,temps,leases,asr,mapper,events,ffmpeg,policies,queueAdmission,quotaGuard,ledger,null);
     }
     TranscriptService(JdbcTemplate db,TransactionTemplate tx,MediaService media,ObjectStore objects,Probe probe,
             ProbeTempFiles temps,JobLease leases,DeepgramAsr asr,ObjectMapper mapper,TranscriptEvents events,
@@ -181,7 +189,7 @@ final class TranscriptService {
     private void markUnknown(@Nullable Dispatch dispatch,String code){if(dispatch!=null)ledger.markUnknown(dispatch.callId(),dispatch.attemptId(),dispatch.fence(),code);}
     private void settle(@Nullable Dispatch dispatch){if(dispatch==null)return;ledger.stageResult(dispatch.callId(),dispatch.attemptId(),dispatch.fence(),"UNKNOWN",null,null,null,"deepgram",null,null);ledger.commitCall(dispatch.callId(),dispatch.attemptId(),dispatch.fence(),1);}
     private void extract(Path source,Path wav,JobLease.Claim claim) throws Exception {
-        AudioExtract.toWav(ffmpeg,source,wav,()->!leases.renew(claim));
+        AudioExtract.toWav(mediaProcessGuard,ffmpeg,source,wav,()->!leases.renew(claim));
     }
     private boolean publish(JobLease.Claim claim,DeepgramAsr.Result result,List<Segment> segments,long duration) {
         var published=new java.util.concurrent.atomic.AtomicBoolean();

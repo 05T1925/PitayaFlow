@@ -319,8 +319,8 @@ function requireSignedIn(message) {
 
 function openWorkbench(video) {
   clearVideoPreview();
-  if (!props.demoMode && !props.token) {
-    requireSignedIn('播放课程视频与进入双栏精读需要先登录工作区，也可开启「免登录体验」浏览完整示例课程。');
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(video?.video_id || '') || (!props.demoMode && video?.status && video.status !== 'PUBLISHED')) {
+    errorText.value = '这条作品暂无公开播放地址。';
     return;
   }
   authPrompt.value = '';
@@ -330,6 +330,12 @@ function openWorkbench(video) {
 function onCoverError(video) {
   const next = new Set(coverErrors.value);
   next.add(video.video_id);
+  coverErrors.value = next;
+}
+
+function retryCover(video) {
+  const next = new Set(coverErrors.value);
+  next.delete(video.video_id);
   coverErrors.value = next;
 }
 
@@ -1261,49 +1267,78 @@ onBeforeUnmount(() => {
           @mouseenter="heroPaused = true"
           @mouseleave="heroPaused = false"
         >
-          <div
-            class="pf-ui-hero-carousel__media"
-            @click="openWorkbench(heroVideo)"
-            @mouseenter="scheduleVideoPreview(heroVideo)"
-            @mouseleave="onCoverMouseLeave(heroVideo)"
-          >
-            <img
-              v-if="heroVideo.cover_url && !coverErrors.has(heroVideo.video_id)"
-              :src="heroVideo.cover_url"
-              :alt="heroVideo.title"
-              class="pf-ui-hero-carousel__img"
-              loading="eager" fetchpriority="high"
-              @error="onCoverError(heroVideo)"
-            />
-            <span
-              v-else-if="coverSpriteStyleFor(heroVideo)"
-              class="pf-ui-hero-carousel__sprite"
-              :style="coverSpriteStyleFor(heroVideo)"
-              role="img"
-              :aria-label="heroVideo.title"
-            ></span>
-            <AudioCover v-else-if="heroVideo.media_kind === 'MP3'" />
-            <video
-              v-if="activePreviewId === heroVideo.video_id && (heroVideo.preview_url || heroVideo.playback_url)"
-              :ref="setPreviewVideoEl"
-              class="pf-comm-card__video-preview"
-              :src="heroVideo.preview_url || heroVideo.playback_url"
-              :muted="true"
-              autoplay
-              loop
-              playsinline
-              preload="none"
-              aria-hidden="true"
-            ></video>
-            <span v-if="activePreviewId === heroVideo.video_id" class="pf-comm-card__preview-pill">预览</span>
-            <span class="pf-ui-hero-carousel__dur pf-tabular">{{ formatDuration(heroVideo.duration_ms || 0) }}</span>
+          <div class="pf-comm-cover-frame">
+            <div
+              class="pf-ui-hero-carousel__media"
+              role="button"
+              tabindex="0"
+              :aria-label="'播放：' + heroVideo.title"
+              @keydown.enter.prevent="openWorkbench(heroVideo)"
+              @keydown.space.prevent="openWorkbench(heroVideo)"
+              @click="openWorkbench(heroVideo)"
+              @mouseenter="scheduleVideoPreview(heroVideo)"
+              @mousemove="onCoverMouseMove(heroVideo, $event)"
+              @mouseleave="onCoverMouseLeave(heroVideo)"
+            >
+              <img
+                v-if="heroVideo.cover_url && !coverErrors.has(heroVideo.video_id)"
+                :src="heroVideo.cover_url"
+                :alt="heroVideo.title"
+                class="pf-ui-hero-carousel__img"
+                loading="eager" fetchpriority="high"
+                @error="onCoverError(heroVideo)"
+              />
+              <span
+                v-else-if="coverSpriteStyleFor(heroVideo)"
+                class="pf-ui-hero-carousel__sprite"
+                :style="coverSpriteStyleFor(heroVideo)"
+                role="img"
+                :aria-label="heroVideo.title"
+              ></span>
+              <AudioCover v-else-if="heroVideo.media_kind === 'MP3'" :seed="heroVideo.video_id || heroVideo.title" />
+              <div v-else-if="coverErrors.has(heroVideo.video_id)" class="pf-ui-card__cover-fallback">
+                <Icon name="video" :size="24" />
+                <span>封面加载失败</span>
+              </div>
+              <video
+                v-if="activePreviewId === heroVideo.video_id && (heroVideo.preview_url || heroVideo.playback_url)"
+                :ref="setPreviewVideoEl"
+                class="pf-comm-card__video-preview"
+                :src="heroVideo.preview_url || heroVideo.playback_url"
+                :muted="true"
+                autoplay
+                loop
+                playsinline
+                preload="none"
+                aria-hidden="true"
+              ></video>
+              <span v-if="activePreviewId === heroVideo.video_id" class="pf-comm-card__preview-pill">预览</span>
+              <div v-if="hoveredPreview[heroVideo.video_id]" class="pf-comm-card__preview" aria-hidden="true">
+                <span class="pf-comm-card__preview-tip">
+                  <code class="pf-tabular">{{ formatStamp(hoveredPreview[heroVideo.video_id].targetMs || 0) }}</code>
+                  {{ hoveredPreview[heroVideo.video_id].chapter?.title || '拖动预览进度' }}
+                </span>
+                <div class="pf-comm-card__preview-rail">
+                  <i :style="{ width: `${hoveredPreview[heroVideo.video_id].pct}%` }"></i>
+                  <em v-for="ch in heroVideo.chapters || []" :key="ch.id" :style="{ left: chapterMarkerLeft(ch, heroVideo.duration_ms) }"></em>
+                </div>
+              </div>
+              <span class="pf-ui-hero-carousel__dur pf-tabular">{{ formatDuration(heroVideo.duration_ms || 0) }}</span>
+            </div>
+            <button v-if="coverErrors.has(heroVideo.video_id) && !coverSpriteStyleFor(heroVideo)" type="button"
+              class="btn btn-ghost btn-sm pf-comm-cover-retry" @click="retryCover(heroVideo)">重试封面</button>
           </div>
           <div class="pf-ui-hero-carousel__panel">
             <div class="pf-ui-hero-carousel__meta">
               <span class="pf-hero-pill">{{ heroVideo.media_kind === 'MP3' ? '音频' : (heroVideo.channel_name || '精选视频') }}</span>
               <span class="pf-tabular">{{ formatCount(heroVideo.play_count || 0) }} 播放 · {{ formatCount(heroVideo.danmu_count || 0) }} 弹幕</span>
             </div>
-            <h3 class="pf-ui-hero-carousel__title" @click="openWorkbench(heroVideo)">{{ heroVideo.title }}</h3>
+            <h3><span class="pf-ui-hero-carousel__title"
+              role="button"
+              tabindex="0"
+              :aria-label="'播放：' + heroVideo.title"
+              @keydown.enter.prevent="openWorkbench(heroVideo)"
+              @keydown.space.prevent="openWorkbench(heroVideo)" @click="openWorkbench(heroVideo)">{{ heroVideo.title }}</span></h3>
             <p class="pf-ui-hero-carousel__sub">{{ heroVideo.author_name }} · {{ heroVideo.chapters?.[0]?.summary || coverMetaFor(heroVideo).headline }}</p>
             <div class="pf-ui-hero-carousel__foot">
               <div class="pf-ui-hero-carousel__cta">
@@ -1375,65 +1410,75 @@ onBeforeUnmount(() => {
             :class="{ 'is-selected': selectedVideo?.video_id === video.video_id }"
             :data-community-video="video.video_id"
           >
-            <div
-              class="pf-comm-card__cover"
-              :class="[`is-theme-${coverMetaFor(video).theme}`, { 'is-previewing': Boolean(hoveredPreview[video.video_id]) }]"
-              @click="openWorkbench(video)"
-              @mouseenter="scheduleVideoPreview(video)"
-              @mousemove="onCoverMouseMove(video, $event)"
-              @mouseleave="onCoverMouseLeave(video)"
-            >
-              <span
-                v-if="hoveredPreview[video.video_id]?.spriteCell?.sprite_url"
-                class="pf-comm-card__sprite"
-                :style="coverSpriteStyleFor(video)"
-                role="img"
-                :aria-label="video.title"
-              ></span>
-              <img v-else-if="video.cover_url && !coverErrors.has(video.video_id)" :src="video.cover_url" :alt="video.title" class="pf-comm-card__img" loading="eager" decoding="async" @error="onCoverError(video)" />
-              <span
-                v-else-if="coverSpriteStyleFor(video)"
-                class="pf-comm-card__sprite"
-                :style="coverSpriteStyleFor(video)"
-                role="img"
-                :aria-label="video.title"
-              ></span>
-              <AudioCover v-else-if="video.media_kind === 'MP3'" />
-              <div v-else class="pf-ui-card__cover-fallback">
-                <Icon name="video" :size="24" />
-                <span>{{ video.channel_name || '精选课程' }}</span>
-              </div>
-              <video
-                v-if="activePreviewId === video.video_id"
-                :ref="setPreviewVideoEl"
-                class="pf-comm-card__video-preview"
-                :src="video.preview_url || video.playback_url"
-                :muted="true"
-                autoplay
-                loop
-                playsinline
-                preload="none"
-                aria-hidden="true"
-              ></video>
-              <span v-if="activePreviewId === video.video_id" class="pf-comm-card__preview-badge">预览</span>
-
-              <div class="pf-comm-card__overlay-meta pf-tabular">
-                <span class="pf-comm-card__metric"><Icon name="play" :size="11" />{{ formatCount(video.play_count || 0) }}</span>
-                <span class="pf-comm-card__metric"><Icon name="message" :size="11" />{{ formatCount(video.danmu_count || 0) }}</span>
-                <span class="pf-comm-card__dur">{{ demoMode && !video.long_demo ? '片段 · ' : '' }}{{ formatDuration(video.duration_ms || 0) }}</span>
-              </div>
-
-              <div v-if="hoveredPreview[video.video_id]" class="pf-comm-card__preview" aria-hidden="true">
-                <span class="pf-comm-card__preview-tip">
-                  <code class="pf-tabular">{{ formatStamp(hoveredPreview[video.video_id].targetMs || 0) }}</code>
-                  {{ hoveredPreview[video.video_id].chapter?.title || '拖动预览进度' }}
-                </span>
-                <div class="pf-comm-card__preview-rail">
-                  <i :style="{ width: `${hoveredPreview[video.video_id].pct}%` }"></i>
-                  <em v-for="ch in video.chapters || []" :key="ch.id" :style="{ left: chapterMarkerLeft(ch, video.duration_ms) }"></em>
+            <div class="pf-comm-cover-frame">
+              <div
+                class="pf-comm-card__cover"
+                role="button"
+                tabindex="0"
+                :aria-label="'播放：' + video.title"
+                @keydown.enter.prevent="openWorkbench(video)"
+                @keydown.space.prevent="openWorkbench(video)"
+                :class="[`is-theme-${coverMetaFor(video).theme}`, { 'is-previewing': Boolean(hoveredPreview[video.video_id]) }]"
+                @click="openWorkbench(video)"
+                @mouseenter="scheduleVideoPreview(video)"
+                @mousemove="onCoverMouseMove(video, $event)"
+                @mouseleave="onCoverMouseLeave(video)"
+              >
+                <span
+                  v-if="hoveredPreview[video.video_id]?.spriteCell?.sprite_url"
+                  class="pf-comm-card__sprite"
+                  :style="coverSpriteStyleFor(video)"
+                  role="img"
+                  :aria-label="video.title"
+                ></span>
+                <img v-else-if="video.cover_url && !coverErrors.has(video.video_id)" :src="video.cover_url" :alt="video.title" class="pf-comm-card__img" loading="eager" decoding="async" @error="onCoverError(video)" />
+                <span
+                  v-else-if="coverSpriteStyleFor(video)"
+                  class="pf-comm-card__sprite"
+                  :style="coverSpriteStyleFor(video)"
+                  role="img"
+                  :aria-label="video.title"
+                ></span>
+                <AudioCover v-else-if="video.media_kind === 'MP3'" :seed="video.video_id || video.title" />
+                <div v-else class="pf-ui-card__cover-fallback">
+                  <Icon name="video" :size="24" />
+                  <span>{{ coverErrors.has(video.video_id) ? '封面加载失败' : (video.channel_name || '精选课程') }}</span>
                 </div>
-              </div>
+                <video
+                  v-if="activePreviewId === video.video_id"
+                  :ref="setPreviewVideoEl"
+                  class="pf-comm-card__video-preview"
+                  :src="video.preview_url || video.playback_url"
+                  :muted="true"
+                  autoplay
+                  loop
+                  playsinline
+                  preload="none"
+                  aria-hidden="true"
+                ></video>
+                <span v-if="activePreviewId === video.video_id" class="pf-comm-card__preview-badge">预览</span>
 
+                <div class="pf-comm-card__overlay-meta pf-tabular">
+                  <span class="pf-comm-card__metric"><Icon name="play" :size="11" />{{ formatCount(video.play_count || 0) }}</span>
+                  <span class="pf-comm-card__metric"><Icon name="message" :size="11" />{{ formatCount(video.danmu_count || 0) }}</span>
+                  <span class="pf-comm-card__dur">{{ demoMode && !video.long_demo ? '片段 · ' : '' }}{{ formatDuration(video.duration_ms || 0) }}</span>
+                </div>
+
+                <div v-if="hoveredPreview[video.video_id]" class="pf-comm-card__preview" aria-hidden="true">
+                  <span class="pf-comm-card__preview-tip">
+                    <code class="pf-tabular">{{ formatStamp(hoveredPreview[video.video_id].targetMs || 0) }}</code>
+                    {{ hoveredPreview[video.video_id].chapter?.title || '拖动预览进度' }}
+                  </span>
+                  <div class="pf-comm-card__preview-rail">
+                    <i :style="{ width: `${hoveredPreview[video.video_id].pct}%` }"></i>
+                    <em v-for="ch in video.chapters || []" :key="ch.id" :style="{ left: chapterMarkerLeft(ch, video.duration_ms) }"></em>
+                  </div>
+                </div>
+
+                <span v-if="progressRatioFor(video) > 0" class="pf-comm-card__progress" aria-hidden="true">
+                  <i :style="{ width: `${progressRatioFor(video)}%` }"></i>
+                </span>
+              </div>
               <button
                 type="button"
                 class="pf-ui-watchlater-btn"
@@ -1444,10 +1489,8 @@ onBeforeUnmount(() => {
               >
                 <Icon :name="favoritedIds.has(video.video_id) ? 'check' : 'clock'" :size="13" />
               </button>
-
-              <span v-if="progressRatioFor(video) > 0" class="pf-comm-card__progress" aria-hidden="true">
-                <i :style="{ width: `${progressRatioFor(video)}%` }"></i>
-              </span>
+              <button v-if="coverErrors.has(video.video_id) && !coverSpriteStyleFor(video)" type="button"
+                class="btn btn-ghost btn-sm pf-comm-cover-retry" @click="retryCover(video)">重试封面</button>
             </div>
 
             <div class="pf-ui-feed-card__body">
@@ -1510,65 +1553,75 @@ onBeforeUnmount(() => {
           :class="{ 'is-selected': selectedVideo?.video_id === video.video_id }"
           :data-community-video="video.video_id"
         >
-          <div
-            class="pf-comm-card__cover"
-            :class="[`is-theme-${coverMetaFor(video).theme}`, { 'is-previewing': Boolean(hoveredPreview[video.video_id]) }]"
-            @click="openWorkbench(video)"
-            @mouseenter="scheduleVideoPreview(video)"
-            @mousemove="onCoverMouseMove(video, $event)"
-            @mouseleave="onCoverMouseLeave(video)"
-          >
-            <span
-              v-if="hoveredPreview[video.video_id]?.spriteCell?.sprite_url"
-              class="pf-comm-card__sprite"
-              :style="coverSpriteStyleFor(video)"
-              role="img"
-              :aria-label="video.title"
-            ></span>
-            <img v-else-if="video.cover_url && !coverErrors.has(video.video_id)" :src="video.cover_url" :alt="video.title" class="pf-comm-card__img" loading="lazy" decoding="async" @error="onCoverError(video)" />
-            <span
-              v-else-if="coverSpriteStyleFor(video)"
-              class="pf-comm-card__sprite"
-              :style="coverSpriteStyleFor(video)"
-              role="img"
-              :aria-label="video.title"
-            ></span>
-            <AudioCover v-else-if="video.media_kind === 'MP3'" />
-              <div v-else class="pf-ui-card__cover-fallback">
-              <Icon name="video" :size="24" />
-              <span>{{ video.channel_name || '精选课程' }}</span>
-            </div>
-            <video
-              v-if="activePreviewId === video.video_id"
-              :ref="setPreviewVideoEl"
-              class="pf-comm-card__video-preview"
-              :src="video.preview_url || video.playback_url"
-              :muted="true"
-              autoplay
-              loop
-              playsinline
-              preload="none"
-              aria-hidden="true"
-            ></video>
-            <span v-if="activePreviewId === video.video_id" class="pf-comm-card__preview-badge">预览</span>
-
-            <div class="pf-comm-card__overlay-meta pf-tabular">
-              <span class="pf-comm-card__metric"><Icon name="play" :size="11" />{{ formatCount(video.play_count || 0) }}</span>
-              <span class="pf-comm-card__metric"><Icon name="message" :size="11" />{{ formatCount(video.danmu_count || 0) }}</span>
-              <span class="pf-comm-card__dur">{{ demoMode && !video.long_demo ? '片段 · ' : '' }}{{ formatDuration(video.duration_ms || 0) }}</span>
-            </div>
-
-            <div v-if="hoveredPreview[video.video_id]" class="pf-comm-card__preview" aria-hidden="true">
-              <span class="pf-comm-card__preview-tip">
-                <code class="pf-tabular">{{ formatStamp(hoveredPreview[video.video_id].targetMs || 0) }}</code>
-                {{ hoveredPreview[video.video_id].chapter?.title || '拖动预览进度' }}
-              </span>
-              <div class="pf-comm-card__preview-rail">
-                <i :style="{ width: `${hoveredPreview[video.video_id].pct}%` }"></i>
-                <em v-for="ch in video.chapters || []" :key="ch.id" :style="{ left: chapterMarkerLeft(ch, video.duration_ms) }"></em>
+          <div class="pf-comm-cover-frame">
+            <div
+              class="pf-comm-card__cover"
+              role="button"
+              tabindex="0"
+              :aria-label="'播放：' + video.title"
+              @keydown.enter.prevent="openWorkbench(video)"
+              @keydown.space.prevent="openWorkbench(video)"
+              :class="[`is-theme-${coverMetaFor(video).theme}`, { 'is-previewing': Boolean(hoveredPreview[video.video_id]) }]"
+              @click="openWorkbench(video)"
+              @mouseenter="scheduleVideoPreview(video)"
+              @mousemove="onCoverMouseMove(video, $event)"
+              @mouseleave="onCoverMouseLeave(video)"
+            >
+              <span
+                v-if="hoveredPreview[video.video_id]?.spriteCell?.sprite_url"
+                class="pf-comm-card__sprite"
+                :style="coverSpriteStyleFor(video)"
+                role="img"
+                :aria-label="video.title"
+              ></span>
+              <img v-else-if="video.cover_url && !coverErrors.has(video.video_id)" :src="video.cover_url" :alt="video.title" class="pf-comm-card__img" loading="lazy" decoding="async" @error="onCoverError(video)" />
+              <span
+                v-else-if="coverSpriteStyleFor(video)"
+                class="pf-comm-card__sprite"
+                :style="coverSpriteStyleFor(video)"
+                role="img"
+                :aria-label="video.title"
+              ></span>
+              <AudioCover v-else-if="video.media_kind === 'MP3'" :seed="video.video_id || video.title" />
+                <div v-else class="pf-ui-card__cover-fallback">
+                <Icon name="video" :size="24" />
+                <span>{{ coverErrors.has(video.video_id) ? '封面加载失败' : (video.channel_name || '精选课程') }}</span>
               </div>
-            </div>
+              <video
+                v-if="activePreviewId === video.video_id"
+                :ref="setPreviewVideoEl"
+                class="pf-comm-card__video-preview"
+                :src="video.preview_url || video.playback_url"
+                :muted="true"
+                autoplay
+                loop
+                playsinline
+                preload="none"
+                aria-hidden="true"
+              ></video>
+              <span v-if="activePreviewId === video.video_id" class="pf-comm-card__preview-badge">预览</span>
 
+              <div class="pf-comm-card__overlay-meta pf-tabular">
+                <span class="pf-comm-card__metric"><Icon name="play" :size="11" />{{ formatCount(video.play_count || 0) }}</span>
+                <span class="pf-comm-card__metric"><Icon name="message" :size="11" />{{ formatCount(video.danmu_count || 0) }}</span>
+                <span class="pf-comm-card__dur">{{ demoMode && !video.long_demo ? '片段 · ' : '' }}{{ formatDuration(video.duration_ms || 0) }}</span>
+              </div>
+
+              <div v-if="hoveredPreview[video.video_id]" class="pf-comm-card__preview" aria-hidden="true">
+                <span class="pf-comm-card__preview-tip">
+                  <code class="pf-tabular">{{ formatStamp(hoveredPreview[video.video_id].targetMs || 0) }}</code>
+                  {{ hoveredPreview[video.video_id].chapter?.title || '拖动预览进度' }}
+                </span>
+                <div class="pf-comm-card__preview-rail">
+                  <i :style="{ width: `${hoveredPreview[video.video_id].pct}%` }"></i>
+                  <em v-for="ch in video.chapters || []" :key="ch.id" :style="{ left: chapterMarkerLeft(ch, video.duration_ms) }"></em>
+                </div>
+              </div>
+
+              <span v-if="progressRatioFor(video) > 0" class="pf-comm-card__progress" aria-hidden="true">
+                <i :style="{ width: `${progressRatioFor(video)}%` }"></i>
+              </span>
+            </div>
             <button
               type="button"
               class="pf-ui-watchlater-btn"
@@ -1579,10 +1632,8 @@ onBeforeUnmount(() => {
             >
               <Icon :name="favoritedIds.has(video.video_id) ? 'check' : 'clock'" :size="13" />
             </button>
-
-            <span v-if="progressRatioFor(video) > 0" class="pf-comm-card__progress" aria-hidden="true">
-              <i :style="{ width: `${progressRatioFor(video)}%` }"></i>
-            </span>
+            <button v-if="coverErrors.has(video.video_id) && !coverSpriteStyleFor(video)" type="button"
+              class="btn btn-ghost btn-sm pf-comm-cover-retry" @click="retryCover(video)">重试封面</button>
           </div>
 
           <div class="pf-ui-feed-card__body">
@@ -1672,7 +1723,7 @@ onBeforeUnmount(() => {
       >
         <div class="pf-immersive-stage">
           <img v-if="immersiveVideo.cover_url" :src="immersiveVideo.cover_url" :alt="immersiveVideo.title" class="pf-immersive-stage__img" />
-          <AudioCover v-else-if="immersiveVideo.media_kind === 'MP3'" />
+          <AudioCover v-else-if="immersiveVideo.media_kind === 'MP3'" :seed="immersiveVideo.video_id || immersiveVideo.title" />
           <div class="pf-immersive-stage__copy">
             <div class="pf-immersive-top">
               <span class="pf-hero-pill">{{ immersiveVideo.channel_name || '精选学习' }}</span>

@@ -15,12 +15,15 @@
  *   status      ok | error | interrupted | not_executed
  *   error_code  short code only, never a message body
  *   bytes       response size for model spans only
+ *   reason_code controlled reason for a not_executed span
+ *   blocked_by  safe blocker identifier, resolved to a span ID when available
  */
 import {writeFileSync} from 'node:fs'
 
 export const SPAN_SCHEMA = 1
 export const SPAN_TYPES = Object.freeze(['turn', 'model', 'tool', 'gate'])
 const EVENT_TYPES = Object.freeze({'turn/end': 'turn', 'request/header': 'model', 'tool/call': 'tool', 'tool/result': 'tool'})
+const NOT_EXECUTED_REASONS = new Set(['CIRCUIT_OPEN', 'BUDGET_EXHAUSTED', 'USER_CANCELLED', 'OUT_OF_SCOPE', 'NOT_EXECUTED'])
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const finite = value => (typeof value === 'number' && Number.isFinite(value) ? value : null)
@@ -46,6 +49,11 @@ function callKey(data, fallback) {
   return label(data?.id) ?? label(data?.callId) ?? label(data?.call_id) ?? label(data?.toolUseId) ?? label(data?.tool_use_id) ?? fallback
 }
 
+function safeCallId(data) {
+  return [data?.id, data?.callId, data?.call_id, data?.toolUseId, data?.tool_use_id]
+    .map(safeId).find(Boolean) ?? null
+}
+
 function isErrorResult(data) {
   return data?.message?.isError === true || data?.is_error === true || isObject(data?.error)
 }
@@ -59,10 +67,21 @@ function isNotExecuted(data) {
     || (typeof data?.status === 'string' && data.status.toUpperCase() === 'NOT_EXECUTED')
 }
 
-function notExecutedCode(data) {
-  const reason = label(data?.reason) ?? label(data?.blocked_reason) ?? label(data?.code) ?? 'NOT_EXECUTED'
-  const blockedBy = label(data?.blocked_by) ?? label(data?.blockedBy)
-  return code(blockedBy ? reason + ':' + blockedBy : reason)
+function safeId(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= 64 && !/[^A-Za-z0-9_-]/.test(value)
+    ? value : null
+}
+
+function setNotExecuted(span, data) {
+  const reason = [data?.reason_code, data?.reason, data?.blocked_reason, data?.code]
+    .find(value => NOT_EXECUTED_REASONS.has(value)) ?? 'NOT_EXECUTED'
+  const blocker = safeId(data?.blocked_by) ?? safeId(data?.blockedBy)
+  span.status = 'not_executed'
+  delete span.duration_ms
+  span.reason_code = reason
+  if (blocker) span.blocked_by = blocker
+  else delete span.blocked_by
+  span.error_code = blocker ? (reason + ':' + blocker).slice(0, 64) : reason
 }
 
 /** Only the size of a model response is recorded; the response itself is discarded. */
@@ -103,7 +122,7 @@ function relativeTime(raw, startedAt) {
 export function toSpans(events, options = {}) {
   const list = Array.isArray(events) ? events : []
   const startedAt = finite(options.startedAt)
-  /** @type {Array<{order:number, at:number|null, span:object}>} */
+  /** @type {Array<{order:number, at:number|null, span:object, callId?:string|null}>} */
   const entries = []
   /** @type {Map<string, Array<{entry:object, at:number|null}>>} */
   const pending = new Map()
@@ -127,13 +146,11 @@ export function toSpans(events, options = {}) {
         const duration = at !== null && match.at !== null ? Math.max(0, at - match.at) : null
         const notExecuted = isNotExecuted(data)
         if (notExecuted) {
-          match.entry.span.status = 'not_executed'
-          delete match.entry.span.duration_ms
-          match.entry.span.error_code = notExecutedCode(data)
-        } else if (duration !== null) {
+          setNotExecuted(match.entry.span, data)
+        } else if (duration !== null && match.entry.span.status !== 'not_executed') {
           match.entry.span.duration_ms = Math.round(duration)
         }
-        if (!notExecuted && isErrorResult(data)) {
+        if (match.entry.span.status !== 'not_executed' && isErrorResult(data)) {
           match.entry.span.status = 'error'
           const detail = errorCode(data)
           if (detail) match.entry.span.error_code = detail
@@ -145,17 +162,17 @@ export function toSpans(events, options = {}) {
       // A result without a known call still gets one span, so failures are not invisible.
       const notExecuted = isNotExecuted(data)
       const span = {seq: 0, type, name, at_ms: at ?? order, status: notExecuted ? 'not_executed' : isErrorResult(data) ? 'error' : 'ok'}
-      if (notExecuted) span.error_code = notExecutedCode(data)
+      if (notExecuted) setNotExecuted(span, data)
       if (!notExecuted && isErrorResult(data)) span.error_code = errorCode(data) ?? 'TOOL_ERROR'
-      entries.push({order, at, span})
+      entries.push({order, at, span, callId: safeCallId(data)})
       return
     }
 
     if (type === 'tool') {
-    const notExecuted = isNotExecuted(data)
+      const notExecuted = isNotExecuted(data)
       const span = {seq: 0, type, name, at_ms: at ?? order, status: notExecuted ? 'not_executed' : 'ok'}
-      if (notExecuted) span.error_code = notExecutedCode(data)
-      entries.push({order, at, span})
+      if (notExecuted) setNotExecuted(span, data)
+      entries.push({order, at, span, callId: safeCallId(data)})
       const key = callKey(data, name)
       const bucket = pending.get(key) ?? []
       bucket.push({entry: entries.at(-1), at})
@@ -170,6 +187,7 @@ export function toSpans(events, options = {}) {
       if (isObject(data.error)) span.error_code = errorCode(data) ?? 'MODEL_ERROR'
       const duration = finite(data.duration_ms) ?? finite(data.durationMs)
       if (duration !== null && duration >= 0) span.duration_ms = Math.round(duration)
+      if (isNotExecuted(data)) setNotExecuted(span, data)
       entries.push({order, at, span})
       return
     }
@@ -181,6 +199,7 @@ export function toSpans(events, options = {}) {
       const detail = code(failure.code) ?? code(failure.error_code)
       if (detail) span.error_code = detail
     }
+    if (isNotExecuted(data)) setNotExecuted(span, data)
     entries.push({order, at, span})
   })
 
@@ -207,10 +226,16 @@ export function toSpans(events, options = {}) {
     for (const entry of entries) entry.at = entry.order
   }
   entries.sort((left, right) => (left.at - right.at) || (left.order - right.order))
+  const precedingCalls = new Map()
   return entries.map((entry, index) => {
     const span = entry.span
     span.at_ms = Math.round(entry.at)
     span.seq = index + 1
+    const blockerSeq = precedingCalls.get(span.blocked_by)
+    if (blockerSeq) span.blocked_by = 'span-' + blockerSeq
+    if (entry.callId && span.status !== 'not_executed') {
+      precedingCalls.set(entry.callId, precedingCalls.has(entry.callId) ? null : span.seq)
+    }
     return span
   })
 }

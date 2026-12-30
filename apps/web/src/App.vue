@@ -781,10 +781,12 @@ async function onKeydown(event){
   }
 }
 const watchIssue=ref('');
+const watchRetryable=ref(false);
 let routeRead=0;
 async function syncRoute(target=route.value){
   const generation=++routeRead;
   watchIssue.value='';
+  watchRetryable.value=false;
   if(!['watch','workbench'].includes(target.name)){
     playedMs.value=0;
   }
@@ -804,8 +806,8 @@ async function syncRoute(target=route.value){
         if(demoMode.value){
           const mod=await import('./features/demo/demoData.js');
           loaded=await mod.findDemoVideo(vid);
-        }else if(token.value){
-          loaded=await api('/videos/'+encodeURIComponent(vid));
+        }else{
+          loaded=await api((token.value?'/videos/':'/public/videos/')+encodeURIComponent(vid));
         }
         if(!current())return;
         if(loaded?.video_id===vid){
@@ -816,7 +818,8 @@ async function syncRoute(target=route.value){
         }
       }catch(failure){
         if(!current())return;
-        watchIssue.value=failure?.status===404?'视频不存在或已撤回。':'暂时无法读取视频，请重新加载。';
+        watchRetryable.value=failure?.status!==404;
+        watchIssue.value=watchRetryable.value?'视频加载失败，请重试。':'找不到这条视频，或作品已停止公开。';
       }
     }else if(query.value?.t!==undefined){
       workbenchVideo.value={...workbenchVideo.value,resume_ms:resumeMs};
@@ -1305,6 +1308,7 @@ onBeforeUnmount(()=>{
     <template v-else-if="isWorkbench">
       <section v-if="isWatchRoute && !workbenchVideo" class="panel" data-watch-status aria-live="polite">
         <p>{{ watchIssue || '正在载入视频…' }}</p>
+        <button v-if="watchRetryable" type="button" class="btn" @click="syncRoute()">重试</button>
         <button v-if="watchIssue" type="button" class="btn" @click="goView('community')">回到发现</button>
       </section>
       <DualPaneWorkbench
@@ -1315,9 +1319,9 @@ onBeforeUnmount(()=>{
         :token="token"
         :demo-mode="demoMode"
         :player-ready="playerReady"
-        :strict-real="!demoMode&&Boolean(token)"
-        :media-list="demoMode?[]:media"
-        :selected-media="demoMode?null:selected"
+        :strict-real="!demoMode&&(isWatchRoute||Boolean(token))"
+        :media-list="demoMode||!token?[]:media"
+        :selected-media="demoMode||!token?null:selected"
         :selected-video="workbenchVideo"
         :transcript="demoMode?null:transcript"
         @time-change="playedMs=$event"

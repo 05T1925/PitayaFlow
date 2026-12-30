@@ -11,12 +11,55 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /** PF-TRACE-01 B: the storage boundary itself refuses non-structural span fields. */
 class AttemptTraceServiceTest {
+    @TempDir Path tempDir;
+
+    @Test void storesOnlyValidatedCausalFieldsAndRejectsBadIdentifiersBeforeAnyWrite() throws Exception {
+        var db = Mockito.mock(JdbcTemplate.class);
+        var store = Mockito.mock(ObjectStore.class);
+        var service = new AttemptTraceService(db, store, new ObjectMapper());
+        Path file = tempDir.resolve("cause.jsonl");
+        String header = "{\"kind\":\"meta\"}\n";
+        String span = "{\"seq\":1,\"type\":\"tool\",\"status\":\"not_executed\",\"reason_code\":\"CIRCUIT_OPEN\","
+                + "\"blocked_by\":\"call-1\",\"error_code\":\"CIRCUIT_OPEN:call-1\"}\n";
+        Files.writeString(file, header + span);
+        service.record("a", "job", 1, file);
+        Mockito.verify(store).putBytes("trace/a.jsonl", (header + span).getBytes(StandardCharsets.UTF_8));
+
+        Mockito.clearInvocations(db, store);
+        for (String invalid : List.of(span.replace("\"call-1\"", "{\"prompt\":\"private body\"}"),
+                span.replace("\"call-1\"", "\"" + "x".repeat(65) + "\""),
+                span.replace("\"CIRCUIT_OPEN\"", "\"NOT_A_REASON\""),
+                span.replace("CIRCUIT_OPEN:call-1", "private body"))) {
+            Files.writeString(file, header + invalid);
+            var error = assertThrows(IllegalStateException.class, () -> service.record("a", "job", 1, file));
+            assertFalse(error.getMessage().contains("private body"));
+        }
+        assertThrows(IllegalStateException.class, () -> service.recordInlineSpans("a", "job", 1, "AGENT",
+                List.of(Map.of("type", "tool", "status", "not_executed", "blocked_by", "private body"))));
+        Mockito.verifyNoInteractions(db, store);
+    }
+
+    @Test void refusesOversizeAndOverlongTraceFilesBeforeAnyWrite() throws Exception {
+        var db = Mockito.mock(JdbcTemplate.class);
+        var store = Mockito.mock(ObjectStore.class);
+        var service = new AttemptTraceService(db, store, new ObjectMapper());
+        Path file = tempDir.resolve("large.jsonl");
+        Files.write(file, new byte[AttemptTraceService.MAX_TRACE_BYTES + 1]);
+        assertEquals("trace exceeds byte limit", assertThrows(IllegalStateException.class,
+                () -> service.record("a", "job", 1, file)).getMessage());
+        Files.writeString(file, "{\"kind\":\"meta\"}\n" + "{}\n".repeat(AttemptTraceService.MAX_TRACE_LINES));
+        assertEquals("trace exceeds line limit", assertThrows(IllegalStateException.class,
+                () -> service.record("a", "job", 1, file)).getMessage());
+        Mockito.verifyNoInteractions(db, store);
+    }
+
     @Test void refusesANonStructuralFieldBeforeAnyStoreOrDatabaseCall() throws Exception {
         Path file = Files.createTempFile("pf-trace-guard-", ".jsonl");
         try {
