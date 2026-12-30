@@ -2,8 +2,10 @@ package dev.pitayaflow.backend.multimodal;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.pitayaflow.backend.ApiError;
+import dev.pitayaflow.backend.VideoSegmentOrigin;
 import dev.pitayaflow.backend.evidence.AnalysisModeRouter;
 import dev.pitayaflow.backend.evidence.EvidenceVerificationService;
+import dev.pitayaflow.backend.evidence.SentenceClaimAuditService;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -35,7 +37,20 @@ public final class VideoAgentLoopService {
     private final TemporalVideoContextService contextService;
     private final VideoModeReportService reportService;
     private final EvidenceVerificationService verifier;
+    @Nullable
+    private final SentenceClaimAuditService sentenceAudit;
     private final AtomicLong markFailedPersistenceFailures = new AtomicLong();
+
+    public VideoAgentLoopService(
+            JdbcTemplate db,
+            TransactionTemplate transaction,
+            ObjectMapper mapper,
+            AnalysisModeRouter router,
+            TemporalVideoContextService contextService,
+            VideoModeReportService reportService,
+            EvidenceVerificationService verifier) {
+        this(db, transaction, mapper, router, contextService, reportService, verifier, null);
+    }
 
     @Autowired
     public VideoAgentLoopService(
@@ -45,7 +60,8 @@ public final class VideoAgentLoopService {
             AnalysisModeRouter router,
             TemporalVideoContextService contextService,
             VideoModeReportService reportService,
-            EvidenceVerificationService verifier) {
+            EvidenceVerificationService verifier,
+            @Nullable SentenceClaimAuditService sentenceAudit) {
         this.db = db;
         this.transaction = transaction;
         this.mapper = mapper;
@@ -53,6 +69,7 @@ public final class VideoAgentLoopService {
         this.contextService = contextService;
         this.reportService = reportService;
         this.verifier = verifier;
+        this.sentenceAudit = sentenceAudit;
     }
 
     public Map<String, Object> analyze(
@@ -259,10 +276,7 @@ public final class VideoAgentLoopService {
             List<TemporalVideoContext.Unit> selected, List<Map<String, Object>> missing, int roundNo) {
         double goalCoverage = VideoEvidenceSelection.coverage(goal, selected);
         List<EvidenceVerificationService.SourceSegment> segments = selected.stream()
-                .filter(unit -> EvidenceVerificationService.ALLOWED_SOURCE_TYPES.contains(unit.sourceKind()))
-                .map(unit -> new EvidenceVerificationService.SourceSegment(
-                        unit.unitId(), unit.sourceKind(), unit.text(), unit.startMs(), unit.endMs()))
-                .toList();
+                .map(VideoAgentLoopService::evidenceSegment).toList();
         List<EvidenceVerificationService.ClaimAssertion> claims = selected.stream()
                 .map(unit -> new EvidenceVerificationService.ClaimAssertion("round-" + roundNo + "-" + unit.unitId(),
                         unit.unitId(), unit.text(), unit.text(), null)).toList();
@@ -283,11 +297,41 @@ public final class VideoAgentLoopService {
         verdict.put("verification_scope", "EXTRACTIVE_QUOTES");
         verdict.put("asr_verified_count", supported(verification, "ASR"));
         verdict.put("ocr_verified_count", supported(verification, "OCR"));
-        verdict.put("manual_narration_verified_count", 0);
+        verdict.put("manual_narration_verified_count", supported(verification, "MANUAL"));
+        verdict.put("imported_caption_verified_count", verification.verdicts().stream()
+                .filter(item -> VideoSegmentOrigin.IMPORTED_CAPTION_ORIGINS.contains(item.sourceType())
+                        && EvidenceVerificationService.STATUS_SUPPORTED.equals(item.status())).count());
+        if (sentenceAudit != null && execution.get("sections") instanceof List<?> sections) {
+            List<SentenceClaimAuditService.SentenceClaim> answers = new ArrayList<>();
+            for (Object value : sections) {
+                if (!(value instanceof Map<?, ?> section) || !(section.get("content") instanceof String text)
+                        || text.isBlank()) continue;
+                List<String> ids = section.get("evidence") instanceof Map<?, ?> binding
+                        && binding.get("unit_id") instanceof String id ? List.of(id) : List.of();
+                answers.add(new SentenceClaimAuditService.SentenceClaim(text, ids));
+            }
+            if (!answers.isEmpty()) {
+                var cited = segments.stream().map(segment -> new SentenceClaimAuditService.CitedSegment(
+                        segment.segmentId(), segment.sourceType(), segment.text(), segment.startMs(), segment.endMs())).toList();
+                var audit = sentenceAudit.auditClaims(answers, cited);
+                if (audit.insufficientCount() > 0) {
+                    audit = sentenceAudit.supplement(audit, cited, roundNo < MAX_ROUND ? 1 : 0);
+                }
+                verdict.put("sentence_claim_audit", audit);
+            }
+        }
         verdict.put("total_claim_count", claimDenominator);
         verdict.put("missing_windows", missing);
         verdict.put("direction", accepted ? "收敛" : (roundNo < MAX_ROUND ? "按缺失时间窗定向补检" : "达到补检上限，保留未核验标记"));
         return verdict;
+    }
+
+    private static EvidenceVerificationService.SourceSegment evidenceSegment(TemporalVideoContext.Unit unit) {
+        String type = "OCR".equals(unit.sourceKind()) ? "VISUAL" : "NARRATION";
+        String origin = unit.origin() == null ? unit.sourceKind() : unit.origin();
+        String source = VideoSegmentOrigin.evidenceSourceType(type, origin);
+        return new EvidenceVerificationService.SourceSegment(
+                unit.unitId(), source, unit.text(), unit.startMs(), unit.endMs());
     }
 
     private static List<Map<String, Object>> missingWindows(TemporalVideoContext context) {
@@ -317,6 +361,10 @@ public final class VideoAgentLoopService {
         out.put("start_ms", unit.startMs());
         out.put("end_ms", unit.endMs());
         out.put("source_kind", unit.sourceKind());
+        if (unit.origin() != null) out.put("origin", VideoSegmentOrigin.wire(unit.origin()));
+        if (unit.timePrecision() != null) {
+            out.put("time_precision", VideoSegmentOrigin.resolveTimePrecision(unit.origin(), unit.timePrecision()));
+        }
         if (unit.asrSegmentId() != null) out.put("asr_segment_id", unit.asrSegmentId());
         if (unit.ocrSegmentId() != null) out.put("ocr_segment_id", unit.ocrSegmentId());
         return out;

@@ -65,6 +65,22 @@ CONDITIONAL_EN = re.compile(
 )
 
 CONDITIONAL_ZH = tuple(_RULES["conditional_zh"])
+DEFAULT_PREMISES = (
+    r"(?:开启|启用)([^，,。；;.!！？?\r\n]{1,40}?)后",
+    r"(?:仅在|只在)([^，,。；;.!！？?\r\n]{1,40}?)(?:下|时)",
+    r"在([^，,。；;.!！？?\r\n]{1,40}?)(?:的)?(?:前提|条件)下",
+    r"当([^，,。；;.!！？?\r\n]{1,40}?)(?:开启|启用)时",
+    r"\b(?:when|with)\s+([^,.;!?\r\n]{1,60}?)\s+(?:is\s+)?enabled\b",
+    r"\bunder\s+([^,.;!?\r\n]{1,60}?)\s+mode\b",
+    r"\b(?:only\s+when|after\s+enabling)\s+(?:the\s+)?([\w+-]+(?:[ \t]+[\w+-]+){0,2})",
+)
+PREMISE_PATTERNS = tuple(re.compile(expr, re.IGNORECASE) for expr in (_RULES.get("premise_patterns") or DEFAULT_PREMISES))
+UNCONDITIONAL_ZH = tuple(_RULES.get("unconditional_markers_zh") or ("默认", "始终", "总是", "直接", "总会"))
+UNCONDITIONAL_EN = re.compile(
+    r"\b(?:" + "|".join(re.escape(term) for term in (
+        _RULES.get("unconditional_markers_en") or ("always", "by default", "directly")
+    )) + r")\b", re.IGNORECASE,
+)
 
 QUANTITY_PATTERN = re.compile(
     r"(?<![A-Za-z0-9.])(\d+(?:\.\d+)?)\s*"
@@ -208,6 +224,22 @@ def is_conditional_or_question(text: str) -> bool:
     if any(marker in text for marker in CONDITIONAL_ZH):
         return True
     return bool(CONDITIONAL_EN.search(text))
+
+
+def has_condition_omitted(evidence: str, assertion: str) -> bool:
+    if evidence == assertion:
+        return False
+    for pattern in PREMISE_PATTERNS:
+        for match in pattern.finditer(evidence):
+            if match.group() in assertion:
+                continue
+            core = extract_content_tokens(match.group(1))
+            if core and core.isdisjoint(extract_content_tokens(assertion)):
+                return True
+            unconditional = any(term in assertion for term in UNCONDITIONAL_ZH) or UNCONDITIONAL_EN.search(assertion)
+            if unconditional and not any(p.search(assertion) for p in PREMISE_PATTERNS):
+                return True
+    return False
 
 
 def multiplier_factor(mult: str) -> float:
@@ -656,6 +688,8 @@ def verify_claim(
         return Verdict(STATUS_CONTRADICTED, "ANTONYM_CONFLICT", boundary, start_ms, norm_source)
     if complete_boundary and has_ungrounded_numeric(evidence_sentence, clean_assertion):
         return Verdict(STATUS_INSUFFICIENT, "UNGROUNDED_NUMERIC", boundary, start_ms, norm_source)
+    if has_condition_omitted(evidence_sentence, clean_assertion):
+        return Verdict(STATUS_CONTRADICTED, "CONDITION_OMITTED", boundary, start_ms, norm_source)
     if is_conditional_or_question(evidence_sentence) and not is_conditional_or_question(clean_assertion):
         return Verdict(STATUS_CONTRADICTED, "CONDITIONAL_TO_FACT", boundary, start_ms, norm_source)
     if has_polarity_reversal(evidence_sentence, clean_assertion):

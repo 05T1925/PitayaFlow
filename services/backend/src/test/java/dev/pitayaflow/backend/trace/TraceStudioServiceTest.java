@@ -130,6 +130,53 @@ class TraceStudioServiceTest {
                 mapper.valueToTree(Map.of("from", "span-1", "to", "span-3", "relation", "BLOCKED_BY"))), causalEdges);
     }
 
+    @Test
+    void jobReceiptsIncludeOtherAttemptsAndKeepOwnerScope() throws Exception {
+        when(db.queryForList(contains("FROM pf_attempt_metrics m"), eq("attempt"))).thenReturn(List.of(
+                Map.of("owner_id", 7L, "trace_job_id", "task", "scenario", "REVIEW", "total_ms", 321L)));
+        when(db.queryForList(contains("owner_id=? AND (attempt_id=? OR job_id=?)"), eq(7L), eq("attempt"), eq("task")))
+                .thenReturn(List.of(Map.of("call_id", "call", "attempt_id", "earlier", "job_id", "task",
+                        "state", "UNKNOWN", "failure_code", "ASR_NETWORK", "usage_status", "UNKNOWN")));
+        JsonNode detail = mapper.valueToTree(studio.getDetail(7L, "attempt"));
+        assertEquals("task", detail.path("job_id").asText());
+        assertEquals("earlier", detail.at("/call_ledger/0/attempt_id").asText());
+        assertEquals("ASR_NETWORK", detail.at("/call_ledger/0/failure_code").asText());
+        assertFalse(detail.has("window_stages"));
+        assertEquals(HttpStatus.NOT_FOUND, assertThrows(ApiError.class, () -> studio.getDetail(8L, "attempt")).getStatusCode());
+    }
+
+    @Test
+    void currentNarrationSnapshotOverridesStaleCacheAndFollowsReconciliation() throws Exception {
+        attempt("task", "VIDEO_ASR", null, 200L);
+        studio.cacheInlineSpans(7L, "task", "VIDEO_ASR", List.of(
+                Map.of("seq", 1, "type", "gate", "name", "publish_captions", "status", "ok")));
+        String result = """
+                {"captions_published":true,"window_stages":[
+                  {"window_index":0,"start_ms":0,"end_ms":1200000,"status":"COMPLETED","reused":true},
+                  {"window_index":1,"start_ms":1195000,"end_ms":2400000,"status":"UNKNOWN","call_id":"call",
+                   "ledger_state":"UNKNOWN","failure_code":"ASR_TIMEOUT","text":"never expose"},
+                  {"window_index":2,"start_ms":2395000,"end_ms":3600000,"status":"NOT_EXECUTED"}]}
+                """;
+        when(db.queryForList(contains("j.operation='VIDEO_ASR'"), eq("task"), eq(7L))).thenReturn(List.of(
+                Map.of("status", "FAILED", "failure_code", "ASR_TIMEOUT", "result_json", result)));
+        when(db.queryForList(contains("owner_id=? AND (attempt_id=? OR job_id=?)"), eq(7L), eq("task"), eq("task")))
+                .thenReturn(List.of(Map.of("call_id", "call", "attempt_id", "subrequest", "job_id", "task",
+                        "state", "UNKNOWN_CHARGED", "usage_status", "UNKNOWN", "failure_code", "ASR_TIMEOUT")));
+        JsonNode detail = mapper.valueToTree(studio.getDetail(7L, "task"));
+        assertFalse(detail.toString().contains("never expose"));
+        assertFalse(detail.path("captions_published").asBoolean());
+        assertEquals("UNKNOWN_CHARGED", detail.at("/window_stages/1/ledger_state").asText());
+        assertEquals(1, detail.at("/call_ledger_summary/unknown_charged_calls").asInt());
+        assertEquals(1, detail.at("/call_ledger_summary/reused_windows").asInt());
+        assertEquals("UNREPORTED", detail.at("/call_ledger_summary/usage_status").asText());
+        assertEquals("HIT", detail.at("/timeline/0/cache_state").asText());
+        assertEquals("PROVIDER_OUTCOME_UNKNOWN", detail.at("/timeline/1/error_code").asText());
+        assertEquals("span-2", detail.at("/timeline/2/blocked_by").asText());
+        assertEquals("span-2", detail.at("/timeline/3/blocked_by").asText());
+        assertEquals("not_executed", detail.at("/timeline/3/status").asText());
+        assertEquals(1, detail.path("not_executed_tool_calls").asInt());
+    }
+
     private void assertDescriptive(String attemptId, String reason, boolean scenarioMatch) throws Exception {
         JsonNode result = mapper.valueToTree(studio.compare(7L, "a", attemptId));
         assertEquals("DESCRIPTIVE_ONLY", result.at("/diff/verdict").asText());

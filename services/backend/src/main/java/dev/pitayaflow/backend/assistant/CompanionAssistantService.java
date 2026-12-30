@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.pitayaflow.backend.ApiError;
 import dev.pitayaflow.backend.AttemptTraceService;
 import dev.pitayaflow.backend.UtcTimestamps;
+import dev.pitayaflow.backend.VideoSegmentOrigin;
 import dev.pitayaflow.backend.assistant.CompanionEvidence.Video;
 import dev.pitayaflow.backend.credentials.OutboundHttpGateway;
 import dev.pitayaflow.backend.credentials.OutboundUrlGuard;
@@ -219,9 +220,13 @@ public final class CompanionAssistantService {
 
     private record Citation(String id, long startMs, long endMs, String text, String source,
             Map<String, Object> binding) {
-        static Citation course(String id, long startMs, long endMs, String text, Video video) {
+        static Citation course(String id, long startMs, long endMs, String text, Video video,
+                String sourceType, String origin, String timePrecision) {
             Map<String, Object> binding = new LinkedHashMap<>();
             video.describe(binding);
+            binding.put("source_type", sourceType);
+            binding.put("origin", VideoSegmentOrigin.wire(origin));
+            binding.put("time_precision", VideoSegmentOrigin.resolveTimePrecision(origin, timePrecision));
             return new Citation(id, startMs, endMs, text, "COURSE_SEGMENT", binding);
         }
 
@@ -1030,7 +1035,8 @@ public final class CompanionAssistantService {
                         ownerId, cleanVid, video.version(), retrievalQuery, 2, true, List.of(), MAX_MEMORY_BYTES, null));
                 memories = hybrid.guardedMemories();
                 for (RetrievalPort.RankedHit hit : hybrid.videoHits()) {
-                    citations.add(Citation.course(hit.documentId(), hit.startMs(), hit.endMs(), hit.text(), video));
+                    Citation citation = courseCitation(video, hit.documentId());
+                    if (citation != null) citations.add(citation);
                 }
                 long rDur = Math.max(1L, elapsedMs(runStartNanos) - r0);
                 spans.add(spanV2(++seq, "tool", "hybrid_course_retrieve", r0, rDur, "ok", null, null, intentSeq, "TOOL_DISPATCH", null, citations.size()));
@@ -1062,7 +1068,8 @@ public final class CompanionAssistantService {
             retrievalMode = hybrid.retrievalMode();
             memories = hybrid.guardedMemories();
             for (RetrievalPort.RankedHit hit : hybrid.videoHits()) {
-                citations.add(Citation.course(hit.documentId(), hit.startMs(), hit.endMs(), hit.text(), video));
+                Citation citation = courseCitation(video, hit.documentId());
+                if (citation != null) citations.add(citation);
             }
             long dur = Math.max(1L, elapsedMs(runStartNanos) - t0);
             toolCalls.add(toolCall("hybrid_course_retrieve", "ok", dur,
@@ -1493,20 +1500,47 @@ public final class CompanionAssistantService {
                 matches = (List<Map<String, Object>>) raw;
             }
         }
-        for (Map<String, Object> m : matches) {
-            String sid = String.valueOf(m.getOrDefault("segment_id", "seg"));
-            long s = m.get("start_ms") instanceof Number n ? n.longValue() : 0L;
-            long e = m.get("end_ms") instanceof Number n ? n.longValue() : s;
-            String txt = String.valueOf(m.getOrDefault("snippet", ""));
-            if (!txt.isBlank() && m.get("video_id") instanceof String linkedVideo) {
-                citations.add(Citation.course(sid, s, e, txt, CompanionEvidence.binding(linkedVideo, m)));
+        List<Map<String, Object>> verified = new ArrayList<>();
+        for (Map<String, Object> match : matches) {
+            if (!(match.get("video_id") instanceof String videoId)) continue;
+            Video video = CompanionEvidence.binding(videoId, match);
+            String id = String.valueOf(match.get("segment_id"));
+            Citation citation = courseCitation(video, id);
+            if (citation != null) {
+                citations.add(citation);
+                verified.add(match);
+            } else if (!match.containsKey("source_type") && !match.containsKey("origin")
+                    && match.get("segment_id") instanceof String && !id.isBlank() && !id.matches("[uU]?[0-9]+")) {
+                // 旧版课程推荐只保留跳转信息，不能拿摘要充当原文。
+                Map<String, Object> link = new LinkedHashMap<>();
+                video.describe(link);
+                link.put("link_only", true);
+                citations.add(new Citation(videoId, 0, 0, "", "COURSE_SEGMENT", link));
             }
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("tool", "link_interview_weakness_to_course");
         out.put("topic", searchTopic.length() > 80 ? searchTopic.substring(0, 80) : searchTopic);
-        out.put("matches", matches);
+        out.put("matches", verified);
         return out;
+    }
+
+    @Nullable
+    private Citation courseCitation(Video video, String documentId) {
+        if (db == null || documentId == null || !documentId.matches("[uU]?[1-9][0-9]{0,17}")) return null;
+        String id = documentId.replaceFirst("^[uU]", "");
+        var rows = db.queryForList(
+                "SELECT start_ms,end_ms,source_type,origin,time_precision,text_content FROM pf_video_segment "
+                        + "WHERE id=? AND video_id=? AND source_version=? AND " + VideoSegmentOrigin.QUOTABLE_SQL,
+                Long.parseLong(id), video.id(), video.version());
+        if (rows.size() != 1) return null;
+        Map<String, Object> row = rows.getFirst();
+        String type = (String) row.get("source_type");
+        String origin = (String) row.get("origin");
+        if (!VideoSegmentOrigin.canQuote(type, origin) || !(row.get("text_content") instanceof String text)
+                || text.isBlank()) return null;
+        return Citation.course(id, ((Number) row.get("start_ms")).longValue(), ((Number) row.get("end_ms")).longValue(),
+                text, video, type, origin, (String) row.get("time_precision"));
     }
 
     /**
@@ -1619,17 +1653,13 @@ public final class CompanionAssistantService {
         List<Citation> resolved = new ArrayList<>();
         for (Map<String, Object> ref : refs) {
             String id = String.valueOf(ref.get("id"));
-            if (!id.matches("[1-9][0-9]{0,17}") || !videoId.equals(ref.get("video_id"))
+            if (Boolean.TRUE.equals(ref.get("link_only")) || !id.matches("[1-9][0-9]{0,17}") || !videoId.equals(ref.get("video_id"))
                     || !"COURSE_SEGMENT".equals(ref.get("source"))) return unavailable;
-            List<Map<String, Object>> units = db.queryForList(
-                    "SELECT start_ms,end_ms,text_content FROM pf_video_segment WHERE id=? AND video_id=? AND source_version=? "
-                            + "AND ((source_type='NARRATION' AND origin IN ('ASR','MANUAL','SYNTHETIC','SYNTHETIC_SCRIPT')) "
-                            + "OR (source_type='VISUAL' AND origin='OCR'))", Long.parseLong(id), videoId, version);
-            if (units.size() != 1 || !units.getFirst().get("text_content").equals(ref.get("text"))
+            Citation current = courseCitation(session.video(), id);
+            if (current == null || !current.text().equals(ref.get("text"))
                     || !(ref.get("start_ms") instanceof Number start) || !(ref.get("end_ms") instanceof Number end)
-                    || start.longValue() != ((Number) units.getFirst().get("start_ms")).longValue()
-                    || end.longValue() != ((Number) units.getFirst().get("end_ms")).longValue()) return unavailable;
-            resolved.add(Citation.course(id, start.longValue(), end.longValue(), String.valueOf(ref.get("text")), session.video()));
+                    || current.startMs() != start.longValue() || current.endMs() != end.longValue()) return unavailable;
+            resolved.add(current);
         }
         citations.addAll(resolved);
         return new FollowupReuseCheck(true, "VERIFIED");
@@ -2132,6 +2162,7 @@ public final class CompanionAssistantService {
         userPrompt.append("<current_time>").append(Instant.now()).append("</current_time>\n");
         userPrompt.append("<evidence_snippets>\n");
         for (Citation c : citations) {
+            if (c.text().isBlank()) continue;
             userPrompt.append('[').append(c.id()).append(" @ ").append(c.startMs()).append("ms] ")
                     .append(escapeXmlData(c.text())).append('\n');
         }
@@ -2410,7 +2441,9 @@ public final class CompanionAssistantService {
             if (citations.isEmpty()) {
                 return "暂未匹配到对应的公开课补强片段，建议先在「面试复盘」确认薄弱点或前往「发现广场」浏览专题课程。";
             }
-            return moodPrefix + "已结合你的薄弱点匹配到 " + citations.size() + " 条公开课补强片段，点击下方时间戳引用即可直达关键讲解。";
+            long excerpts = citations.stream().filter(citation -> !citation.text().isBlank()).count();
+            if (excerpts == 0) return moodPrefix + "找到相关公开课，可通过下方链接浏览课程。";
+            return moodPrefix + "已结合你的薄弱点匹配到 " + excerpts + " 条公开课补强片段，点击下方时间戳引用即可直达关键讲解。";
         }
         if ("FOLLOWUP_REUSE".equals(intent)) {
             for (int i = history.size() - 1; i >= 0; i--) {

@@ -18,7 +18,7 @@ import {applyReduceMotion,read as readPrefs,subscribe as subscribePrefs} from '.
 import {applyWindowPage,emptyDanmakuWindow,nextWindowRequest,DANMAKU_TRAIL_MS,DANMAKU_WINDOW_LIMIT} from './lib/danmaku.js';
 
 import {danmuBody,prepareDanmuSend,retryableDanmuFailure} from './lib/danmu-send.js';
-import {NARRATION_POLL_MS,acceptRefusalText,coverageText,isActiveJob,jobStatusText,narrationKey,originLabel} from './lib/narration.js';
+import {NARRATION_POLL_MS,acceptRefusalText,coverageText,formatWindowRange,isActiveJob,jobStatusText,ledgerStateLabel,narrationKey,originLabel,summarizeWindowStages,windowStageIndex,windowStageLabel} from './lib/narration.js';
 import {MAX_SEARCH_CHARS,SEARCH_HINT,searchFailureText,searchPath,searchScope} from './lib/video-search.js';
 import {QA_POLL_MS} from './lib/video-qa.js';
 import {httpError} from './lib/http-error.js';
@@ -56,6 +56,7 @@ const playerMs=ref(0),danmakuOn=ref(prefs.value.danmakuEnabled),danmakuDensity=r
 const section=ref('all'),sort=ref('latest');
 // PF-LV-10: the draft's narration coverage (GET mine/units) and the job being followed.
 const narration=ref(null),narrationJob=ref(null);
+const LONG_COURSE_WINDOW_MS=1_200_000;
 const narrationCoverage=computed(()=>narration.value?.units?.find(unit=>unit.modality==='NARRATION')??null);
 const narrationActive=computed(()=>isActiveJob(narrationJob.value));
 const windowProgress=computed(()=>{
@@ -63,6 +64,13 @@ const windowProgress=computed(()=>{
   if(!narrationActive.value || !Number.isInteger(progress?.total) || !Number.isInteger(progress?.completed)
     || progress.total<2 || progress.completed<0 || progress.completed>progress.total)return null;
   return progress;
+});
+const narrationWindowStages=computed(()=>Array.isArray(narrationJob.value?.window_stages)
+  && narrationJob.value.window_stages.length ? narrationJob.value.window_stages : []);
+const narrationWindowSummary=computed(()=>summarizeWindowStages(narrationJob.value));
+const narrationTraceHref=computed(()=>{
+  const attemptId=narrationJob.value?.trace_attempt_id;
+  return typeof attemptId==='string'&&attemptId ? `/traces/${encodeURIComponent(attemptId)}` : '';
 });
 const narrationLimit=computed(()=>narration.value?.asr_max_duration_ms || DEFAULT_UPLOAD_LIMITS.course_asr_ms);
 const audioOnly=computed(()=>selected.value?.media_kind==='MP3');
@@ -253,7 +261,20 @@ async function loadDetails(){
     const [next,units]=await Promise.all([api(`/${video.video_id}/mine/segments?sourceVersion=${video.source_version}`),
       api(`/${video.video_id}/mine/units?sourceVersion=${video.source_version}`)]);
     if(!current())return; // a newer selection owns the panel
-    segments.value=next;narration.value=units;narrationJob.value=units?.latest_job??null;
+    segments.value=next;narration.value=units;
+    let latestJob=units?.latest_job??null;
+    if(latestJob?.task_id && !isActiveJob(latestJob) && Number(video.duration_ms)>LONG_COURSE_WINDOW_MS
+      && !Array.isArray(latestJob.window_stages)) {
+      try {
+        const detailed=await jobApi(latestJob.task_id);
+        if(!current())return;
+        if(detailed?.task_id===latestJob.task_id)latestJob=detailed;
+      } catch {
+        // The list projection remains usable when the optional terminal detail is unavailable.
+      }
+    }
+    if(!current())return;
+    narrationJob.value=latestJob;
     if(isActiveJob(narrationJob.value))void followNarration(video,narrationJob.value.task_id,generation);
   }else{segments.value=[];}
 }
@@ -574,6 +595,32 @@ onMounted(()=>{void act(async()=>{
               <progress aria-label="长课转写进度" :value="windowProgress.completed" :max="windowProgress.total"></progress>
               已保存 {{ windowProgress.completed }} / {{ windowProgress.total }} 段，全部合并后可校对。
             </p>
+            <section v-if="narrationWindowStages.length" class="narration-window-stages" aria-label="长课窗口阶段" data-narration-windows>
+              <div class="narration-window-stages__head">
+                <strong>长课窗口检查点</strong>
+                <span class="muted pf-tabular">{{ narrationWindowSummary }}</span>
+              </div>
+              <ol class="narration-window-stages__list">
+                <li v-for="stage in narrationWindowStages" :key="`${stage.window_index}-${stage.start_ms}-${stage.end_ms}`" class="narration-window-stage">
+                  <div class="narration-window-stage__top">
+                    <strong>窗口 {{ (windowStageIndex(stage) ?? 0) + 1 }} · {{ formatWindowRange(stage.start_ms, stage.end_ms) }}</strong>
+                    <span class="pf-badge" :class="stage.reused ? 'pf-badge--accent' : (stage.status === 'COMPLETED' ? 'pf-badge--ok' : (stage.status === 'UNKNOWN' || stage.status === 'FAILED' ? 'pf-badge--conflict' : 'pf-badge--warn'))">
+                      <Icon v-if="stage.reused" name="refresh" :size="12" />{{ stage.reused ? '已复用' : windowStageLabel(stage.status) }}
+                    </span>
+                  </div>
+                  <div class="narration-window-stage__meta pf-tabular">
+                    <span v-if="stage.ledger_state">账本：{{ ledgerStateLabel(stage.ledger_state) }}<template v-if="stage.ledger_state === 'UNKNOWN'">，未记为零成本</template></span>
+                    <span v-if="stage.failure_code">原因码：{{ stage.failure_code }}</span>
+                    <span v-if="stage.blocked_by">阻断：{{ stage.blocked_by }}</span>
+                  </div>
+                </li>
+              </ol>
+              <p v-if="typeof narrationJob.captions_published === 'boolean'" class="message" :class="narrationJob.captions_published ? 'narration-window-publish narration-window-publish--ok' : 'narration-window-publish narration-window-publish--blocked'" data-narration-publish-state>
+                {{ narrationJob.captions_published ? '全部窗口已校验并发布为可引用字幕' : '字幕尚未发布，暂不进入问答证据库' }}
+              </p>
+              <a v-if="narrationTraceHref" class="pf-link-btn narration-window-trace" :href="narrationTraceHref">查看阶段追踪</a>
+            </section>
+            <a v-if="narrationTraceHref && !narrationWindowStages.length" class="pf-link-btn narration-window-trace" :href="narrationTraceHref">查看阶段追踪</a>
             <p v-if="transcriptionBlock" class="message">{{ transcriptionBlock }}</p>
             <p v-if="narrationCoverage" class="message" :class="{bad:narrationCoverage.status==='FAILED'}">{{coverageText(narrationCoverage)}}</p>
             <template v-if="!audioOnly">

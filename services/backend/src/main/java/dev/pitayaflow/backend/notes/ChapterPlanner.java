@@ -1,12 +1,14 @@
 package dev.pitayaflow.backend.notes;
 
 import dev.pitayaflow.backend.ApiError;
+import dev.pitayaflow.backend.VideoSegmentOrigin;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
+import org.springframework.lang.Nullable;
 
 /**
  * Pure deterministic chapter planner ({@code chapter-plan-1}) for public course videos.
@@ -54,7 +56,19 @@ public final class ChapterPlanner {
             long endMs,
             String origin,
             String text,
-            String textSha256) {}
+            String textSha256,
+            @Nullable String timePrecision) {
+        public NarrationUnit(
+                long segmentId,
+                long startMs,
+                long endMs,
+                String origin,
+                String text,
+                String textSha256) {
+            this(segmentId, startMs, endMs, origin, text, textSha256,
+                    VideoSegmentOrigin.defaultTimePrecision(origin));
+        }
+    }
 
     public record PlannedChapter(
             int chapterNo,

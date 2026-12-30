@@ -1,4 +1,16 @@
-export const NOT_EXECUTED_REASONS = ['CIRCUIT_OPEN', 'BUDGET_EXHAUSTED', 'USER_CANCELLED', 'OUT_OF_SCOPE'];
+export const NOT_EXECUTED_REASONS = ['CIRCUIT_OPEN', 'BUDGET_EXHAUSTED', 'USER_CANCELLED', 'OUT_OF_SCOPE', 'NOT_EXECUTED'];
+
+export const SCENARIO_LABELS = {
+  INTERVIEW_REVIEW: '面试复盘',
+  EVIDENCE_AUDIT: '证据核验',
+  VIDEO_QA: '视频问答',
+  VIDEO_ASR: '长课分段转写',
+  COMMENT_WATCH: '评论值守',
+  COMPANION_CHAT: '个人助手',
+  TIMELINE_REPORT: '反馈汇总',
+  REVIEW: '面试复盘',
+  NARRATION: '视频精讲',
+};
 
 export function isNotExecutedNode(node) {
   return ['NOT_EXECUTED', 'SKIPPED'].includes(String(node?.status || '').toUpperCase());
@@ -21,11 +33,18 @@ export function normalizeTraceNode(node) {
 export function normalizeTraceDetail(detail) {
   if (!detail || typeof detail !== 'object') return detail;
   const normalizeList = list => Array.isArray(list) ? list.map(normalizeTraceNode) : list;
-  return {
+  const normalized = {
     ...detail,
     dag: detail.dag ? {...detail.dag, nodes: normalizeList(detail.dag.nodes)} : detail.dag,
     timeline: normalizeList(detail.timeline),
   };
+  if (Array.isArray(detail.window_stages)) normalized.window_stages = sanitizeWindowStages(detail.window_stages);
+  else delete normalized.window_stages;
+  if (typeof detail.captions_published === 'boolean') normalized.captions_published = detail.captions_published;
+  else delete normalized.captions_published;
+  if (record(detail.call_ledger_summary)) normalized.call_ledger_summary = sanitizeCallLedgerSummary(detail.call_ledger_summary);
+  else delete normalized.call_ledger_summary;
+  return normalized;
 }
 
 const MAX_SPANS = 2000;
@@ -33,6 +52,52 @@ export const MAX_TRACE_FILE_BYTES = 2 * 1024 * 1024;
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const list = value => Array.isArray(value) ? value : [];
 const identifier = value => typeof value === 'string' && /^[\p{L}\p{N}_.:@/-]+$/u.test(value) ? value.slice(0, 128) : undefined;
+const structuredIdentifier = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:@/-]{0,127}$/.test(value) ? value : undefined;
+const WINDOW_STAGE_STATUSES = new Set(['PENDING', 'RUNNING', 'COMPLETED', 'FAILED', 'UNKNOWN', 'NOT_EXECUTED']);
+const LEDGER_STATES = new Set(['PREPARED', 'DISPATCHING', 'RESULT_STAGED', 'COMMITTED', 'UNKNOWN', 'UNKNOWN_CHARGED', 'RELEASED', 'NOT_DISPATCHED']);
+const USAGE_STATUSES = new Set(['REPORTED', 'PARTIAL', 'ESTIMATED', 'UNREPORTED', 'UNKNOWN']);
+const nonNegativeInteger = value => Number.isInteger(value) && value >= 0 ? value : undefined;
+const nonNegativeNumber = value => Number.isFinite(value) && value >= 0 ? value : undefined;
+const enumValue = (value, allowed) => typeof value === 'string' && allowed.has(value) ? value : undefined;
+
+export function sanitizeWindowStage(raw) {
+  if (!record(raw)) return null;
+  const out = {};
+  const windowIndex = nonNegativeInteger(raw.window_index ?? raw.index);
+  const startMs = nonNegativeNumber(raw.start_ms);
+  const endMs = nonNegativeNumber(raw.end_ms);
+  const status = enumValue(typeof raw.status === 'string' ? raw.status.toUpperCase() : raw.status, WINDOW_STAGE_STATUSES);
+  if (windowIndex === undefined || startMs === undefined || endMs === undefined || endMs < startMs || !status) return null;
+  out.window_index = windowIndex;
+  out.start_ms = startMs;
+  out.end_ms = endMs;
+  out.status = status;
+  for (const key of ['call_id', 'attempt_id', 'failure_code', 'blocked_by']) {
+    const value = structuredIdentifier(raw[key]);
+    if (value !== undefined) out[key] = value;
+  }
+  const ledgerState = enumValue(typeof raw.ledger_state === 'string' ? raw.ledger_state.toUpperCase() : raw.ledger_state, LEDGER_STATES);
+  if (ledgerState) out.ledger_state = ledgerState;
+  for (const key of ['retryable', 'reused']) {
+    if (typeof raw[key] === 'boolean') out[key] = raw[key];
+  }
+  return out;
+}
+
+export function sanitizeWindowStages(raw) {
+  return list(raw).map(sanitizeWindowStage).filter(Boolean);
+}
+
+export function sanitizeCallLedgerSummary(raw) {
+  const out = {};
+  for (const key of ['total_calls', 'committed_calls', 'unknown_calls', 'unknown_charged_calls', 'reused_windows']) {
+    const value = nonNegativeInteger(raw?.[key]);
+    if (value !== undefined) out[key] = value;
+  }
+  const usageStatus = enumValue(typeof raw?.usage_status === 'string' ? raw.usage_status.toUpperCase() : raw?.usage_status, USAGE_STATUSES);
+  if (usageStatus) out.usage_status = usageStatus;
+  return out;
+}
 
 function metadata(raw, identifiers, numbers = '', booleans = '') {
   const out = {};
@@ -84,6 +149,9 @@ export function sanitizeImportedTraceDetail(raw) {
   if (Array.isArray(raw.call_ledger)) {
     detail.call_ledger = raw.call_ledger.map(c => metadata(c, 'call_id state usage_status', 'reserved_units settled_units input_tokens output_tokens total_tokens'));
   }
+  if (Array.isArray(raw.window_stages)) detail.window_stages = sanitizeWindowStages(raw.window_stages);
+  if (typeof raw.captions_published === 'boolean') detail.captions_published = raw.captions_published;
+  if (record(raw.call_ledger_summary)) detail.call_ledger_summary = sanitizeCallLedgerSummary(raw.call_ledger_summary);
   for (const key of ['planned_tool_calls', 'executed_tool_calls', 'not_executed_tool_calls']) {
     if (Array.isArray(raw[key])) detail[key] = raw[key].map(identifier).filter(Boolean);
   }

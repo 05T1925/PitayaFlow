@@ -3,6 +3,7 @@ package dev.pitayaflow.backend.notes;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.pitayaflow.backend.ApiError;
+import dev.pitayaflow.backend.VideoSegmentOrigin;
 import dev.pitayaflow.backend.UtcTimestamps;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -534,23 +535,27 @@ public final class CourseNotesService {
 
     private List<ChapterPlanner.NarrationUnit> loadNarrationUnits(String videoId, long sourceVersion) {
         return db.query(
-                "SELECT id, start_ms, end_ms, origin, text_content, text_sha256 "
+                "SELECT id, start_ms, end_ms, source_type, origin, time_precision, text_content, text_sha256 "
                         + "FROM pf_video_segment WHERE video_id=? AND source_version=? "
-                        + "AND source_type IN ('NARRATION','VISUAL') AND COALESCE(origin, '') NOT IN ('KEYFRAME','OCR_FAILED') "
+                        + "AND source_type IN ('NARRATION','VISUAL') "
                         + "AND text_content IS NOT NULL AND TRIM(text_content) <> '' "
                         + "ORDER BY start_ms ASC, id ASC",
                 (rs, n) -> {
+                    String sourceType = rs.getString("source_type");
+                    String origin = VideoSegmentOrigin.wire(rs.getString("origin"));
+                    if (!VideoSegmentOrigin.canQuote(sourceType, origin)) return null;
                     String text = rs.getString("text_content") == null ? "" : rs.getString("text_content");
                     String hash = rs.getString("text_sha256");
                     return new ChapterPlanner.NarrationUnit(
                             rs.getLong("id"),
                             rs.getLong("start_ms"),
                             rs.getLong("end_ms"),
-                            rs.getString("origin") == null ? "SYNTHETIC_SCRIPT" : rs.getString("origin"),
+                            origin,
                             text,
-                            (hash == null || hash.isBlank()) ? ChapterPlanner.sha256(text) : hash);
+                            (hash == null || hash.isBlank()) ? ChapterPlanner.sha256(text) : hash,
+                            VideoSegmentOrigin.resolveTimePrecision(origin, rs.getString("time_precision")));
                 },
-                videoId, sourceVersion);
+                videoId, sourceVersion).stream().filter(unit -> unit != null).toList();
     }
 
     private Map<String, Object> buildNoteView(long ownerId, String notesId) {
@@ -758,18 +763,8 @@ public final class CourseNotesService {
         cite.put("segment_id", u.segmentId());
         cite.put("start_ms", u.startMs());
         cite.put("end_ms", u.endMs());
-        String rawOrigin = u.origin() == null ? "SYNTHETIC_SCRIPT" : u.origin().trim().toUpperCase(Locale.ROOT);
-        String origin = switch (rawOrigin) {
-            case "ASR" -> "ASR";
-            case "OCR" -> "OCR";
-            case "KEYFRAME", "VISUAL" -> "KEYFRAME";
-            default -> "SYNTHETIC_SCRIPT";
-        };
-        String timePrecision = switch (origin) {
-            case "ASR" -> "UTTERANCE";
-            case "OCR", "KEYFRAME" -> "KEYFRAME";
-            default -> "SYNTHETIC";
-        };
+        String origin = VideoSegmentOrigin.wire(u.origin());
+        String timePrecision = VideoSegmentOrigin.resolveTimePrecision(origin, u.timePrecision());
         cite.put("origin", origin);
         cite.put("time_precision", timePrecision);
         cite.put("quote", clip(u.text().strip(), 120));

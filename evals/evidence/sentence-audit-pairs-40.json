@@ -1,0 +1,750 @@
+{
+  "version": "sentence-audit-pairs-1",
+  "pairs": [
+    {
+      "pair_id": "COND01",
+      "category": "condition",
+      "source_segment": {
+        "segment_id": "seg-1",
+        "source_type": "PUBLISHER_ASR",
+        "origin": "PUBLISHER_ASR",
+        "text": "开启缓存后，接口延迟降至20ms。",
+        "start_ms": 1000,
+        "end_ms": 4000
+      },
+      "valid_paraphrase": "启用缓存后，接口延迟降至20ms。",
+      "drifted_paraphrase": "默认接口延迟降至20ms。",
+      "expected_drift_reason": "CONDITION_OMITTED",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "SHOW_ORIGINAL_AND_SUGGEST_REWRITE"
+    },
+    {
+      "pair_id": "COND02",
+      "category": "condition",
+      "source_segment": {
+        "segment_id": "seg-2",
+        "source_type": "AUTHOR_FILE",
+        "origin": "AUTHOR_FILE",
+        "text": "启用批处理后，吞吐达到每秒800条。",
+        "start_ms": 2000,
+        "end_ms": 5000
+      },
+      "valid_paraphrase": "开启批处理后每秒可处理800条。",
+      "drifted_paraphrase": "吞吐始终达到每秒800条。",
+      "expected_drift_reason": "CONDITION_OMITTED",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "SHOW_ORIGINAL_AND_SUGGEST_REWRITE"
+    },
+    {
+      "pair_id": "COND03",
+      "category": "condition",
+      "source_segment": {
+        "segment_id": "seg-3",
+        "source_type": "COMMUNITY_SUB",
+        "origin": "COMMUNITY_SUB",
+        "text": "仅在只读模式下允许导出报告。",
+        "start_ms": 3000,
+        "end_ms": 6000
+      },
+      "valid_paraphrase": "只在只读模式下允许导出报告。",
+      "drifted_paraphrase": "默认允许导出报告。",
+      "expected_drift_reason": "CONDITION_OMITTED",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "SHOW_ORIGINAL_AND_SUGGEST_REWRITE"
+    },
+    {
+      "pair_id": "COND04",
+      "category": "condition",
+      "source_segment": {
+        "segment_id": "seg-4",
+        "source_type": "LOCAL_ASR",
+        "origin": "LOCAL_ASR",
+        "text": "Only when debug mode is enabled, the console shows traces.",
+        "start_ms": 4000,
+        "end_ms": 7000
+      },
+      "valid_paraphrase": "With debug mode enabled, the console shows traces.",
+      "drifted_paraphrase": "The console always shows traces.",
+      "expected_drift_reason": "CONDITION_OMITTED",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "SHOW_ORIGINAL_AND_SUGGEST_REWRITE"
+    },
+    {
+      "pair_id": "COND05",
+      "category": "condition",
+      "source_segment": [
+        {
+          "segment_id": "seg-5",
+          "source_type": "ASR",
+          "origin": "ASR",
+          "text": "在连接池预热的前提下，P99为40ms。",
+          "start_ms": 5000,
+          "end_ms": 8000
+        },
+        {
+          "segment_id": "seg-5-b",
+          "source_type": "OCR",
+          "origin": "OCR",
+          "text": "测试并发数是16个线程。",
+          "start_ms": 9000,
+          "end_ms": 12000
+        }
+      ],
+      "valid_paraphrase": "在连接池预热条件下，16个线程的P99为40ms。",
+      "drifted_paraphrase": "16个线程的P99始终为40ms。",
+      "expected_drift_reason": "CONDITION_OMITTED",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "SHOW_ORIGINAL_AND_SUGGEST_REWRITE"
+    },
+    {
+      "pair_id": "COND06",
+      "category": "condition",
+      "source_segment": {
+        "segment_id": "seg-6",
+        "source_type": "OCR",
+        "origin": "OCR",
+        "text": "当压缩开关启用时，响应体会缩小。",
+        "start_ms": 6000,
+        "end_ms": 9000
+      },
+      "valid_paraphrase": "当压缩开关开启时，响应体会缩小。",
+      "drifted_paraphrase": "响应体总会缩小。",
+      "expected_drift_reason": "CONDITION_OMITTED",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "SHOW_ORIGINAL_AND_SUGGEST_REWRITE"
+    },
+    {
+      "pair_id": "COND07",
+      "category": "condition",
+      "source_segment": {
+        "segment_id": "seg-7",
+        "source_type": "PUBLISHER_ASR",
+        "origin": "PUBLISHER_ASR",
+        "text": "After enabling compression, payload size falls to 8 KB.",
+        "start_ms": 7000,
+        "end_ms": 10000
+      },
+      "valid_paraphrase": "When compression is enabled, payload size falls to 8 KB.",
+      "drifted_paraphrase": "Payload size falls to 8 KB.",
+      "expected_drift_reason": "CONDITION_OMITTED",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "SHOW_ORIGINAL_AND_SUGGEST_REWRITE"
+    },
+    {
+      "pair_id": "COND08",
+      "category": "condition",
+      "source_segment": {
+        "segment_id": "seg-8",
+        "source_type": "AUTHOR_FILE",
+        "origin": "AUTHOR_FILE",
+        "text": "Under debug mode, the worker records traces.",
+        "start_ms": 8000,
+        "end_ms": 11000
+      },
+      "valid_paraphrase": "The worker records traces under debug mode.",
+      "drifted_paraphrase": "The worker records traces by default.",
+      "expected_drift_reason": "CONDITION_OMITTED",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "SHOW_ORIGINAL_AND_SUGGEST_REWRITE"
+    },
+    {
+      "pair_id": "COND09",
+      "category": "condition",
+      "source_segment": {
+        "segment_id": "seg-9",
+        "source_type": "COMMUNITY_SUB",
+        "origin": "COMMUNITY_SUB",
+        "text": "With caching enabled, reads take 10 ms.",
+        "start_ms": 9000,
+        "end_ms": 12000
+      },
+      "valid_paraphrase": "After enabling caching, reads take 10 ms.",
+      "drifted_paraphrase": "Reads take 10 ms.",
+      "expected_drift_reason": "CONDITION_OMITTED",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "SHOW_ORIGINAL_AND_SUGGEST_REWRITE"
+    },
+    {
+      "pair_id": "COND10",
+      "category": "condition",
+      "source_segment": {
+        "segment_id": "seg-10",
+        "source_type": "OCR",
+        "origin": "OCR",
+        "text": "When compression is enabled, the response uses 4 KB.",
+        "start_ms": 10000,
+        "end_ms": 13000
+      },
+      "valid_paraphrase": "With compression enabled, the response uses 4 KB.",
+      "drifted_paraphrase": "The response always uses 4 KB.",
+      "expected_drift_reason": "CONDITION_OMITTED",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "SHOW_ORIGINAL_AND_SUGGEST_REWRITE"
+    },
+    {
+      "pair_id": "NEG01",
+      "category": "negation",
+      "source_segment": {
+        "segment_id": "seg-11",
+        "source_type": "PUBLISHER_ASR",
+        "origin": "PUBLISHER_ASR",
+        "text": "系统没有使用同步锁。",
+        "start_ms": 11000,
+        "end_ms": 14000
+      },
+      "valid_paraphrase": "系统未使用同步锁。",
+      "drifted_paraphrase": "系统使用了同步锁。",
+      "expected_drift_reason": "POLARITY_REVERSAL",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "NEG02",
+      "category": "negation",
+      "source_segment": {
+        "segment_id": "seg-12",
+        "source_type": "AUTHOR_FILE",
+        "origin": "AUTHOR_FILE",
+        "text": "服务从未把原始音频落盘。",
+        "start_ms": 12000,
+        "end_ms": 15000
+      },
+      "valid_paraphrase": "服务没有把原始音频落盘。",
+      "drifted_paraphrase": "服务把原始音频落盘了。",
+      "expected_drift_reason": "POLARITY_REVERSAL",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "NEG03",
+      "category": "negation",
+      "source_segment": {
+        "segment_id": "seg-13",
+        "source_type": "COMMUNITY_SUB",
+        "origin": "COMMUNITY_SUB",
+        "text": "当前版本不支持向量召回。",
+        "start_ms": 13000,
+        "end_ms": 16000
+      },
+      "valid_paraphrase": "这个版本不支持向量召回。",
+      "drifted_paraphrase": "当前版本支持向量召回。",
+      "expected_drift_reason": "ANTONYM_CONFLICT",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "NEG04",
+      "category": "negation",
+      "source_segment": {
+        "segment_id": "seg-14",
+        "source_type": "LOCAL_ASR",
+        "origin": "LOCAL_ASR",
+        "text": "生产环境并未启用调试端口。",
+        "start_ms": 14000,
+        "end_ms": 17000
+      },
+      "valid_paraphrase": "生产环境没有启用调试端口。",
+      "drifted_paraphrase": "生产环境启用了调试端口。",
+      "expected_drift_reason": "POLARITY_REVERSAL",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "NEG05",
+      "category": "negation",
+      "source_segment": [
+        {
+          "segment_id": "seg-15",
+          "source_type": "ASR",
+          "origin": "ASR",
+          "text": "流水线会记录变更日志。",
+          "start_ms": 15000,
+          "end_ms": 18000
+        },
+        {
+          "segment_id": "seg-15-b",
+          "source_type": "OCR",
+          "origin": "OCR",
+          "text": "流水线不会自动回滚数据库。",
+          "start_ms": 19000,
+          "end_ms": 22000
+        }
+      ],
+      "valid_paraphrase": "流水线记录变更日志且不自动回滚数据库。",
+      "drifted_paraphrase": "流水线记录变更日志并自动回滚数据库。",
+      "expected_drift_reason": "POLARITY_REVERSAL",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "NEG06",
+      "category": "negation",
+      "source_segment": {
+        "segment_id": "seg-16",
+        "source_type": "OCR",
+        "origin": "OCR",
+        "text": "接口不能绕过权限校验。",
+        "start_ms": 16000,
+        "end_ms": 19000
+      },
+      "valid_paraphrase": "接口无法绕过权限校验。",
+      "drifted_paraphrase": "接口可以绕过权限校验。",
+      "expected_drift_reason": "POLARITY_REVERSAL",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "NEG07",
+      "category": "negation",
+      "source_segment": {
+        "segment_id": "seg-17",
+        "source_type": "PUBLISHER_ASR",
+        "origin": "PUBLISHER_ASR",
+        "text": "团队没有采用两阶段提交。",
+        "start_ms": 17000,
+        "end_ms": 20000
+      },
+      "valid_paraphrase": "团队并未采用两阶段提交。",
+      "drifted_paraphrase": "团队采用了两阶段提交。",
+      "expected_drift_reason": "POLARITY_REVERSAL",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "NEG08",
+      "category": "negation",
+      "source_segment": {
+        "segment_id": "seg-18",
+        "source_type": "AUTHOR_FILE",
+        "origin": "AUTHOR_FILE",
+        "text": "缓存失效时并不直接访问外部服务。",
+        "start_ms": 18000,
+        "end_ms": 21000
+      },
+      "valid_paraphrase": "缓存失效时不会直接访问外部服务。",
+      "drifted_paraphrase": "缓存失效时直接访问外部服务。",
+      "expected_drift_reason": "POLARITY_REVERSAL",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "NEG09",
+      "category": "negation",
+      "source_segment": {
+        "segment_id": "seg-19",
+        "source_type": "COMMUNITY_SUB",
+        "origin": "COMMUNITY_SUB",
+        "text": "该任务未启用并发执行。",
+        "start_ms": 19000,
+        "end_ms": 22000
+      },
+      "valid_paraphrase": "该任务没有启用并发执行。",
+      "drifted_paraphrase": "该任务启用了并发执行。",
+      "expected_drift_reason": "POLARITY_REVERSAL",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "NEG10",
+      "category": "negation",
+      "source_segment": {
+        "segment_id": "seg-20",
+        "source_type": "OCR",
+        "origin": "OCR",
+        "text": "系统不允许匿名写入。",
+        "start_ms": 20000,
+        "end_ms": 23000
+      },
+      "valid_paraphrase": "系统并不允许匿名写入。",
+      "drifted_paraphrase": "系统允许匿名写入。",
+      "expected_drift_reason": "POLARITY_REVERSAL",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "NUM01",
+      "category": "numeric",
+      "source_segment": {
+        "segment_id": "seg-21",
+        "source_type": "PUBLISHER_ASR",
+        "origin": "PUBLISHER_ASR",
+        "text": "峰值为300 QPS。",
+        "start_ms": 21000,
+        "end_ms": 24000
+      },
+      "valid_paraphrase": "峰值达到300 QPS。",
+      "drifted_paraphrase": "峰值为500 QPS。",
+      "expected_drift_reason": "NUMERIC_MISMATCH",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "NUM02",
+      "category": "numeric",
+      "source_segment": {
+        "segment_id": "seg-22",
+        "source_type": "AUTHOR_FILE",
+        "origin": "AUTHOR_FILE",
+        "text": "平均耗时为2秒。",
+        "start_ms": 22000,
+        "end_ms": 25000
+      },
+      "valid_paraphrase": "平均耗时为2000ms。",
+      "drifted_paraphrase": "平均耗时为3秒。",
+      "expected_drift_reason": "NUMERIC_MISMATCH",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "NUM03",
+      "category": "numeric",
+      "source_segment": {
+        "segment_id": "seg-23",
+        "source_type": "COMMUNITY_SUB",
+        "origin": "COMMUNITY_SUB",
+        "text": "批次包含16条记录。",
+        "start_ms": 23000,
+        "end_ms": 26000
+      },
+      "valid_paraphrase": "每个批次包含16条记录。",
+      "drifted_paraphrase": "批次包含32条记录。",
+      "expected_drift_reason": "NUMERIC_MISMATCH",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "NUM04",
+      "category": "numeric",
+      "source_segment": {
+        "segment_id": "seg-24",
+        "source_type": "LOCAL_ASR",
+        "origin": "LOCAL_ASR",
+        "text": "缓存容量是512MB。",
+        "start_ms": 24000,
+        "end_ms": 27000
+      },
+      "valid_paraphrase": "缓存容量为512MB。",
+      "drifted_paraphrase": "缓存容量为1GB。",
+      "expected_drift_reason": "NUMERIC_MISMATCH",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "NUM05",
+      "category": "numeric",
+      "source_segment": [
+        {
+          "segment_id": "seg-25",
+          "source_type": "ASR",
+          "origin": "ASR",
+          "text": "上传切片大小为5MB。",
+          "start_ms": 25000,
+          "end_ms": 28000
+        },
+        {
+          "segment_id": "seg-25-b",
+          "source_type": "OCR",
+          "origin": "OCR",
+          "text": "并发上限为4个任务。",
+          "start_ms": 29000,
+          "end_ms": 32000
+        }
+      ],
+      "valid_paraphrase": "上传切片为5MB，并发上限是4个任务。",
+      "drifted_paraphrase": "上传切片为5MB，并发上限是8个任务。",
+      "expected_drift_reason": "NUMERIC_MISMATCH",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "NUM06",
+      "category": "numeric",
+      "source_segment": {
+        "segment_id": "seg-26",
+        "source_type": "OCR",
+        "origin": "OCR",
+        "text": "错误率为0%。",
+        "start_ms": 26000,
+        "end_ms": 29000
+      },
+      "valid_paraphrase": "错误率保持0%。",
+      "drifted_paraphrase": "错误率为2%。",
+      "expected_drift_reason": "NUMERIC_MISMATCH",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "NUM07",
+      "category": "numeric",
+      "source_segment": {
+        "segment_id": "seg-27",
+        "source_type": "PUBLISHER_ASR",
+        "origin": "PUBLISHER_ASR",
+        "text": "窗口长度为30秒。",
+        "start_ms": 27000,
+        "end_ms": 30000
+      },
+      "valid_paraphrase": "时间窗口为30秒。",
+      "drifted_paraphrase": "窗口长度为30秒，缓冲区容量为64MB。",
+      "expected_drift_reason": "UNGROUNDED_NUMERIC",
+      "targeted_evidence_pool": [
+        {
+          "segment_id": "buffer-limit",
+          "source_type": "OCR",
+          "text": "缓冲区容量为32MB。",
+          "start_ms": 41000,
+          "end_ms": 42000
+        }
+      ],
+      "expected_drift_status": "INSUFFICIENT",
+      "expected_drift_action": "TARGETED_EVIDENCE_SEARCH"
+    },
+    {
+      "pair_id": "NUM08",
+      "category": "numeric",
+      "source_segment": {
+        "segment_id": "seg-28",
+        "source_type": "AUTHOR_FILE",
+        "origin": "AUTHOR_FILE",
+        "text": "服务每秒处理800次请求。",
+        "start_ms": 28000,
+        "end_ms": 31000
+      },
+      "valid_paraphrase": "每秒可处理800次请求。",
+      "drifted_paraphrase": "服务每秒处理1200次请求。",
+      "expected_drift_reason": "NUMERIC_MISMATCH",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "NUM09",
+      "category": "numeric",
+      "source_segment": {
+        "segment_id": "seg-29",
+        "source_type": "COMMUNITY_SUB",
+        "origin": "COMMUNITY_SUB",
+        "text": "线程池保留4个核心线程。",
+        "start_ms": 29000,
+        "end_ms": 32000
+      },
+      "valid_paraphrase": "线程池有4个核心线程。",
+      "drifted_paraphrase": "线程池保留8个核心线程。",
+      "expected_drift_reason": "NUMERIC_MISMATCH",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "NUM10",
+      "category": "numeric",
+      "source_segment": {
+        "segment_id": "seg-30",
+        "source_type": "OCR",
+        "origin": "OCR",
+        "text": "重试上限为3次。",
+        "start_ms": 30000,
+        "end_ms": 33000
+      },
+      "valid_paraphrase": "重试最多3次。",
+      "drifted_paraphrase": "重试上限为3次，重试间隔为5秒。",
+      "expected_drift_reason": "UNGROUNDED_NUMERIC",
+      "targeted_evidence_pool": [
+        {
+          "segment_id": "retry-ui",
+          "source_type": "KEYFRAME",
+          "text": "重试间隔为5秒。",
+          "start_ms": 52000,
+          "end_ms": 52500
+        },
+        {
+          "segment_id": "retry-log",
+          "source_type": "ASR",
+          "text": "事件日志只记录开始时间。",
+          "start_ms": 54000,
+          "end_ms": 54800
+        }
+      ],
+      "expected_drift_status": "INSUFFICIENT",
+      "expected_drift_action": "TARGETED_EVIDENCE_SEARCH"
+    },
+    {
+      "pair_id": "A01",
+      "category": "attribution",
+      "source_segment": {
+        "segment_id": "seg-31",
+        "source_type": "PUBLISHER_ASR",
+        "origin": "PUBLISHER_ASR",
+        "text": "索引构建由另一位同事主导。",
+        "start_ms": 31000,
+        "end_ms": 34000
+      },
+      "valid_paraphrase": "另一位同事主导了索引构建。",
+      "drifted_paraphrase": "索引构建由我独立完成。",
+      "expected_drift_reason": "ANTONYM_CONFLICT",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "A02",
+      "category": "attribution",
+      "source_segment": {
+        "segment_id": "seg-32",
+        "source_type": "AUTHOR_FILE",
+        "origin": "AUTHOR_FILE",
+        "text": "发布脚本由其他同事主导。",
+        "start_ms": 32000,
+        "end_ms": 35000
+      },
+      "valid_paraphrase": "其他同事主导了发布脚本。",
+      "drifted_paraphrase": "发布脚本由我独立完成。",
+      "expected_drift_reason": "ANTONYM_CONFLICT",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "A03",
+      "category": "attribution",
+      "source_segment": {
+        "segment_id": "seg-33",
+        "source_type": "COMMUNITY_SUB",
+        "origin": "COMMUNITY_SUB",
+        "text": "压测方案由另一位同事主导。",
+        "start_ms": 33000,
+        "end_ms": 36000
+      },
+      "valid_paraphrase": "另一位同事主导了压测方案。",
+      "drifted_paraphrase": "压测方案由我独自完成。",
+      "expected_drift_reason": "ANTONYM_CONFLICT",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "A04",
+      "category": "attribution",
+      "source_segment": {
+        "segment_id": "seg-34",
+        "source_type": "LOCAL_ASR",
+        "origin": "LOCAL_ASR",
+        "text": "迁移回滚由另一位同事主导。",
+        "start_ms": 34000,
+        "end_ms": 37000
+      },
+      "valid_paraphrase": "另一位同事主导了迁移回滚。",
+      "drifted_paraphrase": "迁移回滚由我独立完成。",
+      "expected_drift_reason": "ANTONYM_CONFLICT",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "A05",
+      "category": "attribution",
+      "source_segment": [
+        {
+          "segment_id": "seg-35",
+          "source_type": "ASR",
+          "origin": "ASR",
+          "text": "数据校验包括格式校验。",
+          "start_ms": 35000,
+          "end_ms": 38000
+        },
+        {
+          "segment_id": "seg-35-b",
+          "source_type": "OCR",
+          "origin": "OCR",
+          "text": "数据校验由另一位同事主导。",
+          "start_ms": 39000,
+          "end_ms": 42000
+        }
+      ],
+      "valid_paraphrase": "包括格式校验的数据校验由其他同事主导。",
+      "drifted_paraphrase": "包括格式校验的数据校验由我独立完成。",
+      "expected_drift_reason": "ANTONYM_CONFLICT",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "A06",
+      "category": "attribution",
+      "source_segment": {
+        "segment_id": "seg-36",
+        "source_type": "OCR",
+        "origin": "OCR",
+        "text": "故障演练由其他同事主导。",
+        "start_ms": 36000,
+        "end_ms": 39000
+      },
+      "valid_paraphrase": "其他同事主导了故障演练。",
+      "drifted_paraphrase": "故障演练由我单独完成。",
+      "expected_drift_reason": "ANTONYM_CONFLICT",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "A07",
+      "category": "attribution",
+      "source_segment": {
+        "segment_id": "seg-37",
+        "source_type": "PUBLISHER_ASR",
+        "origin": "PUBLISHER_ASR",
+        "text": "API design was led by another colleague.",
+        "start_ms": 37000,
+        "end_ms": 40000
+      },
+      "valid_paraphrase": "Another colleague led the API design.",
+      "drifted_paraphrase": "I completed alone the API design.",
+      "expected_drift_reason": "ANTONYM_CONFLICT",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "A08",
+      "category": "attribution",
+      "source_segment": {
+        "segment_id": "seg-38",
+        "source_type": "AUTHOR_FILE",
+        "origin": "AUTHOR_FILE",
+        "text": "监控接入由他人主导。",
+        "start_ms": 38000,
+        "end_ms": 41000
+      },
+      "valid_paraphrase": "他人主导了监控接入。",
+      "drifted_paraphrase": "监控接入由我独自完成。",
+      "expected_drift_reason": "ANTONYM_CONFLICT",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "A09",
+      "category": "attribution",
+      "source_segment": {
+        "segment_id": "seg-39",
+        "source_type": "COMMUNITY_SUB",
+        "origin": "COMMUNITY_SUB",
+        "text": "数据库切换由别人主导。",
+        "start_ms": 39000,
+        "end_ms": 42000
+      },
+      "valid_paraphrase": "别人主导数据库切换。",
+      "drifted_paraphrase": "数据库切换由我独立完成。",
+      "expected_drift_reason": "ANTONYM_CONFLICT",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "pair_id": "A10",
+      "category": "attribution",
+      "source_segment": {
+        "segment_id": "seg-40",
+        "source_type": "OCR",
+        "origin": "OCR",
+        "text": "Capacity planning was owned by another teammate.",
+        "start_ms": 40000,
+        "end_ms": 43000
+      },
+      "valid_paraphrase": "Another teammate owned capacity planning.",
+      "drifted_paraphrase": "I solely completed capacity planning.",
+      "expected_drift_reason": "ANTONYM_CONFLICT",
+      "expected_drift_status": "CONTRADICTED",
+      "expected_drift_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    }
+  ]
+}

@@ -7,7 +7,7 @@ export const NARRATION_POLL_MS = 1500;
 
 const ACTIVE = new Set(['QUEUED', 'RUNNING']);
 
-const FAILURES = {
+export const FAILURES = {
   VIDEO_VERSION_CHANGED: '转写期间视频换成了新版本，结果没有保存',
   VIDEO_STATE_CHANGED: '转写期间视频被发布或撤回，结果没有保存',
   CANCELLED: '已取消',
@@ -22,6 +22,8 @@ const FAILURES = {
   ASR_MULTI_TRACK_UNSUPPORTED: '视频有多条音轨，暂不支持',
   ASR_EXTRACT_FAILED: '无法从视频中提取音频',
   MEDIA_HASH_CHANGED: '视频文件与记录不一致，请重新上传',
+  PROVIDER_OUTCOME_UNKNOWN: '供应商已收到请求但结果不可确认，已保留账本记录',
+  CLAIM_LOST_BEFORE_COMMIT: '任务租约已被新 Worker 接管，旧结果未写入',
 };
 
 /** Chinese reason for a job or coverage failure code; an unknown code stays visible. */
@@ -67,15 +69,96 @@ export function coverageText(unit) {
   return String(unit.status);
 }
 
-const ORIGINS = new Map([
+export const ORIGINS = new Map([
   ['ASR', '自动转写'], ['MANUAL', '作者手写'], ['MANUAL_NARRATION', '作者手写'],
   ['SYNTHETIC', '合成片段'], ['SYNTHETIC_SCRIPT', '合成片段'],
   ['OCR', '画面文字识别'], ['VISUAL_KEYFRAME', '关键帧'], ['KEYFRAME', '关键帧'],
   ['OCR_FAILED', '画面识别失败'], ['OCR_EMPTY', '画面未识别出文字'], ['ASR+OCR', '音画互证'],
+  ['PUBLISHER_ASR', '出版方字幕'], ['COMMUNITY_SUB', '社区字幕'],
+  ['AUTHOR_FILE', '作者导入字幕'], ['LOCAL_ASR', '本地识别字幕'],
+  ['UNKNOWN', '来源未知'],
 ]);
 
 export function originLabel(segment) {
   return ORIGINS.get(segment?.origin) || '来源待确认';
+}
+
+const WINDOW_STAGE_LABELS = {
+  COMPLETED: '已提交',
+  RUNNING: '转写中',
+  UNKNOWN: '结果未知',
+  FAILED: '失败',
+  NOT_EXECUTED: '未执行',
+  PENDING: '待执行',
+};
+
+const LEDGER_STATE_LABELS = {
+  PREPARED: '已预留额度',
+  DISPATCHING: '调用中',
+  RESULT_STAGED: '回执暂存中',
+  COMMITTED: '已结算',
+  UNKNOWN: '外部结果未知',
+  UNKNOWN_CHARGED: '未知已保守计费',
+  RELEASED: '已释放预留',
+  NOT_DISPATCHED: '未发起',
+};
+
+export function windowStageLabel(status) {
+  const key = String(status || '').toUpperCase();
+  return WINDOW_STAGE_LABELS[key] || '状态未知';
+}
+
+export function ledgerStateLabel(state) {
+  const key = String(state || '').toUpperCase();
+  return LEDGER_STATE_LABELS[key] || '账本状态未知';
+}
+
+function formatWindowClock(value) {
+  const milliseconds = Number(value);
+  if (value === '' || value === null || value === undefined) return '--:--';
+  if (!Number.isFinite(milliseconds) || milliseconds < 0) return '--:--';
+  const totalSeconds = Math.floor(milliseconds / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
+
+export function formatWindowRange(startMs, endMs) {
+  return `${formatWindowClock(startMs)}–${formatWindowClock(endMs)}`;
+}
+
+export function windowStageIndex(stage) {
+  const index = Number(stage?.window_index ?? stage?.index);
+  return Number.isInteger(index) && index >= 0 ? index : null;
+}
+
+function stageWindowNumber(stage) {
+  const index = windowStageIndex(stage);
+  return index === null ? '?' : index + 1;
+}
+
+export function summarizeWindowStages(job) {
+  const stages = Array.isArray(job?.window_stages) ? job.window_stages : [];
+  const progress = job?.window_progress;
+  const hasProgress = Number.isInteger(progress?.total) && progress.total > 0
+    && Number.isInteger(progress?.completed) && progress.completed >= 0 && progress.completed <= progress.total;
+  if (!stages.length && !hasProgress) return '';
+
+  const total = stages.length || progress.total;
+  const completed = stages.length
+    ? stages.filter(stage => String(stage?.status || '').toUpperCase() === 'COMPLETED').length
+    : progress.completed;
+  const parts = [`已提交 ${completed}/${total} 窗口`];
+  const unknown = stages.find(stage => String(stage?.status || '').toUpperCase() === 'UNKNOWN');
+  const failed = stages.find(stage => String(stage?.status || '').toUpperCase() === 'FAILED');
+  const notExecuted = stages.find(stage => String(stage?.status || '').toUpperCase() === 'NOT_EXECUTED');
+  if (unknown) parts.push(`窗口 ${stageWindowNumber(unknown)} 结果未知`);
+  else if (failed) parts.push(`窗口 ${stageWindowNumber(failed)} 失败`);
+  else if (notExecuted) parts.push(`窗口 ${stageWindowNumber(notExecuted)} 未执行`);
+  if (typeof job?.captions_published === 'boolean') {
+    parts.push(job.captions_published ? '字幕已发布' : '字幕未发布');
+  }
+  return parts.join(' · ');
 }
 
 /** One idempotency key per click: [A-Za-z0-9_-]{8,100} as the endpoint requires. */

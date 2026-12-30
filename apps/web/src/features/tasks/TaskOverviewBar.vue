@@ -1,6 +1,7 @@
 <script setup>
 import {computed, nextTick, onBeforeUnmount, ref} from 'vue';
 import Icon from '../../Icon.vue';
+import {summarizeWindowStages} from '../../lib/narration.js';
 
 const props = defineProps({
   demoMode: { type: Boolean, default: false },
@@ -132,6 +133,10 @@ function isActive(status) {
   return s === 'QUEUED' || s === 'RUNNING';
 }
 
+function windowSummary(task) {
+  return summarizeWindowStages(task);
+}
+
 function openTask(task) {
   emit('focus-task', task.task_id);
   emit('open-task', task);
@@ -213,6 +218,7 @@ onBeforeUnmount(() => {
               <span v-else-if="isActive(task.status)" class="pf-badge pf-badge--neutral" data-task-channel="snapshot">定时同步</span>
             </div>
             <strong class="pf-task-item__title">{{ task.title || task.target_id || task.task_id }}</strong>
+            <small v-if="windowSummary(task)" class="pf-task-item__progress" data-task-window-summary>{{ windowSummary(task) }}</small>
             <small v-if="task.failure_code" class="pf-task-item__err">错误码：{{ task.failure_code }}</small>
           </div>
           <div class="pf-task-item__actions">

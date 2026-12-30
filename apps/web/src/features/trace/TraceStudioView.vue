@@ -7,8 +7,9 @@ import LatencyDonut from './LatencyDonut.vue';
 import TraceDagGraph from './TraceDagGraph.vue';
 import {formatDateTime, formatStamp} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
-import {getAllDemoTraces, localAnalytics} from './liveDemoTraces.js';
-import {isNotExecutedNode, normalizeTraceDetail, sanitizeImportedTraceDetail, sanitizeImportedSpan, parseImportedTrace, MAX_TRACE_FILE_BYTES} from './trace-contract.js';
+import {DEMO_LONG_COURSE_TRACE, getAllDemoTraces, localAnalytics} from './liveDemoTraces.js';
+import {formatWindowRange, ledgerStateLabel, windowStageIndex, windowStageLabel} from '../../lib/narration.js';
+import {SCENARIO_LABELS, isNotExecutedNode, normalizeTraceDetail, sanitizeImportedTraceDetail, sanitizeImportedSpan, parseImportedTrace, MAX_TRACE_FILE_BYTES} from './trace-contract.js';
 
 const props = defineProps({
   token: { type: String, default: '' },
@@ -17,17 +18,6 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['open-assistant']);
-
-const SCENARIO_LABELS = {
-  INTERVIEW_REVIEW: '面试复盘',
-  EVIDENCE_AUDIT: '证据核验',
-  VIDEO_QA: '视频问答',
-  COMMENT_WATCH: '评论值守',
-  COMPANION_CHAT: '个人助手',
-  TIMELINE_REPORT: '反馈汇总',
-  REVIEW: '面试复盘',
-  NARRATION: '视频精讲',
-};
 
 const STATUS_LABELS = {
   SUCCEEDED: '成功',
@@ -41,7 +31,9 @@ const STATUS_LABELS = {
 const USAGE_LABELS = {
   REPORTED: '精确上报',
   PARTIAL: '部分上报',
+  ESTIMATED: '估算',
   UNREPORTED: '未上报',
+  UNKNOWN: '未知',
 };
 
 const STAGE_LABELS = {
@@ -74,8 +66,8 @@ const REASONING_EFFORT_LABELS = {
   off: '关闭',
 };
 
-function loadDemoTraces() {
-  return getAllDemoTraces();
+function loadDemoTraces(includeLongCourse = false) {
+  return getAllDemoTraces({includeLongCourse});
 }
 
 const runs = ref([]);
@@ -164,6 +156,13 @@ function analyticsBarStyle(row, metric) {
   if (isEmptyDay(row)) return {height: '0%'};
   const value = metric === 'p50' ? row.p50_ms : row.p95_ms;
   return {height: Math.max(0, Math.min(100, value / analyticsChartMax.value * 100)).toFixed(1) + '%'};
+}
+
+function selectScenarioFilter(value) {
+  scenarioFilter.value = value;
+  if (props.demoMode && value === 'VIDEO_ASR' && !runs.value.some(run => run.attempt_id === DEMO_LONG_COURSE_TRACE.attempt_id)) {
+    runs.value = [...runs.value, DEMO_LONG_COURSE_TRACE];
+  }
 }
 
 const filteredRuns = computed(() => {
@@ -485,6 +484,38 @@ const callLedgerRows = computed(() =>
   Array.isArray(detail.value?.call_ledger) ? detail.value.call_ledger : [],
 );
 
+const windowStages = computed(() =>
+  Array.isArray(detail.value?.window_stages) ? detail.value.window_stages : [],
+);
+
+const windowLedgerSummary = computed(() => {
+  const stages = windowStages.value;
+  const summary = detail.value?.call_ledger_summary || {};
+  const count = status => stages.filter(stage => String(stage?.status || '').toUpperCase() === status).length;
+  const committed = Number.isInteger(summary.committed_calls) ? summary.committed_calls : count('COMPLETED');
+  const reused = Number.isInteger(summary.reused_windows) ? summary.reused_windows : stages.filter(stage => stage.reused === true).length;
+  const unknown = Number.isInteger(summary.unknown_calls) ? summary.unknown_calls : count('UNKNOWN');
+  const unknownCharged = Number.isInteger(summary.unknown_charged_calls)
+    ? summary.unknown_charged_calls
+    : stages.filter(stage => stage.ledger_state === 'UNKNOWN_CHARGED').length;
+  return {
+    committed,
+    reused,
+    unknown,
+    unknownCharged,
+    usageStatus: summary.usage_status || 'UNREPORTED',
+  };
+});
+
+const windowPublishBlocker = computed(() =>
+  nodes.value.find(node => node.name === 'publish_captions')?.blocked_by || null,
+);
+
+function shortTraceId(value) {
+  const text = String(value || '');
+  return text.length > 18 ? `${text.slice(0, 18)}…` : text;
+}
+
 function formatCacheHit(tokens) {
   const ratio = tokens?.prefix_hit_ratio;
   if (tokens?.usage_status !== 'REPORTED' || !Number.isFinite(ratio) || ratio < 0 || ratio > 1) return null;
@@ -572,7 +603,11 @@ async function loadRuns() {
   loadingList.value = true;
   errorText.value = '';
   try {
-    const items = props.demoMode ? loadDemoTraces() : (await apiJson('/traces', {token: props.token}))?.items;
+    const initialAttemptId = initialAttempt();
+    const includeLongCourse = initialAttemptId === DEMO_LONG_COURSE_TRACE.attempt_id || scenarioFilter.value === 'VIDEO_ASR';
+    const items = props.demoMode
+      ? loadDemoTraces(includeLongCourse)
+      : (await apiJson('/traces', {token: props.token}))?.items;
     if (seq !== dataSeq) return;
     const imported = runs.value.filter(run => run._imported);
     runs.value = [...imported, ...(Array.isArray(items) ? items.filter(run => !imported.some(local => local.attempt_id === run.attempt_id)) : [])];
@@ -603,7 +638,7 @@ async function selectRun(attemptId, {preferFirstNode = false} = {}) {
   try {
     const local = runs.value.find(run => run.attempt_id === attemptId && (props.demoMode || run._imported));
     const loaded = local?.detail || (props.demoMode
-      ? loadDemoTraces().find(run => run.attempt_id === attemptId)?.detail
+      ? loadDemoTraces(attemptId === DEMO_LONG_COURSE_TRACE.attempt_id).find(run => run.attempt_id === attemptId)?.detail
       : await apiJson('/traces/' + encodeURIComponent(attemptId), {token: props.token}));
     if (seq !== detailSeq) return;
     if (!loaded || loaded.attempt_id !== attemptId) throw new Error('运行不存在');
@@ -907,6 +942,7 @@ onBeforeUnmount(() => {
           <button type="button" class="pf-chip-btn pf-chip-btn--compact" :class="{ 'is-active': scenarioFilter === 'COMPANION_CHAT' }" @click="scenarioFilter = 'COMPANION_CHAT'">个人助手</button>
           <button type="button" class="pf-chip-btn pf-chip-btn--compact" :class="{ 'is-active': scenarioFilter === 'INTERVIEW_REVIEW' }" @click="scenarioFilter = 'INTERVIEW_REVIEW'">面试复盘</button>
           <button type="button" class="pf-chip-btn pf-chip-btn--compact" :class="{ 'is-active': scenarioFilter === 'VIDEO_QA' }" @click="scenarioFilter = 'VIDEO_QA'">视频问答</button>
+          <button type="button" class="pf-chip-btn pf-chip-btn--compact" :class="{ 'is-active': scenarioFilter === 'VIDEO_ASR' }" data-trace-filter-video-asr @click="selectScenarioFilter('VIDEO_ASR')">长课转写</button>
           <button type="button" class="pf-chip-btn pf-chip-btn--compact" :class="{ 'is-active': scenarioFilter === 'COMMENT_WATCH' }" @click="scenarioFilter = 'COMMENT_WATCH'">评论值守</button>
           <button type="button" class="pf-chip-btn pf-chip-btn--compact" :class="{ 'is-active': scenarioFilter === 'FAILED' }" @click="scenarioFilter = 'FAILED'">异常</button>
           <button type="button" class="pf-chip-btn pf-chip-btn--compact" :class="{ 'is-active': scenarioFilter === 'BLOCKED' }" data-trace-filter-blocked @click="scenarioFilter = 'BLOCKED'">安全拦截</button>
@@ -1165,6 +1201,42 @@ onBeforeUnmount(() => {
 
           </template>
         </div>
+
+        <section v-if="windowStages.length" class="pf-trace-window-stages" aria-label="长课窗口检查点与发布状态" data-trace-window-stages>
+          <div class="pf-subcard__head">
+            <div>
+              <h4>长课窗口检查点</h4>
+              <p class="muted">按窗口保存状态与调用账本对齐，未知结果不会被当作完成。</p>
+            </div>
+            <span class="pf-badge" :class="detail.captions_published === true ? 'pf-badge--ok' : 'pf-badge--warn'">
+              {{ detail.captions_published === true ? '已发布 · 可供问答引用' : detail.captions_published === false ? '未发布 · 不进入问答证据库' : '发布状态待确认' }}
+            </span>
+          </div>
+          <div class="pf-trace-window-stages__summary pf-tabular">
+            <span>已提交 {{ windowLedgerSummary.committed }} / {{ windowStages.length }}</span>
+            <span>已复用 {{ windowLedgerSummary.reused }}</span>
+            <span :class="windowLedgerSummary.unknown || windowLedgerSummary.unknownCharged ? 'pf-text-conflict' : ''">外部结果未知 {{ windowLedgerSummary.unknown }}</span>
+            <span v-if="windowLedgerSummary.unknownCharged" class="pf-text-conflict">未知已保守计费 {{ windowLedgerSummary.unknownCharged }}</span>
+            <span>用量 {{ USAGE_LABELS[windowLedgerSummary.usageStatus] || windowLedgerSummary.usageStatus }}</span>
+          </div>
+          <div class="pf-trace-window-stages__list">
+            <article v-for="stage in windowStages" :key="`${stage.window_index}-${stage.start_ms}-${stage.end_ms}`" class="pf-trace-window-stage">
+              <div class="pf-trace-window-stage__top">
+                <strong>窗口 {{ (windowStageIndex(stage) ?? 0) + 1 }} · {{ formatWindowRange(stage.start_ms, stage.end_ms) }}</strong>
+                <span class="pf-badge" :class="stage.reused ? 'pf-badge--accent' : (stage.status === 'COMPLETED' ? 'pf-badge--ok' : (stage.status === 'UNKNOWN' || stage.status === 'FAILED' ? 'pf-badge--conflict' : 'pf-badge--warn'))">
+                  <Icon v-if="stage.reused" name="refresh" :size="12" />{{ stage.reused ? '已复用' : windowStageLabel(stage.status) }}
+                </span>
+              </div>
+              <div class="pf-trace-window-stage__meta pf-tabular">
+                <span v-if="stage.call_id">Call {{ shortTraceId(stage.call_id) }}</span>
+                <span v-if="stage.ledger_state" :class="stage.ledger_state === 'UNKNOWN' || stage.ledger_state === 'UNKNOWN_CHARGED' ? 'pf-text-conflict' : ''">账本 {{ ledgerStateLabel(stage.ledger_state) }}<template v-if="stage.ledger_state === 'UNKNOWN'">，未记为零成本</template></span>
+                <span v-if="stage.failure_code">原因码 {{ stage.failure_code }}</span>
+                <span v-if="stage.blocked_by">阻断 {{ stage.blocked_by }}</span>
+              </div>
+            </article>
+          </div>
+          <p v-if="windowPublishBlocker" class="pf-trace-window-stages__blocked" role="status">发布步骤未执行，阻断关系：publish_captions ← {{ windowPublishBlocker }}</p>
+        </section>
 
         <section v-if="detail" class="pf-stage-breakdown" aria-label="六阶段耗时瀑布图" data-stage-breakdown>
           <div class="pf-subcard__head">

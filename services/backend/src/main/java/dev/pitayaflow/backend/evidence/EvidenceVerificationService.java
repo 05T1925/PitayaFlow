@@ -35,7 +35,9 @@ import org.springframework.stereotype.Service;
 public final class EvidenceVerificationService {
     private static final Logger log = LoggerFactory.getLogger(EvidenceVerificationService.class);
     public static final String RULES_FILENAME = "evidence-rules.json";
-    public static final Set<String> ALLOWED_SOURCE_TYPES = Set.of("ASR", "OCR", "ASR+OCR", "MATERIAL");
+    public static final Set<String> ALLOWED_SOURCE_TYPES = Set.of(
+            "ASR", "OCR", "ASR+OCR", "MATERIAL", "PUBLISHER_ASR", "COMMUNITY_SUB",
+            "AUTHOR_FILE", "LOCAL_ASR", "MANUAL", "SYNTHETIC_SCRIPT");
 
     public static final String STATUS_SUPPORTED = "SUPPORTED";
     public static final String STATUS_CONTRADICTED = "CONTRADICTED";
@@ -65,6 +67,16 @@ public final class EvidenceVerificationService {
             "(?:[A-Z]{2,}[A-Za-z0-9_+-]*|[A-Z][a-z]+[A-Z][A-Za-z0-9]*|\\b[A-Z][a-z]{2,}\\b)");
     private static final Pattern ASCII_WORD_PATTERN = Pattern.compile("[A-Za-z][A-Za-z0-9_+-]{1,31}");
     private static final Pattern CJK_RUN_PATTERN = Pattern.compile("[\\u4E00-\\u9FFF]+");
+    private static final List<String> DEFAULT_PREMISES = List.of(
+            "(?:开启|启用)([^，,。；;.!！？?\\r\\n]{1,40}?)后",
+            "(?:仅在|只在)([^，,。；;.!！？?\\r\\n]{1,40}?)(?:下|时)",
+            "在([^，,。；;.!！？?\\r\\n]{1,40}?)(?:的)?(?:前提|条件)下",
+            "当([^，,。；;.!！？?\\r\\n]{1,40}?)(?:开启|启用)时",
+            "\\b(?:when|with)\\s+([^,.;!?\\r\\n]{1,60}?)\\s+(?:is\\s+)?enabled\\b",
+            "\\bunder\\s+([^,.;!?\\r\\n]{1,60}?)\\s+mode\\b",
+            "\\b(?:only\\s+when|after\\s+enabling)\\s+(?:the\\s+)?([\\w+-]+(?:[ \\t]+[\\w+-]+){0,2})");
+    private static final List<String> DEFAULT_UNCONDITIONAL_ZH = List.of("默认", "始终", "总是", "直接", "总会");
+    private static final List<String> DEFAULT_UNCONDITIONAL_EN = List.of("always", "by default", "directly");
     private static final Set<String> COMMON_UNITS_AND_STARTERS = Set.of(
             "ms", "kb", "mb", "gb", "tb", "qps", "tps", "rps", "ops", "http", "https", "api", "url",
             "cpu", "ram", "sql", "select", "insert", "update", "delete", "io", "id", "ip", "ok", "v1", "v2",
@@ -97,7 +109,10 @@ public final class EvidenceVerificationService {
             List<String> contrastPivots,
             Pattern conditionalEnPattern,
             List<String> conditionalZh,
-            List<AntonymPair> antonymPairs) {
+            List<AntonymPair> antonymPairs,
+            List<Pattern> premisePatterns,
+            List<String> unconditionalMarkersZh,
+            Pattern unconditionalEnPattern) {
 
         static RuleSet defaults() {
             List<String> defaultEnNegations = List.of(
@@ -160,14 +175,17 @@ public final class EvidenceVerificationService {
                     "evidence-rules-3-builtin",
                     false,
                     ALLOWED_SOURCE_TYPES,
-                    Set.of("DANMU", "COMMENT"),
+                    Set.of("DANMU", "COMMENT", "KEYFRAME", "OCR_FAILED", "OCR_EMPTY", "UNKNOWN"),
                     compileWordListPattern(defaultEnNegations),
                     defaultZhNegations,
                     defaultNeutralCompounds,
                     defaultContrastPivots,
                     compileWordListPattern(defaultConditionalEn),
                     defaultConditionalZh,
-                    defaultAntonyms);
+                    defaultAntonyms,
+                    compilePremises(DEFAULT_PREMISES),
+                    DEFAULT_UNCONDITIONAL_ZH,
+                    compileWordListPattern(DEFAULT_UNCONDITIONAL_EN));
         }
     }
 
@@ -301,7 +319,7 @@ public final class EvidenceVerificationService {
         }
 
         String sourceType = normalizeSourceType(segment.sourceType());
-        if (rules.forbiddenSourceTypes().contains(sourceType) || !rules.allowedSourceTypes().contains(sourceType)) {
+        if (!allowsSourceType(sourceType)) {
             return new Evaluation(
                     new ClaimVerdict(claimId, STATUS_CONTRADICTED, "FORBIDDEN_SOURCE_TYPE", BOUNDARY_UNMATCHED,
                             segment.startMs(), sourceType),
@@ -358,6 +376,13 @@ public final class EvidenceVerificationService {
                     new ClaimVerdict(claimId, STATUS_INSUFFICIENT, "UNGROUNDED_NUMERIC", boundary,
                             segment.startMs(), sourceType),
                     true, true);
+        }
+
+        if (hasConditionOmitted(evidenceSentence, assertion)) {
+            return new Evaluation(
+                    new ClaimVerdict(claimId, STATUS_CONTRADICTED, "CONDITION_OMITTED", boundary,
+                            segment.startMs(), sourceType),
+                    true, completeBoundary);
         }
 
         if (isConditionalOrQuestion(evidenceSentence) && !isConditionalOrQuestion(assertion)) {
@@ -465,11 +490,23 @@ public final class EvidenceVerificationService {
                     List.copyOf(contrastPivots),
                     compileWordListPattern(conditionalEn),
                     List.copyOf(conditionalZh),
-                    List.copyOf(antonyms));
+                    List.copyOf(antonyms),
+                    compilePremises(optionalTerms(root, "premise_patterns", DEFAULT_PREMISES)),
+                    optionalTerms(root, "unconditional_markers_zh", DEFAULT_UNCONDITIONAL_ZH),
+                    compileWordListPattern(optionalTerms(root, "unconditional_markers_en", DEFAULT_UNCONDITIONAL_EN)));
         } catch (Exception ex) {
             log.warn("evidence_rules_load_fallback path={} type={}", rulesFile, ex.getClass().getSimpleName());
             return RuleSet.defaults();
         }
+    }
+
+    private static List<String> optionalTerms(JsonNode root, String key, List<String> defaults) {
+        List<String> terms = readStringList(root.path(key));
+        return terms.isEmpty() ? defaults : List.copyOf(terms);
+    }
+
+    private static List<Pattern> compilePremises(List<String> expressions) {
+        return expressions.stream().map(pattern -> Pattern.compile(pattern, Pattern.CASE_INSENSITIVE)).toList();
     }
 
     private static Set<String> readUpperSet(JsonNode node) {
@@ -517,6 +554,11 @@ public final class EvidenceVerificationService {
         }
         sb.append(")\\b");
         return Pattern.compile(sb.toString(), Pattern.CASE_INSENSITIVE);
+    }
+
+    boolean allowsSourceType(@Nullable String raw) {
+        String type = normalizeSourceType(raw);
+        return rules.allowedSourceTypes().contains(type) && !rules.forbiddenSourceTypes().contains(type);
     }
 
     private static String normalizeSourceType(@Nullable String raw) {
@@ -619,6 +661,24 @@ public final class EvidenceVerificationService {
         return rules.conditionalEnPattern().matcher(text).find();
     }
 
+    private boolean hasConditionOmitted(String evidence, String assertion) {
+        if (evidence.equals(assertion)) return false;
+        for (Pattern pattern : rules.premisePatterns()) {
+            Matcher match = pattern.matcher(evidence);
+            while (match.find()) {
+                if (assertion.contains(match.group())) continue;
+                Set<String> core = extractContentTokens(match.group(1));
+                if (!core.isEmpty() && !sharesAnyToken(core, extractContentTokens(assertion))) return true;
+                boolean unconditional = rules.unconditionalMarkersZh().stream().anyMatch(assertion::contains)
+                        || rules.unconditionalEnPattern().matcher(assertion).find();
+                if (unconditional && rules.premisePatterns().stream().noneMatch(p -> p.matcher(assertion).find())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private boolean hasNegation(String text) {
         if (text == null || text.isBlank()) return false;
         String cleaned = stripNeutralCompounds(text);
@@ -637,7 +697,7 @@ public final class EvidenceVerificationService {
         return result;
     }
 
-    private static Set<String> extractContentTokens(String text) {
+    static Set<String> extractContentTokens(String text) {
         Set<String> tokens = new LinkedHashSet<>();
         if (text == null || text.isBlank()) return tokens;
         Matcher ascii = ASCII_WORD_PATTERN.matcher(text);

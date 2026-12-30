@@ -526,6 +526,61 @@ function createBaselineTraces() {
 
 export const DEMO_BASELINE_TRACES = createBaselineTraces();
 
+function createLongCourseTrace() {
+  const longNodes = [
+    node({ node_id: 'demo-trace-longasr-09-guard', seq: 1, type: 'gate', name: 'security_guard', at_ms: 0, duration_ms: 30, status: 'ok', bytes: 320 }),
+    node({ node_id: 'demo-trace-longasr-09-window-0', parent_id: 'demo-trace-longasr-09-guard', seq: 2, type: 'tool', name: 'window_0', at_ms: 30, duration_ms: 1180, status: 'ok', cache_state: 'HIT', hit_count: 1, bytes: 4200 }),
+    node({ node_id: 'demo-trace-longasr-09-window-1', parent_id: 'demo-trace-longasr-09-window-0', seq: 3, type: 'tool', name: 'window_1', at_ms: 1210, duration_ms: 1160, status: 'ok', cache_state: 'HIT', hit_count: 1, bytes: 4180 }),
+    node({ node_id: 'span-3', parent_id: 'demo-trace-longasr-09-window-1', seq: 4, type: 'tool', name: 'window_2', at_ms: 2370, duration_ms: 1810, status: 'error', error_code: 'PROVIDER_OUTCOME_UNKNOWN', reason_code: 'PROVIDER_OUTCOME_UNKNOWN', bytes: 3920 }),
+    node({ node_id: 'demo-trace-longasr-09-publish', parent_id: 'span-3', seq: 5, type: 'gate', name: 'publish_captions', at_ms: 4180, duration_ms: 0, status: 'not_executed', error_code: 'NOT_EXECUTED:span-3', reason_code: 'NOT_EXECUTED', blocked_by: 'span-3', bytes: 0 }),
+  ];
+  const detail = {
+    attempt_id: 'demo-trace-longasr-09',
+    job_id: 'job-longasr-09',
+    title: '60 分钟课程 · 分段转写恢复检查点',
+    scenario: 'VIDEO_ASR',
+    status: 'FAILED',
+    spans_available: true,
+    created_at: '2026-12-29T08:40:00Z',
+    latency: { ttft_ms: null, generation_ms: null, total_ms: 4200 },
+    tokens: { usage_status: 'UNREPORTED' },
+    planned_tool_calls: ['window_0', 'window_1', 'window_2', 'publish_captions'],
+    executed_tool_calls: ['window_0', 'window_1', 'window_2'],
+    not_executed_tool_calls: ['publish_captions'],
+    dag: {
+      span_count: longNodes.length,
+      model_count: 0,
+      tool_count: 3,
+      error_count: 1,
+      bottleneck_node_id: 'span-3',
+      bottleneck_share_pct: 43.1,
+      nodes: longNodes,
+      edges: [
+        { from: 'demo-trace-longasr-09-guard', to: 'demo-trace-longasr-09-window-0', relation: 'TOOL_DISPATCH' },
+        { from: 'demo-trace-longasr-09-window-0', to: 'demo-trace-longasr-09-window-1', relation: 'SEQUENCE' },
+        { from: 'demo-trace-longasr-09-window-1', to: 'span-3', relation: 'SEQUENCE' },
+        { from: 'span-3', to: 'demo-trace-longasr-09-publish', relation: 'BLOCKED_BY' },
+      ],
+    },
+    timeline: longNodes,
+    window_stages: [
+      { window_index: 0, start_ms: 0, end_ms: 1_200_000, status: 'COMPLETED', call_id: 'call-longasr-w0', attempt_id: 'demo-trace-longasr-09', ledger_state: 'COMMITTED', reused: true },
+      { window_index: 1, start_ms: 1_200_000, end_ms: 2_400_000, status: 'COMPLETED', call_id: 'call-longasr-w1', attempt_id: 'demo-trace-longasr-09', ledger_state: 'COMMITTED', reused: true },
+      { window_index: 2, start_ms: 2_400_000, end_ms: 3_600_000, status: 'UNKNOWN', call_id: 'call-longasr-w2', attempt_id: 'demo-trace-longasr-09', ledger_state: 'UNKNOWN', failure_code: 'PROVIDER_OUTCOME_UNKNOWN', retryable: true },
+    ],
+    captions_published: false,
+    call_ledger_summary: { total_calls: 3, committed_calls: 2, unknown_calls: 1, unknown_charged_calls: 0, reused_windows: 2, usage_status: 'UNREPORTED' },
+    call_ledger: [
+      { call_id: 'call-longasr-w0', state: 'COMMITTED', usage_status: 'UNREPORTED', reserved_units: 1, settled_units: 1 },
+      { call_id: 'call-longasr-w1', state: 'COMMITTED', usage_status: 'UNREPORTED', reserved_units: 1, settled_units: 1 },
+      { call_id: 'call-longasr-w2', state: 'UNKNOWN', usage_status: 'UNREPORTED', reserved_units: 1, settled_units: null },
+    ],
+  };
+  return buildRunRecord(detail);
+}
+
+export const DEMO_LONG_COURSE_TRACE = createLongCourseTrace();
+
 function readLiveStorage() {
   try {
     const raw = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(LIVE_TRACES_KEY) : null;
@@ -721,10 +776,12 @@ export function recordLiveDemoTrace({
   return run;
 }
 
-export function getAllDemoTraces() {
+export function getAllDemoTraces({includeLongCourse = true} = {}) {
   const live = getLiveDemoTraces();
   const seen = new Set(live.map(item => item.attempt_id));
-  return [...live, ...DEMO_BASELINE_TRACES.filter(item => !seen.has(item.attempt_id))];
+  const baselines = DEMO_BASELINE_TRACES.filter(item => !seen.has(item.attempt_id));
+  if (includeLongCourse && !seen.has(DEMO_LONG_COURSE_TRACE.attempt_id)) baselines.push(DEMO_LONG_COURSE_TRACE);
+  return [...live, ...baselines];
 }
 
 function percentile(sortedAsc, p) {

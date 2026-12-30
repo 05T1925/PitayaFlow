@@ -68,7 +68,8 @@ public final class VideoLearningService {
     record Segment(long id,long startMs,long endMs,String sourceType,String text,String origin,String timePrecision) {
         Map<String,Object> view(String videoId,long version) {return Map.of("segment_id",id,"video_id",videoId,
                 "source_version",version,"start_ms",startMs,"end_ms",endMs,"source_type",sourceType,
-                "origin",VideoSegmentOrigin.wire(origin),"time_precision",timePrecision,"text",text);}
+                "origin",VideoSegmentOrigin.wire(origin),"time_precision",
+                VideoSegmentOrigin.resolveTimePrecision(origin,timePrecision),"text",text);}
     }
     private Segment segment(java.sql.ResultSet rs) throws java.sql.SQLException {
         return new Segment(rs.getLong("id"),rs.getLong("start_ms"),rs.getLong("end_ms"),rs.getString("source_type"),rs.getString("text_content"),
@@ -108,7 +109,8 @@ public final class VideoLearningService {
     }
     private static final int CAPTIONS_MAX = 20_000;
     private static final int CAPTION_IMPORT_MAX_BYTES = 2 * 1024 * 1024;
-    private static final Set<String> IMPORT_ORIGINS = Set.of("PUBLISHER_ASR", "COMMUNITY_SUB", "AUTHOR_FILE", "LOCAL_ASR");
+    private static final String CAPTION_FILTER = "source_type='NARRATION' AND "
+            + "origin IN ('ASR','MANUAL','SYNTHETIC','SYNTHETIC_SCRIPT','PUBLISHER_ASR','COMMUNITY_SUB','AUTHOR_FILE','LOCAL_ASR')";
     List<Map<String,Object>> captions(String id, @Nullable Long atMs, @Nullable Long fromMs, @Nullable Long toMs, int limit) {
         if (limit < 1 || limit > 500) throw ApiError.bad("invalid caption cursor");
         return queryCaptions(id, atMs, fromMs, toMs, limit);
@@ -147,9 +149,8 @@ public final class VideoLearningService {
         long to = toMs == null ? Long.MAX_VALUE : Math.max(from, toMs);
         StringBuilder sql = new StringBuilder(
                 "SELECT id,start_ms,end_ms,source_type,origin,time_precision,text_content FROM pf_video_segment "
-                        + "WHERE video_id=? AND source_version=? AND source_type='NARRATION' "
-                        + "AND origin IN ('ASR','MANUAL','SYNTHETIC','SYNTHETIC_SCRIPT','PUBLISHER_ASR','COMMUNITY_SUB','AUTHOR_FILE','LOCAL_ASR') "
-                        + "AND start_ms < ? AND end_ms > ?");
+                        + "WHERE video_id=? AND source_version=? AND " + CAPTION_FILTER
+                        + " AND start_ms < ? AND end_ms > ?");
         List<Object> args = new ArrayList<>(List.of(id, version, to, from));
         if (atMs != null) {
             sql.append(" AND start_ms<=? AND end_ms>?");
@@ -161,12 +162,16 @@ public final class VideoLearningService {
         }
         sql.append(" ORDER BY start_ms,id LIMIT ?");
         args.add(limit);
-        return db.queryForList(sql.toString(), args.toArray()).stream().map(row -> {
+        return db.queryForList(sql.toString(), args.toArray()).stream()
+                .filter(row -> VideoSegmentOrigin.canQuote((String) row.get("source_type"), (String) row.get("origin")))
+                .map(row -> {
             Map<String,Object> item = new LinkedHashMap<>();
             item.put("segment_id", row.get("id")); item.put("video_id", id);
             item.put("source_version", version); item.put("start_ms", row.get("start_ms"));
             item.put("end_ms", row.get("end_ms")); item.put("source_type", row.get("source_type"));
-            item.put("origin", row.get("origin")); item.put("time_precision", row.get("time_precision"));
+            String origin = VideoSegmentOrigin.wire((String) row.get("origin"));
+            item.put("origin", origin);
+            item.put("time_precision", VideoSegmentOrigin.resolveTimePrecision(origin, (String) row.get("time_precision")));
             item.put("text", row.get("text_content"));
             return item;
         }).toList();
@@ -196,7 +201,8 @@ public final class VideoLearningService {
         };
     }
     private void requireCaptionExportLimit(String id, long version) {
-        Integer count = db.queryForObject("SELECT COUNT(*) FROM pf_video_segment WHERE video_id=? AND source_version=? AND source_type='NARRATION' AND origin IN ('ASR','MANUAL','SYNTHETIC','SYNTHETIC_SCRIPT','PUBLISHER_ASR','COMMUNITY_SUB','AUTHOR_FILE','LOCAL_ASR')", Integer.class, id, version);
+        Integer count = db.queryForObject("SELECT COUNT(*) FROM pf_video_segment WHERE video_id=? AND source_version=? AND "
+                + CAPTION_FILTER, Integer.class, id, version);
         if (count != null && count > CAPTIONS_MAX) throw ApiError.bad("caption export exceeds 20000 cues");
     }
     private void writeCaptionPages(java.io.Writer output, String id, long version, boolean vtt) throws IOException {
@@ -221,7 +227,7 @@ public final class VideoLearningService {
 
     Map<String,Object> importCaptions(String id, long owner, long version, String origin, String lang, String format, String content) {
         if (format == null || !"vtt".equalsIgnoreCase(format)) throw ApiError.bad("format must be vtt");
-        if (origin == null || !IMPORT_ORIGINS.contains(origin) || origin.length() > 16) throw ApiError.bad("invalid caption origin");
+        if (origin == null || !VideoSegmentOrigin.IMPORTED_CAPTION_ORIGINS.contains(origin)) throw ApiError.bad("invalid caption origin");
         if (lang == null || !lang.matches("[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{1,8})*") || lang.length() > 16) throw ApiError.bad("invalid caption language");
         if (content == null || content.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > CAPTION_IMPORT_MAX_BYTES) {
             throw ApiError.bad("caption content exceeds 2 MiB");
