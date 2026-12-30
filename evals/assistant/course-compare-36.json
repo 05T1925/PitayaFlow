@@ -1,0 +1,816 @@
+{
+  "source": "合成技术课程",
+  "courses": [
+    {
+      "video_id": "pair-01-a",
+      "title": "Redis 运维入门",
+      "source_version": 2,
+      "evidence_revision": 3,
+      "duration_ms": 120000,
+      "segments": [
+        {"segment_id":101,"source_version":2,"start_ms":10000,"end_ms":13000,"source_type":"NARRATION","origin":"PUBLISHER_ASR","quote":"Redis 故障切换需要选出新的主节点。"},
+        {"segment_id":102,"source_version":2,"start_ms":20000,"end_ms":23000,"source_type":"VISUAL","origin":"OCR","quote":"哨兵投票决定由谁执行故障转移。"},
+        {"segment_id":103,"source_version":2,"start_ms":30000,"end_ms":33000,"source_type":"NARRATION","origin":"ASR","quote":"仅在单机时，写入保护由本地策略控制。"},
+        {"segment_id":104,"source_version":2,"start_ms":40000,"end_ms":43000,"source_type":"INTERACTION","origin":"DANMU","quote":"哨兵投票 是什么？"},
+        {"segment_id":105,"source_version":1,"start_ms":50000,"end_ms":53000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"旧版原文：哨兵投票。"},
+        {"segment_id":106,"source_version":2,"start_ms":60000,"end_ms":63000,"source_type":"NARRATION","origin":"PUBLISHER_ASR","quote":"Redis 的键可以设置过期时间。"},
+        {"segment_id":107,"source_version":2,"start_ms":70000,"end_ms":73000,"source_type":"VISUAL","origin":"OCR","quote":"故障切换演示。"}
+      ]
+    },
+    {
+      "video_id": "pair-01-b",
+      "title": "Redis 高可用实战",
+      "source_version": 2,
+      "evidence_revision": 3,
+      "duration_ms": 120000,
+      "segments": [
+        {"segment_id":111,"source_version":2,"start_ms":10000,"end_ms":13000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"Redis 在故障切换期间可能短暂拒绝写入。"},
+        {"segment_id":113,"source_version":2,"start_ms":30000,"end_ms":33000,"source_type":"NARRATION","origin":"MANUAL","quote":"仅在集群时，写入保护还要考虑分区。"},
+        {"segment_id":114,"source_version":2,"start_ms":40000,"end_ms":43000,"source_type":"INTERACTION","origin":"DANMU","quote":"哨兵投票 是什么？"},
+        {"segment_id":115,"source_version":1,"start_ms":50000,"end_ms":53000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"旧版原文：哨兵投票。"},
+        {"segment_id":116,"source_version":2,"start_ms":60000,"end_ms":63000,"source_type":"NARRATION","origin":"PUBLISHER_ASR","quote":"Redis 的键可以设置过期时间。"},
+        {"segment_id":117,"source_version":2,"start_ms":70000,"end_ms":73000,"source_type":"VISUAL","origin":"OCR","quote":"故障切换演示。"},
+        {"segment_id":118,"source_version":2,"start_ms":80000,"end_ms":83000,"source_type":"NARRATION","origin":"LOCAL_ASR","quote":"RedisDemo 故障切换时的连接处理。"}
+      ]
+    },
+    {
+      "video_id": "pair-02-a",
+      "title": "数据库索引基础",
+      "source_version": 2,
+      "evidence_revision": 3,
+      "duration_ms": 120000,
+      "segments": [
+        {"segment_id":201,"source_version":2,"start_ms":10000,"end_ms":13000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"覆盖索引包含本次查询需要的全部列。"},
+        {"segment_id":203,"source_version":2,"start_ms":30000,"end_ms":33000,"source_type":"NARRATION","origin":"ASR","quote":"开启统计采样后，重新观察执行计划。"},
+        {"segment_id":204,"source_version":2,"start_ms":40000,"end_ms":43000,"source_type":"INTERACTION","origin":"DANMU","quote":"索引下推 是什么？"},
+        {"segment_id":205,"source_version":1,"start_ms":50000,"end_ms":53000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"旧版原文：索引下推。"}
+      ]
+    },
+    {
+      "video_id": "pair-02-b",
+      "title": "查询优化案例",
+      "source_version": 2,
+      "evidence_revision": 3,
+      "duration_ms": 120000,
+      "segments": [
+        {"segment_id":211,"source_version":2,"start_ms":10000,"end_ms":13000,"source_type":"NARRATION","origin":"COMMUNITY_SUB","quote":"使用覆盖索引可以减少回表。"},
+        {"segment_id":212,"source_version":2,"start_ms":20000,"end_ms":23000,"source_type":"VISUAL","origin":"OCR","quote":"索引下推会把部分过滤条件交给存储引擎。"},
+        {"segment_id":213,"source_version":2,"start_ms":30000,"end_ms":33000,"source_type":"NARRATION","origin":"MANUAL","quote":"开启直方图后，比较执行计划。"},
+        {"segment_id":214,"source_version":2,"start_ms":40000,"end_ms":43000,"source_type":"INTERACTION","origin":"DANMU","quote":"索引下推 是什么？"},
+        {"segment_id":215,"source_version":1,"start_ms":50000,"end_ms":53000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"旧版原文：索引下推。"}
+      ]
+    },
+    {
+      "video_id": "pair-03-a",
+      "title": "消息投递原理",
+      "source_version": 2,
+      "evidence_revision": 3,
+      "duration_ms": 120000,
+      "segments": [
+        {"segment_id":301,"source_version":2,"start_ms":10000,"end_ms":13000,"source_type":"NARRATION","origin":"COMMUNITY_SUB","quote":"幂等消费应处理重复投递。"},
+        {"segment_id":302,"source_version":2,"start_ms":20000,"end_ms":23000,"source_type":"VISUAL","origin":"OCR","quote":"死信队列保存达到重试上限的消息。"},
+        {"segment_id":303,"source_version":2,"start_ms":30000,"end_ms":33000,"source_type":"NARRATION","origin":"ASR","quote":"高并发下消费限流可按分区设置。"},
+        {"segment_id":304,"source_version":2,"start_ms":40000,"end_ms":43000,"source_type":"INTERACTION","origin":"DANMU","quote":"死信队列 是什么？"},
+        {"segment_id":305,"source_version":1,"start_ms":50000,"end_ms":53000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"旧版原文：死信队列。"}
+      ]
+    },
+    {
+      "video_id": "pair-03-b",
+      "title": "订单队列实践",
+      "source_version": 2,
+      "evidence_revision": 3,
+      "duration_ms": 120000,
+      "segments": [
+        {"segment_id":311,"source_version":2,"start_ms":10000,"end_ms":13000,"source_type":"NARRATION","origin":"LOCAL_ASR","quote":"幂等消费可以利用业务键去重。"},
+        {"segment_id":313,"source_version":2,"start_ms":30000,"end_ms":33000,"source_type":"NARRATION","origin":"MANUAL","quote":"低并发下消费限流可按队列设置。"},
+        {"segment_id":314,"source_version":2,"start_ms":40000,"end_ms":43000,"source_type":"INTERACTION","origin":"DANMU","quote":"死信队列 是什么？"},
+        {"segment_id":315,"source_version":1,"start_ms":50000,"end_ms":53000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"旧版原文：死信队列。"}
+      ]
+    },
+    {
+      "video_id": "pair-04-a",
+      "title": "网络传输基础",
+      "source_version": 2,
+      "evidence_revision": 3,
+      "duration_ms": 120000,
+      "segments": [
+        {"segment_id":401,"source_version":2,"start_ms":10000,"end_ms":13000,"source_type":"NARRATION","origin":"LOCAL_ASR","quote":"TCP 重传可以恢复丢失的报文。"},
+        {"segment_id":403,"source_version":2,"start_ms":30000,"end_ms":33000,"source_type":"NARRATION","origin":"ASR","quote":"仅在收到小包时，记录延迟确认的等待。"},
+        {"segment_id":404,"source_version":2,"start_ms":40000,"end_ms":43000,"source_type":"INTERACTION","origin":"DANMU","quote":"滑动窗口 是什么？"},
+        {"segment_id":405,"source_version":1,"start_ms":50000,"end_ms":53000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"旧版原文：滑动窗口。"}
+      ]
+    },
+    {
+      "video_id": "pair-04-b",
+      "title": "抓包实验",
+      "source_version": 2,
+      "evidence_revision": 3,
+      "duration_ms": 120000,
+      "segments": [
+        {"segment_id":411,"source_version":2,"start_ms":10000,"end_ms":13000,"source_type":"NARRATION","origin":"PUBLISHER_ASR","quote":"TCP 超时重传会在抓包中留下重复序号。"},
+        {"segment_id":412,"source_version":2,"start_ms":20000,"end_ms":23000,"source_type":"VISUAL","origin":"OCR","quote":"滑动窗口控制可发送的数据量。"},
+        {"segment_id":413,"source_version":2,"start_ms":30000,"end_ms":33000,"source_type":"NARRATION","origin":"MANUAL","quote":"仅在双向传输时，演示延迟确认捎带数据。"},
+        {"segment_id":414,"source_version":2,"start_ms":40000,"end_ms":43000,"source_type":"INTERACTION","origin":"DANMU","quote":"滑动窗口 是什么？"},
+        {"segment_id":415,"source_version":1,"start_ms":50000,"end_ms":53000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"旧版原文：滑动窗口。"}
+      ]
+    },
+    {
+      "video_id": "pair-05-a",
+      "title": "Java 内存模型",
+      "source_version": 2,
+      "evidence_revision": 3,
+      "duration_ms": 120000,
+      "segments": [
+        {"segment_id":501,"source_version":2,"start_ms":10000,"end_ms":13000,"source_type":"NARRATION","origin":"PUBLISHER_ASR","quote":"垃圾回收处理不可达对象。"},
+        {"segment_id":502,"source_version":2,"start_ms":20000,"end_ms":23000,"source_type":"VISUAL","origin":"OCR","quote":"逃逸分析有助于识别可消除的对象分配。"},
+        {"segment_id":503,"source_version":2,"start_ms":30000,"end_ms":33000,"source_type":"NARRATION","origin":"ASR","quote":"开启自动转储后，检查堆快照的生成目录。"},
+        {"segment_id":504,"source_version":2,"start_ms":40000,"end_ms":43000,"source_type":"INTERACTION","origin":"DANMU","quote":"逃逸分析 是什么？"},
+        {"segment_id":505,"source_version":1,"start_ms":50000,"end_ms":53000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"旧版原文：逃逸分析。"}
+      ]
+    },
+    {
+      "video_id": "pair-05-b",
+      "title": "虚拟机诊断",
+      "source_version": 2,
+      "evidence_revision": 3,
+      "duration_ms": 120000,
+      "segments": [
+        {"segment_id":511,"source_version":2,"start_ms":10000,"end_ms":13000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"垃圾回收的暂停时间可以通过日志观察。"},
+        {"segment_id":513,"source_version":2,"start_ms":30000,"end_ms":33000,"source_type":"NARRATION","origin":"MANUAL","quote":"关闭自动转储后，手动导出堆快照。"},
+        {"segment_id":514,"source_version":2,"start_ms":40000,"end_ms":43000,"source_type":"INTERACTION","origin":"DANMU","quote":"逃逸分析 是什么？"},
+        {"segment_id":515,"source_version":1,"start_ms":50000,"end_ms":53000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"旧版原文：逃逸分析。"}
+      ]
+    },
+    {
+      "video_id": "pair-06-a",
+      "title": "网关设计",
+      "source_version": 2,
+      "evidence_revision": 3,
+      "duration_ms": 120000,
+      "segments": [
+        {"segment_id":601,"source_version":2,"start_ms":10000,"end_ms":13000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"令牌桶按固定速率补充令牌。"},
+        {"segment_id":603,"source_version":2,"start_ms":30000,"end_ms":33000,"source_type":"NARRATION","origin":"ASR","quote":"单机环境可以使用进程内计数器做请求限流。"},
+        {"segment_id":604,"source_version":2,"start_ms":40000,"end_ms":43000,"source_type":"INTERACTION","origin":"DANMU","quote":"漏桶算法 是什么？"},
+        {"segment_id":605,"source_version":1,"start_ms":50000,"end_ms":53000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"旧版原文：漏桶算法。"}
+      ]
+    },
+    {
+      "video_id": "pair-06-b",
+      "title": "流量控制",
+      "source_version": 2,
+      "evidence_revision": 3,
+      "duration_ms": 120000,
+      "segments": [
+        {"segment_id":611,"source_version":2,"start_ms":10000,"end_ms":13000,"source_type":"NARRATION","origin":"COMMUNITY_SUB","quote":"令牌桶容量影响可接受的突发流量。"},
+        {"segment_id":612,"source_version":2,"start_ms":20000,"end_ms":23000,"source_type":"VISUAL","origin":"OCR","quote":"漏桶算法可用于平滑输出速率。"},
+        {"segment_id":613,"source_version":2,"start_ms":30000,"end_ms":33000,"source_type":"NARRATION","origin":"MANUAL","quote":"集群环境要考虑各实例共享的请求限流配额。"},
+        {"segment_id":614,"source_version":2,"start_ms":40000,"end_ms":43000,"source_type":"INTERACTION","origin":"DANMU","quote":"漏桶算法 是什么？"},
+        {"segment_id":615,"source_version":1,"start_ms":50000,"end_ms":53000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"旧版原文：漏桶算法。"}
+      ]
+    },
+    {
+      "video_id": "pair-07-a",
+      "title": "存储引擎概览",
+      "source_version": 2,
+      "evidence_revision": 3,
+      "duration_ms": 120000,
+      "segments": [
+        {"segment_id":701,"source_version":2,"start_ms":10000,"end_ms":13000,"source_type":"NARRATION","origin":"COMMUNITY_SUB","quote":"预写日志在数据页之前持久化。"},
+        {"segment_id":702,"source_version":2,"start_ms":20000,"end_ms":23000,"source_type":"VISUAL","origin":"OCR","quote":"脏页刷盘可能带来短时写入压力。"},
+        {"segment_id":703,"source_version":2,"start_ms":30000,"end_ms":33000,"source_type":"NARRATION","origin":"ASR","quote":"启用增量检查点后，测量恢复耗时。"},
+        {"segment_id":704,"source_version":2,"start_ms":40000,"end_ms":43000,"source_type":"INTERACTION","origin":"DANMU","quote":"脏页刷盘 是什么？"},
+        {"segment_id":705,"source_version":1,"start_ms":50000,"end_ms":53000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"旧版原文：脏页刷盘。"}
+      ]
+    },
+    {
+      "video_id": "pair-07-b",
+      "title": "日志恢复实训",
+      "source_version": 2,
+      "evidence_revision": 3,
+      "duration_ms": 120000,
+      "segments": [
+        {"segment_id":711,"source_version":2,"start_ms":10000,"end_ms":13000,"source_type":"NARRATION","origin":"LOCAL_ASR","quote":"预写日志可以用于崩溃恢复。"},
+        {"segment_id":713,"source_version":2,"start_ms":30000,"end_ms":33000,"source_type":"NARRATION","origin":"MANUAL","quote":"禁用增量检查点后，重新评估恢复耗时。"},
+        {"segment_id":714,"source_version":2,"start_ms":40000,"end_ms":43000,"source_type":"INTERACTION","origin":"DANMU","quote":"脏页刷盘 是什么？"},
+        {"segment_id":715,"source_version":1,"start_ms":50000,"end_ms":53000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"旧版原文：脏页刷盘。"}
+      ]
+    },
+    {
+      "video_id": "pair-08-a",
+      "title": "服务治理",
+      "source_version": 2,
+      "evidence_revision": 3,
+      "duration_ms": 120000,
+      "segments": [
+        {"segment_id":801,"source_version":2,"start_ms":10000,"end_ms":13000,"source_type":"NARRATION","origin":"LOCAL_ASR","quote":"熔断器可以快速拒绝请求。"},
+        {"segment_id":803,"source_version":2,"start_ms":30000,"end_ms":33000,"source_type":"NARRATION","origin":"ASR","quote":"仅在启动时，执行深度健康检查。"},
+        {"segment_id":804,"source_version":2,"start_ms":40000,"end_ms":43000,"source_type":"INTERACTION","origin":"DANMU","quote":"退避重试 是什么？"},
+        {"segment_id":805,"source_version":1,"start_ms":50000,"end_ms":53000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"旧版原文：退避重试。"}
+      ]
+    },
+    {
+      "video_id": "pair-08-b",
+      "title": "故障演练",
+      "source_version": 2,
+      "evidence_revision": 3,
+      "duration_ms": 120000,
+      "segments": [
+        {"segment_id":811,"source_version":2,"start_ms":10000,"end_ms":13000,"source_type":"NARRATION","origin":"PUBLISHER_ASR","quote":"熔断器会在半开阶段放行探测请求。"},
+        {"segment_id":812,"source_version":2,"start_ms":20000,"end_ms":23000,"source_type":"VISUAL","origin":"OCR","quote":"退避重试逐步延长等待间隔。"},
+        {"segment_id":813,"source_version":2,"start_ms":30000,"end_ms":33000,"source_type":"NARRATION","origin":"MANUAL","quote":"仅在发布时，执行额外的健康检查。"},
+        {"segment_id":814,"source_version":2,"start_ms":40000,"end_ms":43000,"source_type":"INTERACTION","origin":"DANMU","quote":"退避重试 是什么？"},
+        {"segment_id":815,"source_version":1,"start_ms":50000,"end_ms":53000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"旧版原文：退避重试。"}
+      ]
+    },
+    {
+      "video_id": "pair-09-a",
+      "title": "容器编排",
+      "source_version": 2,
+      "evidence_revision": 3,
+      "duration_ms": 120000,
+      "segments": [
+        {"segment_id":901,"source_version":2,"start_ms":10000,"end_ms":13000,"source_type":"NARRATION","origin":"PUBLISHER_ASR","quote":"滚动更新分批替换副本。"},
+        {"segment_id":902,"source_version":2,"start_ms":20000,"end_ms":23000,"source_type":"VISUAL","origin":"OCR","quote":"就绪探针可以控制实例接收流量的时机。"},
+        {"segment_id":903,"source_version":2,"start_ms":30000,"end_ms":33000,"source_type":"NARRATION","origin":"ASR","quote":"单节点环境的副本扩容受本机容量限制。"},
+        {"segment_id":904,"source_version":2,"start_ms":40000,"end_ms":43000,"source_type":"INTERACTION","origin":"DANMU","quote":"就绪探针 是什么？"},
+        {"segment_id":905,"source_version":1,"start_ms":50000,"end_ms":53000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"旧版原文：就绪探针。"}
+      ]
+    },
+    {
+      "video_id": "pair-09-b",
+      "title": "弹性部署",
+      "source_version": 2,
+      "evidence_revision": 3,
+      "duration_ms": 120000,
+      "segments": [
+        {"segment_id":911,"source_version":2,"start_ms":10000,"end_ms":13000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"滚动更新期间要观察可用副本数。"},
+        {"segment_id":913,"source_version":2,"start_ms":30000,"end_ms":33000,"source_type":"NARRATION","origin":"MANUAL","quote":"多节点环境的副本扩容取决于可调度资源。"},
+        {"segment_id":914,"source_version":2,"start_ms":40000,"end_ms":43000,"source_type":"INTERACTION","origin":"DANMU","quote":"就绪探针 是什么？"},
+        {"segment_id":915,"source_version":1,"start_ms":50000,"end_ms":53000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"旧版原文：就绪探针。"}
+      ]
+    },
+    {
+      "video_id": "pair-10-a",
+      "title": "数据分析入门",
+      "source_version": 2,
+      "evidence_revision": 3,
+      "duration_ms": 120000,
+      "segments": [
+        {"segment_id":1001,"source_version":2,"start_ms":10000,"end_ms":13000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"窗口聚合在指定时间段内汇总数据。"},
+        {"segment_id":1003,"source_version":2,"start_ms":30000,"end_ms":33000,"source_type":"NARRATION","origin":"ASR","quote":"仅在窗口关闭时，触发状态清理。"},
+        {"segment_id":1004,"source_version":2,"start_ms":40000,"end_ms":43000,"source_type":"INTERACTION","origin":"DANMU","quote":"迟到数据 是什么？"},
+        {"segment_id":1005,"source_version":1,"start_ms":50000,"end_ms":53000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"旧版原文：迟到数据。"}
+      ]
+    },
+    {
+      "video_id": "pair-10-b",
+      "title": "数据流水线",
+      "source_version": 2,
+      "evidence_revision": 3,
+      "duration_ms": 120000,
+      "segments": [
+        {"segment_id":1011,"source_version":2,"start_ms":10000,"end_ms":13000,"source_type":"NARRATION","origin":"COMMUNITY_SUB","quote":"窗口聚合的结果取决于事件时间。"},
+        {"segment_id":1012,"source_version":2,"start_ms":20000,"end_ms":23000,"source_type":"VISUAL","origin":"OCR","quote":"迟到数据可能触发修正计算。"},
+        {"segment_id":1013,"source_version":2,"start_ms":30000,"end_ms":33000,"source_type":"NARRATION","origin":"MANUAL","quote":"仅在水位推进时，执行状态清理。"},
+        {"segment_id":1014,"source_version":2,"start_ms":40000,"end_ms":43000,"source_type":"INTERACTION","origin":"DANMU","quote":"迟到数据 是什么？"},
+        {"segment_id":1015,"source_version":1,"start_ms":50000,"end_ms":53000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"旧版原文：迟到数据。"}
+      ]
+    },
+    {
+      "video_id": "pair-11-a",
+      "title": "HTTP fundamentals",
+      "source_version": 2,
+      "evidence_revision": 3,
+      "duration_ms": 120000,
+      "segments": [
+        {"segment_id":1101,"source_version":2,"start_ms":10000,"end_ms":13000,"source_type":"NARRATION","origin":"COMMUNITY_SUB","quote":"Cache validation can reuse a stored response."},
+        {"segment_id":1102,"source_version":2,"start_ms":20000,"end_ms":23000,"source_type":"VISUAL","origin":"OCR","quote":"The Vary header lists fields used to select a response."},
+        {"segment_id":1103,"source_version":2,"start_ms":30000,"end_ms":33000,"source_type":"NARRATION","origin":"ASR","quote":"Only when stale, schedule a cache refresh."},
+        {"segment_id":1104,"source_version":2,"start_ms":40000,"end_ms":43000,"source_type":"INTERACTION","origin":"DANMU","quote":"vary header 是什么？"},
+        {"segment_id":1105,"source_version":1,"start_ms":50000,"end_ms":53000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"旧版原文：vary header。"}
+      ]
+    },
+    {
+      "video_id": "pair-11-b",
+      "title": "Web caching",
+      "source_version": 2,
+      "evidence_revision": 3,
+      "duration_ms": 120000,
+      "segments": [
+        {"segment_id":1111,"source_version":2,"start_ms":10000,"end_ms":13000,"source_type":"NARRATION","origin":"LOCAL_ASR","quote":"Cache validation uses a validator such as an entity tag."},
+        {"segment_id":1113,"source_version":2,"start_ms":30000,"end_ms":33000,"source_type":"NARRATION","origin":"MANUAL","quote":"When offline, defer the cache refresh."},
+        {"segment_id":1114,"source_version":2,"start_ms":40000,"end_ms":43000,"source_type":"INTERACTION","origin":"DANMU","quote":"vary header 是什么？"},
+        {"segment_id":1115,"source_version":1,"start_ms":50000,"end_ms":53000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"旧版原文：vary header。"}
+      ]
+    },
+    {
+      "video_id": "pair-12-a",
+      "title": "线程同步",
+      "source_version": 2,
+      "evidence_revision": 3,
+      "duration_ms": 120000,
+      "segments": [
+        {"segment_id":1201,"source_version":2,"start_ms":10000,"end_ms":13000,"source_type":"NARRATION","origin":"LOCAL_ASR","quote":"互斥锁使临界区串行执行。"},
+        {"segment_id":1203,"source_version":2,"start_ms":30000,"end_ms":33000,"source_type":"NARRATION","origin":"ASR","quote":"高并发下应测量锁粒度对吞吐的影响。"},
+        {"segment_id":1204,"source_version":2,"start_ms":40000,"end_ms":43000,"source_type":"INTERACTION","origin":"DANMU","quote":"条件变量 是什么？"},
+        {"segment_id":1205,"source_version":1,"start_ms":50000,"end_ms":53000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"旧版原文：条件变量。"}
+      ]
+    },
+    {
+      "video_id": "pair-12-b",
+      "title": "并发性能调优",
+      "source_version": 2,
+      "evidence_revision": 3,
+      "duration_ms": 120000,
+      "segments": [
+        {"segment_id":1211,"source_version":2,"start_ms":10000,"end_ms":13000,"source_type":"NARRATION","origin":"PUBLISHER_ASR","quote":"互斥锁竞争可能增加等待时间。"},
+        {"segment_id":1212,"source_version":2,"start_ms":20000,"end_ms":23000,"source_type":"VISUAL","origin":"OCR","quote":"条件变量允许线程等待特定状态。"},
+        {"segment_id":1213,"source_version":2,"start_ms":30000,"end_ms":33000,"source_type":"NARRATION","origin":"MANUAL","quote":"低并发下可以先保持较粗的锁粒度。"},
+        {"segment_id":1214,"source_version":2,"start_ms":40000,"end_ms":43000,"source_type":"INTERACTION","origin":"DANMU","quote":"条件变量 是什么？"},
+        {"segment_id":1215,"source_version":1,"start_ms":50000,"end_ms":53000,"source_type":"NARRATION","origin":"AUTHOR_FILE","quote":"旧版原文：条件变量。"}
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "pair-01-1",
+      "left_video_id": "pair-01-a",
+      "right_video_id": "pair-01-b",
+      "topic": "Redis 故障切换",
+      "comparison_status": "BOTH_GROUNDED",
+      "left_segment_ids": [
+        101
+      ],
+      "right_segment_ids": [
+        111
+      ],
+      "has_condition_difference": false
+    },
+    {
+      "id": "pair-01-2",
+      "left_video_id": "pair-01-a",
+      "right_video_id": "pair-01-b",
+      "topic": "哨兵投票",
+      "comparison_status": "RIGHT_EVIDENCE_GAP",
+      "left_segment_ids": [
+        102
+      ],
+      "right_segment_ids": [],
+      "has_condition_difference": false
+    },
+    {
+      "id": "pair-01-3",
+      "left_video_id": "pair-01-a",
+      "right_video_id": "pair-01-b",
+      "topic": "写入保护",
+      "comparison_status": "BOTH_GROUNDED",
+      "left_segment_ids": [
+        103
+      ],
+      "right_segment_ids": [
+        113
+      ],
+      "has_condition_difference": true
+    },
+    {
+      "id": "pair-02-1",
+      "left_video_id": "pair-02-a",
+      "right_video_id": "pair-02-b",
+      "topic": "覆盖索引",
+      "comparison_status": "BOTH_GROUNDED",
+      "left_segment_ids": [
+        201
+      ],
+      "right_segment_ids": [
+        211
+      ],
+      "has_condition_difference": false
+    },
+    {
+      "id": "pair-02-2",
+      "left_video_id": "pair-02-a",
+      "right_video_id": "pair-02-b",
+      "topic": "索引下推",
+      "comparison_status": "LEFT_EVIDENCE_GAP",
+      "left_segment_ids": [],
+      "right_segment_ids": [
+        212
+      ],
+      "has_condition_difference": false
+    },
+    {
+      "id": "pair-02-3",
+      "left_video_id": "pair-02-a",
+      "right_video_id": "pair-02-b",
+      "topic": "执行计划",
+      "comparison_status": "BOTH_GROUNDED",
+      "left_segment_ids": [
+        203
+      ],
+      "right_segment_ids": [
+        213
+      ],
+      "has_condition_difference": true
+    },
+    {
+      "id": "pair-03-1",
+      "left_video_id": "pair-03-a",
+      "right_video_id": "pair-03-b",
+      "topic": "幂等消费",
+      "comparison_status": "BOTH_GROUNDED",
+      "left_segment_ids": [
+        301
+      ],
+      "right_segment_ids": [
+        311
+      ],
+      "has_condition_difference": false
+    },
+    {
+      "id": "pair-03-2",
+      "left_video_id": "pair-03-a",
+      "right_video_id": "pair-03-b",
+      "topic": "死信队列",
+      "comparison_status": "RIGHT_EVIDENCE_GAP",
+      "left_segment_ids": [
+        302
+      ],
+      "right_segment_ids": [],
+      "has_condition_difference": false
+    },
+    {
+      "id": "pair-03-3",
+      "left_video_id": "pair-03-a",
+      "right_video_id": "pair-03-b",
+      "topic": "消费限流",
+      "comparison_status": "BOTH_GROUNDED",
+      "left_segment_ids": [
+        303
+      ],
+      "right_segment_ids": [
+        313
+      ],
+      "has_condition_difference": true
+    },
+    {
+      "id": "pair-04-1",
+      "left_video_id": "pair-04-a",
+      "right_video_id": "pair-04-b",
+      "topic": "TCP 重传",
+      "comparison_status": "BOTH_GROUNDED",
+      "left_segment_ids": [
+        401
+      ],
+      "right_segment_ids": [
+        411
+      ],
+      "has_condition_difference": false
+    },
+    {
+      "id": "pair-04-2",
+      "left_video_id": "pair-04-a",
+      "right_video_id": "pair-04-b",
+      "topic": "滑动窗口",
+      "comparison_status": "LEFT_EVIDENCE_GAP",
+      "left_segment_ids": [],
+      "right_segment_ids": [
+        412
+      ],
+      "has_condition_difference": false
+    },
+    {
+      "id": "pair-04-3",
+      "left_video_id": "pair-04-a",
+      "right_video_id": "pair-04-b",
+      "topic": "延迟确认",
+      "comparison_status": "BOTH_GROUNDED",
+      "left_segment_ids": [
+        403
+      ],
+      "right_segment_ids": [
+        413
+      ],
+      "has_condition_difference": true
+    },
+    {
+      "id": "pair-05-1",
+      "left_video_id": "pair-05-a",
+      "right_video_id": "pair-05-b",
+      "topic": "垃圾回收",
+      "comparison_status": "BOTH_GROUNDED",
+      "left_segment_ids": [
+        501
+      ],
+      "right_segment_ids": [
+        511
+      ],
+      "has_condition_difference": false
+    },
+    {
+      "id": "pair-05-2",
+      "left_video_id": "pair-05-a",
+      "right_video_id": "pair-05-b",
+      "topic": "逃逸分析",
+      "comparison_status": "RIGHT_EVIDENCE_GAP",
+      "left_segment_ids": [
+        502
+      ],
+      "right_segment_ids": [],
+      "has_condition_difference": false
+    },
+    {
+      "id": "pair-05-3",
+      "left_video_id": "pair-05-a",
+      "right_video_id": "pair-05-b",
+      "topic": "堆快照",
+      "comparison_status": "BOTH_GROUNDED",
+      "left_segment_ids": [
+        503
+      ],
+      "right_segment_ids": [
+        513
+      ],
+      "has_condition_difference": true
+    },
+    {
+      "id": "pair-06-1",
+      "left_video_id": "pair-06-a",
+      "right_video_id": "pair-06-b",
+      "topic": "令牌桶",
+      "comparison_status": "BOTH_GROUNDED",
+      "left_segment_ids": [
+        601
+      ],
+      "right_segment_ids": [
+        611
+      ],
+      "has_condition_difference": false
+    },
+    {
+      "id": "pair-06-2",
+      "left_video_id": "pair-06-a",
+      "right_video_id": "pair-06-b",
+      "topic": "漏桶算法",
+      "comparison_status": "LEFT_EVIDENCE_GAP",
+      "left_segment_ids": [],
+      "right_segment_ids": [
+        612
+      ],
+      "has_condition_difference": false
+    },
+    {
+      "id": "pair-06-3",
+      "left_video_id": "pair-06-a",
+      "right_video_id": "pair-06-b",
+      "topic": "请求限流",
+      "comparison_status": "BOTH_GROUNDED",
+      "left_segment_ids": [
+        603
+      ],
+      "right_segment_ids": [
+        613
+      ],
+      "has_condition_difference": true
+    },
+    {
+      "id": "pair-07-1",
+      "left_video_id": "pair-07-a",
+      "right_video_id": "pair-07-b",
+      "topic": "预写日志",
+      "comparison_status": "BOTH_GROUNDED",
+      "left_segment_ids": [
+        701
+      ],
+      "right_segment_ids": [
+        711
+      ],
+      "has_condition_difference": false
+    },
+    {
+      "id": "pair-07-2",
+      "left_video_id": "pair-07-a",
+      "right_video_id": "pair-07-b",
+      "topic": "脏页刷盘",
+      "comparison_status": "RIGHT_EVIDENCE_GAP",
+      "left_segment_ids": [
+        702
+      ],
+      "right_segment_ids": [],
+      "has_condition_difference": false
+    },
+    {
+      "id": "pair-07-3",
+      "left_video_id": "pair-07-a",
+      "right_video_id": "pair-07-b",
+      "topic": "恢复耗时",
+      "comparison_status": "BOTH_GROUNDED",
+      "left_segment_ids": [
+        703
+      ],
+      "right_segment_ids": [
+        713
+      ],
+      "has_condition_difference": true
+    },
+    {
+      "id": "pair-08-1",
+      "left_video_id": "pair-08-a",
+      "right_video_id": "pair-08-b",
+      "topic": "熔断器",
+      "comparison_status": "BOTH_GROUNDED",
+      "left_segment_ids": [
+        801
+      ],
+      "right_segment_ids": [
+        811
+      ],
+      "has_condition_difference": false
+    },
+    {
+      "id": "pair-08-2",
+      "left_video_id": "pair-08-a",
+      "right_video_id": "pair-08-b",
+      "topic": "退避重试",
+      "comparison_status": "LEFT_EVIDENCE_GAP",
+      "left_segment_ids": [],
+      "right_segment_ids": [
+        812
+      ],
+      "has_condition_difference": false
+    },
+    {
+      "id": "pair-08-3",
+      "left_video_id": "pair-08-a",
+      "right_video_id": "pair-08-b",
+      "topic": "健康检查",
+      "comparison_status": "BOTH_GROUNDED",
+      "left_segment_ids": [
+        803
+      ],
+      "right_segment_ids": [
+        813
+      ],
+      "has_condition_difference": true
+    },
+    {
+      "id": "pair-09-1",
+      "left_video_id": "pair-09-a",
+      "right_video_id": "pair-09-b",
+      "topic": "滚动更新",
+      "comparison_status": "BOTH_GROUNDED",
+      "left_segment_ids": [
+        901
+      ],
+      "right_segment_ids": [
+        911
+      ],
+      "has_condition_difference": false
+    },
+    {
+      "id": "pair-09-2",
+      "left_video_id": "pair-09-a",
+      "right_video_id": "pair-09-b",
+      "topic": "就绪探针",
+      "comparison_status": "RIGHT_EVIDENCE_GAP",
+      "left_segment_ids": [
+        902
+      ],
+      "right_segment_ids": [],
+      "has_condition_difference": false
+    },
+    {
+      "id": "pair-09-3",
+      "left_video_id": "pair-09-a",
+      "right_video_id": "pair-09-b",
+      "topic": "副本扩容",
+      "comparison_status": "BOTH_GROUNDED",
+      "left_segment_ids": [
+        903
+      ],
+      "right_segment_ids": [
+        913
+      ],
+      "has_condition_difference": true
+    },
+    {
+      "id": "pair-10-1",
+      "left_video_id": "pair-10-a",
+      "right_video_id": "pair-10-b",
+      "topic": "窗口聚合",
+      "comparison_status": "BOTH_GROUNDED",
+      "left_segment_ids": [
+        1001
+      ],
+      "right_segment_ids": [
+        1011
+      ],
+      "has_condition_difference": false
+    },
+    {
+      "id": "pair-10-2",
+      "left_video_id": "pair-10-a",
+      "right_video_id": "pair-10-b",
+      "topic": "迟到数据",
+      "comparison_status": "LEFT_EVIDENCE_GAP",
+      "left_segment_ids": [],
+      "right_segment_ids": [
+        1012
+      ],
+      "has_condition_difference": false
+    },
+    {
+      "id": "pair-10-3",
+      "left_video_id": "pair-10-a",
+      "right_video_id": "pair-10-b",
+      "topic": "状态清理",
+      "comparison_status": "BOTH_GROUNDED",
+      "left_segment_ids": [
+        1003
+      ],
+      "right_segment_ids": [
+        1013
+      ],
+      "has_condition_difference": true
+    },
+    {
+      "id": "pair-11-1",
+      "left_video_id": "pair-11-a",
+      "right_video_id": "pair-11-b",
+      "topic": "cache validation",
+      "comparison_status": "BOTH_GROUNDED",
+      "left_segment_ids": [
+        1101
+      ],
+      "right_segment_ids": [
+        1111
+      ],
+      "has_condition_difference": false
+    },
+    {
+      "id": "pair-11-2",
+      "left_video_id": "pair-11-a",
+      "right_video_id": "pair-11-b",
+      "topic": "vary header",
+      "comparison_status": "RIGHT_EVIDENCE_GAP",
+      "left_segment_ids": [
+        1102
+      ],
+      "right_segment_ids": [],
+      "has_condition_difference": false
+    },
+    {
+      "id": "pair-11-3",
+      "left_video_id": "pair-11-a",
+      "right_video_id": "pair-11-b",
+      "topic": "cache refresh",
+      "comparison_status": "BOTH_GROUNDED",
+      "left_segment_ids": [
+        1103
+      ],
+      "right_segment_ids": [
+        1113
+      ],
+      "has_condition_difference": true
+    },
+    {
+      "id": "pair-12-1",
+      "left_video_id": "pair-12-a",
+      "right_video_id": "pair-12-b",
+      "topic": "互斥锁",
+      "comparison_status": "BOTH_GROUNDED",
+      "left_segment_ids": [
+        1201
+      ],
+      "right_segment_ids": [
+        1211
+      ],
+      "has_condition_difference": false
+    },
+    {
+      "id": "pair-12-2",
+      "left_video_id": "pair-12-a",
+      "right_video_id": "pair-12-b",
+      "topic": "条件变量",
+      "comparison_status": "LEFT_EVIDENCE_GAP",
+      "left_segment_ids": [],
+      "right_segment_ids": [
+        1212
+      ],
+      "has_condition_difference": false
+    },
+    {
+      "id": "pair-12-3",
+      "left_video_id": "pair-12-a",
+      "right_video_id": "pair-12-b",
+      "topic": "锁粒度",
+      "comparison_status": "BOTH_GROUNDED",
+      "left_segment_ids": [
+        1203
+      ],
+      "right_segment_ids": [
+        1213
+      ],
+      "has_condition_difference": true
+    }
+  ]
+}

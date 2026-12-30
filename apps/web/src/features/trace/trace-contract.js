@@ -12,6 +12,11 @@ export const SCENARIO_LABELS = {
   NARRATION: '视频精讲',
 };
 
+export function normalizeScenario(raw) {
+  const scenario = String(raw || '').trim().toUpperCase().replace(/[-\s]+/g, '_');
+  return scenario === 'REVIEW' ? 'INTERVIEW_REVIEW' : scenario;
+}
+
 export function isNotExecutedNode(node) {
   return ['NOT_EXECUTED', 'SKIPPED'].includes(String(node?.status || '').toUpperCase());
 }
@@ -35,6 +40,7 @@ export function normalizeTraceDetail(detail) {
   const normalizeList = list => Array.isArray(list) ? list.map(normalizeTraceNode) : list;
   const normalized = {
     ...detail,
+    scenario: normalizeScenario(detail.scenario),
     dag: detail.dag ? {...detail.dag, nodes: normalizeList(detail.dag.nodes)} : detail.dag,
     timeline: normalizeList(detail.timeline),
   };
@@ -57,6 +63,42 @@ const WINDOW_STAGE_STATUSES = new Set(['PENDING', 'RUNNING', 'COMPLETED', 'FAILE
 const LEDGER_STATES = new Set(['PREPARED', 'DISPATCHING', 'RESULT_STAGED', 'COMMITTED', 'UNKNOWN', 'UNKNOWN_CHARGED', 'RELEASED', 'NOT_DISPATCHED']);
 const USAGE_STATUSES = new Set(['REPORTED', 'PARTIAL', 'ESTIMATED', 'UNREPORTED', 'UNKNOWN']);
 const nonNegativeInteger = value => Number.isInteger(value) && value >= 0 ? value : undefined;
+const toolGroups = ['planned', 'executed', 'not_executed', 'blocked', 'skipped'];
+const toolIdentifier = item => typeof item === 'string' ? item : item?.node_id || item?.name || item?.tool_name;
+
+export function traceToolPlan(detail) {
+  const plan = detail?.tool_plan || detail?.dag?.tool_plan || {};
+  const tools = list(detail?.dag?.nodes ?? detail?.timeline).filter(node => node.type === 'tool');
+  const blocked = tools.filter(node => String(node.status).toUpperCase() === 'BLOCKED');
+  const groups = {};
+  const counts = {};
+  for (const key of toolGroups) {
+    const legacy = detail?.[key + '_tool_calls'] ?? detail?.dag?.[key + '_tool_calls'];
+    const rows = Array.isArray(plan[key]) ? plan[key] : legacy;
+    groups[key] = list(rows).map(toolIdentifier).filter(Boolean);
+    counts[key] = nonNegativeInteger(plan.counts?.[key])
+      ?? (Array.isArray(plan[key]) ? plan[key].length : nonNegativeInteger(legacy))
+      ?? (Array.isArray(rows) ? rows.length : undefined);
+  }
+  counts.blocked ??= blocked.length;
+  counts.skipped ??= tools.filter(node => node.legacy_status === 'skipped').length;
+  counts.not_executed ??= tools.filter(node => isNotExecutedNode(node) && !node.legacy_status).length;
+  const inactive = new Set([...groups.not_executed, ...groups.skipped, ...groups.blocked]);
+  if (!groups.blocked.length) blocked.forEach(node => inactive.add(node.node_id || node.name));
+  const stopped = counts.blocked + counts.skipped + counts.not_executed;
+  const finished = tools.filter(node => ['OK', 'ERROR', 'SUCCEEDED', 'FAILED', 'COMPLETED'].includes(String(node.status).toUpperCase()));
+  counts.executed ??= finished.length;
+  // 结构化分组使用节点标识。旧版只有工具名称，同名调用可以分别执行与拦截。
+  if (Array.isArray(plan.executed)) {
+    const activeIds = groups.executed.filter(id => !inactive.has(id));
+    if (activeIds.length < groups.executed.length) counts.executed = Math.min(counts.executed, activeIds.length);
+  }
+  counts.planned ??= Math.max(tools.length, counts.executed + stopped);
+  counts.executed = Math.max(0, Math.min(counts.executed, counts.planned - stopped));
+  const byId = new Map(tools.map(node => [node.node_id, node]));
+  const rows = [...inactive].filter(Boolean).map(id => ({id, name: byId.get(id)?.name || id}));
+  return {counts, inactive: rows};
+}
 const nonNegativeNumber = value => Number.isFinite(value) && value >= 0 ? value : undefined;
 const enumValue = (value, allowed) => typeof value === 'string' && allowed.has(value) ? value : undefined;
 
@@ -152,12 +194,16 @@ export function sanitizeImportedTraceDetail(raw) {
   if (Array.isArray(raw.window_stages)) detail.window_stages = sanitizeWindowStages(raw.window_stages);
   if (typeof raw.captions_published === 'boolean') detail.captions_published = raw.captions_published;
   if (record(raw.call_ledger_summary)) detail.call_ledger_summary = sanitizeCallLedgerSummary(raw.call_ledger_summary);
-  for (const key of ['planned_tool_calls', 'executed_tool_calls', 'not_executed_tool_calls']) {
-    if (Array.isArray(raw[key])) detail[key] = raw[key].map(identifier).filter(Boolean);
-  }
-  if (record(raw.tool_plan)) {
-    detail.tool_plan = Object.fromEntries(['planned', 'executed', 'not_executed'].filter(key => Array.isArray(raw.tool_plan[key]))
-      .map(key => [key, raw.tool_plan[key].map(identifier).filter(Boolean)]));
+  const names = rows => rows.map(toolIdentifier).map(identifier).filter(Boolean);
+  if (record(raw.tool_plan)) detail.tool_plan = {counts: {}};
+  for (const group of toolGroups) {
+    const key = group + '_tool_calls';
+    if (Array.isArray(raw[key])) detail[key] = names(raw[key]);
+    else if (nonNegativeInteger(raw[key]) !== undefined) detail[key] = raw[key];
+    if (!detail.tool_plan) continue;
+    if (Array.isArray(raw.tool_plan[group])) detail.tool_plan[group] = names(raw.tool_plan[group]);
+    const count = nonNegativeInteger(raw.tool_plan.counts?.[group]);
+    if (count !== undefined) detail.tool_plan.counts[group] = count;
   }
   return detail;
 }
@@ -169,7 +215,9 @@ function validateSpans(rawSpans, allIds, edges = []) {
   const spans = rawSpans.map((raw, index) => {
     if (!record(raw)) throw new Error('Span 格式无效');
     const span = sanitizeImportedSpan(raw);
-    const seq = span.seq ?? index + 1;
+    const seq = typeof raw.seq === 'string' && /^\d+$/.test(raw.seq) ? Number(raw.seq) : raw.seq ?? index + 1;
+    if (!Number.isSafeInteger(seq) || seq < 0) throw new Error('日志包含无效的 seq');
+    if (bySeq.has(seq)) throw new Error('日志包含重复的 seq');
     const id = span.node_id || span.span_id || ('span-' + seq);
     for (const alias of new Set([id, span.span_id].filter(Boolean))) {
       if (aliases.has(alias)) throw new Error('日志包含重复的 node_id / span_id');
@@ -188,6 +236,13 @@ function validateSpans(rawSpans, allIds, edges = []) {
     const parent = span.parent_id || bySeq.get(span.parent_seq);
     span.parent_id = aliases.get(parent) || parent || null;
     if (ids.has(span.parent_id)) parents.get(span.node_id).add(span.parent_id);
+    if (!span.blocked_by && isNotExecutedNode(span) && ids.get(span.parent_id)?.status?.toUpperCase() === 'BLOCKED') {
+      span.blocked_by = span.parent_id;
+    }
+    if (span.blocked_by) {
+      span.blocked_by = aliases.get(span.blocked_by) || span.blocked_by;
+      if (ids.has(span.blocked_by)) parents.get(span.node_id).add(span.blocked_by);
+    }
   }
   for (const edge of edges) {
     const from = aliases.get(edge?.from);
@@ -208,10 +263,33 @@ function validateSpans(rawSpans, allIds, edges = []) {
   return spans;
 }
 
+function importedStatus(rawStatus, spans) {
+  const status = String(rawStatus || '').toUpperCase();
+  const states = spans.map(span => String(span.status || '').toUpperCase());
+  const closed = ['OK', 'SUCCEEDED', 'COMPLETED', 'ERROR', 'FAILED', 'NOT_EXECUTED', 'BLOCKED', 'CANCELLED'];
+  if (['INTERRUPTED', 'INCOMPLETE', 'RUNNING'].includes(status) || states.some(state => !closed.includes(state))
+      || spans.some(span => [span.reason_code, span.error_code].some(code => code?.split(':')[0] === 'TOOL_RESULT_MISSING'))) return 'INCOMPLETE';
+  if (status === 'FAILED') return 'FAILED';
+  if (states.includes('ERROR') || states.includes('FAILED')) return status === 'SUCCEEDED' ? 'FAILED' : 'INCOMPLETE';
+  if (states.includes('BLOCKED')) return 'BLOCKED';
+  return ['SUCCEEDED', 'BLOCKED', 'CANCELLED', 'NOT_EXECUTED'].includes(status) ? status : 'INCOMPLETE';
+}
+
+function importedEdges(spans, existing) {
+  const edges = existing || spans.filter(span => span.parent_id).map(span => ({
+    from: span.parent_id, to: span.node_id, relation: span.type === 'tool' ? 'TOOL_DISPATCH' : 'SEQUENCE',
+  }));
+  const blockers = new Map(spans.filter(span => span.blocked_by).map(span => [span.node_id, span.blocked_by]));
+  return [
+    ...edges.filter(edge => !blockers.has(edge.to) || blockers.get(edge.to) !== edge.from),
+    ...Array.from(blockers, ([to, from]) => ({from, to, relation: 'BLOCKED_BY'})),
+  ];
+}
+
 export function parseImportedTrace(raw) {
   let standard;
   try { standard = JSON.parse(raw); } catch { /* A JSONL file is parsed line by line below. */ }
-  const singleSpan = record(standard) && !standard.attempt_id && !standard.detail && (standard.kind === 'span' || Number.isFinite(standard.seq));
+  const singleSpan = record(standard) && !standard.detail && (standard.kind === 'span' || Number.isFinite(standard.seq));
   if (standard !== undefined && !singleSpan) {
     const input = standard?.detail || standard;
     const dag = list(input?.dag?.nodes);
@@ -222,6 +300,10 @@ export function parseImportedTrace(raw) {
     if (!detail?.attempt_id) throw new Error('不支持的日志格式：请导入 Trace JSON 或脱敏 JSONL 文件');
     if (detail.dag?.nodes) detail.dag.nodes = validateSpans(dag, ids, detail.dag.edges);
     if (detail.timeline) detail.timeline = validateSpans(timeline, ids);
+    const nodes = detail.dag?.nodes?.length ? detail.dag.nodes : detail.timeline || [];
+    detail.status = importedStatus(detail.status, [...list(detail.dag?.nodes), ...list(detail.timeline)]);
+    if (nodes.length) detail.dag = {...detail.dag, nodes, edges: importedEdges(nodes, detail.dag?.edges)};
+    detail.source = 'LOCAL_LOG';
     return detail;
   }
   const lines = raw.split(/\r?\n/);
@@ -232,18 +314,21 @@ export function parseImportedTrace(raw) {
   try { rows = lines.filter(line => line.trim()).map(line => JSON.parse(line)); }
   catch { throw new Error('不支持的日志格式：请导入 Trace JSON 或脱敏 JSONL 文件'); }
   const meta = rows.find(row => row?.kind === 'meta');
-  const rawSpans = rows.filter(row => row?.kind !== 'meta');
+  const terminal = rows.findLast(row => row?.kind === 'end' || row?.kind === 'summary');
+  const rawSpans = rows.filter(row => !['meta', 'end', 'summary'].includes(row?.kind));
   if (!rawSpans.length) throw new Error('日志中没有 Span');
   if (rawSpans.length > MAX_SPANS) throw new Error('Span 数量不得超过 2000');
   const spans = validateSpans(rawSpans, new Set()).map(span => ({
     ...span, type: span.type || 'turn', name: span.name || span.type || 'span',
-    at_ms: span.at_ms ?? 0, duration_ms: span.duration_ms ?? 0, status: span.status || 'ok',
+    at_ms: span.at_ms ?? 0, duration_ms: span.duration_ms ?? 0, status: span.status || 'incomplete',
   }));
-  const errors = spans.filter(s => s.status === 'error').length;
+  const errors = spans.filter(s => ['error', 'failed'].includes(s.status.toLowerCase())).length;
   return {
-    attempt_id: identifier(meta?.attempt_id) || ('imported-' + Date.now()),
+    source: 'LOCAL_LOG',
+    attempt_id: identifier(meta?.attempt_id ?? meta?.attempt ?? rawSpans[0]?.attempt_id) || ('imported-' + Date.now()),
     scenario: identifier(meta?.scenario) || 'IMPORTED_JSONL',
-    status: errors ? 'FAILED' : 'SUCCEEDED',
+    status: Number.isInteger(meta?.spans) && meta.spans !== spans.length ? 'INCOMPLETE'
+      : importedStatus(terminal?.status ?? meta?.status, spans),
     spans_available: true,
     created_at: new Date().toISOString(),
     latency: {total_ms: spans.reduce((max, s) => Math.max(max, s.at_ms + s.duration_ms), 0)},
@@ -252,7 +337,7 @@ export function parseImportedTrace(raw) {
       span_count: spans.length, model_count: spans.filter(s => s.type === 'model').length,
       tool_count: spans.filter(s => s.type === 'tool').length, error_count: errors,
       nodes: spans,
-      edges: spans.filter(s => s.parent_id).map(s => ({from: s.parent_id, to: s.node_id, relation: s.type === 'tool' ? 'TOOL_DISPATCH' : 'SEQUENCE'})),
+      edges: importedEdges(spans),
     },
     timeline: spans,
   };

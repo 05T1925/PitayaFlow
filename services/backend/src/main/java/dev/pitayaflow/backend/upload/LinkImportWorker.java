@@ -3,6 +3,9 @@ package dev.pitayaflow.backend.upload;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,6 +29,7 @@ public final class LinkImportWorker {
     public static final String FAILURE_FETCH_FAILED = "IMPORT_FETCH_FAILED";
     private static final Logger log = LoggerFactory.getLogger(LinkImportWorker.class);
     private static final int LEASE_SECONDS = 120;
+    private static final long RENEW_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(LEASE_SECONDS / 3);
 
     private final JdbcTemplate db;
     @Nullable
@@ -80,33 +84,85 @@ public final class LinkImportWorker {
             return fail(id, ownerToken, FAILURE_UNCONFIGURED);
         }
 
+        Claim claim = new Claim(id, ownerToken);
         String mediaId;
         try {
             // Runtime configuration may have narrowed the allowlist since admission.
             String approvedUrl = imports.validateAndNormalizeUrl(normalizedUrl).normalizedUrl();
-            mediaId = fetcher.fetch(ownerId, id, approvedUrl, title);
+            var context = new ImportFetcher.FetchContext(claim::cancelled, claim::renewLease, claim::commitMedia);
+            // A blocked response read or object PUT can span an entire lease without a byte checkpoint.
+            try (var heartbeats = Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().factory())) {
+                var heartbeat = heartbeats.scheduleWithFixedDelay(claim::heartbeat,
+                        LEASE_SECONDS / 3, LEASE_SECONDS / 3, TimeUnit.SECONDS);
+                try {
+                    mediaId = fetcher.fetch(ownerId, id, approvedUrl, title, context);
+                } finally {
+                    heartbeat.cancel(false);
+                }
+            }
             if (mediaId == null || mediaId.isBlank()) {
                 throw new IllegalStateException("import fetcher returned empty media_id");
             }
+        } catch (CancellationException cancelled) {
+            log.info("link_import_cancelled_or_superseded import_id={}", id);
+            return false;
         } catch (Exception ex) {
             if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
             log.warn("link_import_fetch_error import_id={} type={}", id, ex.getClass().getSimpleName());
             return fail(id, ownerToken, FAILURE_FETCH_FAILED);
         }
 
-        int settled = db.update(
-                "UPDATE pf_link_import SET status='COMPLETED', media_id=?, failure_code=NULL, "
-                        + "lease_until=NULL, updated_at=NOW(3) "
-                        + "WHERE id=? AND owner_token=? AND status='RUNNING' AND lease_until>NOW(3) "
-                        + "AND private_study_confirmed_at IS NOT NULL",
-                mediaId.trim(), id, ownerToken);
-        if (settled != 1) {
+        if (!claim.committed && !imports.complete(id, ownerToken, mediaId.trim())) {
             // Losing the claim does not prove the external operation had no side effects.
             log.warn("link_import_result_not_committed import_id={}", id);
             return false;
         }
         log.info("link_import_completed import_id={} media_id={}", id, mediaId.trim());
         return true;
+    }
+
+    private final class Claim {
+        private final String id;
+        private final String token;
+        private long nextRenewal = System.nanoTime();
+        private volatile boolean committed;
+        private volatile boolean lost;
+
+        Claim(String id, String token) {
+            this.id = id;
+            this.token = token;
+        }
+
+        boolean cancelled() {
+            return lost || db.queryForList("SELECT id FROM pf_link_import WHERE id=? AND owner_token=? "
+                    + "AND status='RUNNING' AND lease_until>NOW(3)", id, token).isEmpty();
+        }
+
+        void heartbeat() {
+            if (committed || lost) return;
+            try {
+                renewLease();
+            } catch (RuntimeException failure) {
+                lost = true;
+                log.warn("link_import_heartbeat_stopped import_id={} type={}", id, failure.getClass().getSimpleName());
+            }
+        }
+
+        synchronized void renewLease() {
+            if (lost) throw new CancellationException("import claim lost");
+            long now = System.nanoTime();
+            if (now - nextRenewal < 0) return;
+            int renewed = db.update("UPDATE pf_link_import SET lease_until=DATE_ADD(NOW(3), INTERVAL ? SECOND) "
+                    + "WHERE id=? AND owner_token=? AND status='RUNNING' AND lease_until>NOW(3)",
+                    LEASE_SECONDS, id, token);
+            if (renewed != 1) throw new CancellationException("import claim lost");
+            nextRenewal = now + RENEW_INTERVAL_NANOS;
+        }
+
+        void commitMedia(String mediaId, Runnable insertMedia) {
+            imports.completeWithMedia(id, token, mediaId, insertMedia);
+            committed = true;
+        }
     }
 
     private boolean fail(String id, String ownerToken, String code) {

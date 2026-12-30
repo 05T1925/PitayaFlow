@@ -8,6 +8,9 @@ import dev.pitayaflow.backend.AttemptTraceService;
 import dev.pitayaflow.backend.UtcTimestamps;
 import dev.pitayaflow.backend.VideoSegmentOrigin;
 import dev.pitayaflow.backend.assistant.CompanionEvidence.Video;
+import dev.pitayaflow.backend.assistant.ConversationFocusResolver.FocusAction;
+import dev.pitayaflow.backend.assistant.ConversationFocusResolver.FocusContext;
+import dev.pitayaflow.backend.assistant.ConversationFocusResolver.Resolution;
 import dev.pitayaflow.backend.credentials.OutboundHttpGateway;
 import dev.pitayaflow.backend.credentials.OutboundUrlGuard;
 import dev.pitayaflow.backend.credentials.UserCredentialService;
@@ -33,6 +36,7 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -50,7 +54,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -206,7 +212,15 @@ public final class CompanionAssistantService {
             @Nullable Long playedMs,
             @Nullable List<Map<String, String>> history,
             @Nullable String sessionId,
-            @Nullable Boolean persist) {
+            @Nullable Boolean persist,
+            @Nullable Long focusStartMs,
+            @Nullable Long focusEndMs,
+            @Nullable Long expectedTurnSeq) {
+        public ChatRequest(String message, String videoId, Long sourceVersion, String mediaId, Long playedMs,
+                List<Map<String, String>> history, String sessionId, Boolean persist) {
+            this(message, videoId, sourceVersion, mediaId, playedMs, history, sessionId, persist, null, null, null);
+        }
+
         public ChatRequest(
                 @Nullable String message,
                 @Nullable String videoId,
@@ -563,6 +577,7 @@ public final class CompanionAssistantService {
                         "intent", result.getOrDefault("intent", "GENERAL"),
                         "citations", result.getOrDefault("citations", List.of()),
                         "memories", result.getOrDefault("memories", List.of()),
+                        "focus_resolution", result.getOrDefault("focus_resolution", Map.of()),
                         "danmu_metrics", result.get("danmu_metrics") == null ? Map.of() : result.get("danmu_metrics"),
                         "tool_calls", result.getOrDefault("tool_calls", List.of())));
                 if (!streamedLiveTokens.get()) {
@@ -702,6 +717,13 @@ public final class CompanionAssistantService {
 
         String cleanVid = clean(request.videoId());
         String cleanMid = clean(request.mediaId());
+        long secStart = elapsedMs(runStartNanos);
+        boolean injectionBlocked = isPromptInjection(rawMessage) || hasHistoryInjection(request.history());
+        long secDur = Math.max(1L, elapsedMs(runStartNanos) - secStart);
+        FocusAction action = ConversationFocusResolver.classify(rawMessage, !cleanMid.isEmpty());
+        if (!injectionBlocked && action != FocusAction.NEW_TOPIC_OR_GENERAL) {
+            return focusedTurn(ownerId, request, action, attemptId, runStartNanos, cancelled);
+        }
         Long resolvedSourceVersion = request.sourceVersion();
         boolean persistEnabled = !Boolean.FALSE.equals(request.persist());
         SessionContext loadedSession = resolveOrLoadSessionContext(ownerId, request.sessionId());
@@ -739,9 +761,6 @@ public final class CompanionAssistantService {
         spans.add(spanV2(++seq, "turn", "run_start", 0L, 1L, "ok", null, null, null, null, null, null));
 
         // Stage 2: Security guard (blocks direct injection + scans client history for indirect injection)
-        long secStart = elapsedMs(runStartNanos);
-        boolean injectionBlocked = isPromptInjection(rawMessage) || hasHistoryInjection(request.history());
-        long secDur = Math.max(1L, elapsedMs(runStartNanos) - secStart);
         if (injectionBlocked) {
             spans.add(spanV2(++seq, "gate", "security_guard", secStart, secDur, "blocked", "PROMPT_INJECTION_BLOCKED", null, 1, "SEQUENCE", null, null));
             String blockedReply = "检测到疑似越权指令或提示词注入尝试，已由安全守卫拦截。请直接围绕课程内容、弹幕统计或个人面试记录提问。";
@@ -756,6 +775,7 @@ public final class CompanionAssistantService {
             blockedOut.put("intent", "SECURITY_BLOCKED");
             blockedOut.put("mood", "NEUTRAL");
             blockedOut.put("followup_reused", false);
+            blockedOut.put("focus_resolution", focusMetadata(action, false, "SECURITY_BLOCKED", List.of(), false, false));
             blockedOut.put("retrieval_mode", "NONE");
             blockedOut.put("resolved_query", rawMessage);
             blockedOut.put("reference_resolved", false);
@@ -814,6 +834,7 @@ public final class CompanionAssistantService {
             faqOut.put("intent", "FAQ_FAST");
             faqOut.put("mood", preparation.mood());
             faqOut.put("followup_reused", false);
+            faqOut.put("focus_resolution", focusMetadata(action, false, "FAQ_FAST", List.of(), false, false));
             faqOut.put("retrieval_mode", "FAQ_DETERMINISTIC");
             faqOut.put("resolved_query", rawMessage);
             faqOut.put("reference_resolved", false);
@@ -881,6 +902,7 @@ public final class CompanionAssistantService {
             clarifyOut.put("intent", "CLARIFICATION_REQUIRED");
             clarifyOut.put("mood", mood);
             clarifyOut.put("followup_reused", false);
+            clarifyOut.put("focus_resolution", focusMetadata(action, false, "SCOPE_SHIFTED", List.of(), false, false));
             clarifyOut.put("retrieval_mode", "NONE");
             clarifyOut.put("resolved_query", effectiveQuery);
             clarifyOut.put("reference_resolved", resolvedReference);
@@ -921,6 +943,10 @@ public final class CompanionAssistantService {
             if (reuseCheck.accepted() && db != null) {
                 if (historySelection.mode() == HistorySelectionPolicy.Mode.NONE || loadedSession == null) {
                     reuseCheck = new FollowupReuseCheck(false, "NO_VERIFIED_SESSION");
+                } else if (loadedSession.mediaId() != null) {
+                    reuseCheck = new FollowupReuseCheck(false, "PRIVACY_ISOLATED");
+                } else if (request.expectedTurnSeq() != null && request.expectedTurnSeq() != loadedSession.nextTurnSeq()) {
+                    reuseCheck = new FollowupReuseCheck(false, "TURN_OUT_OF_ORDER");
                 } else {
                     reuseCheck = previousEvidence(ownerId, loadedSession, cleanVid, resolvedSourceVersion, rawMessage, citations);
                 }
@@ -1217,6 +1243,9 @@ public final class CompanionAssistantService {
             out.put("time_window", timeWindow);
         }
         out.put("followup_reused", followupReused);
+        String reason = followupReused ? "VERIFIED" : followupReuseRejectedReason;
+        out.put("focus_resolution", focusMetadata(action, followupReused,
+                reason == null ? "NEW_TOPIC_OR_GENERAL" : reason, List.of(), "PRIVACY_ISOLATED".equals(reason), false));
         out.put("retrieval_mode", retrievalMode);
         out.put("resolved_query", effectiveQuery);
         out.put("reference_resolved", resolvedReference);
@@ -1579,6 +1608,222 @@ public final class CompanionAssistantService {
         return message;
     }
 
+    private static Map<String, Object> focusMetadata(FocusAction action, boolean reused, String reason,
+            List<Long> window, boolean isolated, boolean prefill) {
+        return Map.of("action", action.name(), "reused_prior_evidence", reused, "reason_code", reason,
+                "target_window_ms", window, "privacy_isolated", isolated, "prefill_new_focus_window", prefill);
+    }
+
+    private record FocusTurn(Resolution resolution, @Nullable Video video, @Nullable SessionContext session,
+            List<String> excludedIds) {}
+
+    /** 仅取本账号的绑定和最新轮序。失效会话只用于解释拒绝原因，不读取其历史或摘要。 */
+    private FocusTurn prepareFocus(long ownerId, ChatRequest request, FocusAction action) {
+        String sid = clean(request.sessionId());
+        boolean hasSession = !sid.isEmpty();
+        String requestedId = clean(request.videoId());
+        boolean fixed = request.focusStartMs() != null || request.focusEndMs() != null;
+        if (fixed && (request.focusStartMs() == null || request.focusEndMs() == null || request.focusStartMs() < 0
+                || request.focusEndMs() <= request.focusStartMs() || request.focusEndMs() - request.focusStartMs() > 300_000)) {
+            throw ApiError.bad("SOURCE_RANGE_INVALID");
+        }
+        List<Map<String, Object>> rows = !hasSession || db == null ? List.of() : db.queryForList("""
+                SELECT s.video_id,s.source_version,s.evidence_revision,CASE WHEN s.media_id IS NULL THEN 0 ELSE 1 END AS private_origin,
+                       s.next_turn_seq,m.turn_seq,m.role
+                FROM pf_companion_session s LEFT JOIN pf_companion_message m
+                    ON m.session_id=s.id AND m.owner_id=s.owner_id
+                WHERE s.id=? AND s.owner_id=? ORDER BY m.turn_seq DESC LIMIT 1
+                """, sid, ownerId);
+        Map<String, Object> row = rows.isEmpty() ? Map.of() : rows.getFirst();
+        boolean privateOrigin = !clean(request.mediaId()).isEmpty()
+                || row.get("private_origin") instanceof Number n && n.intValue() != 0;
+        String priorId = (String) row.get("video_id");
+        String currentId = requestedId.isEmpty() ? clean(priorId) : requestedId;
+        Video current = privateOrigin ? null : CompanionEvidence.freeze(db, currentId, null);
+        long version = current == null ? 0 : current.version();
+        long revision = current == null ? 0 : current.revision();
+        long priorVersion = row.get("source_version") instanceof Number n ? n.longValue() : 0;
+        long priorRevision = row.get("evidence_revision") instanceof Number n ? n.longValue() : 0;
+        int nextSeq = row.get("next_turn_seq") instanceof Number n ? n.intValue() : 1;
+        long actual = row.get("turn_seq") instanceof Number n && "assistant".equals(row.get("role"))
+                ? n.longValue() + 1 : 1;
+        if (hasSession && (nextSeq != actual || actual == 1)) actual = -1;
+        if (!hasSession && action == FocusAction.SHIFT_WINDOW) {
+            // 播放器或固定选区本身可提供起点，无需伪造一轮历史。
+            priorId = currentId;
+            priorVersion = version;
+            priorRevision = revision;
+        }
+        if (request.sourceVersion() != null && request.sourceVersion() != version) priorVersion = request.sourceVersion();
+        long expected = request.expectedTurnSeq() == null ? nextSeq : request.expectedTurnSeq();
+        Long anchor = fixed ? request.focusEndMs() : request.playedMs();
+        List<Map<String, Object>> refs = List.of();
+        if (action == FocusAction.SHIFT_WINDOW && hasSession && current != null && current.id().equals(priorId)
+                && priorVersion == version && priorRevision == revision && expected == actual) {
+            var messages = db.queryForList("SELECT citations_json FROM pf_companion_message "
+                    + "WHERE owner_id=? AND session_id=? AND turn_seq=? AND role='assistant'",
+                    ownerId, sid, nextSeq - 1);
+            if (messages.size() == 1) refs = parseJsonList(messages.getFirst().get("citations_json"));
+            refs = refs.stream().filter(ref -> "COURSE_SEGMENT".equals(ref.get("source"))
+                    && current.id().equals(ref.get("video_id")) && matchesSnapshot(ref, current)).toList();
+            if (!fixed && !refs.isEmpty() && refs.getFirst().get("end_ms") instanceof Number end) anchor = end.longValue();
+        }
+        var context = new FocusContext(ownerId, hasSession && rows.isEmpty() ? 0 : ownerId, priorId, priorVersion,
+                priorRevision, currentId, version, revision, !currentId.isEmpty() && current == null,
+                expected, actual, anchor, privateOrigin);
+        Resolution resolution = ConversationFocusResolver.resolve(request.message(), context, request.focusStartMs());
+        SessionContext session = !hasSession || rows.isEmpty() ? null
+                : new SessionContext(sid, priorId, priorVersion, null, null, nextSeq, current);
+        return new FocusTurn(resolution, current, session, refs.stream().map(r -> String.valueOf(r.get("id"))).toList());
+    }
+
+    private Map<String, Object> focusedTurn(long ownerId, ChatRequest request, FocusAction action, String attemptId,
+            long started, AtomicBoolean cancelled) {
+        FocusTurn turn = prepareFocus(ownerId, request, action);
+        Resolution resolution = turn.resolution();
+        String reason = resolution.reasonCode();
+        String query = resolution.privacyIsolated() ? ConversationFocusResolver.selectedPublicTopic(request.message())
+                : request.message().strip();
+        List<Citation> citations = new ArrayList<>();
+        String mode = "NONE";
+        boolean reused = false;
+        List<Map<String, Object>> tools = new ArrayList<>();
+        if (resolution.canReusePriorEvidence() && turn.session() != null && turn.video() != null) {
+            var check = previousEvidence(ownerId, turn.session(), turn.video().id(), turn.video().version(), query, citations);
+            if (request.focusStartMs() != null && citations.stream().anyMatch(c -> c.startMs() < request.focusStartMs()
+                    || c.startMs() >= request.focusEndMs() || c.endMs() > request.focusEndMs())) {
+                citations.clear();
+                check = new FollowupReuseCheck(false, "SCOPE_SHIFTED");
+            }
+            reused = check.accepted();
+            reason = check.reason();
+            if (reused) mode = "PRIOR_TURN_REUSED";
+            tools.add(toolCall("reuse_verified_turn", reused ? "ok" : "rejected", elapsedMs(started), reason));
+        } else if (resolution.shiftStartMs() != null && db != null) {
+            query = shiftTopic(ownerId, turn.session(), query);
+            citations.addAll(windowCitations(turn, query));
+            mode = "COURSE_WINDOW_SQL";
+            tools.add(toolCall("course_window_retrieve", "ok", elapsedMs(started), "窗口原文 " + citations.size() + " 条"));
+        }
+        boolean read = !"NONE".equals(mode);
+        String reply = read ? citations.stream().map(Citation::text).collect(Collectors.joining("\n"))
+                : focusPrompt(resolution.action(), query);
+        if (read && citations.isEmpty()) reply = "该时段未检索到新的课程原文。";
+        var views = citations.stream().map(Citation::view).toList();
+        if (isCommitCancelled(cancelled::get)) return cancelledOutput(attemptId, "CANCELLED");
+        Map<String, Object> result = new LinkedHashMap<>();
+        if (read) {
+            String sid = finishFocusedRead(ownerId, request, turn, reply, mode, attemptId, views, tools, cancelled);
+            if (sid != null) result.put("session_id", sid);
+            turn.video().describe(result);
+        } else if (resolution.action() == FocusAction.COMPARE_COURSES) {
+            result.put("next_action", "POST /api/v1/companion/compare-courses");
+            result.put("clarification_options", courseCandidates("", "", ""));
+        } else if (resolution.action() == FocusAction.SWITCH_VIDEO) {
+            String excluded = turn.session() == null ? clean(request.videoId()) : clean(turn.session().videoId());
+            result.put("clarification_options", courseCandidates(excluded, query, ""));
+        } else if (resolution.action() == FocusAction.PRIVACY_BOUNDARY_HANDOFF && !query.isEmpty()) {
+            result.put("clarification_options", courseCandidates("", query, query));
+        }
+        boolean prefill = resolution.shiftStartMs() != null && request.focusStartMs() != null;
+        result.put("focus_resolution", focusMetadata(resolution.action(), reused, reason, resolution.targetWindowMs(),
+                resolution.privacyIsolated(), prefill));
+        result.put("attempt_id", attemptId);
+        result.put("intent", read ? (reused ? "FOLLOWUP_REUSE" : "COURSE_QA") : "CLARIFICATION_REQUIRED");
+        result.put("generation_mode", read ? "EVIDENCE_GROUNDED_FALLBACK" : "CLARIFICATION_PROMPT");
+        result.put("ai_label", AI_LABEL);
+        result.put("reply", reply);
+        result.put("followup_reused", reused);
+        result.put("retrieval_mode", mode);
+        result.put("resolved_query", query);
+        result.put("reference_resolved", read);
+        result.put("citations", views);
+        result.put("tool_calls", tools);
+        result.put("memories", List.of());
+        result.put("memory_refs", List.of());
+        result.put("memory_suggestions", List.of());
+        result.put("mood", "NEUTRAL");
+        result.put("meta", Map.of("history_selection_mode", "NONE"));
+        long duration = Math.max(1L, elapsedMs(started));
+        var span = spanV2(1, "gate", "focus_resolution", 0L, duration, "ok", null, null, null,
+                "SEQUENCE", resolution.action().name(), citations.size());
+        recordCompanionTraceBestEffort(attemptId, ownerId, List.of(span), duration,
+                estimateContextTokens(query, List.of(), citations, List.of(), null), null, cancelled::get);
+        if (metrics != null) metrics.recordAssistantRequest(read ? "ok" : "clarify", System.nanoTime() - started);
+        return result;
+    }
+
+    private static String focusPrompt(FocusAction action, String query) {
+        return switch (action) {
+            case SWITCH_VIDEO -> "请确认要切换到的公开课程。";
+            case COMPARE_COURSES -> "请选择要并排查看的两门公开课程，并确认对照主题。";
+            case PRIVACY_BOUNDARY_HANDOFF -> query.isEmpty() ? "请选择要带到公开课的知识点。" : "请确认学习「" + query + "」的公开课程。";
+            default -> "无法核实上轮课程或原文，请重新选择课程和时间位置。";
+        };
+    }
+
+    private List<Map<String, Object>> courseCandidates(String excluded, String query, String topic) {
+        if (db == null) return List.of();
+        String keyword = LexicalTokenizer.extractQueryTokens(query, 8).stream()
+                .filter(t -> t.matches("[a-z0-9_+#.-]+") && !Set.of("switch", "course", "video").contains(t))
+                .findFirst().orElse(query);
+        return db.queryForList("SELECT id AS video_id,title,title AS label,source_version,evidence_revision,"
+                + "COALESCE(NULLIF(?,''),'请介绍这门课的主要内容') AS prompt FROM pf_public_video "
+                + "WHERE status='PUBLISHED' AND id<>? ORDER BY (LOCATE(?,title)>0) DESC,created_at DESC,id LIMIT 6",
+                topic, excluded, keyword);
+    }
+
+    private String shiftTopic(long ownerId, @Nullable SessionContext session, String fallback) {
+        if (session == null) return fallback;
+        var questions = db.queryForList("SELECT content FROM pf_companion_message WHERE owner_id=? AND session_id=? "
+                + "AND turn_seq<? AND role='user' AND intent='COURSE_QA' ORDER BY turn_seq DESC LIMIT 6",
+                String.class, ownerId, session.sessionId(), session.nextTurnSeq());
+        for (String text : questions) {
+            if (ConversationFocusResolver.classify(text, false) == FocusAction.NEW_TOPIC_OR_GENERAL
+                    && !META_REUSE_INTENT.matcher(text).find()) {
+                return clipRetrievalQuery(text);
+            }
+        }
+        return fallback;
+    }
+
+    private List<Citation> windowCitations(FocusTurn turn, String topic) {
+        Video video = turn.video();
+        var terms = LexicalTokenizer.extractBigramsAndTerms(topic, 24);
+        String sql = "SELECT id,start_ms,end_ms,text_content,source_type,origin,time_precision FROM pf_video_segment "
+                + "WHERE video_id=? AND source_version=? AND start_ms>=? AND start_ms<? AND end_ms<=? AND "
+                + VideoSegmentOrigin.QUOTABLE_SQL + " ORDER BY start_ms,id";
+        var window = turn.resolution();
+        return db.query(sql, (rs, index) -> Citation.course(rs.getString("id"), rs.getLong("start_ms"), rs.getLong("end_ms"),
+                        rs.getString("text_content"), video, rs.getString("source_type"), rs.getString("origin"),
+                        rs.getString("time_precision")), video.id(), video.version(), window.shiftStartMs(), window.shiftEndMs(),
+                        window.shiftEndMs()).stream()
+                .filter(c -> !turn.excludedIds().contains(c.id()) && !c.text().isBlank()
+                        && VideoSegmentOrigin.canQuote((String) c.binding().get("source_type"), (String) c.binding().get("origin")))
+                .sorted(Comparator.comparingLong((Citation c) -> terms.stream().filter(c.text().toLowerCase(Locale.ROOT)::contains).count()).reversed())
+                .limit(4).toList();
+    }
+
+    @Nullable
+    private String finishFocusedRead(long ownerId, ChatRequest request, FocusTurn turn, String reply, String mode,
+            String attemptId, List<Map<String, Object>> views, List<Map<String, Object>> tools, AtomicBoolean cancelled) {
+        Supplier<String> commit = () -> {
+            CompanionEvidence.requireCurrent(db, ownerId, turn.video(), "", views);
+            String sid = turn.session() == null ? null : turn.session().sessionId();
+            if (sid != null) {
+                var current = db.queryForList("SELECT next_turn_seq FROM pf_companion_session WHERE id=? AND owner_id=? "
+                        + "AND video_id=? AND source_version=? AND evidence_revision=? AND media_id IS NULL FOR UPDATE",
+                        Integer.class, sid, ownerId, turn.video().id(), turn.video().version(), turn.video().revision());
+                if (current.isEmpty()) throw ApiError.missing();
+                if (current.getFirst() != turn.session().nextTurnSeq()) throw ApiError.conflict("TURN_IN_PROGRESS");
+            }
+            if (Boolean.FALSE.equals(request.persist())) return sid;
+            return persistConversationBestEffort(ownerId, sid, turn.video(), "", request.message(), reply, "COURSE_QA",
+                    "EVIDENCE_GROUNDED_FALLBACK", mode, attemptId, views, List.of(), tools, cancelled::get);
+        };
+        return transaction == null ? commit.get() : transaction.execute(status -> commit.get());
+    }
+
     private record SessionContext(
             String sessionId,
             @Nullable String videoId,
@@ -1640,6 +1885,8 @@ public final class CompanionAssistantService {
         if (rows.size() != 1) return unavailable;
         Map<String, Object> prior = rows.getFirst();
         boolean metrics = "DANMU_METRICS".equals(prior.get("intent"));
+        boolean exactQuote = ConversationFocusResolver.classify(question, false) == FocusAction.REPEAT_EXACT_QUOTE;
+        if (metrics && exactQuote) return unavailable;
         if (!metrics && (!"COURSE_QA".equals(prior.get("intent"))
                 || DANMU_INTENT.matcher(question).find() || question.contains("几条"))) {
             return unavailable;
@@ -1655,7 +1902,12 @@ public final class CompanionAssistantService {
             String id = String.valueOf(ref.get("id"));
             if (Boolean.TRUE.equals(ref.get("link_only")) || !id.matches("[1-9][0-9]{0,17}") || !videoId.equals(ref.get("video_id"))
                     || !"COURSE_SEGMENT".equals(ref.get("source"))) return unavailable;
+            if (exactQuote && !matchesSnapshot(ref, session.video())) return unavailable;
             Citation current = courseCitation(session.video(), id);
+            if (exactQuote && current != null && List.of("source_type", "origin", "time_precision").stream()
+                    .anyMatch(key -> ref.containsKey(key) && !current.binding().get(key).equals(ref.get(key)))) {
+                return unavailable;
+            }
             if (current == null || !current.text().equals(ref.get("text"))
                     || !(ref.get("start_ms") instanceof Number start) || !(ref.get("end_ms") instanceof Number end)
                     || current.startMs() != start.longValue() || current.endMs() != end.longValue()) return unavailable;
@@ -1663,6 +1915,11 @@ public final class CompanionAssistantService {
         }
         citations.addAll(resolved);
         return new FollowupReuseCheck(true, "VERIFIED");
+    }
+
+    private static boolean matchesSnapshot(Map<String, Object> ref, Video video) {
+        return ref.get("source_version") instanceof Number source && source.longValue() == video.version()
+                && ref.get("evidence_revision") instanceof Number revision && revision.longValue() == video.revision();
     }
 
     private Map<String, Object> queryDanmuMetrics(String videoId, long sourceVersion, @Nullable String timeWindow) {

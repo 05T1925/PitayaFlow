@@ -3,6 +3,8 @@
  * 严守脱敏边界：仅保留结构化节点元数据、字节估算与时延拆分，零用户输入/回答原文落盘。
  */
 
+import {isNotExecutedNode} from './trace-contract.js';
+
 const LIVE_TRACES_KEY = 'pf_demo_live_traces_v1';
 const MAX_LIVE_TRACES = 12;
 
@@ -601,6 +603,25 @@ function writeLiveStorage(list) {
   }
 }
 
+export function compareLocalTraces(baseline, candidate) {
+  const difference = (a, b) => Number.isFinite(a) && Number.isFinite(b) ? b - a : null;
+  const total = baseline.latency?.total_ms;
+  const delta = difference(total, candidate.latency?.total_ms);
+  const sameUsage = baseline.tokens?.usage_status === candidate.tokens?.usage_status;
+  const comparable = baseline.status === 'SUCCEEDED' && candidate.status === 'SUCCEEDED' && sameUsage && delta !== null;
+  const tokens = run => ['REPORTED', 'PARTIAL'].includes(run.tokens?.usage_status) ? run.tokens.total_tokens : null;
+  return {
+    baseline, candidate,
+    diff: {
+      total_ms_delta: delta,
+      total_ms_pct: delta !== null && total > 0 ? Number((delta / total * 100).toFixed(1)) : null,
+      ttft_ms_delta: difference(baseline.latency?.ttft_ms, candidate.latency?.ttft_ms),
+      total_tokens_delta: sameUsage ? difference(tokens(baseline), tokens(candidate)) : null,
+      verdict: !comparable ? 'DESCRIPTIVE_ONLY' : delta <= -30 ? 'FASTER' : delta >= 30 ? 'SLOWER' : 'SIMILAR',
+    },
+  };
+}
+
 export function getLiveDemoTraces() {
   return readLiveStorage();
 }
@@ -706,12 +727,16 @@ export function recordLiveDemoTrace({
   const publishMs = Math.max(2, Math.round(totalMs * 0.05));
   const modelStageMs = Math.max(1, totalMs - guardMs - routeMs - validateMs - publishMs);
 
+  const tools = nodes.filter(item => item.type === 'tool');
+  const blocked = item => String(item.status).toUpperCase() === 'BLOCKED';
+  const errors = tools.filter(item => ['FAILED', 'ERROR'].includes(String(item.status).toUpperCase())).length;
+  const intercepted = intent === 'SECURITY_BLOCKED' || tools.some(blocked);
   const detail = {
     attempt_id: attemptId,
     job_id: `${attemptId}-local`,
     title: `${title}（本会话实时采集）`,
     scenario,
-    status: 'SUCCEEDED',
+    status: errors ? 'FAILED' : intercepted ? 'BLOCKED' : 'SUCCEEDED',
     model_slot: scenario === 'INTERVIEW_REVIEW' ? 'interview-review' : 'companion-chat',
     reasoning_effort: reused ? 'off' : 'low',
     fitted_output_cap: 1024,
@@ -743,14 +768,15 @@ export function recordLiveDemoTrace({
       validate: validateMs,
       publish: publishMs,
     },
-    planned_tool_calls: safeTools.map(t => t.name || 'hybrid_course_retrieve'),
-    executed_tool_calls: safeTools.map(t => t.name || 'hybrid_course_retrieve'),
-    not_executed_tool_calls: [],
+    planned_tool_calls: tools.map(item => item.name),
+    executed_tool_calls: tools.filter(item => !blocked(item) && !isNotExecutedNode(item)).map(item => item.name),
+    not_executed_tool_calls: tools.filter(isNotExecutedNode).map(item => item.name),
+    blocked_tool_calls: tools.filter(blocked).map(item => item.name),
     dag: {
       span_count: nodes.length,
       model_count: 1,
       tool_count: safeTools.length,
-      error_count: 0,
+      error_count: errors,
       bottleneck_node_id: synthId,
       bottleneck_share_pct: Number(((synthMs / totalMs) * 100).toFixed(1)),
       nodes,

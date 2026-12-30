@@ -364,9 +364,97 @@ export function useCommentWatch({ getToken, isDemo }) {
     }
   }
 
+  function updatePendingCounts(videoId, row, previousStatus) {
+    const delta = Number(row.status === 'PENDING') - Number(previousStatus === 'PENDING');
+    const video = portal.value.videos.find(entry => entry.video_id === videoId);
+    if (!video || !delta) return;
+    const adjust = (object, key) => { object[key] = Math.max(0, (object[key] || 0) + delta); };
+    adjust(video, 'pending_count');
+    adjust(portal.value, 'total_pending');
+    const laneKey = {NEEDS_REPLY: 'needs_reply_count', PRAISE_FAST: 'praise_fast_count', CHATTER: 'chatter_count'}[row.lane];
+    if (laneKey) adjust(video, laneKey);
+    if (row.lane === 'PRAISE_FAST') adjust(portal.value, 'total_praise_fast');
+  }
+
+  // 响应丢失、版本冲突或撤销后，只合并本批次的权威行，保留其他页与未提交的输入。
+  async function reconcileRows(videoId, targets, current) {
+    if (!targets.length) return;
+    const path = '/creator/watch/videos/' + encodeURIComponent(videoId) + '/items';
+    const wanted = new Set(targets.map(row => row.item_id));
+    const found = new Map();
+    let cursor = '';
+    const pages = Math.max(1, Math.ceil(items.value.length / 200));
+    for (let page = 0; page < pages; page++) {
+      const latest = await apiJson(path + cursor, {token: getToken()});
+      if (!current()) return;
+      if (!matchesCurrentSource(latest)) throw new Error('课程版本已更新，请刷新值守列表。');
+      for (const row of latest.items) {
+        if (wanted.has(row.item_id)) found.set(row.item_id, row);
+      }
+      if (!latest.next_cursor || found.size === wanted.size) break;
+      cursor = '?cursor=' + encodeURIComponent(latest.next_cursor);
+    }
+    for (const row of targets) {
+      const fresh = found.get(row.item_id);
+      if (!fresh) {
+        row.needs_review = true;
+        continue;
+      }
+      const previous = row.status;
+      const edited = draftMap.value[row.item_id] !== (row.draft_reply || '');
+      if (!edited) draftMap.value[row.item_id] = fresh.draft_reply || '';
+      const changed = row.review_revision !== fresh.review_revision;
+      Object.assign(row, fresh);
+      if (edited && changed && row.status === 'PENDING') row.needs_review = true;
+      updatePendingCounts(videoId, row, previous);
+    }
+  }
+
+  function applyBatchResult(result, action, targets, submitted) {
+    const confirmed = result.affected_item_ids ?? result.succeeded_item_ids;
+    const failed = result.failed_item_ids;
+    const succeeded = row => {
+      if (Array.isArray(failed) && failed.includes(row.item_id)) return false;
+      if (Array.isArray(confirmed)) return confirmed.includes(row.item_id);
+      return Array.isArray(failed) || result.affected_count === targets.length;
+    };
+    const unresolved = [];
+    for (const row of targets) {
+      if (!succeeded(row)) {
+        unresolved.push(row);
+        continue;
+      }
+      const previous = row.status;
+      row.status = action === 'APPROVE' ? 'APPROVED' : 'IGNORED';
+      row.batch_key = result.batch_key;
+      row.undo_expires_at = result.undo_expires_at;
+      if (action === 'APPROVE') {
+        row.draft_reply = submitted[row.item_id];
+        draftMap.value[row.item_id] = row.draft_reply;
+      }
+      updatePendingCounts(selectedVideoId.value, row, previous);
+    }
+    return unresolved;
+  }
+
+  async function checkUnconfirmedRows(targets, current, message, batchKey) {
+    try {
+      await reconcileRows(selectedVideoId.value, targets, current);
+      if (!current()) return;
+      const conflicts = targets.filter(row => row.needs_review || row.status !== 'PENDING');
+      const unresolved = batchKey ? targets.filter(row => row.batch_key !== batchKey)
+        : conflicts.length ? conflicts : targets;
+      if (unresolved.length) errorText.value = message + '，请核对评论行：' + unresolved.map(row => row.item_id).join('、');
+    } catch (failure) {
+      if (!current()) return;
+      for (const row of targets) row.needs_review = true;
+      errorText.value = message + '，核对失败：' + failure.message + ' · ' + targets.map(row => row.item_id).join('、');
+    }
+  }
+
   async function executeBatch(action, explicitIds = null, replyOverride = null) {
     if (busy.value || regeneratingId.value) return null;
-    const targetIds = explicitIds && explicitIds.length ? explicitIds : selectedIds.value;
+    const targetIds = [...(explicitIds?.length ? explicitIds : selectedIds.value)];
     if (!selectedVideoId.value || !targetIds.length) {
       errorText.value = '请先勾选至少一条待处理评论。';
       return null;
@@ -376,6 +464,11 @@ export function useCommentWatch({ getToken, isDemo }) {
       return null;
     }
     const targets = items.value.filter(item => targetIds.includes(item.item_id));
+    const request = itemsRequest;
+    const videoId = selectedVideoId.value;
+    const token = getToken();
+    const submitted = Object.fromEntries(targets.map(row => [row.item_id, (replyOverride ?? draftMap.value[row.item_id] ?? '').trim()]));
+    const current = () => !disposed && request === itemsRequest && videoId === selectedVideoId.value && token === getToken();
     if (action === 'APPROVE' && targets.some(item => item.needs_review)) {
       errorText.value = '原评论已变更，请重新拟稿并审核。';
       return null;
@@ -417,7 +510,7 @@ export function useCommentWatch({ getToken, isDemo }) {
         const replyOverrides = {};
         if (action === 'APPROVE') {
           for (const item of targets) {
-            const text = (replyOverride ?? draftMap.value[item.item_id]).trim();
+            const text = submitted[item.item_id];
             if (text !== (item.draft_reply ?? '').trim()) replyOverrides[item.item_id] = text;
           }
         }
@@ -434,10 +527,18 @@ export function useCommentWatch({ getToken, isDemo }) {
           method: 'POST',
           body: payload,
         });
-        if (disposed) return result;
+        if (!current()) return result;
+        if (result.video_id && result.video_id !== videoId) throw new Error('批次课程不匹配');
+        const unresolved = applyBatchResult(result, action, targets, submitted);
+        if (unresolved.length) {
+          await checkUnconfirmedRows(unresolved, current, '部分评论未确认', result.batch_key);
+          if (!current()) return result;
+        }
       }
 
-      selectedIds.value = [];
+      const handled = new Set(targets.filter(row => row.status !== 'PENDING' || row.needs_review).map(row => row.item_id));
+      selectedIds.value = selectedIds.value.filter(id => !handled.has(id));
+      if (!result.affected_count) return result;
       startUndoCountdown({
         batch_key: result.batch_key,
         video_id: result.video_id || selectedVideoId.value,
@@ -447,15 +548,13 @@ export function useCommentWatch({ getToken, isDemo }) {
       });
       // 批量通过/忽略的反馈统一交由底部悬浮倒计时 Toast 展示，避免内联确认条触发垂直跳动。
       noticeText.value = '';
-      if (!(isDemo() && !getToken())) await loadItems(selectedVideoId.value);
       return result;
     } catch (err) {
-      if (!disposed && !(isDemo() && !getToken()) && (err?.status === 409 || !err?.status || err.status >= 500)) {
-        // The write may have committed after a network timeout. Reload the authoritative inbox first.
-        await loadItems(selectedVideoId.value);
-        errorText.value = err?.status === 409
-          ? '原评论、草稿或处理状态已变化，已重新查询。请核对后再操作。'
-          : '未收到批次确认，请先核对列表中的实际发布状态。';
+      if (!current()) return null;
+      if (token && (err?.status === 409 || !err?.status || err.status >= 500)) {
+        selectedIds.value = selectedIds.value.filter(id => !targetIds.includes(id));
+        const message = err?.status === 409 ? '原评论、草稿或处理状态冲突' : '未收到批次确认';
+        await checkUnconfirmedRows(targets, current, message);
       } else {
         errorText.value = String(err?.message || err);
       }
@@ -497,7 +596,10 @@ export function useCommentWatch({ getToken, isDemo }) {
           method: 'POST',
         });
         if (disposed) return result;
-        await loadItems(selectedVideoId.value);
+        const request = itemsRequest;
+        const targets = items.value.filter(row => row.batch_key === current.batch_key);
+        clearPendingUndo();
+        await reconcileRows(current.video_id, targets, () => !disposed && request === itemsRequest && selectedVideoId.value === current.video_id);
       }
       if (disposed) return result;
       clearPendingUndo();

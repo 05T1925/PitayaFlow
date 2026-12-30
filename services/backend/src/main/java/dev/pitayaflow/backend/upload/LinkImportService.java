@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -212,12 +213,29 @@ public final class LinkImportService {
         return toView(rows.getFirst());
     }
 
+    boolean complete(String id, String ownerToken, String mediaId) {
+        return db.update(
+                "UPDATE pf_link_import SET status='COMPLETED', media_id=?, failure_code=NULL, "
+                        + "lease_until=NULL, updated_at=NOW(3) "
+                        + "WHERE id=? AND owner_token=? AND status='RUNNING' AND lease_until>NOW(3) "
+                        + "AND private_study_confirmed_at IS NOT NULL",
+                mediaId, id, ownerToken) == 1;
+    }
+
+    void completeWithMedia(String id, String ownerToken, String mediaId, Runnable insertMedia) {
+        // Take the claim lock before creating an active reference. A failed insert rolls back settlement too.
+        Objects.requireNonNull(transaction, "media import transaction is required").executeWithoutResult(status -> {
+            if (!complete(id, ownerToken, mediaId)) throw new CancellationException("import claim lost");
+            insertMedia.run();
+        });
+    }
+
     public Map<String, Object> cancel(long ownerId, String id) {
         if (id == null || id.isBlank()) {
             throw ApiError.bad("import id is required");
         }
         int updated = db.update(
-                "UPDATE pf_link_import SET status='CANCELLED', lease_until=NULL, updated_at=NOW(3) "
+                "UPDATE pf_link_import SET status='CANCELLED', owner_token=NULL, lease_until=NULL, updated_at=NOW(3) "
                         + "WHERE id=? AND owner_id=? AND status IN ('QUEUED','RUNNING')",
                 id, ownerId);
         Map<String, Object> current = get(ownerId, id);

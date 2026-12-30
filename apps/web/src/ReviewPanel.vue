@@ -36,6 +36,7 @@ const materials=ref([]),selection=ref({revision:0,materials:[]}),selectedMateria
 const resultRef=ref(null),activeQuestion=ref(-1);
 // Preparation and verification share original indices, never a rewritten stored status.
 const expanded=ref(false);
+const practiceConflicts=ref({});
 const EMPTY_SUMMARY={preparation:[],preparation_top:[],verification:[],coverage:null,practice_coverage:null,revised_answer_coverage:null,distribution:'',conclusion:''};
 const reviewSummary=computed(()=>selectedReport.value?.report?.summary||EMPTY_SUMMARY);
 const reuse=computed(()=>selectedReport.value?.report?.incremental_reuse);
@@ -175,17 +176,21 @@ async function confirmDraftOutline(){
 }
 async function askFollowUp(question){
   const answer=String(followUpAnswer.value[question.id]||'').trim();
-  if(!answer)return;
+  const taskId=selectedReport.value?.task_id;
+  const choice=choiceSequence;
+  const currentChoice=()=>choice===choiceSequence&&selectedReport.value?.task_id===taskId;
+  if(!taskId||!answer||followUpBusy.value[question.id])return;
   followUpBusy.value[question.id]=true;
   const prior=Array.isArray(followUpHistory.value[question.id])?followUpHistory.value[question.id].slice(-4):[];
   try{
-    const reply=await api('/'+selectedReport.value.task_id+'/questions/'+question.id+'/follow-up',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({answer_text:answer,history:prior})});
+    const reply=await api('/'+taskId+'/questions/'+question.id+'/follow-up',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({answer_text:answer,history:prior})});
+    if(!currentChoice())return;
     followUpResult.value[question.id]=reply;
     followUpHistory.value[question.id]=[...prior,{answer,follow_up:reply?.next_follow_up||''}].slice(-4);
-    followUpAnswer.value[question.id]='';
+    if(followUpAnswer.value[question.id]?.trim()===answer)followUpAnswer.value[question.id]='';
   }
-  catch(failure){error.value=failureMessage(failure);}
-  finally{followUpBusy.value[question.id]=false;}
+  catch(failure){if(currentChoice())error.value=failureMessage(failure);}
+  finally{if(currentChoice())followUpBusy.value[question.id]=false;}
 }
 function seekCoveredPoint(question,point){
   if(typeof point==='string'||!point?.segment_id)return;
@@ -200,9 +205,7 @@ async function load(){if(!props.token||!props.mediaId||!props.transcript)return;
   stopPoll();
   outline.value=nextOutline;reports.value=nextReports;applyOutline();
   materials.value=nextMaterials;selection.value=nextSelection;selectedMaterialIds.value=nextSelection.materials.map(item=>item.material_id);
-  const stored=readPracticeDraftsForMedia();
-  practiceDraft.value={...Object.fromEntries(nextPractice.map(item=>[item.question_id,item.text])),...stored};
-  practiceRevision.value=Object.fromEntries(nextPractice.map(item=>[item.question_id,item.revision]));
+  restorePracticeDrafts(nextPractice);
   // PF-UI-05 F3: an unselected review that is still running is followed too, so the disabled
   // button and the save confirmation clear themselves when it ends.
   const active=nextReports.find(item=>isActiveStatus(item.status));
@@ -223,8 +226,45 @@ async function load(){if(!props.token||!props.mediaId||!props.transcript)return;
     else resetReport();
   }
 }
-function readPracticeDraftsForMedia(){return readPracticeDrafts(props.mediaId);}
-function persistPracticeDrafts(){writePracticeDrafts(props.mediaId,practiceDraft.value);}
+// 沿用工作台的纯文本草稿格式，修订号单独按媒体和题目保存，旧稿按未知基线处理。
+function revisionScope(){return 'practice-revisions:'+props.mediaId;}
+function restorePracticeDrafts(rows){
+  const stored=readPracticeDrafts(props.mediaId);
+  const revisions=readPracticeDrafts(revisionScope());
+  const drafts={...stored};
+  const conflicts={};
+  for(const {question_id:id,text,revision} of rows){
+    const local=stored[id];
+    const base=Number(revisions[id]);
+    if(local===undefined||local===text){
+      drafts[id]=text;
+    }else if(!Number.isSafeInteger(base)||base!==revision){
+      conflicts[id]={local,base:Number.isSafeInteger(base)?base:null};
+      drafts[id]=text;
+    }
+  }
+  practiceRevision.value=Object.fromEntries(rows.map(item=>[item.question_id,item.revision]));
+  practiceDraft.value=drafts;
+  practiceConflicts.value=conflicts;
+}
+function persistPractice(id,text){
+  const stored=readPracticeDrafts(props.mediaId);
+  const revisions=readPracticeDrafts(revisionScope());
+  if(text===undefined){
+    delete stored[id];
+    delete revisions[id];
+  }else{
+    stored[id]=text;
+    revisions[id]=String(practiceRevision.value[id]??0);
+  }
+  writePracticeDrafts(props.mediaId,stored);
+  writePracticeDrafts(revisionScope(),revisions);
+}
+function resolvePractice(id,keepLocal){
+  if(keepLocal)practiceDraft.value[id]=practiceConflicts.value[id].local;
+  delete practiceConflicts.value[id];
+  persistPractice(id,keepLocal?practiceDraft.value[id]:undefined);
+}
 async function pasteMaterial(){await run(async()=>{const created=await rootApi('/materials/paste',{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({name:pasteName.value,text:pasteText.value})});
   pasteText.value='';notice.value=created.status==='ERROR'?`提取失败：${created.error}`:'私有材料已导入；请明确选择本场材料。';await load();});}
@@ -238,14 +278,22 @@ async function saveSelection(){await run(async()=>{const saved=await rootApi(`/m
 async function savePractice(question){await run(async()=>{
   const detail=selectedReport.value;
   if(!detail?.practice_editable||!detail.report?.questions.includes(question))throw new Error('请重新选择报告版本');
+  if(practiceConflicts.value[question.id])throw new Error('请先核对本地草稿与服务端新版');
+  const submitted=practiceDraft.value[question.id];
   let saved;
   try{saved=await api(`/${detail.task_id}/practice/${question.id}`,{method:'PUT',
-    headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_revision:practiceRevision.value[question.id]||0,text:practiceDraft.value[question.id]})});
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_revision:practiceRevision.value[question.id]||0,text:submitted})});
   }catch(failure){
-    if(failure.status===409)throw new Error(`练习稿未覆盖；请刷新并核对来源或练习修订后重试（${failure.message}）`,{cause:failure});
+    if(failure.status===409){
+      const current=await api('/practice');
+      restorePracticeDrafts(current);
+      throw new Error('练习稿未覆盖，已刷新练习修订，请核对来源和正文后重试。',{cause:failure});
+    }
     throw failure;
   }
   practiceRevision.value[question.id]=saved.revision;
+  const currentText=practiceDraft.value[question.id];
+  persistPractice(question.id,currentText===submitted?undefined:currentText);
   const entry=reports.value.find(item=>item.task_id===detail.task_id);
   if(entry)entry.stale=true;
   if(detail!==selectedReport.value)return;
@@ -331,7 +379,7 @@ function resetReport(id=''){
   selectedId.value=id;selectedReport.value=null;
   incrementalPlan.value=null;
   activeQuestion.value=-1;expanded.value=false;pollWarning.value=false;
-  followUpResult.value={};followUpHistory.value={};
+  followUpResult.value={};followUpHistory.value={};followUpAnswer.value={};followUpBusy.value={};
 }
 async function choose(id,target=null){
   resetReport(id);
@@ -413,14 +461,13 @@ watch(()=>[props.mediaId,props.transcript?.revision,props.transcript?.current_re
   clearSession();session=new AbortController();
   busy.value=false;error.value='';notice.value='';
   materials.value=[];selection.value={revision:0,materials:[]};selectedMaterialIds.value=[];
-  pasteName.value='';pasteText.value='';practiceDraft.value={};practiceRevision.value={};
+  pasteName.value='';pasteText.value='';practiceDraft.value={};practiceRevision.value={};practiceConflicts.value={};
   outline.value=null;reports.value=[];assignments.value=defaultAssignments();parents.value={};
   outlineSaveStatus.value=null;if(props.transcript)run(load);
 },{immediate:true});
 watch(running,value=>{if(value)startClock();else stopClock();},{immediate:true});
 // PF-UI-05 F1: "已保存" stops being true as soon as the editor differs from the saved boundary.
 watch(outlineDirty,dirty=>{if(dirty&&outlineSaveStatus.value?.tone==='ok')outlineSaveStatus.value=null;});
-watch(practiceDraft,persistPracticeDrafts,{deep:true});
 // PF-UI-05 F2/F3: the transcript column needs both facts and does not load the review itself.
 watch(reviewActive,value=>emit('review-active',value),{immediate:true});
 watch(()=>outline.value?{revision:Number(outline.value.revision)||0,boundTranscriptRevision:outline.value.bound_transcript_revision}:null,
@@ -538,8 +585,16 @@ onBeforeUnmount(()=>{clearSession();emit('review-active',false);emit('outline-bi
           <p v-if="pendingAdviceNotice(question)" class="pending-advice" data-pending-advice>{{pendingAdviceNotice(question)}}</p>
           <PracticeCard :question="question" :degradations="selectedReport.report.degradations" @seek="emit('seek',$event)" />
           <h5><Icon name="edit" />文字新版回答（练习稿，断言待核查）</h5><p class="revised-answer"><TimestampText v-if="question.revised_answer?.trim()" :text="question.revised_answer" @seek="emit('seek',{startMs:$event})" /><span v-else>本次生成未包含文字新版回答</span></p>
-          <label class="field">编辑我的文字练习稿<textarea v-model="practiceDraft[question.id]" rows="3" :aria-label="`${question.id} 文字练习稿`" :placeholder="question.revised_answer"></textarea></label>
-          <div class="practice-foot"><button class="btn btn-primary btn-sm" :disabled="busy||!practiceEditable||!practiceDraft[question.id]?.trim()" @click="savePractice(question)"><Icon name="check" />保存练习稿修订 {{practiceRevision[question.id]||0}}</button></div>
+          <section v-if="practiceConflicts[question.id]" :data-practice-revision-conflict="question.id" role="status">
+            <p>服务端新版 r{{practiceRevision[question.id]}} 与本地草稿（{{practiceConflicts[question.id].base===null?'基线未知':'基于 r'+practiceConflicts[question.id].base}}）不同。下方编辑框显示服务端正文。</p>
+            <p class="hint">本地草稿：{{practiceConflicts[question.id].local||'（空白）'}}</p>
+            <div class="row">
+              <button type="button" class="btn btn-sm" @click="resolvePractice(question.id,true)">保留本地草稿</button>
+              <button type="button" class="btn btn-sm" @click="resolvePractice(question.id,false)">采用服务端新版</button>
+            </div>
+          </section>
+          <label class="field">编辑我的文字练习稿<textarea v-model="practiceDraft[question.id]" :readonly="!!practiceConflicts[question.id]" @input="persistPractice(question.id,$event.target.value)" rows="3" :aria-label="`${question.id} 文字练习稿`" :placeholder="question.revised_answer"></textarea></label>
+          <div class="practice-foot"><button class="btn btn-primary btn-sm" :disabled="busy||!practiceEditable||!!practiceConflicts[question.id]||!practiceDraft[question.id]?.trim()" @click="savePractice(question)"><Icon name="check" />保存练习稿修订 {{practiceRevision[question.id]||0}}</button></div>
           <section class="follow-up-coach" data-follow-up-coach><h5><Icon name="message" />模拟追问教练 <small>AI 建议</small></h5><ol v-if="Array.isArray(followUpHistory[question.id])&&followUpHistory[question.id].length" class="follow-up-history"><li v-for="(turn,turnIndex) in followUpHistory[question.id]" :key="turnIndex"><span>我：{{turn.answer}}</span><em v-if="turn.follow_up">追问：{{turn.follow_up}}</em></li></ol><textarea v-model="followUpAnswer[question.id]" rows="2" placeholder="输入你的练习回答"></textarea><button class="btn btn-ghost btn-sm" :disabled="followUpBusy[question.id]||!followUpAnswer[question.id]?.trim()" @click="askFollowUp(question)">发送练习回答</button><div v-if="followUpResult[question.id]" class="hint"><strong>第 {{followUpResult[question.id].turn_index||1}} 轮 · {{followUpResult[question.id].next_follow_up}}</strong><p>{{(Array.isArray(followUpResult[question.id].coaching_points)?followUpResult[question.id].coaching_points:[]).join('；')}}</p><small>{{followUpResult[question.id].disclaimer}}</small></div></section>
           <div v-if="feedbackView(question).lines.length||feedbackView(question).hint" class="practice-feedback" :data-practice-feedback="question.id">
             <p v-for="(line,lineIndex) in feedbackView(question).lines" :key="lineIndex" :class="lineIndex===0?'practice-feedback-head':'practice-feedback-line'">{{line}}</p>

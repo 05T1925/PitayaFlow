@@ -5,6 +5,7 @@ import dev.pitayaflow.backend.MediaService;
 import dev.pitayaflow.backend.ObjectStore;
 import dev.pitayaflow.backend.credentials.OutboundHttpGateway;
 import dev.pitayaflow.backend.credentials.OutboundUrlGuard;
+import dev.pitayaflow.backend.resilience.ArtifactCleanupService;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URI;
@@ -16,6 +17,9 @@ import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -33,6 +37,10 @@ import org.springframework.stereotype.Component;
 @Component
 @ConditionalOnProperty(name = "pf.import.fetcher-enabled", havingValue = "true")
 public final class HttpImportFetcher implements ImportFetcher {
+    private static final Logger log = LoggerFactory.getLogger(HttpImportFetcher.class);
+    private static final long GATEWAY_MAX_BYTES = 32L * 1024 * 1024;
+    private static final int CHECKPOINT_BYTES = 256 * 1024;
+    private static final long CHECKPOINT_NANOS = TimeUnit.SECONDS.toNanos(2);
     private final JdbcTemplate db;
     private final ObjectStore objectStore;
     private final MediaService mediaService;
@@ -40,6 +48,13 @@ public final class HttpImportFetcher implements ImportFetcher {
     private final OutboundHttpGateway outbound;
     private final long maxBytes;
     private final long timeoutMs;
+    @Nullable
+    private final ArtifactCleanupService artifactCleanup;
+
+    public HttpImportFetcher(JdbcTemplate db, ObjectStore objectStore, MediaService mediaService,
+            OutboundUrlGuard urlGuard, OutboundHttpGateway outbound, long maxBytes, long timeoutMs) {
+        this(db, objectStore, mediaService, urlGuard, outbound, maxBytes, timeoutMs, null);
+    }
 
     @Autowired
     public HttpImportFetcher(
@@ -49,20 +64,27 @@ public final class HttpImportFetcher implements ImportFetcher {
             OutboundUrlGuard urlGuard,
             OutboundHttpGateway outbound,
             @Value("${pf.import.max-bytes:33554432}") long maxBytes,
-            @Value("${pf.import.timeout-ms:30000}") long timeoutMs) {
+            @Value("${pf.import.timeout-ms:30000}") long timeoutMs,
+            @Nullable ArtifactCleanupService artifactCleanup) {
         this.db = db;
         this.objectStore = objectStore;
         this.mediaService = mediaService;
         this.urlGuard = urlGuard;
         this.outbound = outbound;
-        this.maxBytes = maxBytes <= 0
-                ? MediaService.MAX_UPLOAD_BYTES
-                : Math.min(maxBytes, MediaService.MAX_CHUNKED_UPLOAD_BYTES);
+        this.artifactCleanup = artifactCleanup;
+        this.maxBytes = maxBytes <= 0 ? GATEWAY_MAX_BYTES : Math.min(maxBytes, GATEWAY_MAX_BYTES);
         this.timeoutMs = Math.clamp(timeoutMs <= 0 ? 30_000L : timeoutMs, 2_000L, 120_000L);
     }
 
     @Override
     public String fetch(long ownerId, String importId, String approvedUrl, @Nullable String title) throws Exception {
+        return fetch(ownerId, importId, approvedUrl, title, new FetchContext(() -> false, () -> {}));
+    }
+
+    @Override
+    public String fetch(long ownerId, String importId, String approvedUrl, @Nullable String title,
+            FetchContext context) throws Exception {
+        context.checkpoint();
         URI uri = urlGuard.validate(URI.create(approvedUrl));
         Duration timeout = Duration.ofMillis(timeoutMs);
         HttpRequest req = HttpRequest.newBuilder(uri)
@@ -72,42 +94,70 @@ public final class HttpImportFetcher implements ImportFetcher {
         Path tempFile = Files.createTempFile("pf-import-", ".bin");
         try {
             HttpResponse<InputStream> response = outbound.send(req, HttpResponse.BodyHandlers.ofInputStream(), timeout);
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw new IllegalStateException("import remote HTTP " + response.statusCode());
-            }
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             long total = 0L;
             try (InputStream in = response.body(); OutputStream out = Files.newOutputStream(tempFile)) {
+                if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                    throw new IllegalStateException("import remote HTTP " + response.statusCode());
+                }
+                context.checkpoint();
+                long nextCheck = System.nanoTime() + CHECKPOINT_NANOS;
+                long nextBytes = CHECKPOINT_BYTES;
                 byte[] buf = new byte[8192];
                 int n;
                 while ((n = in.read(buf)) != -1) {
                     total += n;
                     if (total > maxBytes) {
-                        throw ApiError.bad("invalid file size");
+                        throw ApiError.bad("BAD_REQUEST");
+                    }
+                    if (total >= nextBytes || System.nanoTime() - nextCheck >= 0) {
+                        context.checkpoint();
+                        nextBytes = total + CHECKPOINT_BYTES;
+                        nextCheck = System.nanoTime() + CHECKPOINT_NANOS;
                     }
                     md.update(buf, 0, n);
                     out.write(buf, 0, n);
                 }
             }
             if (total <= 0L) {
-                throw ApiError.bad("invalid file size");
+                throw ApiError.bad("BAD_REQUEST");
             }
+            context.checkpoint();
             MediaService.UploadMetadata meta = mediaService.inspectUpload(tempFile, maxBytes);
             String mediaId = UUID.randomUUID().toString();
             String objectKey = "media/" + mediaId;
             String sha256 = HexFormat.of().formatHex(md.digest());
             String filename = resolveFilename(title, uri, meta.kind());
+            context.checkpoint();
+            String writeId = artifactCleanup == null ? null : artifactCleanup.registerPendingWrite(
+                    ownerId, "LINK_IMPORT", mediaId, "OBJECT_STORE", objectKey, 15 * 60);
+            long sizeBytes = total;
+            context.checkpoint();
             objectStore.put(objectKey, tempFile);
             try {
-                db.update(
-                        "INSERT INTO pf_media(id, owner_id, object_key, filename, content_sha256, size_bytes, kind, status, duration_ms) "
-                                + "VALUES(?,?,?,?,?,?,?,'ACTIVE',?)",
-                        mediaId, ownerId, objectKey, filename, sha256, total, meta.kind(), meta.durationMs());
+                context.checkpoint();
+                context.commitMedia().accept(mediaId, () -> {
+                    if (writeId != null && db.queryForList("SELECT id FROM pf_artifact_write "
+                            + "WHERE id=? AND owner_id=? AND object_key=? AND status='PENDING' "
+                            + "AND expires_at>NOW(3) FOR UPDATE", writeId, ownerId, objectKey).isEmpty()) {
+                        throw new IllegalStateException("import write expired before commit");
+                    }
+                    db.update(
+                            "INSERT INTO pf_media(id, owner_id, object_key, filename, content_sha256, size_bytes, kind, status, duration_ms) "
+                                    + "VALUES(?,?,?,?,?,?,?,'ACTIVE',?)",
+                            mediaId, ownerId, objectKey, filename, sha256, sizeBytes, meta.kind(), meta.durationMs());
+                    if (artifactCleanup != null && writeId != null) artifactCleanup.commitWrite(writeId);
+                });
             } catch (RuntimeException dbFailure) {
                 try {
-                    objectStore.remove(objectKey);
-                } catch (Exception ignored) {
-                    // Best-effort cleanup to prevent orphan objects on DB write failure.
+                    // A connection can fail while reporting a successful commit. Never remove a referenced object.
+                    if (db.queryForList("SELECT id FROM pf_media WHERE id=? AND owner_id=? AND object_key=?",
+                            mediaId, ownerId, objectKey).isEmpty()) {
+                        objectStore.remove(objectKey);
+                    }
+                } catch (Exception cleanupFailure) {
+                    dbFailure.addSuppressed(cleanupFailure);
+                    log.warn("link_import_cleanup_deferred import_id={} type={}", importId, cleanupFailure.getClass().getSimpleName());
                 }
                 throw dbFailure;
             }

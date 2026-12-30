@@ -17,7 +17,7 @@ const TraceStudioView=lazy(()=>import('./features/trace/TraceStudioView.vue'));
 const MediaPlayer=lazy(()=>import('./MediaPlayer.vue'));
 const SpeakerMapPanel=lazy(()=>import('./SpeakerMapPanel.vue'));
 import Icon from './Icon.vue';
-const VideoCard=lazy(()=>import('./components/VideoCard.vue'));
+import VideoCard from './components/VideoCard.vue';
 import CardGrid from './components/CardGrid.vue';
 import SectionTabs from './components/SectionTabs.vue';
 const SettingsDrawer=lazy(()=>import('./components/SettingsDrawer.vue'));
@@ -297,6 +297,7 @@ const isVideos=computed(()=>route.value.name==='videos');
 const isCommunity=computed(()=>route.value.name==='community');
 const isCreator=computed(()=>route.value.name==='creator');
 const isSpace=computed(()=>route.value.name==='space');
+const assistantCourse=ref(null);
 const isAssistant=computed(()=>route.value.name==='assistant');
 const isTraces=computed(()=>route.value.name==='traces');
 const tracesAttemptParam=computed(()=>route.value.params?.attemptId||query.value?.attempt||'');
@@ -455,7 +456,17 @@ function goWorkbench(){
 }
 function goVideos(){goView('videos');}
 function goCreator(tab='watch'){goView('creator',{query:{tab}});}
-function goAssistant(){goView('assistant');}
+function goAssistant(course){
+  assistantCourse.value=course?.videoId?course:null;
+  goView('assistant');
+}
+function onWorkbenchAssistant(prompt,course){
+  if(prompt==='__FULL__')goAssistant(course);
+  else if(!String(prompt||'').startsWith('__DOCKED__:'))companionRef.value?.openDrawer?.(prompt);
+}
+watch([isAssistant,token],([active,session],[,previous])=>{
+  if(!active||session!==previous)assistantCourse.value=null;
+});
 function goTraces(attemptId=''){
   const query = demoMode.value ? {demo:'1'} : undefined;
   if(attemptId)goView('traces',{params:{attemptId:String(attemptId)}, ...(query?{query}:{})});
@@ -475,7 +486,7 @@ function openVideoInWorkbench(video){
       videoId:video.video_id||'',
       sourceVersion:Number(video.source_version)||1,
     };
-    const tSec=Math.floor((Number(video.resume_ms)||0)/1000);
+    const tSec=Math.round(Number(video.resume_ms)||0)/1000;
     goView('watch',{params:{videoId:video.video_id},query:tSec>0?{t:String(tSec)}:{}});
     return;
   }
@@ -1232,8 +1243,10 @@ onBeforeUnmount(()=>{
       :key="'Assistant-' + demoMode"
       :token="token"
       :demo-mode="demoMode"
-      :initial-video-id="companionVideoId"
-      :initial-video-title="companionTitle"
+      :initial-video-id="assistantCourse?.videoId || ''"
+      :initial-video-title="assistantCourse?.title || ''"
+      :initial-source-version="assistantCourse?.sourceVersion"
+      :initial-playback-ms="assistantCourse?.playbackMs"
       :initial-media-id="isWorkbenchSession ? selected?.media_id || '' : ''"
       @open-trace="goTraces"
       @open-video="onAssistantOpenVideo"
@@ -1302,6 +1315,7 @@ onBeforeUnmount(()=>{
       :initial-due-only="query.due==='1'"
       :initial-draft-id="query.draft||''"
       @open-interview="openInterviewFromLearningCard"
+      @open-course="(course,sourceVersion)=>onAssistantOpenVideo({...course,sourceVersion})"
     />
 
     <!-- 统一工作台：彻底融合私有场次库、单场回听转写与逐题复盘、双栏联动课程精读 -->
@@ -1331,7 +1345,7 @@ onBeforeUnmount(()=>{
         @open-library="workbenchVideo=null;workbenchMode='library'"
         @open-community="goHome"
         @open-space="openSpace"
-        @open-assistant="prompt=>prompt==='__FULL__'?goAssistant():String(prompt||'').startsWith('__DOCKED__:')?null:companionRef?.openDrawer?.(prompt)"
+        @open-assistant="onWorkbenchAssistant"
         @open-trace="goTraces"
         @imported="onImported"
       />

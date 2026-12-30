@@ -1,0 +1,38 @@
+{
+  "batch": "S28",
+  "decision": "PF-053",
+  "generated_at": "2026-12-30",
+  "live_paid_llm_asr_called": false,
+  "dataset_type": "synthetic_controlled_offline",
+  "scope": "24 three-turn follow-up focus conversations (repeat/shift_window/switch_video/auth_revocation_privacy) + 36 two-course evidence comparison queries across 12 course pairs",
+  "focus": {
+    "total": 24,
+    "focus_action_accuracy": 1.0,
+    "cross_scope_misuse_count": 0,
+    "unnecessary_requery_rate": 0.0,
+    "reuse_eligible": 6,
+    "failures": []
+  },
+  "comparison": {
+    "total": 36,
+    "eligible": {
+      "left": 30,
+      "right": 30,
+      "both": 24
+    },
+    "hits": {
+      "left": 30,
+      "right": 30,
+      "both": 24
+    },
+    "left_hit_rate": 1.0,
+    "right_hit_rate": 1.0,
+    "both_hit_rate": 1.0,
+    "wrong_course_citations": 0,
+    "unsupported_comparison_count": 0,
+    "condition_diff_recall": 1.0,
+    "condition_diff_total": 12,
+    "failures": []
+  },
+  "offline_elapsed_ms": 9.869
+}

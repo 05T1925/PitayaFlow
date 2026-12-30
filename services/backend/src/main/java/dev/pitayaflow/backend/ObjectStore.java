@@ -16,6 +16,7 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -125,6 +126,31 @@ public final class ObjectStore {
     }
     public void remove(String key) throws Exception { minio.removeObject(RemoveObjectArgs.builder().bucket(bucket).object(key).build()); }
     public void delete(String key) throws Exception { remove(key); }
+
+    public record ObjectEntry(String key, Instant lastModified, long sizeBytes) {}
+
+    public List<ObjectEntry> listPrefix(String prefix, int maxKeys) throws Exception {
+        return listPrefix(prefix, maxKeys, null);
+    }
+
+    public List<ObjectEntry> listPrefix(String prefix, int maxKeys, String startAfter) throws Exception {
+        if (maxKeys <= 0) return List.of();
+        var args = ListObjectsArgs.builder().bucket(bucket).prefix(prefix).recursive(true)
+                .maxKeys(Math.min(maxKeys, 1000));
+        if (startAfter != null) args.startAfter(startAfter);
+        List<ObjectEntry> entries = new ArrayList<>();
+        try {
+            for (var item : minio.listObjects(args.build())) {
+                Item entry = item.get();
+                entries.add(new ObjectEntry(entry.objectName(), entry.lastModified().toInstant(), entry.size()));
+                if (entries.size() == maxKeys) break;
+            }
+        } catch (ErrorResponseException error) {
+            throw bucketReadFailure(error);
+        }
+        return entries;
+    }
+
     List<String> keys() throws Exception {
         List<String> result = new ArrayList<>();
         try {

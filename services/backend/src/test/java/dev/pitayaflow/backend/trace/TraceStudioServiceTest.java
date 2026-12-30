@@ -23,6 +23,79 @@ class TraceStudioServiceTest {
     private final TraceStudioService studio = new TraceStudioService(db, mapper, null);
 
     @Test
+    void securityGuardOverridesSuccessfulJobInEveryProjectionAndNeverCountsAsSuccess() throws Exception {
+        String date = LocalDate.now(ZoneOffset.UTC).toString();
+        Map<String, Object> row = Map.of("attempt_id", "guard", "owner_id", 7L, "scenario", " companion ",
+                "job_status", "SUCCEEDED", "run_date", date, "total_ms", 34L, "error_count", 0);
+        when(db.queryForList(contains("FROM pf_attempt_metrics m"), eq(7L), eq(30))).thenReturn(List.of(row));
+        when(db.queryForList(contains("FROM pf_attempt_metrics m"), eq("guard"))).thenReturn(List.of(row));
+        when(db.queryForList(contains("UNION ALL"), anyLong(), any(), any(), anyLong(), any(), any()))
+                .thenReturn(List.of(row));
+        studio.cacheInlineSpans(7L, "guard", "companion-chat", List.of(Map.of(
+                "type", "gate", "name", "security_guard", "status", "blocked", "error_code", "SECURITY_GUARD_BLOCKED")));
+        attempt("ok", "COMPANION_CHAT", null, 680L);
+        var recent = studio.listRecent(7L).getFirst();
+        assertEquals("COMPANION_CHAT", recent.get("scenario"));
+        assertEquals("BLOCKED", recent.get("status"));
+        assertEquals(0, recent.get("error_count"));
+        assertEquals("BLOCKED", studio.getDetail(7L, "guard").get("status"));
+        JsonNode analytics = mapper.valueToTree(studio.analytics(7L));
+        assertEquals(1, analytics.path("blocked_count").asInt());
+        assertEquals(0, analytics.path("succeeded_count").asInt());
+        assertEquals(0.0, analytics.path("success_rate").doubleValue());
+        assertEquals(0.0, analytics.at("/points/29/success_rate").doubleValue());
+        assertEquals("COMPANION_CHAT", analytics.at("/by_scenario/0/scenario").asText());
+        JsonNode diff = mapper.valueToTree(studio.compare(7L, "ok", "guard"));
+        assertEquals("BLOCKED", diff.at("/candidate/status").asText());
+        assertEquals("DESCRIPTIVE_ONLY", diff.at("/diff/verdict").asText());
+        assertFalse(diff.at("/comparability/comparable").asBoolean());
+        assertEquals("OUTCOME_MISMATCH", diff.at("/comparability/incomparable_reasons/0").asText());
+        assertEquals("DESCRIPTIVE_ONLY", studio.compare(7L, "guard", "guard").get("verdict"));
+    }
+
+    @Test
+    void distinctToolNodesRemainAddressableEvenWhenNamesMatch() throws Exception {
+        attempt("plan", "video-qa", "video-qa", 100L);
+        List<String> statuses = List.of("ok", "error", "not_executed", "BLOCKED", "skipped");
+        studio.cacheInlineSpans(7L, "plan", "video-qa", statuses.stream()
+                .map(status -> Map.<String, Object>of("type", "tool", "name", "read", "status", status)).toList());
+        JsonNode detail = mapper.valueToTree(studio.getDetail(7L, "plan"));
+        assertEquals("BLOCKED", detail.path("status").asText());
+        assertEquals("VIDEO_QA", detail.path("scenario").asText());
+        assertEquals("video-qa", detail.path("model_slot").asText());
+        assertEquals(detail.path("tool_plan"), detail.at("/dag/tool_plan"));
+        Map.of("planned", List.of("span-1", "span-2", "span-3", "span-4", "span-5"),
+                "executed", List.of("span-1", "span-2"), "not_executed", List.of("span-3"),
+                "blocked", List.of("span-4"), "skipped", List.of("span-5")).forEach((group, nodes) -> {
+                    assertEquals(mapper.valueToTree(nodes), detail.at("/tool_plan/" + group));
+                    assertEquals(nodes.size(), detail.at("/tool_plan/counts/" + group).asInt());
+                    assertEquals(nodes.size(), detail.path(group + "_tool_calls").asInt());
+                });
+    }
+
+    @Test
+    void comparisonRejectsInconsistentOutcomesAndUsageAfterNormalizingAliases() throws Exception {
+        for (String raw : List.of("interview-review", "video-qa", "comment-watch", "companion-chat", "video-asr", "evidence-audit")) {
+            assertEquals(raw.toUpperCase(java.util.Locale.ROOT).replace('-', '_'), TraceStudioService.normalizeScenario(" " + raw + " "));
+        }
+        attempt("a", "interview-review", null, 1_000L);
+        for (String outcome : List.of("FAILED", "CANCELLED", "INCOMPLETE")) {
+            attempt(outcome, "INTERVIEW_REVIEW", null, 120L);
+            String status = switch (outcome) {
+                case "FAILED" -> "error";
+                case "CANCELLED" -> "cancelled";
+                default -> "interrupted";
+            };
+            studio.cacheInlineSpans(7L, outcome, "INTERVIEW_REVIEW", List.of(Map.of("type", "tool", "status", status)));
+            assertEquals(outcome, studio.getDetail(7L, outcome).get("status"));
+            assertDescriptive(outcome, "OUTCOME_MISMATCH", true);
+        }
+        when(db.queryForList(contains("FROM pf_attempt_metrics m"), eq("partial"))).thenReturn(List.of(Map.of(
+                "owner_id", 7L, "scenario", "INTERVIEW_REVIEW", "usage_status", "PARTIAL", "input_tokens", 100)));
+        assertDescriptive("partial", "USAGE_STATUS_MISMATCH", true);
+    }
+
+    @Test
     void emptyAnalyticsHasThirtyUtcPointsWithNullMeasurements() {
         JsonNode result = mapper.valueToTree(studio.analytics(17L));
         LocalDate today = Instant.parse(result.path("updated_at").asText()).atOffset(ZoneOffset.UTC).toLocalDate();

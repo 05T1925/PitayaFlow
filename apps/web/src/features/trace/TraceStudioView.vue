@@ -7,9 +7,9 @@ import LatencyDonut from './LatencyDonut.vue';
 import TraceDagGraph from './TraceDagGraph.vue';
 import {formatDateTime, formatStamp} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
-import {DEMO_LONG_COURSE_TRACE, getAllDemoTraces, localAnalytics} from './liveDemoTraces.js';
+import {DEMO_LONG_COURSE_TRACE, compareLocalTraces, getAllDemoTraces, localAnalytics} from './liveDemoTraces.js';
 import {formatWindowRange, ledgerStateLabel, windowStageIndex, windowStageLabel} from '../../lib/narration.js';
-import {SCENARIO_LABELS, isNotExecutedNode, normalizeTraceDetail, sanitizeImportedTraceDetail, sanitizeImportedSpan, parseImportedTrace, MAX_TRACE_FILE_BYTES} from './trace-contract.js';
+import {SCENARIO_LABELS, normalizeScenario, traceToolPlan, isNotExecutedNode, normalizeTraceDetail, sanitizeImportedTraceDetail, sanitizeImportedSpan, parseImportedTrace, MAX_TRACE_FILE_BYTES} from './trace-contract.js';
 
 const props = defineProps({
   token: { type: String, default: '' },
@@ -22,6 +22,7 @@ const emit = defineEmits(['open-assistant']);
 const STATUS_LABELS = {
   SUCCEEDED: '成功',
   FAILED: '失败',
+  INCOMPLETE: '未完整记录（INCOMPLETE）',
   BLOCKED: '安全拦截',
   RUNNING: '运行中',
   QUEUED: '排队中',
@@ -74,6 +75,11 @@ const runs = ref([]);
 const scenarioFilter = ref('ALL');
 const spanTypeFilter = ref('ALL');
 const selectedAttemptId = ref('');
+const defaultSource = computed(() => props.demoMode ? 'DEMO_SYNTHETIC' : 'LIVE');
+const selectedSource = ref(defaultSource.value);
+const compareRuns = computed(() => runs.value.filter(run => run.source === selectedSource.value));
+const scenarioLabel = raw => SCENARIO_LABELS[normalizeScenario(raw)] || raw;
+const runKey = run => run.source + ':' + run.attempt_id;
 const detail = ref(null);
 const health = ref(null);
 const selectedNodeId = ref('');
@@ -160,8 +166,8 @@ function analyticsBarStyle(row, metric) {
 
 function selectScenarioFilter(value) {
   scenarioFilter.value = value;
-  if (props.demoMode && value === 'VIDEO_ASR' && !runs.value.some(run => run.attempt_id === DEMO_LONG_COURSE_TRACE.attempt_id)) {
-    runs.value = [...runs.value, DEMO_LONG_COURSE_TRACE];
+  if (props.demoMode && value === 'VIDEO_ASR' && !runs.value.some(run => run.source === defaultSource.value && run.attempt_id === DEMO_LONG_COURSE_TRACE.attempt_id)) {
+    runs.value = [...runs.value, {...DEMO_LONG_COURSE_TRACE, source: defaultSource.value}];
   }
 }
 
@@ -171,7 +177,7 @@ const filteredRuns = computed(() => {
   if (f === 'FAILED') return runs.value.filter(r => r.status === 'FAILED' || (Number(r.error_count) || 0) > 0);
   if (f === 'BLOCKED') return runs.value.filter(r => r.status === 'BLOCKED');
   if (f === 'NOT_EXECUTED') return runs.value.filter(r => r.status === 'NOT_EXECUTED' || r.detail?.dag?.nodes?.some(isNotExecutedNode));
-  return runs.value.filter(r => r.scenario === f);
+  return runs.value.filter(r => normalizeScenario(r.scenario) === f);
 });
 
 const nodes = computed(() => {
@@ -208,9 +214,15 @@ const bottleneckInfo = computed(() => {
 });
 
 function pickDefaultComparePair(list) {
+  const selected = list.find(run => run.attempt_id === selectedAttemptId.value);
+  if (selected) {
+    const others = list.filter(run => run !== selected);
+    const same = others.find(run => normalizeScenario(run.scenario) === normalizeScenario(selected.scenario));
+    return [selected.attempt_id, (same || others[0])?.attempt_id || ''];
+  }
   for (const [index, first] of list.entries()) {
     if (!first.scenario) continue;
-    const same = list.slice(index + 1).find(run => run.scenario === first.scenario && run.attempt_id !== first.attempt_id);
+    const same = list.slice(index + 1).find(run => normalizeScenario(run.scenario) === normalizeScenario(first.scenario) && run.attempt_id !== first.attempt_id);
     if (same) return [first.attempt_id, same.attempt_id];
   }
   return [list[0]?.attempt_id || '', list[1]?.attempt_id || ''];
@@ -229,25 +241,42 @@ function normalizeCompare(result) {
   const base = result?.baseline || result?.attempt_a;
   const cand = result?.candidate || result?.attempt_b;
   if (!base || !cand) throw new Error('对比结果缺少运行记录');
-  const side = run => ({
-    ...run,
-    total_ms: run.total_ms ?? run.latency?.total_ms,
-    ttft_ms: run.ttft_ms ?? run.latency?.ttft_ms,
-    decode_tps: run.decode_tps ?? run.latency?.decode_tokens_per_sec,
-    total_tokens: run.total_tokens ?? run.tokens?.total_tokens,
-    prefix_hit_ratio: run.prefix_hit_ratio ?? run.tokens?.prefix_hit_ratio,
-    span_count: run.span_count ?? run.dag?.span_count,
-    error_count: run.error_count ?? run.dag?.error_count,
-  });
+  function side(run, id) {
+    const row = compareRuns.value.find(item => item.attempt_id === id);
+    const usage = run.usage_status ?? run.tokens?.usage_status ?? row?.usage_status;
+    return {
+      ...run,
+      scenario: normalizeScenario(run.scenario ?? row?.scenario),
+      usage_status: usage,
+      status: run.status ?? row?.status,
+      model_slot: run.model_slot ?? row?.model_slot,
+      total_ms: run.total_ms ?? run.latency?.total_ms,
+      ttft_ms: run.ttft_ms ?? run.latency?.ttft_ms,
+      decode_tps: run.decode_tps ?? run.latency?.decode_tokens_per_sec,
+      total_tokens: usage && !['REPORTED', 'PARTIAL'].includes(usage) ? null : run.total_tokens ?? run.tokens?.total_tokens,
+      prefix_hit_ratio: usage === 'REPORTED' ? run.prefix_hit_ratio ?? run.tokens?.prefix_hit_ratio : null,
+      span_count: run.span_count ?? run.dag?.span_count,
+      error_count: run.error_count ?? run.dag?.error_count,
+    };
+  }
+  const baseline = side(base, compareIdA.value);
+  const candidate = side(cand, compareIdB.value);
   const diff = result.diff || {};
-  const scenarioA = base.scenario ?? runs.value.find(r => r.attempt_id === compareIdA.value)?.scenario;
-  const scenarioB = cand.scenario ?? runs.value.find(r => r.attempt_id === compareIdB.value)?.scenario;
-  const descriptive = (scenarioA && scenarioB && scenarioA !== scenarioB)
-    || (base.model_slot && cand.model_slot && base.model_slot !== cand.model_slot)
+  const outcomeMismatch = baseline.status !== 'SUCCEEDED' || candidate.status !== 'SUCCEEDED';
+  const usageMismatch = baseline.usage_status !== candidate.usage_status || result.comparability?.usage_status_match === false;
+  const descriptive = outcomeMismatch || usageMismatch || baseline.scenario !== candidate.scenario
+    || (baseline.model_slot && candidate.model_slot && baseline.model_slot !== candidate.model_slot)
     || result.comparability?.comparable === false || diff.verdict === 'DESCRIPTIVE_ONLY';
   return {
-    baseline: side(base), candidate: side(cand),
-    diff: {...diff, total_ms_pct: diff.total_ms_pct ?? diff.total_ms_pct_change, verdict: descriptive ? 'DESCRIPTIVE_ONLY' : diff.verdict},
+    baseline, candidate,
+    description: outcomeMismatch ? '描述性对照（任务结局不一致，不作性能优劣判定）'
+      : usageMismatch ? '描述性对照（用量上报状态不一致）' : '描述性对照（跨场景/不同槽位）',
+    diff: {
+      ...diff,
+      total_tokens_delta: usageMismatch || !Number.isFinite(baseline.total_tokens) || !Number.isFinite(candidate.total_tokens) ? null : diff.total_tokens_delta,
+      total_ms_pct: diff.total_ms_pct ?? diff.total_ms_pct_change,
+      verdict: descriptive ? 'DESCRIPTIVE_ONLY' : diff.verdict,
+    },
   };
 }
 
@@ -265,58 +294,11 @@ async function runCompare() {
   compareLoading.value = true;
   errorText.value = '';
   try {
-    if (props.demoMode) {
-      const demoTraces = loadDemoTraces();
-      const a = (runs.value.find(t => t.attempt_id === compareIdA.value) || demoTraces.find(t => t.attempt_id === compareIdA.value))?.detail;
-      const b = (runs.value.find(t => t.attempt_id === compareIdB.value) || demoTraces.find(t => t.attempt_id === compareIdB.value))?.detail;
-      if (!a || !b) throw new Error('请选择两条有效的运行记录进行对比');
-      const totalA = Number(a.latency?.total_ms) || 0;
-      const totalB = Number(b.latency?.total_ms) || 0;
-      const totalDelta = totalB - totalA;
-      const totalPct = totalA > 0 ? Number(((totalDelta / totalA) * 100).toFixed(1)) : null;
-      const hasTtftA = a.latency?.ttft_ms !== null && a.latency?.ttft_ms !== undefined;
-      const hasTtftB = b.latency?.ttft_ms !== null && b.latency?.ttft_ms !== undefined;
-      const ttftDelta = hasTtftA && hasTtftB ? Number(b.latency.ttft_ms) - Number(a.latency.ttft_ms) : null;
-      const hasTokA = ['REPORTED', 'PARTIAL'].includes(a.tokens?.usage_status);
-      const hasTokB = ['REPORTED', 'PARTIAL'].includes(b.tokens?.usage_status);
-      const tokA = hasTokA ? (Number(a.tokens?.total_tokens) || 0) : null;
-      const tokB = hasTokB ? (Number(b.tokens?.total_tokens) || 0) : null;
-      const tokDelta = tokA !== null && tokB !== null ? tokB - tokA : null;
-      compareResult.value = normalizeCompare({
-        baseline: {
-          attempt_id: a.attempt_id,
-          scenario: a.scenario,
-          model_slot: a.model_slot,
-          status: a.status,
-          total_ms: totalA,
-          ttft_ms: hasTtftA ? Number(a.latency.ttft_ms) : null,
-          decode_tps: a.latency?.decode_tokens_per_sec ?? null,
-          total_tokens: tokA,
-          prefix_hit_ratio: a.tokens?.prefix_hit_ratio ?? null,
-          span_count: a.dag?.span_count ?? (a.dag?.nodes?.length || 0),
-          error_count: a.dag?.error_count ?? 0,
-        },
-        candidate: {
-          attempt_id: b.attempt_id,
-          scenario: b.scenario,
-          model_slot: b.model_slot,
-          status: b.status,
-          total_ms: totalB,
-          ttft_ms: hasTtftB ? Number(b.latency.ttft_ms) : null,
-          decode_tps: b.latency?.decode_tokens_per_sec ?? null,
-          total_tokens: tokB,
-          prefix_hit_ratio: b.tokens?.prefix_hit_ratio ?? null,
-          span_count: b.dag?.span_count ?? (b.dag?.nodes?.length || 0),
-          error_count: b.dag?.error_count ?? 0,
-        },
-        diff: {
-          total_ms_delta: totalDelta,
-          total_ms_pct: totalPct,
-          ttft_ms_delta: ttftDelta,
-          total_tokens_delta: tokDelta,
-          verdict: totalDelta <= -30 ? 'FASTER' : (totalDelta >= 30 ? 'SLOWER' : 'SIMILAR'),
-        },
-      });
+    if (selectedSource.value !== 'LIVE') {
+      const a = compareRuns.value.find(run => run.attempt_id === idA)?.detail;
+      const b = compareRuns.value.find(run => run.attempt_id === idB)?.detail;
+      if (!a || !b) throw new Error('请选择两条同来源的运行记录进行对比');
+      compareResult.value = normalizeCompare(compareLocalTraces(a, b));
       return;
     }
     const result = await apiJson(
@@ -334,7 +316,7 @@ async function runCompare() {
 function enterCompareMode() {
   viewMode.value = 'compare';
   if (!compareIdA.value || !compareIdB.value || compareIdA.value === compareIdB.value) {
-    const [a, b] = pickDefaultComparePair(runs.value);
+    const [a, b] = pickDefaultComparePair(compareRuns.value);
     compareIdA.value = a;
     compareIdB.value = b;
     if (a && b) void runCompare();
@@ -346,9 +328,9 @@ async function copyMarkdownSummary() {
   const d = detail.value;
   const lines = [
     `### Trace 诊断摘要 · ${d.attempt_id}`,
-    `- 场景：${SCENARIO_LABELS[d.scenario] || d.scenario} · 状态：${STATUS_LABELS[d.status] || d.status}`,
+    `- 场景：${scenarioLabel(d.scenario)} · 状态：${STATUS_LABELS[d.status] || d.status}`,
     `- 总耗时：${latencySplit.value.total} ms · TTFT：${latencySplit.value.hasTtft ? `${latencySplit.value.ttft} ms` : '未上报'} · 吞吐：${latencySplit.value.decodeTps ? `${latencySplit.value.decodeTps} tok/s` : '未上报'}`,
-    `- Token：${hasUsage.value ? `${tokenBar.value.total} (命中 ${tokenBar.value.cached}, 输出 ${tokenBar.value.output})` : '未上报'} · 前缀缓存命中：${prefixHitPct.value || '未上报'}`,
+    `- Token：${tokenBar.value ? `${tokenBar.value.total} (命中 ${tokenBar.value.cached}, 输出 ${tokenBar.value.output})` : usageHint.value} · 前缀缓存命中：${prefixHitPct.value || '未上报'}`,
     bottleneckInfo.value ? `- 临界路径瓶颈：${bottleneckInfo.value.name} (${bottleneckInfo.value.sharePct ?? '—'}%)` : '',
   ].filter(Boolean);
   try {
@@ -390,20 +372,14 @@ const blockedByNode = computed(() => {
   const id = selectedNode.value?.blocked_by;
   return id ? nodes.value.find(node => node.node_id === id) || null : null;
 });
-function toolCalls(key) {
-  const items = detail.value?.[key + '_tool_calls'] ?? detail.value?.tool_plan?.[key];
-  return Array.isArray(items) ? items : [];
-}
-const plannedToolCalls = computed(() => toolCalls('planned'));
-const executedToolCalls = computed(() => toolCalls('executed'));
-const notExecutedToolCalls = computed(() => toolCalls('not_executed'));
+const toolPlan = computed(() => traceToolPlan(detail.value));
 
 function selectBlockedBy() {
   if (blockedByNode.value) selectedNodeId.value = blockedByNode.value.node_id;
 }
 
-function selectNodeByName(toolName) {
-  const found = nodes.value.find(n => n.name === toolName);
+function selectTool(tool) {
+  const found = nodes.value.find(node => node.node_id === tool.id) || nodes.value.find(node => node.name === tool.name);
   if (found) selectedNodeId.value = found.node_id;
 }
 
@@ -443,11 +419,12 @@ const latencySplit = computed(() => {
 
 const tokenBar = computed(() => {
   const t = detail.value?.tokens || {};
-  const input = Math.max(0, Number(t.input_tokens) || 0);
-  const output = Math.max(0, Number(t.output_tokens) || 0);
-  const cached = Math.min(input, Math.max(0, Number(t.cached_tokens) || 0));
+  if (!hasUsage.value || ![t.input_tokens, t.output_tokens, t.cached_tokens, t.total_tokens].every(Number.isFinite)) return null;
+  const input = Math.max(0, t.input_tokens);
+  const output = Math.max(0, t.output_tokens);
+  const cached = Math.min(input, Math.max(0, t.cached_tokens));
   const uncached = Math.max(0, input - cached);
-  const total = Math.max(0, Number(t.total_tokens) || (input + output));
+  const total = Math.max(0, t.total_tokens);
   const denom = Math.max(1, total);
   return {
     input,
@@ -524,6 +501,8 @@ function formatCacheHit(tokens) {
 const prefixHitPct = computed(() => formatCacheHit(detail.value?.tokens));
 const hasUsage = computed(() => ['REPORTED', 'PARTIAL'].includes(detail.value?.tokens?.usage_status));
 
+const usageHint = computed(() => detail.value?.tokens?.usage_status === 'PARTIAL' ? '部分上报 · 缓存命中未知' : '未上报');
+
 const stageRows = computed(() => {
   const stages = ['accept', 'dispatch', 'claim', 'model', 'validate', 'publish'];
   const breakdown = detail.value?.stage_breakdown || {};
@@ -594,7 +573,21 @@ function syncAttemptUrl(attemptId) {
       url.searchParams.set('attempt', attemptId);
     }
   } else return;
-  window.history.replaceState(window.history.state, '', url);
+  if (!props.demoMode && selectedSource.value === 'LOCAL_LOG') {
+    // 离线 ID 仅跟随本地历史项，避免刷新或拷贝地址时命中同名在线运行。
+    if (path.startsWith('/traces')) url.pathname = prefix + '/traces';
+    url.searchParams.delete('attempt');
+  }
+  window.history.replaceState({...window.history.state, localTraceId: selectedSource.value === 'LOCAL_LOG' ? attemptId : null}, '', url);
+}
+
+function restoreSelection(selection) {
+  if (selection !== detailSeq) return;
+  const id = selectedAttemptId.value || window.history.state?.localTraceId || initialAttempt() || runs.value[0]?.attempt_id;
+  if (!id) return;
+  const source = selectedAttemptId.value ? selectedSource.value
+    : window.history.state?.localTraceId === id ? 'LOCAL_LOG' : defaultSource.value;
+  void selectRun(id, {source});
 }
 
 async function loadRuns() {
@@ -609,22 +602,26 @@ async function loadRuns() {
       ? loadDemoTraces(includeLongCourse)
       : (await apiJson('/traces', {token: props.token}))?.items;
     if (seq !== dataSeq) return;
-    const imported = runs.value.filter(run => run._imported);
-    runs.value = [...imported, ...(Array.isArray(items) ? items.filter(run => !imported.some(local => local.attempt_id === run.attempt_id)) : [])];
-    const preferred = selectedAttemptId.value || initialAttempt() || runs.value[0]?.attempt_id;
-    if (preferred && selection === detailSeq) void selectRun(preferred);
+    const imported = runs.value.filter(run => run.source === 'LOCAL_LOG');
+    const current = Array.isArray(items) ? items.map(run => ({...run, source: defaultSource.value})) : [];
+    runs.value = [...imported, ...current];
+    restoreSelection(selection);
   } catch (err) {
     if (seq === dataSeq) {
       errorText.value = String(err?.message || err);
-      const preferred = selectedAttemptId.value || initialAttempt();
-      if (preferred && selection === detailSeq) void selectRun(preferred);
+      restoreSelection(selection);
     }
   } finally {
     if (seq === dataSeq) loadingList.value = false;
   }
 }
 
-async function selectRun(attemptId, {preferFirstNode = false} = {}) {
+async function selectRun(attemptId, {source = defaultSource.value, preferFirstNode = false} = {}) {
+  if (source !== selectedSource.value || attemptId !== selectedAttemptId.value || preferFirstNode) {
+    compareIdA.value = compareIdB.value = '';
+    if (viewMode.value === 'compare') viewMode.value = 'tree';
+  }
+  selectedSource.value = source;
   const seq = ++detailSeq;
   detail.value = null;
   selectedNodeId.value = '';
@@ -636,10 +633,12 @@ async function selectRun(attemptId, {preferFirstNode = false} = {}) {
   loadingDetail.value = true;
   syncAttemptUrl(attemptId);
   try {
-    const local = runs.value.find(run => run.attempt_id === attemptId && (props.demoMode || run._imported));
-    const loaded = local?.detail || (props.demoMode
-      ? loadDemoTraces(attemptId === DEMO_LONG_COURSE_TRACE.attempt_id).find(run => run.attempt_id === attemptId)?.detail
-      : await apiJson('/traces/' + encodeURIComponent(attemptId), {token: props.token}));
+    const local = runs.value.find(run => run.source === source && run.attempt_id === attemptId);
+    let loaded = local?.detail;
+    if (source === 'LIVE') loaded = await apiJson('/traces/' + encodeURIComponent(attemptId), {token: props.token});
+    if (source === 'DEMO_SYNTHETIC' && !loaded) {
+      loaded = loadDemoTraces(true).find(run => run.attempt_id === attemptId)?.detail;
+    }
     if (seq !== detailSeq) return;
     if (!loaded || loaded.attempt_id !== attemptId) throw new Error('运行不存在');
     detail.value = normalizeTraceDetail(loaded);
@@ -655,7 +654,8 @@ async function selectRun(attemptId, {preferFirstNode = false} = {}) {
 async function lookupTraceById() {
   const id = String(traceLookupInput.value || '').trim();
   if (!id) return;
-  await selectRun(id);
+  const local = selectedSource.value === 'LOCAL_LOG' && compareRuns.value.some(run => run.attempt_id === id);
+  await selectRun(id, {source: local ? 'LOCAL_LOG' : defaultSource.value});
 }
 
 function triggerImportFile() {
@@ -675,16 +675,16 @@ async function onImportTraceFile(event) {
     const run = {
       attempt_id: parsed.attempt_id,
       scenario: parsed.scenario || 'IMPORTED',
-      status: parsed.status || 'SUCCEEDED',
+      status: parsed.status,
       total_ms: parsed.latency?.total_ms || 0,
       ttft_ms: parsed.latency?.ttft_ms ?? null,
       model_slot: parsed.model_slot || null,
       detail: parsed,
-      _imported: true,
+      source: 'LOCAL_LOG',
     };
-    runs.value = [run, ...runs.value.filter(r => r.attempt_id !== run.attempt_id)];
-    await selectRun(run.attempt_id, {preferFirstNode: true});
-    if (scope === dataSeq && detail.value?.attempt_id === run.attempt_id) {
+    runs.value = [run, ...runs.value.filter(r => runKey(r) !== runKey(run))];
+    await selectRun(run.attempt_id, {source: run.source, preferFirstNode: true});
+    if (scope === dataSeq && selectedSource.value === run.source && detail.value?.attempt_id === run.attempt_id) {
       importedNotice.value = '已离线载入日志 ' + String(file.name || '').slice(0, 120) + '（零后端写入）';
     }
   } catch (err) {
@@ -732,7 +732,7 @@ async function loadSummary(key, target, loading, error, demoData, adapt) {
 }
 
 function demoHealth() {
-  const ledger = runs.value.flatMap(r => r.detail?.call_ledger || []);
+  const ledger = runs.value.filter(run => run.source !== 'LOCAL_LOG').flatMap(r => r.detail?.call_ledger || []);
   return {
     sample_count: ledger.length,
     budgets: [{scope: 'INTERVIEW_REVIEW', budget_units: 100, reserved_units: 12, used_units: 38, unknown_charged_units: 3}],
@@ -757,7 +757,7 @@ function loadHealth() {
 function loadAnalytics() {
   hoveredDay.value = null;
   return loadSummary('analytics', analytics, loadingAnalytics, analyticsError,
-    () => localAnalytics(runs.value.filter(run => !run._imported)), data => {
+    () => localAnalytics(runs.value.filter(run => run.source !== 'LOCAL_LOG')), data => {
       const points = pointKeys.map(key => data[key]).find(Array.isArray);
       if (!points && !['sample_count', 'p50_ms', 'p95_ms'].some(key => Object.hasOwn(data, key))) throw new Error('延迟趋势格式无效');
       return {...data, points: (points || []).filter(row => row && typeof row === 'object').map(row => ({
@@ -786,6 +786,7 @@ watch([() => props.token, () => props.demoMode], () => {
   compareLoading.value = false;
   compareIdA.value = compareIdB.value = '';
   selectedAttemptId.value = '';
+  selectedSource.value = defaultSource.value;
   runs.value = [];
   detail.value = health.value = analytics.value = null;
   detailError.value = loadingDetail.value = false;
@@ -837,7 +838,7 @@ onBeforeUnmount(() => {
       </div>
       <div class="pf-inline-actions pf-trace-topbar__summary pf-tabular">
         <span v-if="detail" class="pf-trace-kpi"><Icon name="clock" :size="13" />{{ latencySplit.total >= 1000 ? `${(latencySplit.total / 1000).toFixed(2)} s` : `${latencySplit.total} ms` }}</span>
-        <span v-if="hasUsage" class="pf-trace-kpi"><Icon name="cpu" :size="13" />{{ tokenBar.total.toLocaleString() }} Token</span>
+        <span v-if="tokenBar" class="pf-trace-kpi"><Icon name="cpu" :size="13" />{{ tokenBar.total.toLocaleString() }} Token</span>
         <span v-if="detail" class="pf-trace-kpi">模型 {{ detail.dag?.model_count ?? 0 }} · 工具 {{ detail.dag?.tool_count ?? 0 }}</span>
         <button type="button" class="btn btn-ghost btn-sm" @click="emit('open-assistant')">
           返回助手 ↗
@@ -849,7 +850,7 @@ onBeforeUnmount(() => {
     <p v-if="errorText" class="message alert-error" role="alert"><Icon name="alert" /><span>{{ errorText }}</span></p>
 
     <details class="pf-trace-health pf-trace-summary" :open="healthExpanded" data-trace-health @toggle="healthExpanded = $event.target.open">
-      <summary class="pf-trace-health__title">账本与投递健康摘要
+      <summary class="pf-trace-health__title" :aria-expanded="healthExpanded ? 'true' : 'false'">账本与投递健康摘要
         <span v-if="health" class="pf-badge pf-badge--neutral">{{ health.source }} · {{ SOURCE_LABELS[health.source] }}</span>
       </summary>
       <p v-if="healthError || health?.source === 'STALE'" class="muted" role="status">
@@ -873,7 +874,7 @@ onBeforeUnmount(() => {
     </details>
 
     <details class="pf-trace-analytics pf-trace-summary" :open="analyticsExpanded" data-trace-analytics @toggle="analyticsExpanded = $event.target.open">
-      <summary class="pf-trace-health__title">近 30 天 P50 / P95 延迟趋势
+      <summary class="pf-trace-health__title" :aria-expanded="analyticsExpanded ? 'true' : 'false'">近 30 天 P50 / P95 延迟趋势
         <span v-if="analytics" class="pf-badge pf-badge--neutral">{{ analytics.source }} · {{ SOURCE_LABELS[analytics.source] }}</span>
       </summary>
       <p v-if="analyticsError || analytics?.source === 'STALE'" class="muted" role="status">
@@ -950,21 +951,23 @@ onBeforeUnmount(() => {
         </div>
         <p v-if="!filteredRuns.length && !loadingList" class="muted">当前筛选下暂无追踪记录。</p>
         <ul v-else class="pf-run-list">
-          <li v-for="run in filteredRuns" :key="run.attempt_id">
+          <li v-for="run in filteredRuns" :key="runKey(run)">
             <button
               type="button"
               class="pf-run-card"
-              :class="{ 'is-active': selectedAttemptId === run.attempt_id, 'is-failed': run.status === 'FAILED' || run.error_count > 0, 'is-blocked': run.status === 'BLOCKED' }"
+              :class="{ 'is-active': selectedSource === run.source && selectedAttemptId === run.attempt_id, 'is-failed': run.status === 'FAILED' || run.error_count > 0, 'is-blocked': run.status === 'BLOCKED' }"
               :data-trace-run="run.attempt_id"
-              @click="selectRun(run.attempt_id)"
+              :data-trace-source="run.source"
+              @click="selectRun(run.attempt_id, {source: run.source})"
             >
               <div class="pf-run-card__top">
-                <span class="pf-badge pf-badge--brand">{{ SCENARIO_LABELS[run.scenario] || run.scenario }}</span>
+                <span class="pf-badge pf-badge--brand">{{ scenarioLabel(run.scenario) }}</span>
                 <span v-if="run.live_captured" class="pf-badge pf-badge--accent">实时采集</span>
-                <span class="pf-badge" :class="run.status === 'FAILED' ? 'pf-badge--conflict' : (run.status === 'BLOCKED' ? 'pf-badge--warn' : 'pf-badge--ok')">
+                <span class="pf-badge" :class="run.status === 'FAILED' ? 'pf-badge--conflict' : (run.status === 'SUCCEEDED' ? 'pf-badge--ok' : 'pf-badge--warn')">
                   {{ STATUS_LABELS[run.status] || run.status }}
                 </span>
               </div>
+              <span v-if="run.source === 'LOCAL_LOG'" class="pf-badge pf-badge--neutral">本地日志（LOCAL_LOG）</span>
               <strong v-if="run.title" class="pf-run-card__title">{{ run.title }}</strong>
               <code class="pf-run-card__id">{{ run.attempt_id }}</code>
               <div v-if="run.model_slot || run.cap_reduced" class="pf-run-card__slot">
@@ -987,6 +990,7 @@ onBeforeUnmount(() => {
           <div>
             <h3>{{ detail?.title || '执行图谱与时间线' }}</h3>
             <p v-if="detail" class="muted pf-tabular">
+              <span v-if="selectedSource === 'LOCAL_LOG'">本地日志（LOCAL_LOG） · </span>
               {{ detail.attempt_id }} · {{ detail.dag?.span_count ?? nodes.length }} 步 ·
               模型 {{ detail.dag?.model_count ?? 0 }} 次 · 工具 {{ detail.dag?.tool_count ?? 0 }} 次 ·
               异常 {{ detail.dag?.error_count ?? 0 }}
@@ -1024,20 +1028,21 @@ onBeforeUnmount(() => {
           <template v-if="activeTab === tab.id">
         <!-- A/B 对比面板 -->
         <section v-if="viewMode === 'compare'" class="pf-trace-compare-panel" data-trace-compare-panel>
+          <p v-if="selectedSource === 'LOCAL_LOG'" class="muted">仅在浏览器内对照本地日志，请导入两条运行记录。</p>
           <div class="pf-trace-compare-controls">
             <label>
               <span>基准运行 A</span>
               <select v-model="compareIdA" aria-label="选择基准运行 A">
-                <option v-for="r in runs" :key="`cmp-a-${r.attempt_id}`" :value="r.attempt_id">
-                  {{ SCENARIO_LABELS[r.scenario] || r.scenario }} · {{ r.attempt_id.slice(0, 18) }} ({{ r.total_ms }}ms)
+                <option v-for="r in compareRuns" :key="`cmp-a-${r.attempt_id}`" :value="r.attempt_id">
+                  {{ scenarioLabel(r.scenario) }} · {{ r.attempt_id.slice(0, 18) }} ({{ r.total_ms }}ms)
                 </option>
               </select>
             </label>
             <label>
               <span>候选运行 B</span>
               <select v-model="compareIdB" aria-label="选择候选运行 B">
-                <option v-for="r in runs" :key="`cmp-b-${r.attempt_id}`" :value="r.attempt_id">
-                  {{ SCENARIO_LABELS[r.scenario] || r.scenario }} · {{ r.attempt_id.slice(0, 18) }} ({{ r.total_ms }}ms)
+                <option v-for="r in compareRuns" :key="`cmp-b-${r.attempt_id}`" :value="r.attempt_id">
+                  {{ scenarioLabel(r.scenario) }} · {{ r.attempt_id.slice(0, 18) }} ({{ r.total_ms }}ms)
                 </option>
               </select>
             </label>
@@ -1046,17 +1051,17 @@ onBeforeUnmount(() => {
             </button>
           </div>
           <p v-if="compareChanged && !compareResult" class="muted" role="status">对比对象已变更，点击执行对比刷新</p>
-          <div v-if="compareResult" class="pf-trace-compare-grid pf-tabular" data-trace-compare-result>
+          <div v-if="compareResult" class="pf-trace-compare-grid pf-tabular" data-trace-compare-result :data-verdict="compareResult.diff.verdict">
             <div class="panel panel-compact pf-compare-kpi">
               <span class="muted">综合判定</span>
               <strong class="pf-badge" :class="compareResult.diff?.verdict === 'FASTER' ? 'pf-badge--ok' : (compareResult.diff?.verdict === 'SLOWER' ? 'pf-badge--conflict' : 'pf-badge--neutral')">
-                {{ {FASTER: '候选更快 (FASTER)', SLOWER: '候选变慢 (SLOWER)', SIMILAR: '性能相近 (SIMILAR)', DESCRIPTIVE_ONLY: '描述性对照（跨场景/不同槽位）'}[compareResult.diff?.verdict] || '未提供判定' }}
+                {{ {FASTER: '候选更快 (FASTER)', SLOWER: '候选变慢 (SLOWER)', SIMILAR: '性能相近 (SIMILAR)', DESCRIPTIVE_ONLY: compareResult.description}[compareResult.diff?.verdict] || '未提供判定' }}
               </strong>
             </div>
             <div class="panel panel-compact pf-compare-kpi">
               <span class="muted">总耗时变化 (B - A)</span>
               <strong :class="compareDeltaClass(compareResult.diff?.total_ms_delta)">
-                {{ compareResult.diff?.total_ms_delta > 0 ? '+' : '' }}{{ compareResult.diff?.total_ms_delta ?? 0 }} ms
+                {{ compareResult.diff?.total_ms_delta > 0 ? '+' : '' }}{{ compareResult.diff?.total_ms_delta == null ? '未上报' : compareResult.diff.total_ms_delta + ' ms' }}
                 <small v-if="compareResult.diff?.total_ms_pct != null">({{ compareResult.diff.total_ms_pct > 0 ? '+' : '' }}{{ compareResult.diff.total_ms_pct }}%)</small>
               </strong>
             </div>
@@ -1077,7 +1082,7 @@ onBeforeUnmount(() => {
               <tr><th>对比维度</th><th>基准 A · {{ compareResult.baseline.attempt_id }}</th><th>候选 B · {{ compareResult.candidate.attempt_id }}</th></tr>
             </thead>
             <tbody>
-              <tr><td>场景 / 状态</td><td>{{ SCENARIO_LABELS[compareResult.baseline.scenario] || compareResult.baseline.scenario }} · {{ STATUS_LABELS[compareResult.baseline.status] || compareResult.baseline.status }}</td><td>{{ SCENARIO_LABELS[compareResult.candidate.scenario] || compareResult.candidate.scenario }} · {{ STATUS_LABELS[compareResult.candidate.status] || compareResult.candidate.status }}</td></tr>
+              <tr><td>场景 / 状态</td><td>{{ scenarioLabel(compareResult.baseline.scenario) }} · {{ STATUS_LABELS[compareResult.baseline.status] || compareResult.baseline.status }}</td><td>{{ scenarioLabel(compareResult.candidate.scenario) }} · {{ STATUS_LABELS[compareResult.candidate.status] || compareResult.candidate.status }}</td></tr>
               <tr><td>总响应耗时</td><td>{{ compareResult.baseline.total_ms }} ms</td><td>{{ compareResult.candidate.total_ms }} ms</td></tr>
               <tr><td>首字 TTFT</td><td>{{ compareResult.baseline.ttft_ms != null ? `${compareResult.baseline.ttft_ms} ms` : '未上报' }}</td><td>{{ compareResult.candidate.ttft_ms != null ? `${compareResult.candidate.ttft_ms} ms` : '未上报' }}</td></tr>
               <tr><td>生成速率</td><td>{{ compareResult.baseline.decode_tps != null ? `${compareResult.baseline.decode_tps} tok/s` : '未上报' }}</td><td>{{ compareResult.candidate.decode_tps != null ? `${compareResult.candidate.decode_tps} tok/s` : '未上报' }}</td></tr>
@@ -1118,7 +1123,7 @@ onBeforeUnmount(() => {
           :edges="dagEdges"
           :selected-node-id="selectedNode?.node_id || ''"
           :hovered-node-id="hoveredNodeId"
-          :scenario-label="SCENARIO_LABELS[detail?.scenario] || detail?.scenario || '本次运行'"
+          :scenario-label="scenarioLabel(detail?.scenario) || '本次运行'"
           :total-ms="latencySplit.total"
           :span-type-filter="spanTypeFilter"
           @select="selectedNodeId = $event"
@@ -1260,20 +1265,22 @@ onBeforeUnmount(() => {
 
         <section v-if="detail" class="pf-trace-tool-plan" aria-label="工具调用计划" data-trace-tool-plan>
           <span class="pf-trace-tool-plan__label">工具调用计划</span>
-          <span class="pf-badge pf-badge--neutral pf-tabular">计划 {{ plannedToolCalls.length }}</span>
-          <span class="pf-badge pf-badge--ok pf-tabular">已执行 {{ executedToolCalls.length }}</span>
-          <span class="pf-badge pf-tabular" :class="notExecutedToolCalls.length ? 'pf-badge--warn' : 'pf-badge--neutral'">
-            未执行 {{ notExecutedToolCalls.length }}
+          <span class="pf-badge pf-badge--neutral pf-tabular">计划 {{ toolPlan.counts.planned }}</span>
+          <span class="pf-badge pf-badge--ok pf-tabular">已执行 {{ toolPlan.counts.executed }}</span>
+          <span class="pf-badge pf-tabular" :class="toolPlan.counts.not_executed ? 'pf-badge--warn' : 'pf-badge--neutral'">
+            未执行 {{ toolPlan.counts.not_executed }}
           </span>
-          <div v-if="notExecutedToolCalls.length" class="pf-trace-tool-plan__skipped">
+          <span v-if="toolPlan.counts.blocked" class="pf-badge pf-badge--warn pf-tabular">已拦截 {{ toolPlan.counts.blocked }}</span>
+          <span v-if="toolPlan.counts.skipped" class="pf-badge pf-badge--neutral pf-tabular">已跳过 {{ toolPlan.counts.skipped }}</span>
+          <div v-if="toolPlan.inactive.length" class="pf-trace-tool-plan__skipped">
             <button
-              v-for="toolName in notExecutedToolCalls"
-              :key="toolName"
+              v-for="tool in toolPlan.inactive"
+              :key="tool.id"
               type="button"
               class="pf-trace-tool-chip"
-              @click="selectNodeByName(toolName)"
+              @click="selectTool(tool)"
             >
-              {{ toolName }} ↗
+              {{ tool.name }} ↗
             </button>
           </div>
         </section>
@@ -1300,8 +1307,14 @@ onBeforeUnmount(() => {
       <!-- 右侧：选中节点详情置顶 + 双 SVG 甜甜圈 + Token 堆叠条 + 模型配置卡 -->
       <aside class="pf-trace-inspector" aria-label="诊断详情检视">
         <article v-if="detailError" class="panel panel-compact" data-trace-detail-error>
-          <p role="alert">无法载入该运行的诊断详情。</p>
-          <button type="button" class="btn btn-ghost btn-sm" @click="selectRun(selectedAttemptId)">重新加载</button>
+          <template v-if="selectedSource === 'LOCAL_LOG'">
+            <p role="alert">本地日志（LOCAL_LOG）仅在当前页面保留，请重新导入。</p>
+            <button type="button" class="btn btn-ghost btn-sm" @click="triggerImportFile">重新导入</button>
+          </template>
+          <template v-else>
+            <p role="alert">无法载入该运行的诊断详情。</p>
+            <button type="button" class="btn btn-ghost btn-sm" @click="selectRun(selectedAttemptId, {source: selectedSource})">重新加载</button>
+          </template>
         </article>
         <article v-if="selectedNode" class="panel panel-compact pf-span-hero-card" data-span-inspector>
           <div class="pf-subcard__head">
@@ -1372,7 +1385,8 @@ onBeforeUnmount(() => {
             <h4>Token 分布与前缀缓存命中率</h4>
             <span class="pf-badge pf-badge--neutral">{{ USAGE_LABELS[detail.tokens?.usage_status] || detail.tokens?.usage_status || '未上报' }}</span>
           </div>
-          <div v-if="hasUsage" class="pf-token-stack" data-token-stack>
+          <p v-if="hasUsage && !tokenBar" class="muted">{{ usageHint }}</p>
+          <div v-if="tokenBar" class="pf-token-stack" data-token-stack>
             <div class="pf-token-stack__total pf-tabular"><strong>{{ tokenBar.total.toLocaleString() }}</strong> <span>Tokens</span></div>
             <div class="pf-token-stack__bar" aria-hidden="true">
               <span class="is-cached" :style="{ width: `${tokenBar.cachedPct}%` }" :title="`缓存命中 ${tokenBar.cached}`"></span>
@@ -1386,10 +1400,10 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <dl v-if="hasUsage" class="pf-token-ledger pf-tabular">
-            <div><dt>输入 Tokens</dt><dd>{{ detail.tokens?.input_tokens ?? 0 }}</dd></div>
-            <div><dt>输出 Tokens</dt><dd>{{ detail.tokens?.output_tokens ?? 0 }}</dd></div>
-            <div><dt>总计 Tokens</dt><dd>{{ detail.tokens?.total_tokens ?? 0 }}</dd></div>
-            <div><dt>前缀命中 Tokens</dt><dd>{{ detail.tokens?.cached_tokens ?? 0 }}</dd></div>
+            <div><dt>输入 Tokens</dt><dd>{{ detail.tokens?.input_tokens ?? '—' }}</dd></div>
+            <div><dt>输出 Tokens</dt><dd>{{ detail.tokens?.output_tokens ?? '—' }}</dd></div>
+            <div><dt>总计 Tokens</dt><dd>{{ detail.tokens?.total_tokens ?? '—' }}</dd></div>
+            <div><dt>前缀命中 Tokens</dt><dd>{{ detail.tokens?.cached_tokens ?? '—' }}</dd></div>
           </dl>
           <div class="pf-prefix-meter">
             <div class="pf-prefix-meter__head pf-tabular">

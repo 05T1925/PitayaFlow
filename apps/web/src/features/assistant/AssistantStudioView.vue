@@ -4,6 +4,7 @@ import Icon from '../../Icon.vue';
 import {citationTarget, sessionPath, verifiedTarget} from './citationTarget.js';
 import MemoryManagerPanel from './MemoryManagerPanel.vue';
 import {formatDateTime, formatStamp} from '../../lib/format.js';
+import {originLabel} from '../../lib/narration.js';
 import {apiJson, apiRequest} from '../shared/apiClient.js';
 import {parseSseChunk} from '../community/useDanmuStream.js';
 import {loadDemoModule} from '../demo/demoLoader.js';
@@ -14,6 +15,8 @@ const props = defineProps({
   demoMode: { type: Boolean, default: false },
   initialVideoId: { type: String, default: '' },
   initialVideoTitle: { type: String, default: '' },
+  initialSourceVersion: { type: Number, default: null },
+  initialPlaybackMs: { type: Number, default: 0 },
   initialMediaId: { type: String, default: '' },
 });
 
@@ -34,8 +37,9 @@ const loadingSessions = ref(false);
 const errorText = ref('');
 const showMemoryPanel = ref(false);
 const boundVideoId = ref(props.initialVideoId || '');
-const sessionSourceVersion = ref(null);
-const boundMediaId = ref(props.initialMediaId || '');
+const sessionSourceVersion = ref(props.initialSourceVersion);
+const playbackMs = ref(props.initialPlaybackMs);
+const boundMediaId = ref(props.initialVideoId ? '' : props.initialMediaId);
 const availableVideos = ref([]);
 const threadElRef = ref(null);
 const expandedTools = ref(new Set());
@@ -203,6 +207,111 @@ const activeVideoMeta = computed(() =>
   availableVideos.value.find(v => v.video_id === boundVideoId.value) || null,
 );
 
+const comparisonVideos = computed(() => {
+  if (props.demoMode || !props.token) return availableVideos.value.filter(video => video.long_demo);
+  const rows = availableVideos.value;
+  if (!props.initialVideoId || rows.some(video => video.video_id === props.initialVideoId)) return rows;
+  return [{video_id: props.initialVideoId, title: props.initialVideoTitle, source_version: props.initialSourceVersion}, ...rows];
+});
+const compareExpanded = ref(!window.matchMedia?.('(max-width: 768px)')?.matches);
+const leftCourse = ref('');
+const rightCourse = ref('');
+const compareTopic = ref('');
+const comparison = ref(null);
+const comparing = ref(false);
+const comparisonError = ref('');
+let comparisonSeq = 0;
+watch(comparisonVideos, videos => {
+  const current = videos.find(video => video.video_id === props.initialVideoId);
+  leftCourse.value = (current || videos[0])?.video_id || '';
+  rightCourse.value = videos.find(video => video.video_id !== leftCourse.value)?.video_id || '';
+}, {immediate: true});
+function clearComparison() {
+  comparisonSeq++;
+  comparison.value = null;
+  comparisonError.value = '';
+  comparing.value = false;
+}
+watch([leftCourse, rightCourse, compareTopic], clearComparison, {flush: 'sync'});
+const comparisonReady = computed(() => leftCourse.value && rightCourse.value && leftCourse.value !== rightCourse.value && compareTopic.value.trim());
+
+const demoOrigins = {
+  PUBLISHER_MACHINE_TRANSCRIPT: '出版方自动字幕', PUBLISHER_TRANSCRIPT: '出版方逐字稿',
+  COMMUNITY_SUBTITLE: '社区字幕', LOCAL_WHISPER_ASR: '本地识别字幕',
+};
+const termAliases = new Map([['索引', 'index'], ['故障切换', 'failover'], ['数据库', 'database'], ['缓存', 'cache'], ['内存', 'memory']]);
+const normalizeText = text => text.normalize('NFKC').toLowerCase();
+function demoComparisonSide(video, topic) {
+  const phrase = normalizeText(topic);
+  const terms = phrase.match(/[a-z0-9_]+|[\p{Script=Han}]+/gu) || [];
+  const candidates = [];
+  for (const cue of video.captions) {
+    if (!demoOrigins[cue.origin] || !cue.text) continue;
+    const text = normalizeText(cue.text);
+    const exact = text.includes(phrase);
+    if (!exact && (!terms.length || !terms.every(term => text.includes(term) || (termAliases.has(term) && text.includes(termAliases.get(term)))))) continue;
+    candidates.push({cue, exact});
+  }
+  const citations = candidates.sort((a, b) => Number(b.exact) - Number(a.exact) || a.cue.start_ms - b.cue.start_ms)
+    .slice(0, 3).map(({cue}) => ({
+      segment_id: cue.segment_id, start_ms: cue.start_ms, end_ms: cue.end_ms, quote: cue.text,
+      origin: cue.origin, source_type: cue.source_type, time_precision: cue.time_precision,
+      chapter: video.chapters.find(ch => ch.start_ms <= cue.start_ms && cue.start_ms < ch.end_ms)?.title,
+      conditional_markers: cue.text.match(/\b(?:only when|when|if)\s+[^,.!?\n]{1,60}|单机|集群|高并发|单节点|多节点|主从|分布式/gi) || [],
+    }));
+  return {video_id: video.video_id, title: video.title, source_version: video.source_version, evidence_gap: !citations.length, citations};
+}
+
+function compareDemoCourses(leftVideo, rightVideo, topic) {
+  const left = demoComparisonSide(leftVideo, topic);
+  const right = demoComparisonSide(rightVideo, topic);
+  const markers = side => [...new Set(side.citations.flatMap(cite => cite.conditional_markers))].sort();
+  const conditions = {left: markers(left), right: markers(right)};
+  const comparable = !left.evidence_gap && !right.evidence_gap;
+  let status = 'BOTH_GROUNDED';
+  if (left.evidence_gap && right.evidence_gap) status = 'BOTH_EVIDENCE_GAP';
+  else if (left.evidence_gap) status = 'LEFT_EVIDENCE_GAP';
+  else if (right.evidence_gap) status = 'RIGHT_EVIDENCE_GAP';
+  return {
+    topic, left, right, comparison_status: status, comparable, condition_contrast: conditions,
+    has_condition_difference: comparable && conditions.left.join('\n') !== conditions.right.join('\n'),
+  };
+}
+
+async function compareCourses() {
+  if (!comparisonReady.value || comparing.value) return;
+  clearComparison();
+  const request = comparisonSeq;
+  const left = comparisonVideos.value.find(video => video.video_id === leftCourse.value);
+  const right = comparisonVideos.value.find(video => video.video_id === rightCourse.value);
+  const topic = compareTopic.value.trim();
+  comparing.value = true;
+  try {
+    const result = props.demoMode || !props.token ? compareDemoCourses(left, right, topic)
+      : await apiJson('/companion/compare-courses', {
+        token: props.token, method: 'POST', body: {left_video_id: left.video_id, right_video_id: right.video_id, topic},
+      });
+    if (request !== comparisonSeq) return;
+    for (const [side, video] of [[result?.left, left], [result?.right, right]]) {
+      if (side?.video_id !== video.video_id || (video.source_version && side.source_version !== video.source_version)) {
+        throw new Error('课程版本已变化，请刷新后重新对照。');
+      }
+      if (!Array.isArray(side.citations) || side.citations.some(cite => !cite?.quote || !Number.isFinite(cite.start_ms) || cite.start_ms < 0)) {
+        throw new Error('课程引文信息不完整，请重新对照。');
+      }
+    }
+    comparison.value = result;
+  } catch (error) {
+    if (request === comparisonSeq) comparisonError.value = error.status === 409 ? '课程已更新，请刷新后重新对照。' : error.message;
+  } finally {
+    if (request === comparisonSeq) comparing.value = false;
+  }
+}
+
+function playComparison(side, citation) {
+  emit('open-video', {videoId: side.video_id, sourceVersion: side.source_version, startMs: citation.start_ms, segmentId: citation.segment_id});
+}
+
 const filteredSessions = computed(() => {
   const q = sessionSearch.value.trim().toLowerCase();
   if (!q) return sessions.value;
@@ -368,14 +477,14 @@ async function initSessions() {
         if (sessionRequestSeq !== initSeq) return;
         if (!sessions.value.length) {
           sessions.value = toDemoSessionRows(base.assistantThreads);
-          if (sessions.value.length && !activeSessionId.value) {
+          if (sessions.value.length && !activeSessionId.value && !props.initialVideoId && !props.initialMediaId) {
             void selectSession(sessions.value[0].session_id, {closeMemoryPanel: false});
           }
         }
         const longList = Array.isArray(base.longVideos) ? base.longVideos : [];
         const replaced = new Set(longList.map(v => v.legacy_demo_id).filter(Boolean));
         availableVideos.value = [...longList, ...(base.videos || []).filter(v => !replaced.has(v.video_id) && v.video_id !== 'demo-video-blender-sintel')];
-        if (!boundVideoId.value && availableVideos.value.length) {
+        if (!boundVideoId.value && !boundMediaId.value && availableVideos.value.length) {
           boundVideoId.value = availableVideos.value[0].video_id;
         }
       });
@@ -383,12 +492,12 @@ async function initSessions() {
       const longList = Array.isArray(pack.longVideos) ? pack.longVideos : [];
       const replaced = new Set(longList.map(v => v.legacy_demo_id).filter(Boolean));
       availableVideos.value = [...longList, ...(pack.videos || []).filter(v => !replaced.has(v.video_id) && v.video_id !== 'demo-video-blender-sintel')];
-      if (!boundVideoId.value && availableVideos.value.length) {
+      if (!boundVideoId.value && !boundMediaId.value && availableVideos.value.length) {
         boundVideoId.value = availableVideos.value[0].video_id;
       }
       const preset = pack.assistantThreads || [];
       sessions.value = toDemoSessionRows(preset);
-      if (sessionRequestSeq === initSeq && sessions.value.length && !activeSessionId.value) {
+      if (sessionRequestSeq === initSeq && sessions.value.length && !activeSessionId.value && !props.initialVideoId && !props.initialMediaId) {
         await selectSession(sessions.value[0].session_id, {closeMemoryPanel: false});
       }
       return;
@@ -475,6 +584,7 @@ function resetThread(closeMemoryPanel) {
   renamingSessionId.value = '';
   activeSessionId.value = '';
   sessionSourceVersion.value = null;
+  playbackMs.value = 0;
   boundVideoId.value = '';
   boundMediaId.value = '';
   messages.value = [];
@@ -644,7 +754,7 @@ async function sendPrompt(raw = promptText.value) {
         video_id: boundVideoId.value || null,
         source_version: boundVideoId.value ? (sessionSourceVersion.value ?? activeVideoMeta.value?.source_version ?? null) : null,
         media_id: boundMediaId.value || null,
-        played_ms: 0,
+        played_ms: playbackMs.value,
         history: [],
         session_id: activeSessionId.value || null,
         persist: true,
@@ -845,10 +955,14 @@ async function sendPrompt(raw = promptText.value) {
   }
 }
 
-watch(() => [props.token, props.demoMode, props.initialVideoId, props.initialMediaId], () => {
+watch(() => [props.token, props.demoMode, props.initialVideoId, props.initialMediaId, props.initialSourceVersion, props.initialPlaybackMs], () => {
   startNewSession();
   boundVideoId.value = props.initialVideoId;
-  boundMediaId.value = props.initialMediaId;
+  sessionSourceVersion.value = props.initialSourceVersion;
+  playbackMs.value = props.initialPlaybackMs;
+  boundMediaId.value = props.initialVideoId ? '' : props.initialMediaId;
+  clearComparison();
+  compareTopic.value = '';
   sessions.value = [];
   sessionSearch.value = '';
   availableVideos.value = [];
@@ -859,6 +973,7 @@ watch(() => [props.token, props.demoMode, props.initialVideoId, props.initialMed
 });
 onMounted(() => { void initSessions(); });
 onBeforeUnmount(() => {
+  clearComparison();
   ++sessionRequestSeq;
   abortActiveStream();
 });
@@ -966,6 +1081,55 @@ onBeforeUnmount(() => {
       </div>
 
       <template v-else>
+        <details class="pf-course-compare" data-course-compare-panel :open="compareExpanded" @toggle="compareExpanded = $event.target.open">
+          <summary :aria-expanded="compareExpanded ? 'true' : 'false'">双课原文对照</summary>
+          <form class="pf-course-compare__form" @submit.prevent="compareCourses">
+            <label>左课
+              <select v-model="leftCourse" class="pf-input" data-compare-left aria-label="左课" required>
+                <option v-for="video in comparisonVideos" :key="video.video_id" :value="video.video_id">{{ video.title || video.video_id }}</option>
+              </select>
+            </label>
+            <label>右课
+              <select v-model="rightCourse" class="pf-input" data-compare-right aria-label="右课" required>
+                <option v-for="video in comparisonVideos" :key="video.video_id" :value="video.video_id">{{ video.title || video.video_id }}</option>
+              </select>
+            </label>
+            <label>技术问题
+              <input v-model="compareTopic" class="pf-input" data-compare-topic required maxlength="120"
+                :placeholder="demoMode ? '例如 database、MySQL' : '例如 Redis 故障切换'" />
+            </label>
+            <button type="submit" class="btn btn-primary btn-sm" data-compare-submit :disabled="!comparisonReady || comparing">
+              {{ comparing ? '正在检索…' : '并排对照原文' }}
+            </button>
+          </form>
+          <p v-if="comparisonError" role="alert" class="message alert-error">{{ comparisonError }}</p>
+          <p v-else-if="!loadingSessions && comparisonVideos.length < 2" class="muted" role="status">需要两门可选的公开课程。</p>
+          <p v-else-if="leftCourse && leftCourse === rightCourse" class="muted" role="status">请选择两门不同的课程。</p>
+          <div v-if="comparison" aria-live="polite" :data-comparison-status="comparison.comparison_status">
+            <p v-if="comparison.has_condition_difference" class="muted">适用条件有差异，请结合时间码核对两侧原文中的前提。</p>
+            <div class="pf-course-compare__columns">
+              <section v-for="key in ['left','right']" :key="key" :data-compare-side="key">
+                <h3>{{ key === 'left' ? '左课' : '右课' }} · {{ comparison[key].title }}</h3>
+                <p v-if="comparison[key].evidence_gap || !comparison[key].citations.length" data-evidence-gap>
+                  {{ key === 'left' ? '左' : '右' }}侧课程未检出相关原文，暂不强作对比结论。
+                </p>
+                <template v-else>
+                  <p v-if="comparison.has_condition_difference" class="muted">条件短语 · {{ comparison.condition_contrast?.[key]?.join('、') || '未检出' }}</p>
+                  <blockquote v-for="cite in comparison[key].citations.slice(0, 3)" :key="cite.segment_id">
+                    <div class="pf-inline-actions">
+                      <button type="button" class="pf-link-btn pf-tabular" :data-compare-seek="cite.start_ms"
+                        :aria-label="'跳播至' + comparison[key].title + ' ' + formatStamp(cite.start_ms)"
+                        @click="playComparison(comparison[key], cite)">▶ {{ formatStamp(cite.start_ms) }}</button>
+                      <span class="pf-badge pf-badge--neutral" :data-origin="cite.origin">{{ demoOrigins[cite.origin] || originLabel(cite) }}</span>
+                      <small v-if="cite.chapter" class="muted">{{ cite.chapter }}</small>
+                    </div>
+                    <p>{{ cite.quote }}</p>
+                  </blockquote>
+                </template>
+              </section>
+            </div>
+          </div>
+        </details>
         <!-- 空态居中欢迎屏 -->
         <div v-if="!messages.length" class="pf-assistant-hero" data-assistant-welcome>
           <h1><Icon name="sparkle" :size="24" />今天想聊什么？</h1>
@@ -1134,12 +1298,13 @@ onBeforeUnmount(() => {
             <div class="pf-assistant-ctx-meta">
               <select :value="boundVideoId" @change="switchCourse($event.target.value)" class="pf-assistant-ctx-select" aria-label="切换绑定课程上下文" data-assistant-context-select>
                 <option value="">全局知识与个人记忆</option>
-                <option v-if="boundVideoId && !activeVideoMeta" :value="boundVideoId">会话绑定课程</option>
+                <option v-if="boundVideoId && !activeVideoMeta" :value="boundVideoId">{{ boundVideoId === initialVideoId && initialVideoTitle || '会话绑定课程' }}</option>
                 <option v-for="v in availableVideos" :key="v.video_id" :value="v.video_id">
                   课程：{{ String(v.title || v.video_id).slice(0, 22) }}
                 </option>
               </select>
-              <span class="muted">输入 / 选工具 · 按 Enter 发送</span>
+              <span v-if="boundVideoId && playbackMs" class="muted pf-tabular" data-assistant-position>播放位置 {{ formatStamp(playbackMs) }}</span>
+              <span v-else class="muted">输入 / 选工具 · 按 Enter 发送</span>
             </div>
             <div class="pf-inline-actions">
               <button
