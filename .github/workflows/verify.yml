@@ -179,7 +179,7 @@ jobs:
       # verify:full = quick + java unit + integration (class list: the `integration` step of scripts/verify.mjs).
       - run: npm run verify:full
       # Evidence for the batch report: keep Surefire even when a test fails.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: surefire-${{ github.run_id }}
