@@ -5,25 +5,26 @@ import longIndex from '../../../public/demo-media-long/index.json';
 import longExtraCatalog from './longExtraCatalog.json';
 import {mapLongVideo} from './longDemo.js';
 import {registerDemoModule} from './demoLoader.js';
+import {
+  AUDIENCE_OPINION_DISCLAIMER,
+  DEMO_CHANNELS,
+  DEMO_CHANNEL_NAMES,
+  DEMO_HOT_SEARCHES,
+  buildDemoManifest,
+  demoMediaUrl,
+} from './demoManifest.js';
 import {DEMO_ASSISTANT_THREADS as AUTHENTIC_ASSISTANT_THREADS} from './demoAssistantThreads.js';
 import {DEMO_BASELINE_TRACES} from '../trace/liveDemoTraces.js';
 
-const DEMO_MEDIA_BASE = String(import.meta.env?.BASE_URL || '/').replace(/\/?$/, '/');
-export function demoMediaUrl(file) { return file ? DEMO_MEDIA_BASE + 'demo-media/' + file : ''; }
+export {
+  AUDIENCE_OPINION_DISCLAIMER,
+  DEMO_CHANNELS,
+  DEMO_HOT_SEARCHES,
+  buildDemoManifest,
+  demoMediaUrl,
+};
 
-export const AUDIENCE_OPINION_DISCLAIMER = '以下内容汇总自观众弹幕与评论，仅代表观众观点与疑问，不代表原片事实，不污染视频事实库或个人面试数据。';
-export const DEMO_CHANNELS = [
-  {slug: 'backend-arch', name: '后端工程', description: 'JVM 调优、存储引擎与数据库工程实践', sort_order: 1},
-  {slug: 'system-design', name: '系统设计', description: '分布式一致性、高并发架构与容量规划', sort_order: 2},
-  {slug: 'ai-engineering', name: 'AI 工程', description: 'Agent 编排、上下文控制与证据核验', sort_order: 3},
-  {slug: 'frontend-eng', name: '前端工程', description: '浏览器、渲染与性能优化', sort_order: 4},
-  {slug: 'algorithms', name: '算法精讲', description: '内核追踪、内存分配与多媒体底层原理', sort_order: 5},
-  {slug: 'interview-prep', name: '面试复盘', description: '模拟面试拆解、逐题复盘与 STAR 表达训练', sort_order: 6},
-  {slug: 'study-life', name: '学习日常', description: '技术播客、有声朗读与动手实验记录', sort_order: 7},
-  {slug: 'science', name: '科学探索', description: '开源影视、机械、影像与自然科学', sort_order: 8},
-  {slug: 'life-notes', name: '生活随笔', description: '见闻、环境原声和生活思考', sort_order: 9},
-];
-const CHANNEL_NAMES = new Map(DEMO_CHANNELS.map(channel => [channel.slug, channel.name]));
+const CHANNEL_NAMES = DEMO_CHANNEL_NAMES;
 const treeCount = comments => (Array.isArray(comments) ? comments : []).reduce((total, comment) => total + 1 + treeCount(comment.replies), 0);
 
 function mapCatalogCaption(caption) {
@@ -130,14 +131,6 @@ export const DEMO_SERIES = [
   {series_id: 'demo-series-science', owner_id: DEMO_VIDEOS[14]?.owner_id || 203, author_name: DEMO_VIDEOS[14]?.author_name || '科学影像作者', title: '科学影像与视听叙事', description: '科学家原声与开源 CG 原片组成的视听合集。', video_ids: ids.slice(14, 20)},
   {series_id: 'demo-series-field-notes', owner_id: DEMO_VIDEOS[20].owner_id, author_name: DEMO_VIDEOS[20].author_name, title: '身边的声音', description: '从机械键盘、蒸汽机到草地上的风，听一段真实的现场声。', video_ids: ids.slice(20)},
 ];
-export const DEMO_HOT_SEARCHES = [
-  {query: 'OpenTelemetry 分布式追踪', score: 99},
-  {query: 'F1 高压事故复盘', score: 96},
-  {query: 'vLLM 工具调用原理', score: 94},
-  {query: 'Java JFR eBPF 剖析', score: 91},
-  {query: 'PostgreSQL 性能演进', score: 88},
-  {query: 'ZGC 延迟解除映射', score: 84},
-];
 function historyEntry(video, ratio, completed = false) { if (!video) return null; return {video_id: video.video_id, source_version: video.source_version, title: video.title, cover_url: video.cover_url, author_name: video.author_name, channel_name: video.channel_name, position_ms: completed ? video.duration_ms : Math.round(video.duration_ms * ratio), duration_ms: video.duration_ms, completed, available: true, updated_at: video.published_at}; }
 export const DEMO_WATCH_HISTORY = [historyEntry(DEMO_VIDEOS[0], 0.45), historyEntry(DEMO_VIDEOS[2], 0.55), historyEntry(DEMO_VIDEOS[1], 1, true)].filter(Boolean);
 function mapWatchItem(video, comment, index) {
@@ -212,13 +205,98 @@ export const DEMO_MEMORIES = [
   {id: 'mem-demo-3', category: 'PREFERENCE', fact_key: 'feedback_style', content: '复盘输出先列证据不足与数字冲突，再给口播改进框架。', source_kind: 'USER_MANUAL', version: 3, status: 'ACTIVE', updated_at: '2026-12-21T18:30:00Z'},
 ];
 export const DEMO_ASSISTANT_THREADS = AUTHENTIC_ASSISTANT_THREADS;
-function copyLongVideo(video) {
-  return {...video, comments: structuredClone(video.comments), danmaku: structuredClone(video.danmaku)};
+function cloneCommentTree(list) {
+  if (!Array.isArray(list) || !list.length) return [];
+  return list.map(comment => ({
+    ...comment,
+    replies: Array.isArray(comment.replies) && comment.replies.length ? cloneCommentTree(comment.replies) : [],
+  }));
+}
+
+function cloneDanmakuList(list) {
+  if (!Array.isArray(list) || !list.length) return [];
+  return list.map(entry => ({...entry}));
+}
+
+/**
+ * Copy-on-Write 视频状态拷贝：
+ * - 只读静态字段（captions / segments / chapters / keyframes / evidence_report 等）直接共享不可变引用；
+ * - 顶层互动状态（liked / favorited / following / 计数）轻量浅拷贝；
+ * - 可变集合（comments / danmaku）按视频惰性按需克隆，消除初始化整包 structuredClone 开销。
+ */
+function createCowVideo(template) {
+  const copy = {...template};
+  let clonedComments = null;
+  let clonedDanmaku = null;
+  Object.defineProperties(copy, {
+    comments: {
+      enumerable: true,
+      configurable: true,
+      get() {
+        if (clonedComments === null) clonedComments = cloneCommentTree(template.comments);
+        return clonedComments;
+      },
+      set(next) {
+        clonedComments = Array.isArray(next) ? next : [];
+      },
+    },
+    danmaku: {
+      enumerable: true,
+      configurable: true,
+      get() {
+        if (clonedDanmaku === null) clonedDanmaku = cloneDanmakuList(template.danmaku);
+        return clonedDanmaku;
+      },
+      set(next) {
+        clonedDanmaku = Array.isArray(next) ? next : [];
+      },
+    },
+  });
+  return copy;
+}
+
+function cloneWatchItems(sourceMap) {
+  const result = {};
+  for (const [videoId, rows] of Object.entries(sourceMap || {})) {
+    result[videoId] = Array.isArray(rows)
+      ? rows.map(row => ({...row, guard_flags: Array.isArray(row.guard_flags) ? [...row.guard_flags] : []}))
+      : [];
+  }
+  return result;
+}
+
+function cloneAssistantThreads(threads) {
+  return (Array.isArray(threads) ? threads : []).map(thread => ({
+    ...thread,
+    messages: Array.isArray(thread.messages) ? [...thread.messages] : [],
+  }));
 }
 
 export function createDemoState() {
-  const state = structuredClone({channels: DEMO_CHANNELS, interview: DEMO_INTERVIEW_SESSION, videos: DEMO_VIDEOS, series: DEMO_SERIES, hotSearches: DEMO_HOT_SEARCHES, history: DEMO_WATCH_HISTORY, watchPortal: DEMO_WATCH_PORTAL, watchItems: DEMO_WATCH_ITEMS, feedbackReports: DEMO_FEEDBACK_REPORTS, traces: DEMO_TRACES, assistantThreads: DEMO_ASSISTANT_THREADS, activeTasks: DEMO_ACTIVE_TASKS, memories: DEMO_MEMORIES});
-  return {...state, longVideos: DEMO_LONG_VIDEOS.map(copyLongVideo)};
+  const history = DEMO_WATCH_HISTORY.map(entry => ({...entry}));
+  return {
+    channels: DEMO_CHANNELS.map(ch => ({...ch})),
+    interview: {...DEMO_INTERVIEW_SESSION},
+    videos: DEMO_VIDEOS.map(createCowVideo),
+    longVideos: DEMO_LONG_VIDEOS.map(createCowVideo),
+    series: DEMO_SERIES.map(s => ({...s, video_ids: [...s.video_ids]})),
+    hotSearches: DEMO_HOT_SEARCHES.map(h => ({...h})),
+    history,
+    watchPortal: {
+      ...DEMO_WATCH_PORTAL,
+      videos: DEMO_WATCH_PORTAL.videos.map(v => ({...v})),
+      items: history.map(entry => ({...entry})),
+    },
+    watchItems: cloneWatchItems(DEMO_WATCH_ITEMS),
+    feedbackReports: {...DEMO_FEEDBACK_REPORTS},
+    traces: [...DEMO_TRACES],
+    assistantThreads: cloneAssistantThreads(DEMO_ASSISTANT_THREADS),
+    activeTasks: {
+      ...DEMO_ACTIVE_TASKS,
+      tasks: DEMO_ACTIVE_TASKS.tasks.map(t => ({...t})),
+    },
+    memories: DEMO_MEMORIES.map(m => ({...m})),
+  };
 }
 let sharedDemoInstance = null;
 export function getSharedDemoState() {
@@ -245,6 +323,7 @@ registerDemoModule({
   DEMO_ACTIVE_TASKS,
   DEMO_MEMORIES,
   DEMO_ASSISTANT_THREADS,
+  buildDemoManifest,
   getSharedDemoState,
   createDemoState,
   resetSharedDemoState,
@@ -259,7 +338,7 @@ export async function findDemoVideo(id) {
   const {findLongVideo} = await import('./longDemo.js');
   const found = await findLongVideo(id, DEMO_VIDEOS);
   if (found && !shared.longVideos.some(v => v.video_id === found.video_id)) {
-    const copy = copyLongVideo(found);
+    const copy = createCowVideo(found);
     shared.longVideos.push(copy);
     return copy;
   }

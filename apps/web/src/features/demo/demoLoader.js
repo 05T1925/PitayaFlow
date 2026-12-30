@@ -1,5 +1,7 @@
 let loadedModule = null;
 let pendingPromise = null;
+let loadedManifest = null;
+let pendingManifestPromise = null;
 let loadedSyntheticMediaEngine = null;
 let pendingSyntheticMediaEngine = null;
 
@@ -18,6 +20,19 @@ export async function loadDemoModule() {
     return mod;
   });
   return pendingPromise;
+}
+
+export function getLoadedDemoManifest() {
+  return loadedManifest;
+}
+
+export async function loadDemoManifest() {
+  if (loadedManifest) return loadedManifest;
+  pendingManifestPromise ||= import('./demoManifest.js').then(mod => {
+    loadedManifest = mod;
+    return mod;
+  });
+  return pendingManifestPromise;
 }
 
 export function getLoadedSyntheticMediaEngine() {

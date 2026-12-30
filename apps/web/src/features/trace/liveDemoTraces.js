@@ -4,8 +4,10 @@
  */
 
 import {isNotExecutedNode} from './trace-contract.js';
+import {LIVE_TRACES_KEY, clearLiveDemoTraces} from './liveTraceStorage.js';
 
-const LIVE_TRACES_KEY = 'pf_demo_live_traces_v1';
+export {LIVE_TRACES_KEY, clearLiveDemoTraces};
+
 const MAX_LIVE_TRACES = 12;
 
 function node(spec) {
@@ -624,14 +626,6 @@ export function compareLocalTraces(baseline, candidate) {
 
 export function getLiveDemoTraces() {
   return readLiveStorage();
-}
-
-export function clearLiveDemoTraces() {
-  try {
-    if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(LIVE_TRACES_KEY);
-  } catch {
-    // ignore
-  }
 }
 
 /**

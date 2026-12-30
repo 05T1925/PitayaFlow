@@ -1,7 +1,6 @@
 package dev.pitayaflow.backend;
 
 import dev.pitayaflow.backend.upload.ChunkUploadService;
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.time.Duration;
@@ -27,6 +26,7 @@ import org.springframework.stereotype.Component;
 final class ObjectReconcileWorker {
     private static final Logger log = LoggerFactory.getLogger(ObjectReconcileWorker.class);
     private static final String STAGING_PREFIX = "upload-staging/";
+    private static final long INCOMING_TEMP_STALE_SECONDS = 15L * 60L;
     private static final Pattern STAGING_PART = Pattern.compile(
             "^upload-staging/([A-Za-z0-9_-]{1,64})/chunk-[0-9]+-[0-9a-f]{64}[.]part$");
     private final MediaService media;
@@ -98,7 +98,9 @@ final class ObjectReconcileWorker {
 
     void reapStaleMergeFiles() {
         if (db == null || chunkUploads == null) return;
-        Instant cutoff = Instant.now().minusSeconds(Math.max(1L, mergeLeaseSeconds));
+        Instant now = Instant.now();
+        Instant mergeCutoff = now.minusSeconds(Math.max(1L, mergeLeaseSeconds));
+        Instant incomingCutoff = now.minusSeconds(INCOMING_TEMP_STALE_SECONDS);
         var sessions = db.queryForList("SELECT upload_id FROM pf_upload_session WHERE upload_id>? "
                 + "AND (status='OPEN' OR (status='MERGING' AND (merge_lease_until IS NULL OR merge_lease_until<=NOW(3)))) "
                 + "ORDER BY upload_id LIMIT 100", String.class, localCursor);
@@ -106,16 +108,7 @@ final class ObjectReconcileWorker {
         for (String id : sessions) {
             var dir = chunkUploads.sessionDirectory(id);
             if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) continue;
-            try (var files = Files.newDirectoryStream(dir, "merged.*.tmp")) {
-                for (var file : files) {
-                    if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
-                            && Files.getLastModifiedTime(file, LinkOption.NOFOLLOW_LINKS).toInstant().isBefore(cutoff)) {
-                        Files.deleteIfExists(file);
-                    }
-                }
-            } catch (IOException failure) {
-                log.warn("chunk_upload_merge_cleanup_failed upload_id={} type={}", id, failure.getClass().getSimpleName());
-            }
+            ChunkUploadService.reapStaleTempFilesInDir(dir, mergeCutoff, incomingCutoff, false);
         }
     }
 

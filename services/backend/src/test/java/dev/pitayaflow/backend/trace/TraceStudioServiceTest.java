@@ -152,7 +152,8 @@ class TraceStudioServiceTest {
     void compareKeepsAliasesAndOnlyRanksComparableRuns() throws Exception {
         attempt("a", "VIDEO_QA", "LLM_PRIMARY", 1_000L);
         attempt("faster", "VIDEO_QA", "LLM_PRIMARY", 700L);
-        attempt("similar", "VIDEO_QA", null, 1_040L);
+        attempt("similar", "VIDEO_QA", "LLM_PRIMARY", 1_040L);
+        attempt("missing-slot", "VIDEO_QA", null, 1_040L);
         attempt("other-slot", "VIDEO_QA", "LLM_AUXILIARY", 700L);
         attempt("other-scenario", "REVIEW", "LLM_AUXILIARY", 700L);
         attempt("blank-scenario", "", "LLM_PRIMARY", 700L);
@@ -169,8 +170,9 @@ class TraceStudioServiceTest {
 
         JsonNode similar = mapper.valueToTree(studio.compare(7L, "a", "similar"));
         assertTrue(similar.at("/comparability/comparable").asBoolean());
-        assertFalse(similar.at("/comparability/model_slot_match").asBoolean());
+        assertTrue(similar.at("/comparability/model_slot_match").asBoolean());
         assertEquals("SIMILAR", similar.at("/diff/verdict").asText());
+        assertDescriptive("missing-slot", "MODEL_SLOT_MISMATCH", true);
         assertDescriptive("other-slot", "MODEL_SLOT_MISMATCH", true);
         assertDescriptive("other-scenario", "SCENARIO_MISMATCH", false);
         assertDescriptive("blank-scenario", "SCENARIO_MISMATCH", false);

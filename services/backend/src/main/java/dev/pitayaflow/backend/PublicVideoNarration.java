@@ -18,12 +18,17 @@ import dev.pitayaflow.backend.trace.TraceStudioService;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -56,6 +61,8 @@ final class PublicVideoNarration {
     static final int MAX_UNIT_CHARS=600;
     static final String VERSION_CHANGED="VIDEO_VERSION_CHANGED",STATE_CHANGED="VIDEO_STATE_CHANGED";
     private static final JobLease.Subject SUBJECT=JobLease.Subject.PUBLIC_VIDEO;
+    private static final Duration LEDGER_LEASE = Duration.ofSeconds(60);
+    private static final int MAX_EXTRACT_BUSY_RETRIES = 3;
     record Unit(String key,long startMs,long endMs,String text) {}
     private record TerminalResult(String json, List<WindowStage> stages, @Nullable String failureCode) {
         boolean published() { return failureCode == null; }
@@ -72,14 +79,29 @@ final class PublicVideoNarration {
     @Nullable private final AttemptTraceService attemptTraces;
     @Nullable private final TraceStudioService traceStudio;
     private final boolean segmentedCourseEnabled;
+    private volatile long leaseRenewIntervalNanos = TimeUnit.SECONDS.toNanos(15);
+    private volatile long extractBusyRetryBaseMs = 1_000L;
     private record Dispatch(String callId, String attemptId, long fence, int windowIndex) {}
-    private record WindowResult(int schema, String provider, String model, List<TimedUtterance> utterances,
-            @JsonProperty("call_id") String callId, @JsonProperty("attempt_id") String attemptId,
-            @JsonProperty("ledger_state") String ledgerState, long epoch,
-            @JsonProperty("at_ms") long atMs, @JsonProperty("duration_ms") long durationMs,
-            @JsonProperty("single_units") List<Unit> singleUnits) {}
+    private record WindowResult(
+            int schema,
+            String provider,
+            String model,
+            List<TimedUtterance> utterances,
+            @JsonProperty("call_id") String callId,
+            @JsonProperty("attempt_id") String attemptId,
+            @JsonProperty("ledger_state") String ledgerState,
+            long epoch,
+            @JsonProperty("at_ms") long atMs,
+            @JsonProperty("duration_ms") long durationMs,
+            @JsonProperty("single_units") List<Unit> singleUnits,
+            @JsonProperty("http_attempts") @Nullable Integer httpAttempts,
+            @JsonProperty("audio_seconds_sent") @Nullable Double audioSecondsSent,
+            @JsonProperty("provider_duration_ms") @Nullable Long providerDurationMs,
+            @JsonProperty("provider_request_id") @Nullable String providerRequestId,
+            @JsonProperty("reused_from_job_id") @Nullable String reusedFromJobId) {}
     private record Transcription(List<Unit> units, String provider, String model) {}
-    private record Run(JobLease.Claim claim, String videoId, long ownerId, long startedNanos, List<WindowStage> stages) {
+    private record Run(JobLease.Claim claim, String videoId, long ownerId, String requestDigest,
+            long startedNanos, List<WindowStage> stages) {
         boolean segmented() { return stages.size() > 1; }
         long elapsedMs() { return (System.nanoTime() - startedNanos) / 1_000_000L; }
     }
@@ -175,6 +197,15 @@ final class PublicVideoNarration {
         return segmentedCourseEnabled ? SegmentedNarrationPlanner.COURSE_MAX_DURATION_MS : DeepgramAsr.MAX_ASR_MILLIS;
     }
 
+    /** Package-private test seams for deterministic lease-renewal and busy-backoff verification. */
+    void setLeaseRenewIntervalForTest(Duration interval) {
+        this.leaseRenewIntervalNanos = Math.max(1_000_000L, interval.toNanos());
+    }
+
+    void setExtractBusyRetryBaseMsForTest(long baseMs) {
+        this.extractBusyRetryBaseMs = Math.max(1L, baseMs);
+    }
+
     /**
      * Owner-only admission. Anyone else, or an unknown video, gets 404. Not DRAFT or a stale version is 409;
      * over {@link #maxAllowedCourseDurationMs()} is 409 ASR_DURATION_LIMIT and no job is created; an unconfigured
@@ -252,8 +283,9 @@ final class PublicVideoNarration {
                     + "JOIN pf_public_video v ON v.id=j.media_id AND v.owner_id=j.owner_id "
                     + "WHERE j.id=? AND j.operation='VIDEO_ASR' AND j.subject_kind='PUBLIC_VIDEO'", claim.taskId());
             long duration = ((Number) job.get("duration_ms")).longValue();
+            String requestDigest = job.get("request_digest") == null ? "" : String.valueOf(job.get("request_digest"));
             run = new Run(claim, (String) job.get("media_id"), ((Number) job.get("owner_id")).longValue(),
-                    started, new ArrayList<>());
+                    requestDigest, started, new ArrayList<>());
             if (duration <= 0 || duration > maxAllowedCourseDurationMs()) throw new DeepgramAsr.Failure("ASR_DURATION_LIMIT");
             for (var window : PipelineCheckpointStore.windows(duration, segmentedCourseEnabled)) {
                 run.stages().add(WindowStage.pending(window));
@@ -299,30 +331,46 @@ final class PublicVideoNarration {
         var windows = run.stages().stream().map(WindowStage::window).toList();
         var completed = checkpointStore == null ? Map.<Integer, PipelineCheckpointStore.ChunkCheckpoint>of()
                 : checkpointStore.loadCompleted(claim.taskId(), OPERATION);
-        var calls = completed.isEmpty() ? List.<Map<String, Object>>of() : callsByJob(run.ownerId(), claim.taskId());
+        Map<String, List<Map<String, Object>>> callsCache = new HashMap<>();
+        Map<Integer, WindowResult> crossJobReused = Map.of();
+        if (checkpointStore != null && completed.isEmpty() && !run.requestDigest().isBlank()) {
+            crossJobReused = loadReusableFailedWindows(run, windows, audioOffset, callsCache);
+        }
         List<TimedUtterance> all = new ArrayList<>();
         List<Unit> units = new ArrayList<>();
         WindowResult last = null;
         for (var window : windows) {
             if (!leases.renew(claim, SUBJECT)) throw new DeepgramAsr.Failure("ASR_CANCELLED");
             var cached = completed.get(window.index());
+            var crossReused = cached == null ? crossJobReused.get(window.index()) : null;
             long at = run.elapsedMs();
             try {
+                boolean reusedWindow;
                 if (cached != null) {
                     last = restoreWindow(cached, window, audioOffset);
-                    verifyReceipt(last, calls, run, window);
+                    verifyReceipt(last, callsCache, run, window, claim.taskId(), false);
+                    reusedWindow = true;
+                } else if (crossReused != null) {
+                    last = crossReused;
+                    reusedWindow = true;
                 } else {
                     last = transcribeWindow(run, source, audioOffset, window);
+                    reusedWindow = false;
                 }
                 all.addAll(last.utterances());
-                run.stages().set(window.index(), new WindowStage(window, "COMPLETED", cached != null,
-                        last.callId(), last.attemptId(), last.ledgerState(), null, cached == null ? last.atMs() : at,
-                        cached == null ? last.durationMs() : run.elapsedMs() - at));
+                run.stages().set(window.index(), new WindowStage(window, "COMPLETED", reusedWindow,
+                        last.callId(), last.attemptId(), last.ledgerState(), null,
+                        reusedWindow ? at : last.atMs(),
+                        reusedWindow ? run.elapsedMs() - at : last.durationMs(),
+                        null, last.httpAttempts(), last.audioSecondsSent(),
+                        last.providerDurationMs(), last.providerRequestId()));
                 traceIfLive(run);
             } catch (Exception failure) {
                 if ("PENDING".equals(run.stages().get(window.index()).status())) {
+                    Integer attempts = failure instanceof DeepgramAsr.Failure f && f.httpAttempts() > 0
+                            ? f.httpAttempts() : null;
                     run.stages().set(window.index(), new WindowStage(window, "FAILED", false, null, null, null,
-                            failureCode(failure), at, run.elapsedMs() - at));
+                            failureCode(failure), at, run.elapsedMs() - at, null, attempts, null, null, null));
                 }
                 throw failure;
             }
@@ -338,26 +386,86 @@ final class PublicVideoNarration {
         return new Transcription(units, last.provider(), last.model());
     }
 
+    private Map<Integer, WindowResult> loadReusableFailedWindows(
+            Run run,
+            List<TranscriptionWindow> windows,
+            long audioOffset,
+            Map<String, List<Map<String, Object>>> callsCache) {
+        var claim = run.claim();
+        String priorJobId = checkpointStore.findLatestReusableFailedJobId(
+                run.ownerId(), run.videoId(), claim.mediaVersion(), run.requestDigest(), claim.taskId());
+        if (priorJobId == null) {
+            return Map.of();
+        }
+        var priorCompleted = checkpointStore.loadCompleted(priorJobId, OPERATION);
+        if (priorCompleted.isEmpty()) {
+            return Map.of();
+        }
+        Map<Integer, WindowResult> verified = new LinkedHashMap<>();
+        for (var window : windows) {
+            var cached = priorCompleted.get(window.index());
+            if (cached == null) continue;
+            try {
+                WindowResult restored = restoreWindow(cached, window, audioOffset);
+                verifyReceipt(restored, callsCache, run, window, priorJobId, ledger != null);
+                String originJobId = restored.reusedFromJobId() != null ? restored.reusedFromJobId() : priorJobId;
+                WindowResult adopted = new WindowResult(
+                        restored.schema(), restored.provider(), restored.model(), restored.utterances(),
+                        restored.callId(), restored.attemptId(), restored.ledgerState(),
+                        0L, restored.atMs(), restored.durationMs(), restored.singleUnits(),
+                        restored.httpAttempts(), restored.audioSecondsSent(),
+                        restored.providerDurationMs(), restored.providerRequestId(), originJobId);
+                verified.put(window.index(), adopted);
+            } catch (DeepgramAsr.Failure invalid) {
+                log.warn("video_asr_cross_job_reuse_skipped task_id={} prior_job_id={} window={} reason={}",
+                        claim.taskId(), priorJobId, window.index(), invalid.code);
+            }
+        }
+        if (verified.isEmpty()) {
+            return Map.of();
+        }
+        boolean persisted = Boolean.TRUE.equals(tx.execute(status -> {
+            if (!lockCurrent(run)) return false;
+            for (var entry : verified.entrySet()) {
+                var window = windows.get(entry.getKey());
+                checkpointStore.saveCompleted(claim.taskId(), OPERATION, window.index(),
+                        window.startMs(), window.endMs(), json(entry.getValue()));
+            }
+            return true;
+        }));
+        if (!persisted) {
+            throw new ClaimLost();
+        }
+        log.info("video_asr_reused_failed_checkpoints task_id={} prior_job_id={} reused_windows={}",
+                claim.taskId(), priorJobId, verified.size());
+        return verified;
+    }
+
     private WindowResult transcribeWindow(Run run, Path source, long audioOffset, TranscriptionWindow window) throws Exception {
         JobLease.Claim claim = run.claim();
         long firstSample = Math.max(audioOffset, window.startMs());
         if (firstSample >= window.endMs()) {
-            var silent = new WindowResult(1, "", "", List.of(), null, null, null, claim.epoch(), run.elapsedMs(), 0, List.of());
+            var silent = new WindowResult(1, "", "", List.of(), null, null, null, claim.epoch(),
+                    run.elapsedMs(), 0, List.of(), 0, 0.0, null, null, null);
             if (!saveWindowWithLedger(run, window, silent, null)) throw new DeepgramAsr.Failure("ASR_CANCELLED");
             return silent;
         }
+        double audioSecondsSent = roundSeconds(window.endMs() - firstSample);
         Path wav = temps.create();
         try {
-            AudioExtract.toWavWindow(mediaProcessGuard, ffmpeg, source, wav, window.startMs(),
-                    run.segmented() ? window.endMs() - window.startMs() : 0, asr.multichannel(), () -> !leases.renew(claim, SUBJECT));
+            Duration remainingBeforeExtract = remainingBudget(claim, run.startedNanos(), run.segmented() ? 15 : 20);
+            Duration extractBudget = AudioExtract.computeExtractBudget(
+                    remainingBeforeExtract, Math.max(1L, window.endMs() - window.startMs()));
+            extractWindowWithRetry(run, source, wav, window, extractBudget);
             Duration budget = remainingBudget(claim, run.startedNanos(), run.segmented() ? 15 : 20);
             Dispatch dispatch = startWindow(run, window);
             long at = run.elapsedMs();
-            run.stages().set(window.index(), stage(window, "RUNNING", dispatch, null, at, 0));
+            run.stages().set(window.index(), stage(window, "RUNNING", dispatch, null, at, 0, null, audioSecondsSent));
             traceIfLive(run);
             try {
-                var response = asr.transcribe(wav, budget, () -> !leases.renew(claim, SUBJECT), window.endMs() - firstSample, true);
-                var result = mapWindow(run, window, firstSample, response, dispatch, at);
+                var response = asr.transcribe(wav, budget, throttledLeaseLost(claim, dispatch),
+                        window.endMs() - firstSample, true);
+                var result = mapWindow(run, window, firstSample, audioSecondsSent, response, dispatch, at);
                 if (!saveWindowWithLedger(run, window, result, dispatch)) {
                     markUnknown(dispatch, "CLAIM_LOST_BEFORE_COMMIT");
                     throw new DeepgramAsr.Failure("ASR_CANCELLED");
@@ -367,13 +475,15 @@ final class PublicVideoNarration {
                 String code = failureCode(error);
                 if (!"ASR_CANCELLED".equals(code)) {
                     if (!(error instanceof DeepgramAsr.Failure)) code = "PROVIDER_OUTCOME_UNKNOWN";
+                    Integer httpAttempts = error instanceof DeepgramAsr.Failure f ? f.httpAttempts() : null;
                     String status = isUnknownOutcome(error, code) ? "UNKNOWN" : "FAILED";
-                    var stage = stage(window, status, dispatch, code, at, run.elapsedMs() - at);
+                    var stage = stage(window, status, dispatch, code, at, run.elapsedMs() - at,
+                            httpAttempts, audioSecondsSent);
                     run.stages().set(window.index(), stage);
                     markUnknown(dispatch, code);
                     saveFailureStateIfLive(run, stage);
                     traceIfLive(run);
-                    throw new DeepgramAsr.Failure(code);
+                    throw new DeepgramAsr.Failure(code, httpAttempts == null ? 0 : httpAttempts);
                 }
                 throw error;
             }
@@ -382,15 +492,91 @@ final class PublicVideoNarration {
         }
     }
 
-    private static WindowStage stage(TranscriptionWindow window, String status, @Nullable Dispatch dispatch,
-            @Nullable String code, long at, long elapsed) {
-        String state = code == null ? "DISPATCHING" : "UNKNOWN";
-        return new WindowStage(window, status, false, dispatch == null ? null : dispatch.callId(),
-                dispatch == null ? null : dispatch.attemptId(), dispatch == null ? null : state, code, at, elapsed);
+    private void extractWindowWithRetry(Run run, Path source, Path wav, TranscriptionWindow window,
+            Duration extractBudget) throws Exception {
+        JobLease.Claim claim = run.claim();
+        long extractDuration = run.segmented() ? window.endMs() - window.startMs() : 0L;
+        for (int retry = 0; ; retry++) {
+            try {
+                AudioExtract.toWavWindow(mediaProcessGuard, ffmpeg, source, wav, window.startMs(),
+                        extractDuration, asr.multichannel(), extractBudget, throttledLeaseLost(claim, null));
+                return;
+            } catch (ApiError busy) {
+                if (busy.getStatusCode().value() != 429 || retry >= MAX_EXTRACT_BUSY_RETRIES) {
+                    throw busy;
+                }
+                if (!leases.renew(claim, SUBJECT)) {
+                    throw new DeepgramAsr.Failure("ASR_CANCELLED");
+                }
+                long baseMs = extractBusyRetryBaseMs;
+                long sleepMs = Math.min(2_000L, baseMs + retry * Math.max(1L, baseMs / 2L));
+                log.info("video_asr_extract_busy_retry task_id={} window={} retry={} backoff_ms={}",
+                        claim.taskId(), window.index(), retry + 1, sleepMs);
+                sleepWithLease(claim, sleepMs);
+                remainingBudget(claim, run.startedNanos(), run.segmented() ? 15 : 20);
+            }
+        }
     }
 
-    private WindowResult mapWindow(Run run, TranscriptionWindow window, long firstSample, DeepgramAsr.Result response,
-            @Nullable Dispatch dispatch, long at) throws DeepgramAsr.Failure {
+    private void sleepWithLease(JobLease.Claim claim, long totalMs) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(totalMs);
+        while (true) {
+            long leftMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+            if (leftMs <= 0L) {
+                break;
+            }
+            Thread.sleep(Math.min(250L, leftMs));
+            if (Thread.currentThread().isInterrupted()) {
+                throw new DeepgramAsr.Failure("ASR_CANCELLED");
+            }
+        }
+        if (!leases.renew(claim, SUBJECT)) {
+            throw new DeepgramAsr.Failure("ASR_CANCELLED");
+        }
+    }
+
+    private BooleanSupplier throttledLeaseLost(JobLease.Claim claim, @Nullable Dispatch dispatch) {
+        long intervalNanos = leaseRenewIntervalNanos;
+        AtomicLong nextRenewNanos = new AtomicLong(System.nanoTime() + intervalNanos);
+        AtomicBoolean lost = new AtomicBoolean(false);
+        return () -> {
+            if (lost.get() || Thread.currentThread().isInterrupted()) {
+                return true;
+            }
+            long now = System.nanoTime();
+            long scheduled = nextRenewNanos.get();
+            if (now - scheduled < 0L) {
+                return false;
+            }
+            if (!nextRenewNanos.compareAndSet(scheduled, now + intervalNanos)) {
+                return lost.get();
+            }
+            boolean jobAlive = leases.renew(claim, SUBJECT);
+            boolean ledgerAlive = dispatch == null || ledger == null
+                    || ledger.renewLease(dispatch.callId(), dispatch.attemptId(), dispatch.fence(), LEDGER_LEASE);
+            if (!jobAlive || !ledgerAlive) {
+                lost.set(true);
+                return true;
+            }
+            return false;
+        };
+    }
+
+    private static double roundSeconds(long millis) {
+        return Math.max(0L, millis) / 1000.0;
+    }
+
+    private static WindowStage stage(TranscriptionWindow window, String status, @Nullable Dispatch dispatch,
+            @Nullable String code, long at, long elapsed,
+            @Nullable Integer httpAttempts, @Nullable Double audioSecondsSent) {
+        String state = code == null ? "DISPATCHING" : "UNKNOWN";
+        return new WindowStage(window, status, false, dispatch == null ? null : dispatch.callId(),
+                dispatch == null ? null : dispatch.attemptId(), dispatch == null ? null : state, code, at, elapsed,
+                null, httpAttempts, audioSecondsSent, null, null);
+    }
+
+    private WindowResult mapWindow(Run run, TranscriptionWindow window, long firstSample, double audioSecondsSent,
+            DeepgramAsr.Result response, @Nullable Dispatch dispatch, long at) throws DeepgramAsr.Failure {
         List<TimedUtterance> utterances = new ArrayList<>();
         List<Unit> singleUnits = List.of();
         if (run.segmented()) {
@@ -405,7 +591,9 @@ final class PublicVideoNarration {
         }
         return new WindowResult(1, response.provider(), response.model(), utterances,
                 dispatch == null ? null : dispatch.callId(), dispatch == null ? null : dispatch.attemptId(),
-                dispatch == null ? null : "COMMITTED", run.claim().epoch(), at, run.elapsedMs() - at, singleUnits);
+                dispatch == null ? null : "COMMITTED", run.claim().epoch(), at, run.elapsedMs() - at, singleUnits,
+                response.httpAttempts(), audioSecondsSent, response.providerDurationMs(),
+                response.providerRequestId(), null);
     }
 
     private static Duration remainingBudget(JobLease.Claim claim, long startedNanos, int reserveSeconds)
@@ -444,8 +632,8 @@ final class PublicVideoNarration {
         return saved;
     }
 
-    private void verifyReceipt(WindowResult result, List<Map<String, Object>> calls, Run run,
-            TranscriptionWindow window) throws DeepgramAsr.Failure {
+    private void verifyReceipt(WindowResult result, Map<String, List<Map<String, Object>>> callsCache, Run run,
+            TranscriptionWindow window, String defaultJobId, boolean requireReceipt) throws DeepgramAsr.Failure {
         if (!run.segmented()) {
             if (result.singleUnits() == null) throw new DeepgramAsr.Failure("ASR_CONFIG_CHANGED");
             for (Unit unit : result.singleUnits()) {
@@ -457,8 +645,16 @@ final class PublicVideoNarration {
             }
         }
         // Versioned checkpoints created before job-bound receipts have no call identifiers.
-        if (result.callId() == null && result.attemptId() == null && result.ledgerState() == null) return;
-        String hash = requestHash(run.claim().taskId(), window.index(), window.startMs(), window.endMs(),
+        if (result.callId() == null && result.attemptId() == null && result.ledgerState() == null) {
+            if (requireReceipt) {
+                throw new DeepgramAsr.Failure("ASR_CONFIG_CHANGED");
+            }
+            return;
+        }
+        String receiptJobId = result.reusedFromJobId() != null ? result.reusedFromJobId() : defaultJobId;
+        List<Map<String, Object>> calls = callsCache.computeIfAbsent(receiptJobId,
+                jobId -> callsByJob(run.ownerId(), jobId));
+        String hash = requestHash(receiptJobId, window.index(), window.startMs(), window.endMs(),
                 asr.configVersion(), run.ownerId());
         if (!"COMMITTED".equals(result.ledgerState()) || result.callId() == null || result.attemptId() == null
                 || calls.stream().noneMatch(call -> result.callId().equals(call.get("call_id"))
@@ -479,7 +675,10 @@ final class PublicVideoNarration {
         var claim = run.claim();
         return tx.execute(status -> {
             if (!lockCurrent(run)) throw new ClaimLost();
-            var dispatch = beginDispatch(run.ownerId(), claim.taskId(), window.index(), window.startMs(),
+            if (ledger != null) {
+                ledger.recoverBeforeRetry(claim.taskId(), run.ownerId(), "ASR");
+            }
+            var dispatch = beginDispatch(run.ownerId(), claim.taskId(), claim.epoch(), window.index(), window.startMs(),
                     window.endMs(), asr.configVersion());
             if (checkpointStore != null) {
                 Map<String, Object> meta = new LinkedHashMap<>();
@@ -499,13 +698,14 @@ final class PublicVideoNarration {
     private boolean saveWindowWithLedger(Run run, TranscriptionWindow window, WindowResult result,
             @Nullable Dispatch dispatch) {
         String payload = json(result);
+        String usageStatus = result.providerDurationMs() != null ? "REPORTED" : "UNKNOWN";
         return Boolean.TRUE.equals(tx.execute(status -> {
             if (!lockCurrent(run)) return false;
             if (checkpointStore != null) {
                 checkpointStore.saveCompleted(run.claim().taskId(), OPERATION, window.index(), window.startMs(), window.endMs(), payload);
             }
             if (dispatch != null && !ledger.stageAndCommitCall(dispatch.callId(), dispatch.attemptId(), dispatch.fence(),
-                    "UNKNOWN", null, null, null, "deepgram", null, (int) Math.min(Integer.MAX_VALUE, result.durationMs()), 1)) {
+                    usageStatus, null, null, null, "deepgram", null, (int) Math.min(Integer.MAX_VALUE, result.durationMs()), 1)) {
                 throw new IllegalStateException("window receipt rejected");
             }
             return true;
@@ -523,6 +723,8 @@ final class PublicVideoNarration {
         meta.put("failure_code", stage.failureCode());
         meta.put("retryable", true);
         meta.put("duration_ms", stage.durationMs());
+        if (stage.httpAttempts() != null) meta.put("http_attempts", stage.httpAttempts());
+        if (stage.audioSecondsSent() != null) meta.put("audio_seconds_sent", stage.audioSecondsSent());
         tx.executeWithoutResult(status -> {
             if (lockCurrent(run)) {
                 checkpointStore.saveState(run.claim().taskId(), OPERATION, window.index(), window.startMs(), window.endMs(),
@@ -567,17 +769,18 @@ final class PublicVideoNarration {
         return TranscriptService.hash(jobId + "|" + index + "|" + start + "-" + end + "|" + model + "|" + owner);
     }
 
-    @Nullable private Dispatch beginDispatch(long ownerId, String jobId, int windowIndex, long startMs, long endMs, String model) {
+    @Nullable private Dispatch beginDispatch(long ownerId, String jobId, long epoch, int windowIndex,
+            long startMs, long endMs, String model) {
         if (ledger == null) return null;
         ledger.ensureBudget(ownerId, "ASR", 1_000_000L);
         String attempt = UUID.randomUUID().toString();
         String requestSha256 = requestHash(jobId, windowIndex, startMs, endMs, model, ownerId);
-        String call = ledger.prepareCall(ownerId, "ASR", jobId, attempt, 1, 1, requestSha256, "deepgram", model);
-        if (!ledger.markDispatching(call, attempt, 1, Duration.ofMinutes(5))) {
-            ledger.releasePreparedOrFailedBeforeDispatch(call, attempt, 1, "DISPATCH_NOT_GRANTED");
+        String call = ledger.prepareCall(ownerId, "ASR", jobId, attempt, epoch, 1, requestSha256, "deepgram", model);
+        if (!ledger.markDispatching(call, attempt, epoch, LEDGER_LEASE)) {
+            ledger.releasePreparedOrFailedBeforeDispatch(call, attempt, epoch, "DISPATCH_NOT_GRANTED");
             throw new IllegalStateException("dispatch not granted");
         }
-        return new Dispatch(call, attempt, 1, windowIndex);
+        return new Dispatch(call, attempt, epoch, windowIndex);
     }
 
     private void markUnknown(@Nullable Dispatch dispatch, String code) {
@@ -701,7 +904,8 @@ final class PublicVideoNarration {
         if(vectorRetriever==null)return;
         try {
             var rows=db.queryForList("SELECT id,start_ms,end_ms,source_type,text_content FROM pf_video_segment "
-                    +"WHERE video_id=? AND source_version=? AND source_type='NARRATION' ORDER BY start_ms,id",videoId,sourceVersion);
+                    +"WHERE video_id=? AND source_version=? AND source_type='NARRATION' AND "
+                    + VideoSegmentOrigin.QUOTABLE_SQL + " ORDER BY start_ms,id",videoId,sourceVersion);
             if(rows.isEmpty())return;
             List<RetrievalPort.IndexDocument> docs=new ArrayList<>(rows.size());
             for(var row:rows) {
@@ -758,6 +962,7 @@ final class PublicVideoNarration {
             result = terminalResult(run, null, "CANCELLED");
             db.update("UPDATE pf_job SET result_json=? WHERE id=? AND epoch=? AND status='CANCELLED'",
                     result.json(), claim.taskId(), claim.epoch());
+            if (checkpointStore != null) checkpointStore.clear(claim.taskId(), OPERATION);
         } else {
             String refusal = subjectChange(video, claim);
             if (refusal == null) {
@@ -772,8 +977,14 @@ final class PublicVideoNarration {
                     reason, result.json(), claim.taskId(), claim.epoch(), claim.token()) != 1) {
                 throw new IllegalStateException("claim changed while settling a narration job");
             }
+            if (checkpointStore != null) {
+                if (refusal != null || "ASR_CONFIG_CHANGED".equals(reason)) {
+                    checkpointStore.clear(claim.taskId(), OPERATION);
+                } else {
+                    checkpointStore.clearIncomplete(claim.taskId(), OPERATION);
+                }
+            }
         }
-        if (checkpointStore != null) checkpointStore.clear(claim.taskId(), OPERATION);
         return result;
     }
 

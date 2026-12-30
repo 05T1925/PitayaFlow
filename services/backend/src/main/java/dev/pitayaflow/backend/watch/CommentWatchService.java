@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.pitayaflow.backend.ApiError;
 import dev.pitayaflow.backend.LogRedactor;
 import dev.pitayaflow.backend.UtcTimestamps;
+import dev.pitayaflow.backend.VideoSegmentOrigin;
 import dev.pitayaflow.backend.community.CommentWatchIntake;
 import dev.pitayaflow.backend.credentials.UserCredentialService;
 import dev.pitayaflow.backend.watch.CommentWatchDraftGateway.DraftResult;
@@ -1125,7 +1126,12 @@ public final class CommentWatchService implements CommentWatchIntake {
         long danmuRevision = versions.isEmpty() ? 0L : versions.getFirst();
         List<Map<String, Object>> anchors = db.queryForList(
                 "SELECT id,start_ms,end_ms,source_type,text_content,origin FROM pf_video_segment "
-                        + "WHERE video_id=? AND source_version=? ORDER BY start_ms,id", cleanVideoId, sourceVersion);
+                        + "WHERE video_id=? AND source_version=? AND " + VideoSegmentOrigin.QUOTABLE_SQL
+                        + " ORDER BY start_ms,id", cleanVideoId, sourceVersion).stream()
+                .filter(row -> VideoSegmentOrigin.canQuote(
+                        row.get("source_type") == null ? null : String.valueOf(row.get("source_type")),
+                        row.get("origin") == null ? null : String.valueOf(row.get("origin"))))
+                .toList();
         int deduplicatedCount = deduplicatedCount(danmuRows, commentRows);
         Map<String, Object> coverage = computeAnchorCoverage(anchors);
         String coverageJson = writeJsonObject(coverage);

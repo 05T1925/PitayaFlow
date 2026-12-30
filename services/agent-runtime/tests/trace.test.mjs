@@ -175,6 +175,28 @@ test('writeTrace writes a meta line first and one line per span', () => {
   }
 })
 
+test('writeTrace writes optional allow-listed scenario into meta and drops unsafe values', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pf-trace-scenario-'))
+  try {
+    const file = join(dir, 'trace.jsonl')
+    const spans = toSpans(events(), {startedAt: START})
+    writeTrace(file, spans, {attemptId: 'attempt-2', scenario: 'interview-review'})
+    const meta = JSON.parse(readFileSync(file, 'utf8').trim().split('\n')[0])
+    assert.deepEqual(meta, {kind: 'meta', attempt: 'attempt-2', scenario: 'interview-review', schema: 1, spans: 3})
+
+    for (const unsafe of ['private body', 'bad\nscenario', 'x'.repeat(65), '', 123, {nested: 'secret'}]) {
+      writeTrace(file, spans, {attemptId: 'attempt-3', scenario: /** @type {any} */ (unsafe)})
+      const raw = readFileSync(file, 'utf8')
+      const parsed = JSON.parse(raw.trim().split('\n')[0])
+      assert.equal('scenario' in parsed, false)
+      assert.equal(raw.includes('private body'), false)
+      assert.equal(raw.includes('secret'), false)
+    }
+  } finally {
+    rmSync(dir, {recursive: true, force: true})
+  }
+})
+
 test('writeTrace with an empty path creates nothing in its isolated directory', () => {
   const dir = mkdtempSync(join(tmpdir(), 'pf-trace-empty-'))
   try {

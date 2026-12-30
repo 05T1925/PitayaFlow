@@ -1,6 +1,7 @@
 <script setup>
 import {computed, onMounted, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
+import CoverImage from '../../components/CoverImage.vue';
 import AudioCover from './AudioCover.vue';
 import {formatCount, formatDuration} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
@@ -482,19 +483,16 @@ onMounted(() => { void loadSpace(); });
           @click="emit('open-workbench', video)"
         >
           <div class="pf-ui-card__cover">
-            <span
-              v-if="video.cover_sprite?.sprite_url"
-              class="pf-comm-card__sprite"
-              :style="{
-                backgroundImage: `url(${video.cover_sprite.sprite_url})`,
-                backgroundSize: `${(video.cover_sprite.sprite_cols || 1) * 100}% ${(video.cover_sprite.sprite_rows || 1) * 100}%`,
-                backgroundPosition: `${(video.cover_sprite.sprite_cols || 1) > 1 ? ((video.cover_sprite.sprite_col || 0) / (video.cover_sprite.sprite_cols - 1)) * 100 : 0}% ${(video.cover_sprite.sprite_rows || 1) > 1 ? ((video.cover_sprite.sprite_row || 0) / (video.cover_sprite.sprite_rows - 1)) * 100 : 0}%`,
-              }"
-              aria-hidden="true"
-            ></span>
-            <img v-else-if="video.cover_url" :src="video.cover_url" :alt="video.title" loading="lazy" />
-            <AudioCover v-else-if="video.media_kind === 'MP3'" />
-            <div v-else class="pf-ui-card__cover-fallback"><Icon name="video" :size="28" /><span>{{ video.channel_name || '精选课程' }}</span></div>
+            <AudioCover v-if="video.media_kind === 'MP3' && !video.cover_url" :seed="video.video_id || video.title" />
+            <CoverImage
+              v-else
+              :src="video.cover_url || ''"
+              :srcset="video.cover_srcset || ''"
+              sizes="(max-width: 768px) 94vw, (max-width: 1200px) 32vw, 280px"
+              :alt="video.title"
+              loading="lazy"
+              :fallback-label="video.channel_name || '精选课程'"
+            />
             <div class="pf-ui-card__overlay">
               <span class="pf-ui-card__stat"><Icon name="play" :size="12" />{{ formatCount(video.play_count || 0) }}</span>
               <span class="pf-ui-card__dur pf-tabular">{{ formatDuration(video.duration_ms || 0) }}</span>
@@ -566,22 +564,16 @@ onMounted(() => { void loadSpace(); });
           @click="emit('open-workbench', video)"
         >
           <div class="pf-ui-card__cover">
-            <span
-              v-if="video.cover_sprite?.sprite_url"
-              class="pf-comm-card__sprite"
-              :style="{
-                backgroundImage: `url(${video.cover_sprite.sprite_url})`,
-                backgroundSize: `${(video.cover_sprite.sprite_cols || 1) * 100}% ${(video.cover_sprite.sprite_rows || 1) * 100}%`,
-                backgroundPosition: `${(video.cover_sprite.sprite_cols || 1) > 1 ? ((video.cover_sprite.sprite_col || 0) / (video.cover_sprite.sprite_cols - 1)) * 100 : 0}% ${(video.cover_sprite.sprite_rows || 1) > 1 ? ((video.cover_sprite.sprite_row || 0) / (video.cover_sprite.sprite_rows - 1)) * 100 : 0}%`,
-              }"
-              aria-hidden="true"
-            ></span>
-            <img v-else-if="video.cover_url" :src="video.cover_url" :alt="video.title" loading="lazy" />
-            <AudioCover v-else-if="video.media_kind === 'MP3'" />
-            <div v-else class="pf-ui-card__cover-fallback">
-              <Icon name="video" :size="28" />
-              <span>{{ video.channel_name || '精选课程' }}</span>
-            </div>
+            <AudioCover v-if="video.media_kind === 'MP3' && !video.cover_url" :seed="video.video_id || video.title" />
+            <CoverImage
+              v-else
+              :src="video.cover_url || ''"
+              :srcset="video.cover_srcset || ''"
+              sizes="(max-width: 768px) 94vw, (max-width: 1200px) 32vw, 280px"
+              :alt="video.title"
+              loading="lazy"
+              :fallback-label="video.channel_name || '精选课程'"
+            />
             <div class="pf-ui-card__overlay">
               <span class="pf-ui-card__stat"><Icon name="play" :size="12" />{{ formatCount(video.play_count || 0) }}</span>
               <span class="pf-ui-card__stat"><Icon name="message" :size="12" />{{ formatCount(video.danmu_count || 0) }}</span>

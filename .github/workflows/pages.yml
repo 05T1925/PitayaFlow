@@ -38,9 +38,14 @@ jobs:
           cp dist/web/index.html dist/web/404.html
           for route in creator assistant traces workbench community \
             watch/lc-otel-zero-code watch/lc-f1-postmortem watch/lc-vllm-tool-use \
-            watch/lc-java-jfr-ebpf watch/lc-zgc-onramp watch/lc-postgres-20y; do
+            watch/lc-java-jfr-ebpf watch/lc-zgc-onramp watch/lc-postgres-20y \
+            traces/demo-trace-review-01 traces/demo-trace-audit-02 \
+            traces/demo-trace-companion-03 traces/demo-trace-videoqa-04 \
+            traces/demo-trace-guard-05 traces/demo-trace-watch-06 \
+            traces/demo-trace-compact-07 traces/demo-trace-fast-08 \
+            traces/demo-trace-longasr-09; do
             mkdir -p "dist/web/$route"
-            cp dist/web/index.html "dist/web/$route/index.html"
+            test -f "dist/web/$route/index.html" || cp dist/web/index.html "dist/web/$route/index.html"
           done
           cat > dist/web/demo.html <<'HTML'
           <!doctype html>
@@ -72,6 +77,12 @@ jobs:
           long_total=$(find dist/web/demo-media-long -type f -exec stat -c%s {} + | awk '{s+=$1} END {print s+0}')
           test "$long_total" -le 8388608
           node -e "const d=JSON.parse(require('fs').readFileSync('dist/web/demo-media-long/index.json','utf8')); if(!Array.isArray(d.items)||d.items.length!==26) process.exit(1);"
+          test -f dist/web/traces/index.html
+          for trace_id in demo-trace-review-01 demo-trace-audit-02 demo-trace-companion-03 \
+            demo-trace-videoqa-04 demo-trace-guard-05 demo-trace-watch-06 \
+            demo-trace-compact-07 demo-trace-fast-08 demo-trace-longasr-09; do
+            test -f "dist/web/traces/$trace_id/index.html"
+          done
           node scripts/check_demo_manifest.mjs
       - uses: actions/upload-pages-artifact@v3
         with:

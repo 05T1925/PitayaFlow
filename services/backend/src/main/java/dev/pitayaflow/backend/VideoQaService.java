@@ -92,6 +92,7 @@ final class VideoQaService {
     @Nullable private final QueueAdmissionService queueAdmission;@Nullable private final QuotaGuardService quotaGuard;
     @Nullable private final HybridRetrievalService hybridRetrieval;private final boolean hybridRetrievalEnabled;
     @Nullable private final DurableCallLedgerService ledger;
+    private static final Duration LEDGER_LEASE = Duration.ofSeconds(30);
     private record Dispatch(String callId,String attemptId,long fence) {}
     /** Bounded windows and served ids live only until this JVM finishes the owning attempt. */
     private final Map<String,ReadAttempt> attempts=new ConcurrentHashMap<>();
@@ -290,13 +291,22 @@ final class VideoQaService {
             String expectedProvider=policies.liveMode(mode)?"deepseek-official":"pf-scripted";
             if(!expectedProvider.equals(policy.provider()))throw new IllegalStateException("EXECUTION_POLICY_INVALID");
             attempts.put(attempt,new ReadAttempt(input,policy.execution().maxQueryCalls()));
-            Dispatch dispatch=beginDispatch(input.owner(),mapper.writeValueAsString(spec));
+            Dispatch dispatch=beginDispatch(input,attempt,claim,policy,mapper.writeValueAsString(spec));
             JsonNode outcome;
+            boolean settled=false;
             try {
-                outcome=bridge.invoke(mapper.valueToTree(spec),claim,()->leases.renew(claim,JobLease.Subject.VIDEO_QA));
-                settle(dispatch,outcome);
+                long dispatchStarted=System.nanoTime();
+                outcome=bridge.invoke(mapper.valueToTree(spec),claim,()->leases.renew(claim,JobLease.Subject.VIDEO_QA)
+                        && (dispatch==null || ledger.renewLease(dispatch.callId(),dispatch.attemptId(),dispatch.fence(),LEDGER_LEASE)));
+                int elapsedMs=(int)Math.min(Integer.MAX_VALUE,
+                        Math.max(0L,Duration.ofNanos(System.nanoTime()-dispatchStarted).toMillis()));
+                settle(dispatch,outcome,elapsedMs);
+                settled=true;
             } catch (Exception error) {
-                markUnknown(dispatch,error.getClass().getSimpleName());
+                if(!settled) {
+                    String mapped=failureCode(error.getMessage());
+                    markUnknown(dispatch,"QA_FAILED".equals(mapped)?error.getClass().getSimpleName():mapped);
+                }
                 throw error;
             }
             policy.execution().requireDelivery(outcome,policy.hash());
@@ -321,28 +331,65 @@ final class VideoQaService {
             db.update("UPDATE pf_agent_grant SET state='CLOSED' WHERE attempt_id=? AND state IN ('ACTIVE','READY')",attempt);
         }
     }
-    @Nullable private Dispatch beginDispatch(long ownerId,String request) {
-        if(ledger==null)return null;ledger.ensureBudget(ownerId,"VIDEO_QA",1_000_000L);String attempt=UUID.randomUUID().toString();
-        String call=ledger.prepareCall(ownerId,"VIDEO_QA",null,attempt,1,1,sha(request),"dsh",mode);
-        if(!ledger.markDispatching(call,attempt,1,Duration.ofMinutes(5))){ledger.releasePreparedOrFailedBeforeDispatch(call,attempt,1,"DISPATCH_NOT_GRANTED");throw new IllegalStateException("dispatch not granted");}
-        return new Dispatch(call,attempt,1);
+    @Nullable private Dispatch beginDispatch(Input input,String attempt,JobLease.Claim claim,
+            PolicySnapshots.VideoQaBound policy,String request) {
+        if(ledger==null) return null;
+        ledger.ensureBudget(input.owner(),OPERATION,1_000_000L);
+        String call=tx.execute(status->{
+            var live=db.queryForList("""
+                    SELECT id FROM pf_job WHERE id=? AND epoch=? AND claim_token=? AND status='RUNNING'
+                    AND cancel_requested=FALSE AND lease_until>NOW(3) AND deadline_at>NOW(3) FOR UPDATE
+                    """,input.jobId(),claim.epoch(),claim.token());
+            if(live.isEmpty()) throw new IllegalStateException("video qa claim lost");
+            ledger.recoverBeforeRetry(input.jobId(),input.owner(),OPERATION);
+            String id=ledger.prepareCall(input.owner(),OPERATION,input.jobId(),attempt,claim.epoch(),1,
+                    sha(request),policy.provider(),policy.model());
+            if(!ledger.markDispatching(id,attempt,claim.epoch(),LEDGER_LEASE)) {
+                ledger.releasePreparedOrFailedBeforeDispatch(id,attempt,claim.epoch(),"DISPATCH_NOT_GRANTED");
+                throw new IllegalStateException("dispatch not granted");
+            }
+            return id;
+        });
+        if(call==null) throw new IllegalStateException("dispatch not granted");
+        return new Dispatch(call,attempt,claim.epoch());
     }
-    private void markUnknown(@Nullable Dispatch dispatch,String code){if(dispatch!=null)ledger.markUnknown(dispatch.callId(),dispatch.attemptId(),dispatch.fence(),code);}
-    private void settle(@Nullable Dispatch dispatch,@Nullable JsonNode outcome){
-        if(dispatch==null)return;
+    private void markUnknown(@Nullable Dispatch dispatch,String code) {
+        if(dispatch!=null && ledger!=null) {
+            boolean marked=ledger.markUnknown(dispatch.callId(),dispatch.attemptId(),dispatch.fence(),code);
+            if(!marked) {
+                log.debug("video_qa_ledger_mark_unknown_skipped call_id={} attempt_id={} fence={} code={}",
+                        dispatch.callId(),dispatch.attemptId(),dispatch.fence(),code);
+            }
+        }
+    }
+    private void settle(@Nullable Dispatch dispatch,@Nullable JsonNode outcome,int elapsedMs) {
+        if(dispatch==null || ledger==null) return;
         JsonNode usage=outcome==null?null:outcome.path("usage");
         JsonNode metrics=outcome==null?null:outcome.path("runtime_metrics");
         Long inTok=usage!=null&&usage.path("input").canConvertToLong()?usage.path("input").asLong():null;
         Long outTok=usage!=null&&usage.path("output").canConvertToLong()?usage.path("output").asLong():null;
         Long totalTok=usage!=null&&usage.path("total").canConvertToLong()?usage.path("total").asLong():null;
         String usageStatus=(inTok!=null&&outTok!=null&&totalTok!=null)?"REPORTED":"UNKNOWN";
-        String responseModel=outcome!=null&&outcome.path("model").isTextual()&&!outcome.path("model").asText().isBlank()
-                ?outcome.path("model").asText():mode;
+        String responseModel=outcome!=null&&outcome.path("response_model").isTextual()
+                &&!outcome.path("response_model").asText().isBlank()
+                ?outcome.path("response_model").asText()
+                :(outcome!=null&&outcome.path("model").isTextual()&&!outcome.path("model").asText().isBlank()
+                        ?outcome.path("model").asText():mode);
         Integer ttftMs=metrics!=null&&metrics.path("ttft_ms").canConvertToInt()?metrics.path("ttft_ms").asInt():null;
-        Integer durationMs=metrics!=null&&metrics.path("total_ms").canConvertToInt()?metrics.path("total_ms").asInt():null;
-        long chargeUnits=totalTok!=null&&totalTok>0?Math.min(1_000_000L,totalTok):1L;
-        ledger.stageResult(dispatch.callId(),dispatch.attemptId(),dispatch.fence(),usageStatus,inTok,outTok,totalTok,responseModel,ttftMs,durationMs);
-        ledger.commitCall(dispatch.callId(),dispatch.attemptId(),dispatch.fence(),chargeUnits);
+        Integer durationMs=metrics!=null&&metrics.path("total_ms").canConvertToInt()?metrics.path("total_ms").asInt():elapsedMs;
+        boolean staged=ledger.stageResult(dispatch.callId(),dispatch.attemptId(),dispatch.fence(),
+                usageStatus,inTok,outTok,totalTok,responseModel,ttftMs,durationMs);
+        if(!staged) {
+            log.warn("video_qa_ledger_stage_rejected call_id={} attempt_id={} fence={}",
+                    dispatch.callId(),dispatch.attemptId(),dispatch.fence());
+            throw new IllegalStateException("video qa call lease lost");
+        }
+        boolean committed=ledger.commitCall(dispatch.callId(),dispatch.attemptId(),dispatch.fence(),1L);
+        if(!committed) {
+            log.warn("video_qa_ledger_commit_rejected call_id={} attempt_id={} fence={}",
+                    dispatch.callId(),dispatch.attemptId(),dispatch.fence());
+            throw new IllegalStateException("video qa call commit rejected");
+        }
     }
     static String failureCode(String message) {
         if(message==null)return "QA_FAILED";

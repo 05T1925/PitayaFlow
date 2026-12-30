@@ -30,7 +30,12 @@ public final class PipelineCheckpointStore {
                 'ledger_state', JSON_EXTRACT(units_json, '$.ledger_state'),
                 'failure_code', JSON_EXTRACT(units_json, '$.failure_code'),
                 'at_ms', JSON_EXTRACT(units_json, '$.at_ms'),
-                'duration_ms', JSON_EXTRACT(units_json, '$.duration_ms')) END AS units_json
+                'duration_ms', JSON_EXTRACT(units_json, '$.duration_ms'),
+                'http_attempts', JSON_EXTRACT(units_json, '$.http_attempts'),
+                'audio_seconds_sent', JSON_EXTRACT(units_json, '$.audio_seconds_sent'),
+                'provider_duration_ms', JSON_EXTRACT(units_json, '$.provider_duration_ms'),
+                'provider_request_id', JSON_EXTRACT(units_json, '$.provider_request_id'),
+                'reused_from_job_id', JSON_EXTRACT(units_json, '$.reused_from_job_id')) END AS units_json
             """;
 
     public record ChunkCheckpoint(
@@ -89,17 +94,38 @@ public final class PipelineCheckpointStore {
     }
 
     /** Structural data shared by the worker, task view and trace. */
-    public record WindowStage(TranscriptionWindow window, String status, boolean reused,
-            @Nullable String callId, @Nullable String attemptId, @Nullable String ledgerState,
-            @Nullable String failureCode, long atMs, long durationMs, @Nullable String blockedBy) {
+    public record WindowStage(
+            TranscriptionWindow window,
+            String status,
+            boolean reused,
+            @Nullable String callId,
+            @Nullable String attemptId,
+            @Nullable String ledgerState,
+            @Nullable String failureCode,
+            long atMs,
+            long durationMs,
+            @Nullable String blockedBy,
+            @Nullable Integer httpAttempts,
+            @Nullable Double audioSecondsSent,
+            @Nullable Long providerDurationMs,
+            @Nullable String providerRequestId) {
         public WindowStage(TranscriptionWindow window, String status, boolean reused,
                 @Nullable String callId, @Nullable String attemptId, @Nullable String ledgerState,
                 @Nullable String failureCode, long atMs, long durationMs) {
-            this(window, status, reused, callId, attemptId, ledgerState, failureCode, atMs, durationMs, null);
+            this(window, status, reused, callId, attemptId, ledgerState, failureCode, atMs, durationMs,
+                    null, null, null, null, null);
+        }
+
+        public WindowStage(TranscriptionWindow window, String status, boolean reused,
+                @Nullable String callId, @Nullable String attemptId, @Nullable String ledgerState,
+                @Nullable String failureCode, long atMs, long durationMs, @Nullable String blockedBy) {
+            this(window, status, reused, callId, attemptId, ledgerState, failureCode, atMs, durationMs,
+                    blockedBy, null, null, null, null);
         }
 
         public static WindowStage pending(TranscriptionWindow window) {
-            return new WindowStage(window, "PENDING", false, null, null, null, null, 0, 0, null);
+            return new WindowStage(window, "PENDING", false, null, null, null, null, 0, 0,
+                    null, null, null, null, null);
         }
 
         public boolean failed() {
@@ -115,12 +141,36 @@ public final class PipelineCheckpointStore {
             return id != null && id.matches("[A-Za-z0-9_-]{1,64}") ? id : null;
         }
 
+        private static String requestIdentifier(JsonNode node) {
+            String id = node.textValue();
+            return id != null && id.matches("[A-Za-z0-9._:-]{1,128}") ? id : null;
+        }
+
+        private static Integer nonNegativeInt(JsonNode node) {
+            return node.isIntegralNumber() && node.canConvertToInt() && node.asInt() >= 0
+                    ? node.asInt() : null;
+        }
+
+        private static Double nonNegativeDouble(JsonNode node) {
+            return node.isNumber() && Double.isFinite(node.asDouble()) && node.asDouble() >= 0.0
+                    ? node.asDouble() : null;
+        }
+
+        private static Long nonNegativeLong(JsonNode node) {
+            return node.isIntegralNumber() && node.canConvertToLong() && node.asLong() >= 0L
+                    ? node.asLong() : null;
+        }
+
         private static WindowStage from(TranscriptionWindow window, String status, JsonNode meta, boolean reused) {
             String code = meta.hasNonNull("failure_code") ? safeCode(meta.path("failure_code").textValue()) : null;
             return new WindowStage(window, status, reused, identifier(meta.path("call_id")),
                     identifier(meta.path("attempt_id")), identifier(meta.path("ledger_state")), code,
                     Math.max(0, meta.path("at_ms").asLong()), Math.max(0, meta.path("duration_ms").asLong()),
-                    identifier(meta.path("blocked_by")));
+                    identifier(meta.path("blocked_by")),
+                    nonNegativeInt(meta.path("http_attempts")),
+                    nonNegativeDouble(meta.path("audio_seconds_sent")),
+                    nonNegativeLong(meta.path("provider_duration_ms")),
+                    requestIdentifier(meta.path("provider_request_id")));
         }
 
         private WindowStage reconcile(@Nullable Map<String, Object> call, boolean blocked, @Nullable String blocker) {
@@ -136,7 +186,8 @@ public final class PipelineCheckpointStore {
                 outcome = "NOT_EXECUTED";
                 if (resolvedBlocker == null) resolvedBlocker = blocker;
             }
-            return new WindowStage(window, outcome, reused, callId, attemptId, state, code, atMs, durationMs, resolvedBlocker);
+            return new WindowStage(window, outcome, reused, callId, attemptId, state, code, atMs, durationMs,
+                    resolvedBlocker, httpAttempts, audioSecondsSent, providerDurationMs, providerRequestId);
         }
 
         private Map<String, Object> view() {
@@ -154,6 +205,10 @@ public final class PipelineCheckpointStore {
             if (ledgerState != null) row.put("ledger_state", ledgerState);
             if (failureCode != null) row.put("failure_code", failureCode);
             if (blockedBy != null) row.put("blocked_by", blockedBy);
+            if (httpAttempts != null) row.put("http_attempts", httpAttempts);
+            if (audioSecondsSent != null) row.put("audio_seconds_sent", audioSecondsSent);
+            if (providerDurationMs != null) row.put("provider_duration_ms", providerDurationMs);
+            if (providerRequestId != null) row.put("provider_request_id", providerRequestId);
             return row;
         }
     }
@@ -192,18 +247,44 @@ public final class PipelineCheckpointStore {
         String firstBlocker = null;
         List<WindowStage> merged = new ArrayList<>(stages.size());
         int reused = 0;
+        int totalHttpAttempts = 0;
+        boolean hasHttpAttempts = false;
+        double totalAudioSeconds = 0.0;
+        boolean hasAudioSeconds = false;
+        long totalProviderDurationMs = 0L;
+        boolean hasProviderDuration = false;
         for (var stage : stages) {
             var current = stage.reconcile(byId.get(stage.callId()), blocked, firstBlocker);
             if (current.reused()) reused++;
+            if (current.httpAttempts() != null) {
+                hasHttpAttempts = true;
+                totalHttpAttempts += current.httpAttempts();
+            }
+            if (current.audioSecondsSent() != null) {
+                hasAudioSeconds = true;
+                totalAudioSeconds += current.audioSecondsSent();
+            }
+            if (current.providerDurationMs() != null) {
+                hasProviderDuration = true;
+                totalProviderDurationMs += current.providerDurationMs();
+            }
             merged.add(current);
             if (current.failed() && firstBlocker == null) {
                 firstBlocker = "span-" + (current.window().index() + 1);
             }
             blocked |= current.failed();
         }
-        return new NarrationSnapshot(merged, "SUCCEEDED".equals(jobStatus), Map.of(
-                "total_calls", calls.size(), "committed_calls", committed, "unknown_calls", unknown,
-                "unknown_charged_calls", charged, "reused_windows", reused, "usage_status", usage));
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("total_calls", calls.size());
+        summary.put("committed_calls", committed);
+        summary.put("unknown_calls", unknown);
+        summary.put("unknown_charged_calls", charged);
+        summary.put("reused_windows", reused);
+        summary.put("usage_status", usage);
+        if (hasHttpAttempts) summary.put("http_attempts", totalHttpAttempts);
+        if (hasAudioSeconds) summary.put("audio_seconds_sent", Math.round(totalAudioSeconds * 1000.0) / 1000.0);
+        if (hasProviderDuration) summary.put("provider_duration_ms", totalProviderDurationMs);
+        return new NarrationSnapshot(merged, "SUCCEEDED".equals(jobStatus), summary);
     }
 
     public static List<TranscriptionWindow> windows(@Nullable Long duration, boolean segmented) {
@@ -241,7 +322,8 @@ public final class PipelineCheckpointStore {
                 }
                 try {
                     JsonNode meta = checkpoint.unitsJson() == null ? mapper.createObjectNode() : mapper.readTree(checkpoint.unitsJson());
-                    boolean reused = "COMPLETED".equals(checkpoint.status()) && meta.path("epoch").asLong(epoch) < epoch;
+                    boolean reused = "COMPLETED".equals(checkpoint.status())
+                            && (meta.path("epoch").asLong(epoch) < epoch || meta.hasNonNull("reused_from_job_id"));
                     stages.add(WindowStage.from(window, checkpoint.status(), meta, reused));
                 } catch (JsonProcessingException invalid) {
                     throw new IllegalStateException("invalid checkpoint metadata", invalid);
@@ -258,18 +340,55 @@ public final class PipelineCheckpointStore {
     }
 
     /**
+     * Finds the most recent failed narration job within the 24-hour checkpoint retention window
+     * that matches the exact input identity and still holds at least one completed window checkpoint.
+     */
+    @Nullable
+    public String findLatestReusableFailedJobId(
+            long ownerId, String mediaId, long mediaVersion, String requestDigest, String excludeJobId) {
+        var ids = db.queryForList("SELECT j.id FROM pf_job j "
+                + "WHERE j.owner_id=? AND j.operation='VIDEO_ASR' AND j.subject_kind='PUBLIC_VIDEO' "
+                + "AND j.media_id=? AND j.media_version=? AND j.request_digest=? "
+                + "AND j.status='FAILED' AND j.id<>? "
+                + "AND j.updated_at >= DATE_SUB(NOW(3), INTERVAL 24 HOUR) "
+                + "AND EXISTS (SELECT 1 FROM pf_pipeline_checkpoint c "
+                + "WHERE c.job_id=j.id AND c.stage='VIDEO_ASR' AND c.status='COMPLETED') "
+                + "ORDER BY j.updated_at DESC, j.id DESC LIMIT 1",
+                String.class, ownerId, mediaId, mediaVersion, requestDigest, excludeJobId);
+        return ids.isEmpty() ? null : ids.getFirst();
+    }
+
+    /**
      * Handles expired, cancelled and legacy jobs whose worker never reached its terminal transaction.
-     * A terminal job id can never be reclaimed. Read it before touching any checkpoint under a lock,
-     * so this pass never takes a checkpoint lock while waiting for an active worker's job row.
+     * SUCCEEDED and CANCELLED checkpoints are pruned immediately; FAILED jobs retain COMPLETED
+     * window checkpoints for 24 hours so a fresh retry submission can reuse verified windows.
      */
     public void pruneTerminatedNarrations() {
-        var ids = db.queryForList("SELECT DISTINCT c.job_id FROM pf_pipeline_checkpoint c "
+        var immediateIds = db.queryForList("SELECT DISTINCT c.job_id FROM pf_pipeline_checkpoint c "
                 + "JOIN pf_job j ON j.id=c.job_id WHERE c.stage='VIDEO_ASR' "
                 + "AND j.operation='VIDEO_ASR' AND j.subject_kind='PUBLIC_VIDEO' "
-                + "AND j.status IN ('SUCCEEDED','CANCELLED','FAILED') LIMIT 64", String.class);
-        if (ids.isEmpty()) return;
-        String slots = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
-        db.update("DELETE FROM pf_pipeline_checkpoint WHERE stage='VIDEO_ASR' AND job_id IN (" + slots + ")", ids.toArray());
+                + "AND (j.status IN ('SUCCEEDED','CANCELLED') "
+                + "OR (j.status='FAILED' AND j.updated_at < DATE_SUB(NOW(3), INTERVAL 24 HOUR))) LIMIT 64",
+                String.class);
+        if (!immediateIds.isEmpty()) {
+            String slots = String.join(",", java.util.Collections.nCopies(immediateIds.size(), "?"));
+            db.update("DELETE FROM pf_pipeline_checkpoint WHERE stage='VIDEO_ASR' AND job_id IN (" + slots + ")",
+                    immediateIds.toArray());
+        }
+        var failedIncompleteIds = db.queryForList("SELECT DISTINCT c.job_id FROM pf_pipeline_checkpoint c "
+                + "JOIN pf_job j ON j.id=c.job_id WHERE c.stage='VIDEO_ASR' AND c.status<>'COMPLETED' "
+                + "AND j.operation='VIDEO_ASR' AND j.subject_kind='PUBLIC_VIDEO' "
+                + "AND j.status='FAILED' LIMIT 64", String.class);
+        if (!failedIncompleteIds.isEmpty()) {
+            String slots = String.join(",", java.util.Collections.nCopies(failedIncompleteIds.size(), "?"));
+            db.update("DELETE FROM pf_pipeline_checkpoint WHERE stage='VIDEO_ASR' AND status<>'COMPLETED' "
+                    + "AND job_id IN (" + slots + ")", failedIncompleteIds.toArray());
+        }
+    }
+
+    public int clearIncomplete(String jobId, String stage) {
+        return db.update("DELETE FROM pf_pipeline_checkpoint WHERE job_id = ? AND stage = ? AND status <> 'COMPLETED'",
+                jobId, stage);
     }
 
     public int clear(String jobId, String stage) {

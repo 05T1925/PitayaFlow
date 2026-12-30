@@ -25,13 +25,14 @@ export function validateInteractions(root, id) {
   const result = spawnSync('python3', ['-B', 'scripts/check_corpus_interactions.py', '--only', id], {cwd: root, encoding: 'utf8'});
   return result.status === 0 ? [] : (result.stdout || result.stderr || '校验进程失败').replaceAll(root, '.').trim().split('\n');
 }
-export async function buildLongDemoIndex({root = resolve(dirname(fileURLToPath(import.meta.url)), '..'), output, validate = validateInteractions, budget = Math.round(7.6 * 1024 * 1024), log = console.log} = {}) {
+export async function buildLongDemoIndex({root = resolve(dirname(fileURLToPath(import.meta.url)), '..'), output, validate = validateInteractions, budget = Math.round(7.85 * 1024 * 1024), log = console.log} = {}) {
   output ||= resolve(root, 'apps/web/public/demo-media-long');
   const corpus = await readJson(resolve(root, 'evals/media-corpus/corpus.json'));
   const build = await optionalJson(resolve(root, '.local/media-corpus/build.json'));
   const personas = await optionalJson(resolve(root, 'evals/media-corpus/personas.json'));
   const persona_names = Object.fromEntries([personas?.creator, ...(personas?.viewers || [])].filter(Boolean).map(p => [p.key, p.display_name]));
   const items = [], skipped = [], files = [];
+  let existingPosterBytes = 0;
   const capdir = resolve(root, '.local/media-corpus/captions');
   const available = await readdir(capdir).catch(e => { if (e.code === 'ENOENT') return []; throw e; });
   for (const item of corpus.items) {
@@ -85,6 +86,29 @@ export async function buildLongDemoIndex({root = resolve(dirname(fileURLToPath(i
       }
       if (pages.length) storyboard = {interval_s: board.interval_s, tile: board.tile, columns: board.columns, pages};
     }
+    let poster = null;
+    const rawPoster = record.derived?.poster || record.poster;
+    if (typeof rawPoster === 'string' && !rawPoster.startsWith('http') && /\.(jpe?g|webp|png)$/i.test(rawPoster)) {
+      const src = resolve(root, rawPoster);
+      if (!relative(resolve(root, '.local/media-corpus'), src).startsWith('..')) {
+        try {
+          await stat(src);
+          const dest = 'posters/' + item.id + '-poster.jpg';
+          files.push({src, dest, poster: true});
+          poster = dest;
+        } catch (e) { if (e.code !== 'ENOENT') throw e; }
+      }
+    }
+    if (!poster && item.kind === 'video') {
+      const existingDest = 'posters/' + item.id + '-poster.jpg';
+      try {
+        const info = await stat(resolve(output, existingDest));
+        if (info.isFile()) {
+          poster = existingDest;
+          existingPosterBytes += info.size;
+        }
+      } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    }
     const {summary_zh, tags, chapters, danmaku, comments} = interaction;
     items.push({...Object.fromEntries(['id','kind','category','title_zh','original_title','creator','publisher','license','license_url','source_page','legacy_demo_id'].map(key => [key, item[key] ?? null])), duration_ms,
       persona_names, duration_origin: exactDuration ? 'MEDIA_METADATA' : 'TRANSCRIPT_ESTIMATE', media_streams: probe ? Object.fromEntries(Object.entries(probe).filter(([key]) => !/path|file/i.test(key))) : null,
@@ -93,7 +117,7 @@ export async function buildLongDemoIndex({root = resolve(dirname(fileURLToPath(i
   }
   const index = {schema: 'pitayaflow.long-demo-index.v1', items, skipped};
   const encode = () => JSON.stringify(index);
-  let bytes = Buffer.byteLength(encode());
+  let bytes = Buffer.byteLength(encode()) + existingPosterBytes;
   for (const file of files) bytes += (await stat(file.src)).size;
   if (bytes > budget) {
     log('WARN long/ 超过预算，优先舍弃 storyboard 页');
@@ -112,7 +136,7 @@ export async function buildLongDemoIndex({root = resolve(dirname(fileURLToPath(i
   for (const name of ['captions', 'storyboard']) await rm(resolve(output, name), {recursive: true, force: true});
   for (const file of files) { const dest = resolve(output, file.dest); await mkdir(dirname(dest), {recursive: true}); await copyFile(file.src, dest); }
   await writeFile(resolve(output, 'index.json'), encode() + '\n');
-  bytes = Buffer.byteLength(encode() + '\n');
+  bytes = Buffer.byteLength(encode() + '\n') + existingPosterBytes;
   for (const file of files) bytes += (await stat(file.src)).size;
   log('long/: ' + items.length + ' 项，' + bytes + ' bytes；跳过 ' + skipped.length + ' 项' + (bytes > budget ? '；WARN 仍超预算（保留全部字幕）' : ''));
   return {index, bytes};

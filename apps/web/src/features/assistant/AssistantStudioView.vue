@@ -8,7 +8,6 @@ import {originLabel} from '../../lib/narration.js';
 import {apiJson, apiRequest} from '../shared/apiClient.js';
 import {parseSseChunk} from '../community/useDanmuStream.js';
 import {loadDemoModule} from '../demo/demoLoader.js';
-import {recordLiveDemoTrace} from '../trace/liveDemoTraces.js';
 
 const props = defineProps({
   token: { type: String, default: '' },
@@ -40,6 +39,7 @@ const boundVideoId = ref(props.initialVideoId || '');
 const sessionSourceVersion = ref(props.initialSourceVersion);
 const playbackMs = ref(props.initialPlaybackMs);
 const boundMediaId = ref(props.initialVideoId ? '' : props.initialMediaId);
+const boundMediaTitle = ref(props.initialVideoId ? '' : (props.initialMediaId ? props.initialVideoTitle || '' : ''));
 const availableVideos = ref([]);
 const threadElRef = ref(null);
 const expandedTools = ref(new Set());
@@ -53,6 +53,17 @@ let activeStreamController = null;
 let sessionRequestSeq = 0;
 const loadingThread = ref(false);
 let assistantThreadsPromise = null;
+let liveTracesMod = null;
+let liveTracesPromise = null;
+
+function preloadLiveDemoTraces() {
+  if (liveTracesMod) return Promise.resolve(liveTracesMod);
+  liveTracesPromise ||= import('../trace/liveDemoTraces.js').then(mod => {
+    liveTracesMod = mod;
+    return mod;
+  });
+  return liveTracesPromise;
+}
 
 function toDemoSessionRows(threads) {
   return (Array.isArray(threads) ? threads : []).map(t => ({
@@ -68,6 +79,7 @@ function toDemoSessionRows(threads) {
 }
 
 async function loadDemoPack(onBase, {waitForAssistant = true} = {}) {
+  void preloadLiveDemoTraces();
   const mod = await loadDemoModule();
   const base = mod.getSharedDemoState();
   onBase?.(base);
@@ -75,7 +87,7 @@ async function loadDemoPack(onBase, {waitForAssistant = true} = {}) {
   if (!waitForAssistant) {
     return {...base, assistantThreads: base.assistantThreads || []};
   }
-  const assistantMod = await assistantThreadsPromise;
+  const [assistantMod] = await Promise.all([assistantThreadsPromise, preloadLiveDemoTraces()]);
   return {
     ...base,
     assistantThreads: assistantMod.DEMO_ASSISTANT_THREADS,
@@ -206,6 +218,11 @@ const STARTER_CHIPS = [
 const activeVideoMeta = computed(() =>
   availableVideos.value.find(v => v.video_id === boundVideoId.value) || null,
 );
+const contextSelectValue = computed(() => {
+  if (boundMediaId.value) return `media:${boundMediaId.value}`;
+  if (boundVideoId.value) return boundVideoId.value;
+  return '';
+});
 
 const comparisonVideos = computed(() => {
   if (props.demoMode || !props.token) return availableVideos.value.filter(video => video.long_demo);
@@ -528,7 +545,10 @@ async function selectSession(sid, {closeMemoryPanel = true} = {}) {
     if (requestSeq !== sessionRequestSeq) return;
     messages.value = found ? [...(found._messages || [])] : [];
     if (found?.video_id) boundVideoId.value = found.video_id;
-    if (found?.media_id) boundMediaId.value = found.media_id;
+    if (found?.media_id) {
+      boundMediaId.value = found.media_id;
+      boundMediaTitle.value = found.title || found.media_id;
+    }
     scrollToBottom();
     return;
   }
@@ -545,7 +565,10 @@ async function selectSession(sid, {closeMemoryPanel = true} = {}) {
     sessionSourceVersion.value = res.video_id ? res.source_version : null;
     messages.value = Array.isArray(res?.messages) ? res.messages : [];
     if (res?.video_id) boundVideoId.value = res.video_id;
-    if (res?.media_id) boundMediaId.value = res.media_id;
+    if (res?.media_id) {
+      boundMediaId.value = res.media_id;
+      boundMediaTitle.value = res.title || res.media_id;
+    }
     scrollToBottom();
   } catch (err) {
     if (requestSeq !== sessionRequestSeq) return;
@@ -564,10 +587,30 @@ function startNewSession() {
   resetThread(true);
 }
 
-function switchCourse(videoId) {
-  if (videoId === boundVideoId.value) return;
+function switchContext(rawValue) {
+  const value = String(rawValue || '').trim();
+  if (!value) {
+    // 切换至全局知识与个人记忆时无条件开启全新会话，彻底清空旧会话 ID、面试场次与视频绑定
+    startNewSession();
+    return;
+  }
+  if (value.startsWith('media:')) {
+    const nextMediaId = value.slice('media:'.length);
+    if (nextMediaId === boundMediaId.value && !boundVideoId.value) return;
+    const preservedTitle = boundMediaTitle.value;
+    startNewSession();
+    boundMediaId.value = nextMediaId;
+    boundMediaTitle.value = preservedTitle || nextMediaId;
+    return;
+  }
+  const nextVideoId = value.startsWith('video:') ? value.slice('video:'.length) : value;
+  if (nextVideoId === boundVideoId.value && !boundMediaId.value) return;
   startNewSession();
-  boundVideoId.value = videoId;
+  boundVideoId.value = nextVideoId;
+}
+
+function switchCourse(videoId) {
+  switchContext(videoId);
 }
 
 function resetThread(closeMemoryPanel) {
@@ -587,6 +630,7 @@ function resetThread(closeMemoryPanel) {
   playbackMs.value = 0;
   boundVideoId.value = '';
   boundMediaId.value = '';
+  boundMediaTitle.value = '';
   messages.value = [];
   errorText.value = '';
 }
@@ -896,6 +940,8 @@ async function sendPrompt(raw = promptText.value) {
     }
     const elapsedMs = Math.max(36, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0 + (isReuse ? 48 : 118)));
     const evidenceBytes = cites.reduce((sum, c) => sum + String(c.text || '').length * 3, 420);
+    const {recordLiveDemoTrace} = liveTracesMod || await preloadLiveDemoTraces();
+    if (requestSeq !== sessionRequestSeq) return;
     const liveTrace = recordLiveDemoTrace({
       scenario: intent === 'INTERVIEW_COACH' ? 'INTERVIEW_REVIEW' : (intent === 'COURSE_QA' ? 'VIDEO_QA' : 'COMPANION_CHAT'),
       intent,
@@ -932,6 +978,7 @@ async function sendPrompt(raw = promptText.value) {
         session_id: sid,
         title: clean.length > 26 ? `${clean.slice(0, 26)}…` : clean,
         video_id: boundVideoId.value || null,
+        media_id: boundMediaId.value || null,
         message_count: messages.value.length,
         last_attempt_id: attemptId,
         updated_at: new Date().toISOString(),
@@ -955,12 +1002,13 @@ async function sendPrompt(raw = promptText.value) {
   }
 }
 
-watch(() => [props.token, props.demoMode, props.initialVideoId, props.initialMediaId, props.initialSourceVersion, props.initialPlaybackMs], () => {
+watch(() => [props.token, props.demoMode, props.initialVideoId, props.initialMediaId, props.initialSourceVersion, props.initialPlaybackMs, props.initialVideoTitle], () => {
   startNewSession();
   boundVideoId.value = props.initialVideoId;
   sessionSourceVersion.value = props.initialSourceVersion;
   playbackMs.value = props.initialPlaybackMs;
   boundMediaId.value = props.initialVideoId ? '' : props.initialMediaId;
+  boundMediaTitle.value = props.initialVideoId ? '' : (props.initialMediaId ? props.initialVideoTitle || '' : '');
   clearComparison();
   compareTopic.value = '';
   sessions.value = [];
@@ -1296,14 +1344,24 @@ onBeforeUnmount(() => {
           ></textarea>
           <div class="pf-assistant-composer__foot">
             <div class="pf-assistant-ctx-meta">
-              <select :value="boundVideoId" @change="switchCourse($event.target.value)" class="pf-assistant-ctx-select" aria-label="切换绑定课程上下文" data-assistant-context-select>
+              <select
+                :value="contextSelectValue"
+                @change="switchContext($event.target.value)"
+                class="pf-assistant-ctx-select"
+                aria-label="切换绑定课程上下文"
+                data-assistant-context-select
+                :data-context-kind="boundMediaId ? 'media' : (boundVideoId ? 'video' : 'global')"
+              >
                 <option value="">全局知识与个人记忆</option>
+                <option v-if="boundMediaId" :value="'media:' + boundMediaId">
+                  私有面试：{{ String(boundMediaTitle || boundMediaId).slice(0, 22) }}
+                </option>
                 <option v-if="boundVideoId && !activeVideoMeta" :value="boundVideoId">{{ boundVideoId === initialVideoId && initialVideoTitle || '会话绑定课程' }}</option>
                 <option v-for="v in availableVideos" :key="v.video_id" :value="v.video_id">
                   课程：{{ String(v.title || v.video_id).slice(0, 22) }}
                 </option>
               </select>
-              <span v-if="boundVideoId && playbackMs" class="muted pf-tabular" data-assistant-position>播放位置 {{ formatStamp(playbackMs) }}</span>
+              <span v-if="(boundVideoId || boundMediaId) && playbackMs" class="muted pf-tabular" data-assistant-position>播放位置 {{ formatStamp(playbackMs) }}</span>
               <span v-else class="muted">输入 / 选工具 · 按 Enter 发送</span>
             </div>
             <div class="pf-inline-actions">

@@ -820,7 +820,14 @@ public final class CompanionAssistantService {
             toolCalls.add(toolCall("faq_fast_match", "ok", faqDur, "命中平台高频 FAQ 快路径（零模型耗时）"));
             long totalMs = Math.max(1L, elapsedMs(runStartNanos));
             Map<String, Integer> breakdown = estimateContextTokens(rawMessage, List.of(), List.of(), List.of(), null);
-            if (!commitAllowed(cancelled, null)) return cancelledOutput(attemptId, cancelled.get() ? "CANCELLED" : "INTERRUPTED");
+            if (!commitAllowed(cancelled, null)) {
+                boolean isCancelled = cancelled.get();
+                spans.add(spanV2(++seq, "turn", "run_end", elapsedMs(runStartNanos), 1L,
+                        isCancelled ? "cancelled" : "interrupted",
+                        isCancelled ? "CLIENT_CANCELLED" : "THREAD_INTERRUPTED", null, null, "SEQUENCE", null, null));
+                recordCompanionTraceBestEffort(attemptId, ownerId, spans, totalMs, breakdown, null, () -> true);
+                return cancelledOutput(attemptId, isCancelled ? "CANCELLED" : "INTERRUPTED");
+            }
             String persistedSessionId = persistEnabled
                     ? persistConversationBestEffort(ownerId, sessionId, video, cleanMid,
                             rawMessage, faqAnswer, "FAQ_FAST", "FAQ_FAST_PATH", "FAQ_DETERMINISTIC", attemptId, List.of(), List.of(), toolCalls, () -> cancelled.get())
@@ -1153,18 +1160,24 @@ public final class CompanionAssistantService {
             modelOutcome = trySynthesizeWithModel(attemptId, ownerId, resolvedRoute, rawMessage, effectiveQuery, playedMs,
                     mood, sessionSummary, safeHistory, citations, memories, danmuMetrics, structuredToolData,
                     streamingRequested ? liveTokenSink : null, cancelled);
-            if (modelOutcome == null || modelOutcome.text() == null || modelOutcome.text().isBlank()) {
+            if (modelOutcome == null || (modelOutcome.complete() && (modelOutcome.text() == null || modelOutcome.text().isBlank()))) {
                 long errDur = Math.max(1L, elapsedMs(runStartNanos) - modelStart);
                 fallbackReason = "MODEL_UNAVAILABLE_FALLBACK";
                 spans.add(spanV2(++seq, "model", "auxiliary_synthesis", modelStart, errDur, "error", fallbackReason, null, packSeq, "SEQUENCE", null, null));
             }
         }
         if (modelOutcome != null && !modelOutcome.complete()) {
-            spans.add(spanV2(++seq, "model", "auxiliary_synthesis", modelStart,
-                    Math.max(1L, modelOutcome.durationMs()), "truncated", "MODEL_STREAM_TRUNCATED", null, packSeq, "SEQUENCE", null, null));
+            boolean isCancelled = cancelled.get();
+            String terminalStatus = isCancelled ? "cancelled" : "truncated";
+            String errorCode = isCancelled ? "CLIENT_CANCELLED" : "MODEL_STREAM_TRUNCATED";
+            int modelSeq = ++seq;
+            spans.add(spanV2(modelSeq, "model", "auxiliary_synthesis", modelStart,
+                    Math.max(1L, modelOutcome.durationMs()), terminalStatus, errorCode, null, packSeq, "SEQUENCE", null, null));
+            spans.add(spanV2(++seq, "turn", "run_end", elapsedMs(runStartNanos), 1L,
+                    terminalStatus, errorCode, null, modelSeq, "SEQUENCE", null, null));
             recordCompanionTraceBestEffort(attemptId, ownerId, spans, Math.max(1L, elapsedMs(runStartNanos)),
                     contextBreakdown, modelOutcome, () -> true);
-            return cancelledOutput(attemptId, cancelled.get() ? "CANCELLED" : "MODEL_STREAM_TRUNCATED");
+            return cancelledOutput(attemptId, isCancelled ? "CANCELLED" : "MODEL_STREAM_TRUNCATED");
         }
 
         String generationMode;
@@ -1195,11 +1208,14 @@ public final class CompanionAssistantService {
         spans.add(spanV2(++seq, "gate", "prefix_stability", elapsedMs(runStartNanos), 1L, "ok", null,
                 (long) prefixMetrics.stablePrefixBytes(), intentSeq, "SEQUENCE",
                 prefixMetrics.stablePrefixHash(), prefixMetrics.dynamicTailBytes()));
-        spans.add(spanV2(++seq, "turn", "run_end", elapsedMs(runStartNanos), 1L, "ok", null, null, null, "SEQUENCE", null, null));
         long totalMs = Math.max(1L, elapsedMs(runStartNanos));
         if (!commitAllowed(cancelled, modelOutcome)) {
+            boolean isCancelled = cancelled.get();
+            spans.add(spanV2(++seq, "turn", "run_end", elapsedMs(runStartNanos), 1L,
+                    isCancelled ? "cancelled" : "interrupted",
+                    isCancelled ? "CLIENT_CANCELLED" : "THREAD_INTERRUPTED", null, null, "SEQUENCE", null, null));
             recordCompanionTraceBestEffort(attemptId, ownerId, spans, totalMs, contextBreakdown, modelOutcome, () -> true);
-            return cancelledOutput(attemptId, cancelled.get() ? "CANCELLED" : "INTERRUPTED");
+            return cancelledOutput(attemptId, isCancelled ? "CANCELLED" : "INTERRUPTED");
         }
 
         List<Map<String, Object>> memoryRefs = new ArrayList<>(memories.size());
@@ -1219,8 +1235,15 @@ public final class CompanionAssistantService {
                 : sessionId;
         if (!persistEnabled) CompanionEvidence.requireCurrent(db, ownerId, video, cleanMid, citationViews);
         if (!commitAllowed(cancelled, modelOutcome)) {
-            return cancelledOutput(attemptId, cancelled.get() ? "CANCELLED" : "INTERRUPTED");
+            boolean isCancelled = cancelled.get();
+            spans.add(spanV2(++seq, "turn", "run_end", elapsedMs(runStartNanos), 1L,
+                    isCancelled ? "cancelled" : "interrupted",
+                    isCancelled ? "CLIENT_CANCELLED" : "THREAD_INTERRUPTED", null, null, "SEQUENCE", null, null));
+            recordCompanionTraceBestEffort(attemptId, ownerId, spans, Math.max(1L, elapsedMs(runStartNanos)),
+                    contextBreakdown, modelOutcome, () -> true);
+            return cancelledOutput(attemptId, isCancelled ? "CANCELLED" : "INTERRUPTED");
         }
+        spans.add(spanV2(++seq, "turn", "run_end", elapsedMs(runStartNanos), 1L, "ok", null, null, null, "SEQUENCE", null, null));
         recordCompanionTraceBestEffort(attemptId, ownerId, spans, totalMs, contextBreakdown, modelOutcome, () -> cancelled.get());
 
         if (metrics != null) metrics.recordAssistantRequest("ok", System.nanoTime() - runStartNanos);
@@ -1710,7 +1733,17 @@ public final class CompanionAssistantService {
                 : focusPrompt(resolution.action(), query);
         if (read && citations.isEmpty()) reply = "该时段未检索到新的课程原文。";
         var views = citations.stream().map(Citation::view).toList();
-        if (isCommitCancelled(cancelled::get)) return cancelledOutput(attemptId, "CANCELLED");
+        if (isCommitCancelled(cancelled::get)) {
+            boolean isCancelled = cancelled.get();
+            long duration = Math.max(1L, elapsedMs(started));
+            var span = spanV2(1, "turn", "run_end", 0L, duration,
+                    isCancelled ? "cancelled" : "interrupted",
+                    isCancelled ? "CLIENT_CANCELLED" : "THREAD_INTERRUPTED", null, null, "SEQUENCE",
+                    resolution.action().name(), citations.size());
+            recordCompanionTraceBestEffort(attemptId, ownerId, List.of(span), duration,
+                    estimateContextTokens(query, List.of(), citations, List.of(), null), null, () -> true);
+            return cancelledOutput(attemptId, isCancelled ? "CANCELLED" : "INTERRUPTED");
+        }
         Map<String, Object> result = new LinkedHashMap<>();
         if (read) {
             String sid = finishFocusedRead(ownerId, request, turn, reply, mode, attemptId, views, tools, cancelled);
@@ -2253,6 +2286,8 @@ public final class CompanionAssistantService {
             try {
                 boolean modelCalled = modelOutcome != null;
                 String usageStatus = modelCalled ? modelOutcome.usageStatus() : "UNREPORTED";
+                String derivedSpanStatus = TraceStudioService.spanStatus(
+                        spans.stream().map(mapper::<JsonNode>valueToTree).toList());
                 // V41 honesty invariant: never fabricate model slot / cap_reduced / fitted_output_cap when no model ran.
                 traceStudio.recordMetrics(new TraceStudioService.AttemptMetricsInput(
                         attemptId,
@@ -2269,7 +2304,8 @@ public final class CompanionAssistantService {
                         modelCalled ? "companion-chat" : null,
                         modelCalled ? "off" : null,
                         modelCalled ? 512 : null,
-                        modelCalled ? Boolean.FALSE : null));
+                        modelCalled ? Boolean.FALSE : null,
+                        derivedSpanStatus));
             } catch (Exception ex) {
                 log.debug("companion_trace_metrics_skipped type={}", ex.getClass().getSimpleName());
             }

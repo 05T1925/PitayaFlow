@@ -29,6 +29,7 @@ function staticWatchHtml(bundle, base, html) {
 }
 
 function stripDemoMediaForProdPlugin() {
+  let configRoot = '';
   let outputDir = '';
   let base = '/';
   const strip = () => {
@@ -42,6 +43,7 @@ function stripDemoMediaForProdPlugin() {
     name: 'strip-demo-media-for-prod',
     apply: 'build',
     configResolved(config) {
+      configRoot = config.root;
       outputDir = resolve(config.root, config.build.outDir);
       base = config.base;
     },
@@ -49,7 +51,8 @@ function stripDemoMediaForProdPlugin() {
       strip();
       if (process.env.VITE_STATIC_DEMO !== '1') return;
       const catalog = JSON.parse(readFileSync(resolve(outputDir, 'demo-media/catalog.json'), 'utf8'));
-      const html = staticWatchHtml(bundle, base, readFileSync(resolve(outputDir, 'index.html'), 'utf8'));
+      const rawHtml = readFileSync(resolve(outputDir, 'index.html'), 'utf8');
+      const html = staticWatchHtml(bundle, base, rawHtml);
       const longPath = resolve(outputDir, 'demo-media-long/index.json');
       const longItems = existsSync(longPath) ? JSON.parse(readFileSync(longPath, 'utf8')).items.map(item => ({video_id: item.id})) : [];
       for (const {video_id: id} of [...catalog.videos, ...longItems]) {
@@ -57,6 +60,20 @@ function stripDemoMediaForProdPlugin() {
         const dir = resolve(outputDir, 'watch', id);
         mkdirSync(dir, {recursive: true});
         writeFileSync(resolve(dir, 'index.html'), html);
+      }
+      const tracesRootDir = resolve(outputDir, 'traces');
+      mkdirSync(tracesRootDir, {recursive: true});
+      writeFileSync(resolve(tracesRootDir, 'index.html'), rawHtml);
+      const traceSource = readFileSync(resolve(configRoot, 'src/features/trace/liveDemoTraces.js'), 'utf8');
+      const demoTraceIds = [...new Set([...traceSource.matchAll(/attempt_id:\s*'(demo-trace-[a-z0-9-]+)'/g)].map(match => match[1]))];
+      if (demoTraceIds.length !== 9) {
+        throw new Error(`Expected 9 built-in demo traces for static pre-generation, got ${demoTraceIds.length}`);
+      }
+      for (const attemptId of demoTraceIds) {
+        if (!/^demo-trace-[a-z0-9-]+$/.test(attemptId)) throw new Error('Invalid demo trace route: ' + attemptId);
+        const dir = resolve(tracesRootDir, attemptId);
+        mkdirSync(dir, {recursive: true});
+        writeFileSync(resolve(dir, 'index.html'), rawHtml);
       }
     },
     closeBundle() {

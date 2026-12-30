@@ -2,6 +2,7 @@ package dev.pitayaflow.backend;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import org.springframework.lang.Nullable;
@@ -14,9 +15,22 @@ import org.springframework.lang.Nullable;
 final class AudioExtract {
     private AudioExtract() {}
     private static final long MAX_WAV_BYTES = 160L * 1024 * 1024;
+    static final Duration DEFAULT_EXTRACT_BUDGET = Duration.ofSeconds(60);
+    static final Duration MAX_EXTRACT_BUDGET = Duration.ofSeconds(180);
+
+    static Duration computeExtractBudget(@Nullable Duration remainingBudget, long windowDurationMs) {
+        long baseMs = Math.max(DEFAULT_EXTRACT_BUDGET.toMillis(), Math.max(0L, windowDurationMs) / 10L);
+        long cappedMs = Math.min(MAX_EXTRACT_BUDGET.toMillis(), baseMs);
+        if (remainingBudget == null || remainingBudget.isNegative() || remainingBudget.isZero()) {
+            return Duration.ofMillis(cappedMs);
+        }
+        long halfRemainingMs = Math.max(1_000L, remainingBudget.toMillis() / 2L);
+        return Duration.ofMillis(Math.min(halfRemainingMs, cappedMs));
+    }
+
     static void toWav(@Nullable MediaProcessGuard guard, String ffmpeg, Path source, Path wav,
             BooleanSupplier leaseLost) throws Exception {
-        toWavWindow(guard, ffmpeg, source, wav, 0L, 0L, true, leaseLost);
+        toWavWindow(guard, ffmpeg, source, wav, 0L, 0L, true, DEFAULT_EXTRACT_BUDGET, leaseLost);
     }
 
     /** Keep private channels. A single-channel course request downmixes before the WAV is written. */
@@ -29,14 +43,37 @@ final class AudioExtract {
             long durationMs,
             boolean preserveChannels,
             BooleanSupplier leaseLost) throws Exception {
+        toWavWindow(guard, ffmpeg, source, wav, startMs, durationMs, preserveChannels,
+                DEFAULT_EXTRACT_BUDGET, leaseLost);
+    }
+
+    static void toWavWindow(
+            @Nullable MediaProcessGuard guard,
+            String ffmpeg,
+            Path source,
+            Path wav,
+            long startMs,
+            long durationMs,
+            boolean preserveChannels,
+            @Nullable Duration extractBudget,
+            BooleanSupplier leaseLost) throws Exception {
+        Duration effectiveBudget = clampBudget(extractBudget);
         if (guard == null) {
-            extract(ffmpeg, source, wav, startMs, durationMs, preserveChannels, leaseLost);
+            extract(ffmpeg, source, wav, startMs, durationMs, preserveChannels, effectiveBudget, leaseLost);
         } else {
             guard.withFfmpegPermit(() -> {
-                extract(ffmpeg, source, wav, startMs, durationMs, preserveChannels, leaseLost);
+                extract(ffmpeg, source, wav, startMs, durationMs, preserveChannels, effectiveBudget, leaseLost);
                 return null;
             });
         }
+    }
+
+    private static Duration clampBudget(@Nullable Duration budget) {
+        if (budget == null || budget.isNegative() || budget.isZero()) {
+            return DEFAULT_EXTRACT_BUDGET;
+        }
+        long clampedMs = Math.clamp(budget.toMillis(), 100L, MAX_EXTRACT_BUDGET.toMillis());
+        return Duration.ofMillis(clampedMs);
     }
 
     private static void extract(
@@ -46,6 +83,7 @@ final class AudioExtract {
             long startMs,
             long durationMs,
             boolean preserveChannels,
+            Duration extractBudget,
             BooleanSupplier leaseLost) throws Exception {
         if (leaseLost.getAsBoolean()) throw new DeepgramAsr.Failure("ASR_CANCELLED");
         java.util.List<String> cmd = new java.util.ArrayList<>();
@@ -70,7 +108,7 @@ final class AudioExtract {
                 .redirectErrorStream(true)).start();
         Thread drain=MediaProcessEnv.drainQuietly(process.getInputStream());
         try {
-            long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(60);
+            long until=System.nanoTime()+extractBudget.toNanos();
             while(process.isAlive()){
                 if(leaseLost.getAsBoolean()){process.destroyForcibly();throw new DeepgramAsr.Failure("ASR_CANCELLED");}
                 if(System.nanoTime()>until){process.destroyForcibly();throw new DeepgramAsr.Failure("ASR_EXTRACT_TIMEOUT");}

@@ -1,6 +1,7 @@
 <script setup>
-import {computed,ref,watch} from 'vue';
+import {computed} from 'vue';
 import Icon from '../Icon.vue';
+import CoverImage from './CoverImage.vue';
 import Tag from '../ui/Tag.vue';
 import Skeleton from '../ui/Skeleton.vue';
 import {formatCount,formatDuration} from '../lib/format.js';
@@ -25,14 +26,15 @@ const props = defineProps({
   tagTone: { type: String, default: 'neutral' },
   showCounts: { type: Boolean, default: true },
   coverUrl: { type: String, default: null },
+  coverSrcset: { type: String, default: '' },
+  coverSizes: { type: String, default: '(max-width: 768px) 94vw, (max-width: 1200px) 32vw, 280px' },
+  coverLoading: { type: String, default: 'lazy' },
+  fetchpriority: { type: String, default: '' },
   compact: { type: Boolean, default: false },
 });
 defineEmits(['click']);
 
 const isVideo = computed(() => props.kind === 'MP4' || props.kind === 'VIDEO');
-// A broken cover falls back to the same placeholder used when no cover exists.
-const coverBroken = ref(false);
-watch(() => props.coverUrl, () => { coverBroken.value = false; });
 const duration = computed(() => {
   if (props.durationMs === null || props.durationMs === undefined) return '';
   return formatDuration(Math.round(props.durationMs / 1000) * 1000);
@@ -61,8 +63,19 @@ const counts = computed(() => {
         <Skeleton variant="card" />
       </template>
       <template v-else>
-        <img v-if="props.coverUrl && !coverBroken" class="video-card__cover-img"
-          :src="props.coverUrl" alt="" loading="lazy" decoding="async" @error="coverBroken = true" />
+        <CoverImage
+          v-if="props.coverUrl"
+          :src="props.coverUrl"
+          :srcset="props.coverSrcset"
+          :sizes="props.coverSizes"
+          alt=""
+          :loading="props.coverLoading"
+          :fetchpriority="props.fetchpriority"
+          img-class="video-card__cover-img"
+          :fallback-icon="isVideo ? 'video' : 'mic'"
+          fallback-label=""
+          :show-retry="false"
+        />
         <Icon v-else :name="isVideo ? 'video' : 'mic'" :size="30" />
         <span v-if="duration" class="video-card__duration">{{ duration }}</span>
         <span v-if="props.showCounts" class="video-card__counts">

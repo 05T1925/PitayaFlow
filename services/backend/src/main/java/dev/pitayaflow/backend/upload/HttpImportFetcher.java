@@ -6,18 +6,25 @@ import dev.pitayaflow.backend.ObjectStore;
 import dev.pitayaflow.backend.credentials.OutboundHttpGateway;
 import dev.pitayaflow.backend.credentials.OutboundUrlGuard;
 import dev.pitayaflow.backend.resilience.ArtifactCleanupService;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,6 +48,7 @@ public final class HttpImportFetcher implements ImportFetcher {
     private static final long GATEWAY_MAX_BYTES = 32L * 1024 * 1024;
     private static final int CHECKPOINT_BYTES = 256 * 1024;
     private static final long CHECKPOINT_NANOS = TimeUnit.SECONDS.toNanos(2);
+    private static final long ASYNC_POLL_MS = 250L;
     private final JdbcTemplate db;
     private final ObjectStore objectStore;
     private final MediaService mediaService;
@@ -93,7 +101,7 @@ public final class HttpImportFetcher implements ImportFetcher {
                 .build();
         Path tempFile = Files.createTempFile("pf-import-", ".bin");
         try {
-            HttpResponse<InputStream> response = outbound.send(req, HttpResponse.BodyHandlers.ofInputStream(), timeout);
+            HttpResponse<InputStream> response = sendWithCancellation(req, timeout, context);
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             long total = 0L;
             try (InputStream in = response.body(); OutputStream out = Files.newOutputStream(tempFile)) {
@@ -164,6 +172,96 @@ public final class HttpImportFetcher implements ImportFetcher {
             return mediaId;
         } finally {
             Files.deleteIfExists(tempFile);
+        }
+    }
+
+    private HttpResponse<InputStream> sendWithCancellation(
+            HttpRequest req, Duration timeout, FetchContext context) throws Exception {
+        CompletableFuture<HttpResponse<InputStream>> future =
+                outbound.sendAsync(req, HttpResponse.BodyHandlers.ofInputStream(), timeout);
+        if (future == null) {
+            // Preserve compatibility with unit mocks that only stub OutboundHttpGateway.send().
+            return outbound.send(req, HttpResponse.BodyHandlers.ofInputStream(), timeout);
+        }
+        AtomicBoolean abandoned = new AtomicBoolean(false);
+        future.whenComplete((resp, err) -> {
+            if (abandoned.get() && resp != null) {
+                closeResponseQuietly(resp);
+            }
+        });
+        long deadlineNanos = System.nanoTime() + timeout.toNanos();
+        long nextLeaseRenewNanos = System.nanoTime() + CHECKPOINT_NANOS;
+        try {
+            while (true) {
+                if (Thread.currentThread().isInterrupted() || context.shouldCancel().getAsBoolean()) {
+                    abandoned.set(true);
+                    cancelAndClose(future);
+                    throw new CancellationException("import cancelled or lease lost");
+                }
+                long now = System.nanoTime();
+                if (now - nextLeaseRenewNanos >= 0L) {
+                    context.checkpoint();
+                    nextLeaseRenewNanos = now + CHECKPOINT_NANOS;
+                }
+                long leftNanos = deadlineNanos - now;
+                if (leftNanos <= 0L) {
+                    abandoned.set(true);
+                    cancelAndClose(future);
+                    throw new HttpTimeoutException("import remote HTTP timed out");
+                }
+                long waitMs = Math.min(ASYNC_POLL_MS, Math.max(1L, TimeUnit.NANOSECONDS.toMillis(leftNanos)));
+                try {
+                    HttpResponse<InputStream> response = future.get(waitMs, TimeUnit.MILLISECONDS);
+                    if (Thread.currentThread().isInterrupted() || context.shouldCancel().getAsBoolean()) {
+                        closeResponseQuietly(response);
+                        throw new CancellationException("import cancelled or lease lost");
+                    }
+                    return response;
+                } catch (TimeoutException waiting) {
+                    // Poll cancellation and lease renewal while remote response headers are in flight.
+                }
+            }
+        } catch (ExecutionException execEx) {
+            abandoned.set(true);
+            cancelAndClose(future);
+            Throwable cause = execEx.getCause();
+            if (cause instanceof Exception ex) {
+                throw ex;
+            }
+            throw new IOException("import remote HTTP failed", cause);
+        } catch (InterruptedException interrupted) {
+            abandoned.set(true);
+            cancelAndClose(future);
+            Thread.currentThread().interrupt();
+            CancellationException cancelled = new CancellationException("import cancelled or interrupted");
+            cancelled.initCause(interrupted);
+            throw cancelled;
+        } catch (CancellationException cancelled) {
+            abandoned.set(true);
+            cancelAndClose(future);
+            throw cancelled;
+        }
+    }
+
+    private static void cancelAndClose(CompletableFuture<HttpResponse<InputStream>> future) {
+        if (future.isDone() && !future.isCancelled() && !future.isCompletedExceptionally()) {
+            closeResponseQuietly(future.getNow(null));
+        }
+        future.cancel(true);
+    }
+
+    private static void closeResponseQuietly(@Nullable HttpResponse<InputStream> response) {
+        if (response == null) {
+            return;
+        }
+        InputStream body = response.body();
+        if (body == null) {
+            return;
+        }
+        try {
+            body.close();
+        } catch (IOException closeError) {
+            log.debug("link_import_cancelled_stream_close_failed type={}", closeError.getClass().getSimpleName());
         }
     }
 
