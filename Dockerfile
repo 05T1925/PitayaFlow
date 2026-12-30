@@ -27,6 +27,8 @@ FROM eclipse-temurin:21-jre-jammy
 ARG NODE_DIST_BASE=https://nodejs.org/dist
 ENV LANG=C.UTF-8
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg curl ca-certificates xz-utils \
+  && mkdir -p /app \
+  && ffmpeg -version | head -n 1 | tee /app/ffmpeg-version.txt \
   && ARCH="$(dpkg --print-architecture)" \
   && case "${ARCH}" in \
        amd64) NODE_ARCH=x64; NODE_SHA256=60e3b0a8500819514aca603487c254298cd776de0698d3cd08f11dba5b8289a8 ;; \

@@ -158,7 +158,7 @@ public final class CommentWatchDraftGateway {
         this.httpClient = httpClient != null ? httpClient
                 : outboundGateway == null ? OutboundHttpGateway.newClient(Duration.ofMillis(Math.min(4_000L, this.timeoutMs))) : null;
         this.outbound = outboundGateway != null ? outboundGateway
-                : new OutboundHttpGateway(this.urlGuard, this.httpClient);
+                : OutboundHttpGateway.withClient(this.urlGuard, this.httpClient);
         this.ledger = ledger;
     }
 

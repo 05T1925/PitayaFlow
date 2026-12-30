@@ -30,6 +30,7 @@ import dev.pitayaflow.backend.upload.LinkImportController;
 import dev.pitayaflow.backend.upload.LinkImportService;
 import dev.pitayaflow.backend.upload.LinkImportWorker;
 import java.nio.charset.StandardCharsets;
+import java.io.ByteArrayInputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -383,6 +384,73 @@ class UploadAndImportTest {
         assertThrows(ApiError.class, () -> controller.uploadChunk(id, 1, req));
         assertEquals(97, bytes.available(), "last part size 2 plus one sentinel byte");
         assertEquals(0, service.getSession(1, id).get("received_count"));
+    }
+
+    @Test
+    void streamingChunkValidationUsesTempFileAndCleansItOnOversize() throws Exception {
+        Map<String, Map<String, Object>> store = new LinkedHashMap<>();
+        ChunkUploadService service = new ChunkUploadService(
+                inMemoryUploadDb(store), passThroughTransaction(), MAPPER, tempDir);
+        String id = (String) service.initSession(2, "stream.wav", "audio/wav", 6, 6,
+                manifest("abcdef")).get("upload_id");
+
+        Map<String, Object> result = service.uploadChunk(2, id, 0,
+                new ByteArrayInputStream("abcdef".getBytes(StandardCharsets.UTF_8)), 6);
+        assertEquals(sha256("abcdef".getBytes(StandardCharsets.UTF_8)), result.get("chunk_sha256"));
+        try (var paths = Files.list(service.sessionDirectory(id))) {
+            assertFalse(paths.anyMatch(path -> path.getFileName().toString().startsWith("incoming-")));
+        }
+
+        String oversizedId = (String) service.initSession(2, "oversized.wav", "audio/wav", 6, 6,
+                manifest("abcdef")).get("upload_id");
+        ApiError error = assertThrows(ApiError.class, () -> service.uploadChunk(2, oversizedId, 0,
+                new ByteArrayInputStream("abcdefx".getBytes(StandardCharsets.UTF_8)), 6));
+        assertEquals("UPLOAD_CHUNK_INVALID", error.getReason());
+        assertTrue(Files.isDirectory(service.sessionDirectory(oversizedId)));
+        try (var paths = Files.list(service.sessionDirectory(oversizedId))) {
+            assertFalse(paths.anyMatch(path -> path.getFileName().toString().startsWith("incoming-")));
+        }
+    }
+
+    @Test
+    void chunkUploadConcurrencyLimitsReturn429AndRecoverAfterRelease() throws Exception {
+        Map<String, Map<String, Object>> store = new LinkedHashMap<>();
+        JdbcTemplate db = inMemoryUploadDb(store);
+        ChunkUploadService service = new ChunkUploadService(db, passThroughTransaction(), MAPPER,
+                null, null, null, null, tempDir, ChunkUploadService.MAX_TOTAL_SIZE, false, 1, 1);
+        String firstId = (String) service.initSession(3, "first.wav", "audio/wav", 4, 4,
+                manifest("abcd")).get("upload_id");
+        String secondId = (String) service.initSession(3, "second.wav", "audio/wav", 4, 4,
+                manifest("efgh")).get("upload_id");
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ByteArrayInputStream source = new ByteArrayInputStream("abcd".getBytes(StandardCharsets.UTF_8)) {
+            @Override
+            public int read(byte[] bytes, int offset, int length) {
+                entered.countDown();
+                try {
+                    assertTrue(release.await(10, TimeUnit.SECONDS));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(interrupted);
+                }
+                return super.read(bytes, offset, length);
+            }
+        };
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var first = executor.submit(() -> service.uploadChunk(3, firstId, 0, source, 4));
+            assertTrue(entered.await(10, TimeUnit.SECONDS));
+            ApiError busy = assertThrows(ApiError.class, () -> service.uploadChunk(3, secondId, 0,
+                    new ByteArrayInputStream("efgh".getBytes(StandardCharsets.UTF_8)), 4));
+            assertEquals(HttpStatus.TOO_MANY_REQUESTS, busy.getStatusCode());
+            assertEquals("UPLOAD_CONCURRENCY_LIMIT", busy.getReason());
+            release.countDown();
+            first.get(10, TimeUnit.SECONDS);
+            assertEquals("OPEN", service.getSession(3, secondId).get("status"));
+            service.uploadChunk(3, secondId, 0,
+                    new ByteArrayInputStream("efgh".getBytes(StandardCharsets.UTF_8)), 4);
+            assertEquals(1, service.getSession(3, secondId).get("received_count"));
+        }
     }
 
     @Test

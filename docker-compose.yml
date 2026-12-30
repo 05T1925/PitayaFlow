@@ -84,7 +84,9 @@ services:
       PF_MQ_NAMESRV: namesrv:9876
       PF_AUTH_REGISTRATION_MODE: ${PF_AUTH_REGISTRATION_MODE:-OPEN}
       PF_AUTH_TRUST_FORWARDED_HEADERS: ${PF_AUTH_TRUST_FORWARDED_HEADERS:-false}
+      # Replace the placeholder with a random 32+ char secret before calling /api/v1/bootstrap; placeholders are rejected unless PF_BOOTSTRAP_ALLOW_PLACEHOLDER=true.
       PF_BOOTSTRAP_TOKEN: ${PF_BOOTSTRAP_TOKEN:-replace-with-a-local-bootstrap-token-of-32-chars}
+      PF_BOOTSTRAP_ALLOW_PLACEHOLDER: ${PF_BOOTSTRAP_ALLOW_PLACEHOLDER:-false}
       PF_BYOK_MASTER_KEY: ${PF_BYOK_MASTER_KEY:-}
       PF_MODEL_API_KEY: ${PF_MODEL_API_KEY:-}
       PF_ASR_ENDPOINT: ${PF_ASR_ENDPOINT:-}

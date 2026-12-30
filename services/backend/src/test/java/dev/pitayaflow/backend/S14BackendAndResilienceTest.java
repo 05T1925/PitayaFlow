@@ -163,7 +163,7 @@ final class S14BackendAndResilienceTest {
             String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
             OutboundUrlGuard guard = new OutboundUrlGuard(true);
             HttpClient httpClient = OutboundHttpGateway.newClient(Duration.ofSeconds(5));
-            OutboundHttpGateway gateway = new OutboundHttpGateway(guard, httpClient);
+            OutboundHttpGateway gateway = OutboundHttpGateway.withClient(guard, httpClient);
             CompanionAssistantService assistant = new CompanionAssistantService(
                     MAPPER, null, null, null, null, guard, gateway, null,
                     baseUrl, "sk-test-stream", "mock-flash", 5000L);

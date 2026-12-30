@@ -878,10 +878,11 @@
     align-items: center;
     justify-content: space-between;
     gap: 6px;
-    min-height: 54px;
+    min-height: 48px;
     padding: 0 10px;
-    margin: 0 calc(var(--page-gutter) * -1) 14px;
-    max-width: 100vw;
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
     box-sizing: border-box;
   }
   .pf-ui-header__left {
@@ -2812,6 +2813,10 @@
 .pf-dag-node:hover .pf-dag-node__rect {
   stroke: var(--accent-sky);
 }
+.pf-dag-node:focus-visible .pf-dag-node__rect {
+  stroke: var(--accent-sky);
+  stroke-width: 3;
+}
 .pf-dag-node.is-selected .pf-dag-node__rect {
   fill: var(--brand-soft-bg);
   stroke: var(--brand-500);
@@ -3360,6 +3365,87 @@
 }
 
 @media (max-width: 640px) {
+  .shell {
+    padding-bottom: 72px;
+  }
+  .pf-ui-feed-header,
+  .pf-ui-section-bar {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .pf-ui-toolbar-right,
+  .pf-ui-section-bar__right,
+  .pf-discover .pf-ui-toolbar-right {
+    flex-wrap: wrap !important;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow: visible !important;
+  }
+  .pf-ui-toolbar-right > *,
+  .pf-ui-section-bar__right > * {
+    min-width: 0;
+  }
+  .pf-assistant-studio {
+    grid-template-rows: auto minmax(0, 1fr);
+    height: calc(100dvh - 116px);
+    min-height: 0;
+    max-height: calc(100dvh - 116px);
+    gap: 8px;
+  }
+  .pf-assistant-mobile-bar {
+    padding: 4px 8px;
+    min-height: 36px;
+  }
+  .pf-assistant-main {
+    height: auto;
+    min-height: 0;
+    padding: 8px 10px;
+    gap: 8px;
+    overflow: hidden;
+  }
+  .pf-assistant-thread {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    gap: 8px;
+    padding-right: 2px;
+  }
+  .pf-assistant-msg {
+    padding: 10px 12px;
+    gap: 6px;
+  }
+  .pf-assistant-composer {
+    flex-shrink: 0;
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .pf-assistant-composer textarea {
+    min-height: 42px;
+    max-height: 54px;
+  }
+  .pf-assistant-composer__foot {
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .pf-assistant-ctx-meta {
+    width: 100%;
+    min-width: 0;
+    gap: 4px;
+    font-size: 11px;
+    line-height: 1.25;
+  }
+  .pf-assistant-ctx-meta .pf-assistant-ctx-select {
+    min-width: 0;
+    max-width: 100%;
+    height: 28px;
+    flex: 1 1 auto;
+  }
+  .pf-assistant-composer__foot .pf-inline-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
   .pf-ui-pano-banner {
     height: 98px;
   }
@@ -3395,15 +3481,15 @@
     padding: 6px 9px !important;
     font-size: 12px !important;
   }
-  /* 移动端悬浮个人助手收缩为紧凑圆形按钮并移至左下角，100% 避让右侧弹幕发送与操作按钮 */
+  /* 移动端悬浮个人助手收缩为紧凑圆形按钮并移至右下角，避让首页左侧播放按钮 */
   .pf-companion-dock {
-    left: 12px !important;
-    right: auto !important;
+    right: 12px !important;
+    left: auto !important;
     bottom: 14px !important;
   }
   .pf-companion-launcher {
-    width: 44px !important;
-    height: 44px !important;
+    width: 40px !important;
+    height: 40px !important;
     padding: 0 !important;
     border-radius: 50% !important;
     justify-content: center !important;

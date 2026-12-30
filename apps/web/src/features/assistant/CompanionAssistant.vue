@@ -1,5 +1,5 @@
 <script setup>
-import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue';
+import {computed, nextTick, onBeforeUnmount, onMounted, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
 import {citationTarget, verifiedTarget} from './citationTarget.js';
 import MemoryManagerPanel from './MemoryManagerPanel.vue';
@@ -22,6 +22,10 @@ const emit = defineEmits(['seek', 'open-video', 'open-trace', 'open-full-assista
 
 const open = ref(false);
 const minimized = ref(false);
+const launcherRef = ref(null);
+const drawerRef = ref(null);
+const closeButtonRef = ref(null);
+const previouslyFocused = ref(null);
 const activeTab = ref('chat'); // 'chat' | 'memory'
 const promptText = ref('');
 const sending = ref(false);
@@ -89,30 +93,81 @@ const contextSummary = computed(() => {
   return `${page}${subject}${stamp}`;
 });
 
-function toggleDrawer() {
-  minimized.value = false;
-  open.value = !open.value;
+function drawerFocusableElements() {
+  const drawer = drawerRef.value;
+  if (!drawer) return [];
+  return [...drawer.querySelectorAll(
+    'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+  )].filter(element => element.getAttribute('aria-hidden') !== 'true');
+}
+
+function focusDrawer() {
+  void nextTick(() => {
+    const input = drawerRef.value?.querySelector?.('[data-companion-input]');
+    (input || closeButtonRef.value || drawerRef.value)?.focus?.();
+  });
+}
+
+function closeDrawer() {
+  if (!open.value) return;
+  open.value = false;
+  void nextTick(() => {
+    if (launcherRef.value?.isConnected) {
+      launcherRef.value.focus();
+      return;
+    }
+    previouslyFocused.value?.focus?.();
+  });
 }
 
 function openDrawer(prefillPrompt = '') {
+  previouslyFocused.value = document.activeElement;
   minimized.value = false;
   activeTab.value = 'chat';
   open.value = true;
+  focusDrawer();
   if (prefillPrompt && typeof prefillPrompt === 'string' && prefillPrompt.trim()) {
     void sendPrompt(prefillPrompt.trim());
   }
 }
 
+function toggleDrawer() {
+  if (open.value) closeDrawer();
+  else openDrawer();
+}
+
 defineExpose({ openDrawer, toggleDrawer });
 
 function minimizeLauncher() {
-  open.value = false;
+  closeDrawer();
   minimized.value = true;
 }
 
 function onKeydown(event) {
-  if (open.value && event.key === 'Escape') {
-    open.value = false;
+  if (!open.value) return;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    closeDrawer();
+    return;
+  }
+  if (event.key !== 'Tab') return;
+  const focusable = drawerFocusableElements();
+  if (!focusable.length) {
+    event.preventDefault();
+    drawerRef.value?.focus?.();
+    return;
+  }
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (!drawerRef.value?.contains(document.activeElement)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  } else if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
   }
 }
 
@@ -342,6 +397,7 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="pf-companion-launcher"
+        ref="launcherRef"
         :class="{ 'is-minimized': minimized }"
         :aria-expanded="open ? 'true' : 'false'"
         :aria-label="minimized ? '展开个人助手' : '打开个人助手'"
@@ -367,9 +423,12 @@ onBeforeUnmount(() => {
 
     <aside
       v-if="open"
+      ref="drawerRef"
       class="pf-companion-drawer"
       role="dialog"
+      aria-modal="true"
       aria-label="伴随式个人助手与个人记忆"
+      tabindex="-1"
       data-companion-drawer
     >
       <header class="pf-companion-head">
@@ -382,11 +441,11 @@ onBeforeUnmount(() => {
             type="button"
             class="btn btn-ghost btn-sm"
             title="打开全屏个人助手工作台"
-            @click="open = false; emit('open-full-assistant')"
+            @click="closeDrawer(); emit('open-full-assistant')"
           >
             全页 ↗
           </button>
-          <button type="button" class="btn btn-ghost btn-sm" aria-label="关闭助手抽屉" @click="open = false">
+          <button ref="closeButtonRef" type="button" class="btn btn-ghost btn-sm" aria-label="关闭助手抽屉" @click="closeDrawer()">
             <Icon name="x" :size="16" />
           </button>
         </div>
@@ -460,7 +519,7 @@ onBeforeUnmount(() => {
                 <small class="muted">参考个人记忆：{{ msg.memories.join('；') }}</small>
               </div>
               <div v-if="msg.attemptId" class="pf-chat-trace-link">
-                <button type="button" class="pf-trace-deeplink" @click="open = false; emit('open-trace', msg.attemptId)">
+                <button type="button" class="pf-trace-deeplink" @click="closeDrawer(); emit('open-trace', msg.attemptId)">
                   查看执行过程 ↗
                 </button>
               </div>

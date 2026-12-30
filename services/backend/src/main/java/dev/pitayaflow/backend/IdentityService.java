@@ -75,23 +75,30 @@ final class IdentityService {
     private final String decoyHash;
     private final SecureRandom random = new SecureRandom();
     private final String registrationMode;
+    private final boolean allowPlaceholder;
     @Nullable private final TransactionTemplate tx;
 
     @Autowired
     IdentityService(JdbcTemplate db, StringRedisTemplate redis, @Value("${pf.bootstrap-token:}") String bootstrapToken,
-            @Value("${pf.auth.registration-mode:OPEN}") String registrationMode, @Nullable TransactionTemplate tx) {
-        this(db, redis, bootstrapToken, PasswordCodec::matches, registrationMode, tx);
+            @Value("${pf.auth.registration-mode:OPEN}") String registrationMode,
+            @Value("${pf.bootstrap.allow-placeholder:false}") boolean allowPlaceholder,
+            @Nullable TransactionTemplate tx) {
+        this(db, redis, bootstrapToken, PasswordCodec::matches, registrationMode, allowPlaceholder, tx);
     }
     IdentityService(JdbcTemplate db, StringRedisTemplate redis, String bootstrapToken, BiPredicate<String, String> passwords) {
-        this(db, redis, bootstrapToken, passwords, "OPEN", null);
+        this(db, redis, bootstrapToken, passwords, "OPEN", false, null);
     }
     IdentityService(JdbcTemplate db, StringRedisTemplate redis, String bootstrapToken, BiPredicate<String, String> passwords, String registrationMode) {
-        this(db, redis, bootstrapToken, passwords, registrationMode, null);
+        this(db, redis, bootstrapToken, passwords, registrationMode, false, null);
+    }
+    IdentityService(JdbcTemplate db, StringRedisTemplate redis, String bootstrapToken, String registrationMode,
+            @Nullable TransactionTemplate tx) {
+        this(db, redis, bootstrapToken, PasswordCodec::matches, registrationMode, false, tx);
     }
     private IdentityService(JdbcTemplate db, StringRedisTemplate redis, String bootstrapToken, BiPredicate<String, String> passwords,
-            String registrationMode, @Nullable TransactionTemplate tx) {
+            String registrationMode, boolean allowPlaceholder, @Nullable TransactionTemplate tx) {
         this.db=db; this.redis=redis; this.bootstrapToken=bootstrapToken==null?"":bootstrapToken; this.passwords=passwords;
-        this.registrationMode=normalizeMode(registrationMode); this.tx=tx;
+        this.registrationMode=normalizeMode(registrationMode); this.allowPlaceholder=allowPlaceholder; this.tx=tx;
         byte[] decoy=new byte[24]; random.nextBytes(decoy); this.decoyHash=PasswordCodec.hash(Base64.getEncoder().encodeToString(decoy));
     }
     static String normalizeMode(String value) {
@@ -107,8 +114,22 @@ final class IdentityService {
         catch(Exception error){throw new IllegalStateException(error);}
     }
     synchronized void bootstrap(String supplied,String username,String password){
-        if(bootstrapToken.length()<32||supplied==null||!MessageDigest.isEqual(supplied.getBytes(StandardCharsets.UTF_8),bootstrapToken.getBytes(StandardCharsets.UTF_8)))throw ApiError.unauthorized();
-        if(db.queryForObject("SELECT COUNT(*) FROM pf_user",Integer.class)!=0)throw ApiError.conflict("already initialized"); create(username,password,"ADMIN");
+        if (bootstrapToken.length() < 32 || supplied == null || isWeakBootstrapToken(bootstrapToken)
+                || (!allowPlaceholder && isBootstrapPlaceholder(bootstrapToken))
+                || !MessageDigest.isEqual(supplied.getBytes(StandardCharsets.UTF_8), bootstrapToken.getBytes(StandardCharsets.UTF_8))) {
+            throw ApiError.unauthorized();
+        }
+        Integer admins = db.queryForObject("SELECT COUNT(*) FROM pf_user WHERE role='ADMIN'", Integer.class);
+        if (admins != null && admins != 0) throw ApiError.conflict("already initialized");
+        create(username,password,"ADMIN");
+    }
+
+    private static boolean isBootstrapPlaceholder(String token) {
+        return "replace-with-a-local-bootstrap-token-of-32-chars".equals(token);
+    }
+
+    private static boolean isWeakBootstrapToken(String token) {
+        return token.isEmpty() || token.chars().allMatch(ch -> ch == token.charAt(0));
     }
     void create(String username,String password,String role){create(username,password,role,null);}
     private void create(String username,String password,String role,@Nullable String displayName){

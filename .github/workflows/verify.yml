@@ -9,6 +9,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    - cron: '0 2 * * 1'
   workflow_dispatch:
     inputs:
       mode:
@@ -79,11 +81,12 @@ jobs:
           "$root/bin/ffmpeg" -version | head -n 1
           "$root/bin/ffprobe" -version | head -n 1
       - run: npm ci
+      - run: node scripts/check_demo_manifest.mjs
       - run: npm run verify:quick
       - run: node scripts/verify.mjs --only=java
 
   integration:
-    if: (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'full') || (github.event_name == 'workflow_call' && inputs.mode == 'full')
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'full') || (github.event_name == 'workflow_call' && inputs.mode == 'full')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     services:

@@ -23,6 +23,8 @@ final class SecurityHeadersFilter extends OncePerRequestFilter {
         res.setHeader("X-Frame-Options", "DENY");
         res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
         res.setHeader("Permissions-Policy", "geolocation=(), camera=(), microphone=(self)");
+        res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+        res.setHeader("Cross-Origin-Resource-Policy", "same-site");
         chain.doFilter(req, res);
     }
 }

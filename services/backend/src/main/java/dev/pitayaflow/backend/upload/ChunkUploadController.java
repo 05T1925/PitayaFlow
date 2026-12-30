@@ -64,10 +64,8 @@ public final class ChunkUploadController {
         int expected = uploads.expectedChunkSize(owner, uploadId, index);
         long declared = req.getContentLengthLong();
         if (declared >= 0 && declared != expected) throw ApiError.bad("UPLOAD_CHUNK_INVALID");
-        // Do not let an unbounded HTTP message converter materialize a chunked body.
-        byte[] payload = req.getInputStream().readNBytes(expected + 1);
-        if (payload.length != expected) throw ApiError.bad("UPLOAD_CHUNK_INVALID");
-        return uploads.uploadChunk(owner, uploadId, index, payload);
+        // The service copies directly to a bounded temporary file and hashes incrementally.
+        return uploads.uploadChunk(owner, uploadId, index, req.getInputStream(), expected);
     }
 
     @PostMapping("/{uploadId}/complete")

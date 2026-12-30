@@ -1,5 +1,5 @@
 <script setup>
-import {computed, defineAsyncComponent, onMounted, ref, watch} from 'vue';
+import {computed, defineAsyncComponent, nextTick, onMounted, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
 import {downloadFeedbackReport} from '../watch/feedbackReport.js';
 import {apiJson} from '../shared/apiClient.js';
@@ -37,6 +37,7 @@ const NAV_ITEMS = computed(() => {
 
 const validTabs = computed(() => NAV_ITEMS.value.map(item => item.id));
 const activeTab = ref(['overview', 'watch', 'manage', 'traces', 'admin'].includes(props.initialTab) ? props.initialTab : 'watch');
+const studioNavRef = ref(null);
 const overview = ref(null);
 const overviewLoading = ref(false);
 const channels = ref([]);
@@ -90,6 +91,15 @@ function selectTab(id) {
   if (id === 'manage') void loadManageData();
   if (id === 'admin') void loadAdminUsers();
   if (id === 'admin') void loadOutboxDead();
+}
+
+function scrollActiveTabIntoView() {
+  void nextTick(() => {
+    studioNavRef.value?.querySelector('.pf-ui-studio__tab.is-active')?.scrollIntoView?.({
+      inline: 'center',
+      block: 'nearest',
+    });
+  });
 }
 
 async function loadOverview() {
@@ -478,9 +488,13 @@ watch(() => props.initialTab, next => {
     if (next === 'manage') void loadManageData();
     if (next === 'admin') void loadAdminUsers();
   }
+  scrollActiveTabIntoView();
 });
 
+watch(activeTab, scrollActiveTabIntoView);
+
 onMounted(() => {
+  scrollActiveTabIntoView();
   if (activeTab.value === 'overview') void loadOverview();
   if (activeTab.value === 'manage') void loadManageData();
   if (activeTab.value === 'admin' && isAdmin.value) {
@@ -500,7 +514,7 @@ onMounted(() => {
           <small>Creator Studio</small>
         </div>
       </div>
-      <nav class="pf-ui-studio__nav">
+      <nav ref="studioNavRef" class="pf-ui-studio__nav">
         <button
           v-for="item in NAV_ITEMS"
           :key="item.id"

@@ -114,6 +114,71 @@ class IdentityFilterEnvelopeTest {
         assertEquals(401,postRes.getStatus());
     }
 
+    @Test void publicVideoPrefixesAllowAnonymousReadsAndOptionalBearer() throws Exception {
+        IdentityService identity = mock(IdentityService.class);
+        when(identity.resolve("Bearer good-token")).thenReturn(42L);
+        var filter = new IdentityFilter(identity, CODES, MAPPER);
+        for (String path : List.of(
+                "/api/v1/videos", "/api/v1/videos/video-1", "/api/v1/videos/video-1/playback",
+                "/api/v1/videos/video-1/segments", "/api/v1/videos/video-1/captions",
+                "/api/v1/videos/video-1/captions/page", "/api/v1/videos/video-1/captions.vtt",
+                "/api/v1/videos/video-1/captions.srt", "/api/v1/videos/video-1/danmu",
+                "/api/v1/videos/video-1/danmu/window", "/api/v1/videos/video-1/danmu/search",
+                "/api/v1/videos/video-1/danmu/density", "/api/v1/videos/video-1/danmu/stream",
+                "/api/v1/videos/video-1/cover", "/api/v1/videos/video-1/keyframes/12/image",
+                "/api/v1/public/videos", "/api/v1/public/videos/video-1",
+                "/api/v1/public/videos/video-1/playback")) {
+            var request = new MockHttpServletRequest("GET", path);
+            var response = new MockHttpServletResponse();
+            var chain = mock(FilterChain.class);
+            filter.doFilter(request, response, chain);
+            verify(chain).doFilter(request, response);
+            assertNull(request.getAttribute("pf_user_id"), path);
+        }
+
+        var authenticated = new MockHttpServletRequest("GET", "/api/v1/public/videos/video-1/playback");
+        authenticated.addHeader("Authorization", "Bearer good-token");
+        var authenticatedResponse = new MockHttpServletResponse();
+        var authenticatedChain = mock(FilterChain.class);
+        filter.doFilter(authenticated, authenticatedResponse, authenticatedChain);
+        verify(authenticatedChain).doFilter(authenticated, authenticatedResponse);
+        assertEquals(42L, authenticated.getAttribute("pf_user_id"));
+    }
+
+    @Test void prometheusLoopbackRequiresBearerWhenForwarded() throws Exception {
+        IdentityService identity = mock(IdentityService.class);
+        when(identity.resolve("Bearer admin-token")).thenReturn(7L);
+        doNothing().when(identity).requireAdmin(7L);
+        when(identity.resolve(null)).thenThrow(ApiError.unauthorized());
+        var filter = new IdentityFilter(identity, CODES, MAPPER);
+
+        var direct = new MockHttpServletRequest("GET", "/actuator/prometheus");
+        direct.setRemoteAddr("127.0.0.1");
+        var directResponse = new MockHttpServletResponse();
+        var directChain = mock(FilterChain.class);
+        filter.doFilter(direct, directResponse, directChain);
+        verify(directChain).doFilter(direct, directResponse);
+
+        var forwarded = new MockHttpServletRequest("GET", "/actuator/prometheus");
+        forwarded.setRemoteAddr("127.0.0.1");
+        forwarded.addHeader("X-Forwarded-For", "203.0.113.5");
+        var forwardedResponse = new MockHttpServletResponse();
+        var forwardedChain = mock(FilterChain.class);
+        filter.doFilter(forwarded, forwardedResponse, forwardedChain);
+        verify(forwardedChain, never()).doFilter(any(), any());
+        assertEquals(401, forwardedResponse.getStatus());
+
+        var admin = new MockHttpServletRequest("GET", "/actuator/prometheus");
+        admin.setRemoteAddr("127.0.0.1");
+        admin.addHeader("X-Real-IP", "203.0.113.6");
+        admin.addHeader("Authorization", "Bearer admin-token");
+        var adminResponse = new MockHttpServletResponse();
+        var adminChain = mock(FilterChain.class);
+        filter.doFilter(admin, adminResponse, adminChain);
+        verify(adminChain).doFilter(admin, adminResponse);
+        verify(identity).requireAdmin(7L);
+    }
+
     @Test void spaHistoryRoutesForwardToIndexAndUnknownPathsReturn404() throws Exception {
         var filter=new IdentityFilter(mock(IdentityService.class),CODES,MAPPER);
         for(String spaPath:List.of("/login","/videos","/community","/workbench","/workbench/m-123","/creator","/space/42","/runs/att-9")) {
@@ -135,15 +200,22 @@ class IdentityFilterEnvelopeTest {
         }
     }
 
-    @Test void corsConfigAllowsLocalhostExtensionAndConfiguredOrigins() {
+    @Test void corsConfigRequiresExtensionAllowlistUnlessWildcardIsExplicit() {
         var cors=new CorsConfig("https://study.pitayaflow.dev").buildCorsConfiguration();
         assertNotNull(cors.checkOrigin("http://localhost:5173"));
         assertNotNull(cors.checkOrigin("http://127.0.0.1:18080"));
-        assertNotNull(cors.checkOrigin("chrome-extension://abcdefghijklmnopabcdefghijklmnop"));
+        assertNull(cors.checkOrigin("chrome-extension://abcdefghijklmnopabcdefghijklmnop"));
         assertNotNull(cors.checkOrigin("https://study.pitayaflow.dev"));
         assertNull(cors.checkOrigin("https://evil.example.com"));
         assertTrue(cors.getAllowedMethods().containsAll(List.of("GET","POST","PUT","DELETE","OPTIONS")));
         assertTrue(cors.getAllowedHeaders().containsAll(List.of("Authorization","Content-Type","Idempotency-Key")));
+
+        var allowlisted = new CorsConfig("", "abcdefghijklmnopabcdefghijklmnop").buildCorsConfiguration();
+        assertNotNull(allowlisted.checkOrigin("chrome-extension://abcdefghijklmnopabcdefghijklmnop"));
+        assertNull(allowlisted.checkOrigin("chrome-extension://zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"));
+
+        var wildcard = new CorsConfig("", "", true).buildCorsConfiguration();
+        assertNotNull(wildcard.checkOrigin("chrome-extension://unknown-extension-id"));
     }
 
     private static List<String> iterable(JsonNode node){var names=new java.util.ArrayList<String>();node.fieldNames().forEachRemaining(names::add);return names;}

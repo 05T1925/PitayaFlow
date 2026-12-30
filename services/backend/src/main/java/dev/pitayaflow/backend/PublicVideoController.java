@@ -43,7 +43,12 @@ final class PublicVideoController {
         this(videos,learning,metrics,null);
     }
     PublicVideoController(PublicVideoService videos,VideoLearningService learning){this(videos,learning,null,null);}
-    private long user(HttpServletRequest request){return (long)request.getAttribute("pf_user_id");}
+    private static long user(HttpServletRequest request) {
+        if (request.getAttribute("pf_user_id") instanceof Number viewer && viewer.longValue() > 0) {
+            return viewer.longValue();
+        }
+        throw ApiError.unauthorized();
+    }
 
     /**
      * PF-S3-02: newest first, 100 per page. The body stays a JSON array so older clients keep working;
@@ -222,7 +227,7 @@ final class PublicVideoController {
                 .header(HttpHeaders.CONTENT_DISPOSITION,"inline")
                 .contentType(MediaType.IMAGE_JPEG).contentLength(bytes.length).body(bytes);
     }
-    @GetMapping("/{id}/play") ResponseEntity<StreamingResponseBody> play(@PathVariable String id,
+    @GetMapping({"/{id}/play", "/{id}/playback"}) ResponseEntity<StreamingResponseBody> play(@PathVariable String id,
             @RequestParam(value="sourceVersion",required=false) Long expectedVersion,
             @RequestHeader(value="Range",required=false) String range,HttpServletRequest request) {
         Object attribute=request==null?null:request.getAttribute("pf_user_id");

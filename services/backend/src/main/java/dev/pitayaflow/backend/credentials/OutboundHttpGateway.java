@@ -75,11 +75,15 @@ public final class OutboundHttpGateway {
         this.pinnedExecutor = Executors.newVirtualThreadPerTaskExecutor();
     }
 
-    public OutboundHttpGateway(OutboundUrlGuard guard, HttpClient client) {
+    OutboundHttpGateway(OutboundUrlGuard guard, HttpClient client) {
         this.guard = guard;
         this.client = client;
         this.ownsClient = false;
         this.pinnedExecutor = null;
+    }
+
+    public static OutboundHttpGateway withClient(OutboundUrlGuard guard, HttpClient client) {
+        return new OutboundHttpGateway(guard, client);
     }
 
     public static HttpClient newClient(Duration connectTimeout) {

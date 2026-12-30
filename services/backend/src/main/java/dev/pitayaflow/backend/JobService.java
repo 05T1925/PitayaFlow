@@ -157,9 +157,13 @@ final class JobService {
                 WHERE (j.created_at, j.id) > (?, ?)
                   AND ((j.status='QUEUED'""" + mqGrace + """
                  AND NOT EXISTS (
+                    SELECT 1 FROM pf_outbox active_claim WHERE active_claim.job_id=j.id
+                    AND active_claim.claim_until > CURRENT_TIMESTAMP(3))
+                 AND NOT EXISTS (
                     SELECT 1 FROM pf_outbox o WHERE o.job_id=j.id
                     AND (o.dead_lettered_at IS NOT NULL
-                         OR (o.delivered_at IS NULL AND o.next_send_at > NOW(3)))))
+                         OR (o.delivered_at IS NULL AND o.next_send_at > NOW(3)))
+                    AND (o.claim_until IS NULL OR o.claim_until <= CURRENT_TIMESTAMP(3))))
                 OR (j.status='RUNNING' AND j.lease_until<NOW(3)))
                 ORDER BY j.created_at ASC, j.id ASC LIMIT ?
                 """, (resultSet, rowNum) -> new RecoveryCandidate(

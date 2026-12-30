@@ -26,13 +26,20 @@ public class CorsConfig {
 
     private final String configuredOrigins;
     private final String allowedExtensionIds;
+    private final boolean allowWildcardExtension;
 
     @org.springframework.beans.factory.annotation.Autowired
     public CorsConfig(
             @Value("${pf.cors.allowed-origins:}") String configuredOrigins,
-            @Value("${pf.cors.allowed-extension-ids:}") String allowedExtensionIds) {
+            @Value("${pf.cors.allowed-extension-ids:}") String allowedExtensionIds,
+            @Value("${pf.cors.allow-wildcard-extension:false}") boolean allowWildcardExtension) {
         this.configuredOrigins = configuredOrigins == null ? "" : configuredOrigins;
         this.allowedExtensionIds = allowedExtensionIds == null ? "" : allowedExtensionIds;
+        this.allowWildcardExtension = allowWildcardExtension;
+    }
+
+    public CorsConfig(String configuredOrigins, String allowedExtensionIds) {
+        this(configuredOrigins, allowedExtensionIds, false);
     }
 
     public CorsConfig(String configuredOrigins) {
@@ -43,9 +50,9 @@ public class CorsConfig {
         List<String> patterns = new ArrayList<>();
         patterns.add("http://localhost:*");
         patterns.add("http://127.0.0.1:*");
-        if (allowedExtensionIds.isBlank()) {
+        if (allowedExtensionIds.isBlank() && allowWildcardExtension) {
             patterns.add("chrome-extension://*");
-        } else {
+        } else if (!allowedExtensionIds.isBlank()) {
             for (String extId : allowedExtensionIds.split(",")) {
                 String trimmed = extId.trim();
                 if (!trimmed.isEmpty() && trimmed.matches("[a-z0-9]{16,64}")) {

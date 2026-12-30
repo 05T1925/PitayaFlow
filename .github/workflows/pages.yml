@@ -9,6 +9,7 @@ on:
     paths:
       - 'apps/web/**'
       - 'packages/contracts/**'
+      - 'scripts/check_demo_manifest.mjs'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -35,6 +36,12 @@ jobs:
         run: |
           VITE_STATIC_DEMO=1 npx vite build --config apps/web/vite.config.js --base=/PitayaFlow/
           cp dist/web/index.html dist/web/404.html
+          for route in creator assistant traces workbench community \
+            watch/lc-otel-zero-code watch/lc-f1-postmortem watch/lc-vllm-tool-use \
+            watch/lc-java-jfr-ebpf watch/lc-zgc-onramp watch/lc-postgres-20y; do
+            mkdir -p "dist/web/$route"
+            cp dist/web/index.html "dist/web/$route/index.html"
+          done
           cat > dist/web/demo.html <<'HTML'
           <!doctype html>
           <html lang="zh-CN">
@@ -65,6 +72,7 @@ jobs:
           long_total=$(find dist/web/demo-media-long -type f -exec stat -c%s {} + | awk '{s+=$1} END {print s+0}')
           test "$long_total" -le 8388608
           node -e "const d=JSON.parse(require('fs').readFileSync('dist/web/demo-media-long/index.json','utf8')); if(!Array.isArray(d.items)||d.items.length!==26) process.exit(1);"
+          node scripts/check_demo_manifest.mjs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist/web

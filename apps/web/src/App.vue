@@ -1097,32 +1097,32 @@ onBeforeUnmount(()=>{
               <strong>{{ currentUser?.username || '当前账号' }}</strong>
               <small>{{ currentUser?.role || 'USER' }} · 私有工作区</small>
             </div>
-            <button v-if="currentUser?.user_id" type="button" class="pf-ui-account-menu__item" @click="openSpace(currentUser.user_id)">
+            <button v-if="currentUser?.user_id" type="button" role="menuitem" class="pf-ui-account-menu__item" @click="openSpace(currentUser.user_id)">
               <Icon name="users" :size="15" />个人空间
             </button>
-            <button type="button" class="pf-ui-account-menu__item" @click="userMenuOpen=false;toggleQuickPopover('favorites')">
+            <button type="button" role="menuitem" class="pf-ui-account-menu__item" @click="userMenuOpen=false;toggleQuickPopover('favorites')">
               <Icon name="bookmark" :size="15" />我的收藏
             </button>
-            <button type="button" class="pf-ui-account-menu__item" @click="userMenuOpen=false;toggleQuickPopover('history')">
+            <button type="button" role="menuitem" class="pf-ui-account-menu__item" @click="userMenuOpen=false;toggleQuickPopover('history')">
               <Icon name="clock" :size="15" />观看历史
             </button>
-            <button type="button" class="pf-ui-account-menu__item" data-open-due-cards @click="openDueCards">
+            <button type="button" role="menuitem" class="pf-ui-account-menu__item" data-open-due-cards @click="openDueCards">
               <Icon name="layers" :size="15" />待复习学习卡
             </button>
-            <button type="button" class="pf-ui-account-menu__item" @click="goTraces('')">
+            <button type="button" role="menuitem" class="pf-ui-account-menu__item" @click="goTraces('')">
               <Icon name="activity" :size="15" />Trace 运行观测
             </button>
-            <button type="button" class="pf-ui-account-menu__item" @click="goWorkbench">
+            <button type="button" role="menuitem" class="pf-ui-account-menu__item" @click="goWorkbench">
               <Icon name="upload" :size="15" />上传面试复盘
             </button>
-            <button type="button" class="pf-ui-account-menu__item" @click="openSettings">
+            <button type="button" role="menuitem" class="pf-ui-account-menu__item" @click="openSettings">
               <Icon name="settings" :size="15" />账号安全 / 模型密钥 / 外观
             </button>
-            <button v-if="!demoMode" type="button" class="pf-ui-account-menu__item" data-enter-demo @click="enterDemo">
+            <button v-if="!demoMode" type="button" role="menuitem" class="pf-ui-account-menu__item" data-enter-demo @click="enterDemo">
               <Icon name="sparkle" :size="15" />免登录合成演示
             </button>
             <hr class="pf-ui-account-menu__sep" />
-            <button type="button" class="pf-ui-account-menu__item is-danger" @click="logout">
+            <button type="button" role="menuitem" class="pf-ui-account-menu__item is-danger" @click="logout">
               <Icon name="logout" :size="15" />退出登录
             </button>
           </div>
@@ -1142,7 +1142,7 @@ onBeforeUnmount(()=>{
           <Icon name="sparkle" :size="15" /><span>个人助手</span>
         </button>
 
-        <button class="menu-toggle" :aria-expanded="menuOpen?'true':'false'" aria-label="展开导航" @click="toggleMenu"><Icon :name="menuOpen?'x':'menu'" :size="20" /></button>
+        <button class="menu-toggle" :aria-expanded="menuOpen?'true':'false'" :aria-label="menuOpen ? '收起导航' : '展开导航'" @click="toggleMenu"><Icon :name="menuOpen?'x':'menu'" :size="20" /></button>
       </div>
     </header>
 

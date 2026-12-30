@@ -81,6 +81,8 @@ public final class PublicVideoService {
     private final ArtifactCleanupService artifactCleanup;
     @Nullable
     private final CommunityReadCache readCache;
+    @Nullable
+    private MediaProcessGuard mediaProcessGuard;
     private final ScheduledExecutorService heartbeats=Executors.newScheduledThreadPool(1,task->{
         Thread thread=new Thread(task,"pf-public-video-upload-lease");thread.setDaemon(true);return thread;
     });
@@ -125,6 +127,12 @@ public final class PublicVideoService {
         this.db=db;this.objects=objects;this.probe=probe;this.tempFiles=tempFiles;this.transaction=transaction;
         this.uploadCommitObserver=uploadCommitObserver;this.removeAckObserver=removeAckObserver;this.covers=covers;
         this.artifactCleanup=artifactCleanup;this.readCache=readCache;
+    }
+
+    /** Optional because minimal test and maintenance contexts do not create native-process guards. */
+    @Autowired(required = false)
+    void setMediaProcessGuard(MediaProcessGuard mediaProcessGuard) {
+        this.mediaProcessGuard = mediaProcessGuard;
     }
     private Video row(java.sql.ResultSet rs) throws java.sql.SQLException {
         return new Video(rs.getString("id"),rs.getLong("owner_id"),rs.getString("object_key"),rs.getString("title"),
@@ -469,8 +477,7 @@ public final class PublicVideoService {
             target=work.resolve("cover.jpg");
             objects.copyTo(objectKey,source,MediaService.MAX_CHUNKED_UPLOAD_BYTES);
             long at=Math.max(0,Math.round(duration*0.10));
-            boolean rendered=covers.render(source,target,at);
-            if(!rendered)rendered=covers.render(source,target,0);
+            boolean rendered = renderCover(source, target, at);
             if(!rendered){log.warn("cover_unavailable video={} version={}",id,version);return;}
             String coverKey="public-video/"+id+"/cover/"+version;
             objects.put(coverKey,target);
@@ -490,6 +497,17 @@ public final class PublicVideoService {
                 }
             }
         }
+    }
+
+    private boolean renderCover(Path source, Path target, long atMs) throws Exception {
+        if (mediaProcessGuard == null) {
+            boolean rendered = covers.render(source, target, atMs);
+            return rendered || covers.render(source, target, 0);
+        }
+        return mediaProcessGuard.withFfmpegPermit(() -> {
+            boolean rendered = covers.render(source, target, atMs);
+            return rendered || covers.render(source, target, 0);
+        });
     }
     void withdraw(String id,long owner,long version) {
         transaction.executeWithoutResult(tx->{
@@ -559,7 +577,14 @@ public final class PublicVideoService {
         return (String)key;
     }
     byte[] coverBytes(String key) {
-        try{return objects.get(key);}catch(Exception error){throw ApiError.missing();}
+        try {
+            return objects.get(key);
+        } catch (ObjectStore.BucketUnavailableException unavailable) {
+            log.warn("public_cover_bucket_unavailable key={} type={}", key, unavailable.getClass().getSimpleName());
+            throw ApiError.serviceUnavailable("SERVICE_UNAVAILABLE");
+        } catch (Exception error) {
+            throw ApiError.missing();
+        }
     }
     /**
      * Deduplicated play counter: the same user/video pair counts at most once per 10 minutes.
