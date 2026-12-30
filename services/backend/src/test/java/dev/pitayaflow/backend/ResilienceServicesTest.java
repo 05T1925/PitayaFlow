@@ -376,6 +376,24 @@ class ResilienceServicesTest {
     }
 
     @Test
+    void outboxDeadLetterCommitsWhenAssociatedJobIsAlreadyTerminal() {
+        JdbcTemplate db = mock(JdbcTemplate.class);
+        RocketMQTemplate mq = mock(RocketMQTemplate.class);
+        Map<String, Object> poison = Map.of("id", 3L, "job_id", "job-terminal", "delivery_seq", 9L, "attempts", 9);
+        when(db.queryForList(contains("dead_lettered_at IS NULL"), eq(8))).thenReturn(List.of(poison));
+        when(db.update(contains("SET delivery_seq = delivery_seq + 1"), eq(45), eq(3L), eq(9L))).thenReturn(1);
+        when(db.update(contains("dead_lettered_at = NOW(3)"), eq(10), anyString(), eq(3L), eq(10L))).thenReturn(1);
+        when(db.update(contains("OUTBOX_DEAD_LETTERED"), eq("job-terminal"))).thenReturn(0);
+        when(mq.syncSend("pf-s1-probe", "job-terminal", 3000))
+                .thenThrow(new RuntimeException("terminal job fixture"));
+
+        new OutboxPublisher(db, mq).deliver();
+
+        verify(db).update(contains("dead_lettered_at = NOW(3)"), eq(10), anyString(), eq(3L), eq(10L));
+        verify(db).update(contains("OUTBOX_DEAD_LETTERED"), eq("job-terminal"));
+    }
+
+    @Test
     void artifactCleanupProcessesDueCleanupsDeletesObjectsAndBacksOffOnFailure() throws Exception {
         JdbcTemplate db = mock(JdbcTemplate.class);
         TransactionTemplate tx = passThroughTransaction();

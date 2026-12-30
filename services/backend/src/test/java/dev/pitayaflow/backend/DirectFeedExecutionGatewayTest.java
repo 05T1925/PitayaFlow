@@ -58,7 +58,7 @@ class DirectFeedExecutionGatewayTest {
 
     @Test
     void directFeedUsesGuardSendsMaxTokensAndValidatesReviewContract() throws Exception {
-        var outbound = new OutboundHttpGateway(new OutboundUrlGuard(true), OutboundHttpGateway.newClient(java.time.Duration.ofSeconds(2)));
+        var outbound = OutboundHttpGateway.withClient(new OutboundUrlGuard(true), OutboundHttpGateway.newClient(java.time.Duration.ofSeconds(2)));
         var ledger = mock(DurableCallLedgerService.class);
         when(ledger.prepareCall(anyLong(), anyString(), isNull(), anyString(), anyLong(), anyLong(), anyString(), anyString(), anyString()))
                 .thenReturn("call-1");
@@ -80,7 +80,7 @@ class DirectFeedExecutionGatewayTest {
     @Test
     void directFeedValidatesVideoQaContractAndSupportsByokPrimaryFallback() throws Exception {
         nextResponseContent.set("{\"status\":\"ANSWERED\",\"sentences\":[{\"text\":\"幂等去重\",\"cites\":[{\"unit_id\":\"u1\"}]}]}");
-        var outbound = new OutboundHttpGateway(new OutboundUrlGuard(true), OutboundHttpGateway.newClient(java.time.Duration.ofSeconds(2)));
+        var outbound = OutboundHttpGateway.withClient(new OutboundUrlGuard(true), OutboundHttpGateway.newClient(java.time.Duration.ofSeconds(2)));
         var ledger = mock(DurableCallLedgerService.class);
         when(ledger.prepareCall(anyLong(), anyString(), isNull(), anyString(), anyLong(), anyLong(), anyString(), anyString(), anyString()))
                 .thenReturn("call-qa");
@@ -100,7 +100,7 @@ class DirectFeedExecutionGatewayTest {
 
     @Test
     void malformedContractAndTimeoutSettleLedgerOnceWithoutDoubleMarkUnknown() {
-        var outbound = new OutboundHttpGateway(new OutboundUrlGuard(true), OutboundHttpGateway.newClient(java.time.Duration.ofSeconds(2)));
+        var outbound = OutboundHttpGateway.withClient(new OutboundUrlGuard(true), OutboundHttpGateway.newClient(java.time.Duration.ofSeconds(2)));
         var ledger = mock(DurableCallLedgerService.class);
         when(ledger.prepareCall(anyLong(), anyString(), isNull(), anyString(), anyLong(), anyLong(), anyString(), anyString(), anyString()))
                 .thenReturn("call-bad");
@@ -126,7 +126,7 @@ class DirectFeedExecutionGatewayTest {
 
     @Test
     void disabledByDefaultFailsClosed() {
-        var outbound = new OutboundHttpGateway(new OutboundUrlGuard(true), OutboundHttpGateway.newClient(java.time.Duration.ofSeconds(2)));
+        var outbound = OutboundHttpGateway.withClient(new OutboundUrlGuard(true), OutboundHttpGateway.newClient(java.time.Duration.ofSeconds(2)));
         var gateway = new DirectFeedExecutionGateway(MAPPER, outbound, new OutboundUrlGuard(true),
                 mock(DurableCallLedgerService.class), false, 2_000);
         assertThrows(IllegalStateException.class, () -> gateway.execute(

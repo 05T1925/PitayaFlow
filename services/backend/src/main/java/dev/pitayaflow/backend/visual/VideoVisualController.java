@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** Exposes owner-triggered visual keyframe extraction (dHash + optional OCR), public keyframe listing, and ETag-cached JPEG thumbnails. */
 @RestController
 @ConditionalOnProperty(name = "pf.role", havingValue = "api", matchIfMissing = true)
-@RequestMapping("/api/v1/videos")
+@RequestMapping("/api/v1")
 public final class VideoVisualController {
     private final VideoVisualPipelineService visualPipeline;
     @Nullable
@@ -41,7 +41,7 @@ public final class VideoVisualController {
         this(visualPipeline, null);
     }
 
-    @PostMapping("/{videoId}/visual-index")
+    @PostMapping("/videos/{videoId}/visual-index")
     public Map<String, Object> extractVisualIndex(
             @PathVariable String videoId,
             @RequestParam(required = false) Long sourceVersion,
@@ -54,14 +54,14 @@ public final class VideoVisualController {
         return visualPipeline.extractAndIndexVideo(num.longValue(), videoId, sourceVersion, maxFrames);
     }
 
-    @GetMapping("/{videoId}/keyframes")
+    @GetMapping({"/videos/{videoId}/keyframes", "/public/videos/{videoId}/keyframes"})
     public Map<String, Object> listKeyframes(
             @PathVariable String videoId,
             @RequestParam(required = false) @Nullable Long sourceVersion) {
         return visualPipeline.listKeyframes(videoId, sourceVersion);
     }
 
-    @GetMapping("/{videoId}/keyframes/{unitId}/image")
+    @GetMapping({"/videos/{videoId}/keyframes/{unitId}/image", "/public/videos/{videoId}/keyframes/{unitId}/image"})
     public ResponseEntity<byte[]> keyframeImage(
             @PathVariable String videoId,
             @PathVariable String unitId,

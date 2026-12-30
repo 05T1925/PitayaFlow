@@ -80,6 +80,8 @@ public final class DanmuRoomBroadcaster {
     private final ConcurrentHashMap<String, Room> rooms = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, AtomicInteger> anonymousByIp = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, AtomicInteger> authenticatedByUser = new ConcurrentHashMap<>();
+    @Value("${pf.role:api}")
+    private String role = "api";
 
     @Autowired
     public DanmuRoomBroadcaster(
@@ -385,6 +387,9 @@ public final class DanmuRoomBroadcaster {
      */
     @Scheduled(fixedDelayString = "${pf.community.danmu-heartbeat-ms:25000}")
     public int heartbeatAll() {
+        if (!scheduledRoleActive() && !hasActiveSubscribers()) {
+            return 0;
+        }
         AtomicInteger pinged = new AtomicInteger(0);
         List<CompletableFuture<Void>> futures = fanoutExecutor != null ? new ArrayList<>() : null;
         for (Map.Entry<String, Room> entry : rooms.entrySet()) {
@@ -442,6 +447,9 @@ public final class DanmuRoomBroadcaster {
     /** Periodic micro-batch flush managed by Spring's scheduled task executor (single flat fanout wave across rooms). */
     @Scheduled(fixedDelayString = "${pf.community.danmu-flush-ms:120}")
     public int flushAll() {
+        if (!scheduledRoleActive() && !hasActiveSubscribers()) {
+            return 0;
+        }
         List<String> roomIds = List.copyOf(rooms.keySet());
         if (roomIds.isEmpty()) {
             return 0;
@@ -520,6 +528,14 @@ public final class DanmuRoomBroadcaster {
             }
         }
         return totalFlushed;
+    }
+
+    private boolean scheduledRoleActive() {
+        return "api".equalsIgnoreCase(role) || "all".equalsIgnoreCase(role);
+    }
+
+    private boolean hasActiveSubscribers() {
+        return totalSubscribers.get() > 0;
     }
 
     /** Drain up to {@code maxBatchSize} queued danmu items and fan out to all live subscribers. */

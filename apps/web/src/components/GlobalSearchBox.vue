@@ -27,7 +27,7 @@ const searchHistory = ref(readLocalHistory());
 const activeIndex = ref(-1);
 const errorText = ref('');
 let debounceTimer = null;
-let reqSeq = 0;
+let searchSeq = 0;
 
 function readLocalHistory() {
   try {
@@ -90,7 +90,7 @@ const flatNavItems = computed(() => {
   const list = [];
   if (!q) {
     for (const h of searchHistory.value) list.push({ kind: 'query', value: h });
-    for (const t of trendingQueries.value) list.push({ kind: 'query', value: t.query });
+    for (const t of trendingQueries.value.slice(0, 8)) list.push({ kind: 'query', value: t.query });
     return list;
   }
   for (const s of suggestions.value) list.push({ kind: 'query', value: s.text || s });
@@ -98,6 +98,16 @@ const flatNavItems = computed(() => {
   for (const seg of results.value?.segments || []) list.push({ kind: 'segment', value: seg });
   for (const iv of results.value?.interviews || []) list.push({ kind: 'interview', value: iv });
   return list;
+});
+
+function optionIdForIndex(index) {
+  return `pf-search-option-${index}`;
+}
+
+const activeOptionId = computed(() => {
+  return activeIndex.value >= 0 && activeIndex.value < flatNavItems.value.length
+    ? optionIdForIndex(activeIndex.value)
+    : undefined;
 });
 
 function onFocus() {
@@ -118,6 +128,8 @@ function scheduleSearch(raw) {
   if (debounceTimer) clearTimeout(debounceTimer);
   const q = String(raw || '').trim();
   if (!q) {
+    ++searchSeq;
+    loading.value = false;
     results.value = null;
     suggestions.value = [];
     errorText.value = '';
@@ -131,7 +143,7 @@ function scheduleSearch(raw) {
 }
 
 async function executeSearch(q) {
-  const seq = ++reqSeq;
+  const seq = ++searchSeq;
   loading.value = true;
   errorText.value = '';
   try {
@@ -220,7 +232,7 @@ async function executeSearch(q) {
           });
         }
       }
-      if (seq !== reqSeq) return;
+      if (seq !== searchSeq) return;
       suggestions.value = matchedSuggest.slice(0, 4);
       results.value = {
         query: q,
@@ -236,14 +248,14 @@ async function executeSearch(q) {
       apiJson(`/search?q=${encodeURIComponent(q)}&limit=6`, { token: props.token }),
       apiJson(`/search/suggest?q=${encodeURIComponent(q)}&limit=5`, { token: props.token }).catch(() => null),
     ]);
-    if (seq !== reqSeq) return;
+    if (seq !== searchSeq) return;
     suggestions.value = Array.isArray(suggestData?.items) ? suggestData.items : [];
     results.value = searchData;
   } catch (err) {
-    if (seq !== reqSeq) return;
+    if (seq !== searchSeq) return;
     errorText.value = String(err?.message || err);
   } finally {
-    if (seq === reqSeq) loading.value = false;
+    if (seq === searchSeq) loading.value = false;
   }
 }
 
@@ -384,6 +396,7 @@ onBeforeUnmount(() => {
         type="search"
         placeholder="搜课程、原文时间戳片段、面试场次…"
         aria-label="全局搜索"
+        :aria-activedescendant="activeOptionId"
         data-global-search-input
         @input="onInput"
         @focus="onFocus"
@@ -404,7 +417,13 @@ onBeforeUnmount(() => {
           </div>
           <div class="pf-ui-search-chips">
             <span v-for="term in searchHistory" :key="term" class="pf-ui-search-chip" :class="{ 'is-kbd-active': activeIndex === navIndexFor('query', term) }">
-              <button type="button" @click="pickQuery(term)">{{ term }}</button>
+              <button
+                type="button"
+                role="option"
+                :id="optionIdForIndex(searchHistory.indexOf(term))"
+                :aria-selected="activeIndex === navIndexFor('query', term) ? 'true' : 'false'"
+                @click="pickQuery(term)"
+              >{{ term }}</button>
               <button type="button" class="pf-ui-search-chip__x" aria-label="删除历史" @click.stop="removeHistoryItem(term)">×</button>
             </span>
           </div>
@@ -420,6 +439,9 @@ onBeforeUnmount(() => {
               v-for="(hot, idx) in trendingQueries.slice(0, 8)"
               :key="hot.query"
               type="button"
+              role="option"
+              :id="optionIdForIndex(searchHistory.length + idx)"
+              :aria-selected="activeIndex === navIndexFor('query', hot.query) ? 'true' : 'false'"
               class="pf-ui-search-item pf-ui-search-trend"
               :class="{ 'is-kbd-active': activeIndex === navIndexFor('query', hot.query) }"
               :data-trending-query="hot.query"
@@ -445,9 +467,12 @@ onBeforeUnmount(() => {
         <div v-if="suggestions.length" class="pf-ui-search-group" data-search-suggest>
           <small class="pf-ui-search-group__title">搜索联想</small>
           <button
-            v-for="s in suggestions"
+            v-for="(s, idx) in suggestions"
             :key="s.text || s"
             type="button"
+            role="option"
+            :id="optionIdForIndex(idx)"
+            :aria-selected="activeIndex === navIndexFor('query', s.text || s) ? 'true' : 'false'"
             class="pf-ui-search-item"
             :class="{ 'is-kbd-active': activeIndex === navIndexFor('query', s.text || s) }"
             @click="pickQuery(s.text || s)"
@@ -467,9 +492,12 @@ onBeforeUnmount(() => {
           <div v-if="results.videos?.length" class="pf-ui-search-group">
             <small class="pf-ui-search-group__title">公开课程 ({{ results.videos.length }})</small>
             <button
-              v-for="v in results.videos"
+              v-for="(v, idx) in results.videos"
               :key="v.video_id"
               type="button"
+              role="option"
+              :id="optionIdForIndex(suggestions.length + idx)"
+              :aria-selected="activeIndex === navIndexFor('video', v.video_id) ? 'true' : 'false'"
               class="pf-ui-search-item"
               :class="{ 'is-kbd-active': activeIndex === navIndexFor('video', v.video_id) }"
               @click="pickVideo(v)"
@@ -485,9 +513,12 @@ onBeforeUnmount(() => {
           <div v-if="results.segments?.length" class="pf-ui-search-group">
             <small class="pf-ui-search-group__title">原文时间戳命中 ({{ results.segments.length }})</small>
             <button
-              v-for="seg in results.segments"
+              v-for="(seg, idx) in results.segments"
               :key="seg.segment_id"
               type="button"
+              role="option"
+              :id="optionIdForIndex(suggestions.length + (results.videos?.length || 0) + idx)"
+              :aria-selected="activeIndex === navIndexFor('segment', seg.segment_id) ? 'true' : 'false'"
               class="pf-ui-search-item"
               :class="{ 'is-kbd-active': activeIndex === navIndexFor('segment', seg.segment_id) }"
               @click="pickSegment(seg)"
@@ -503,9 +534,12 @@ onBeforeUnmount(() => {
           <div v-if="results.interviews?.length" class="pf-ui-search-group">
             <small class="pf-ui-search-group__title">我的私有面试场次 ({{ results.interviews.length }})</small>
             <button
-              v-for="item in results.interviews"
+              v-for="(item, idx) in results.interviews"
               :key="item.media_id"
               type="button"
+              role="option"
+              :id="optionIdForIndex(suggestions.length + (results.videos?.length || 0) + (results.segments?.length || 0) + idx)"
+              :aria-selected="activeIndex === navIndexFor('interview', item.media_id) ? 'true' : 'false'"
               class="pf-ui-search-item"
               :class="{ 'is-kbd-active': activeIndex === navIndexFor('interview', item.media_id) }"
               @click="pickInterview(item)"

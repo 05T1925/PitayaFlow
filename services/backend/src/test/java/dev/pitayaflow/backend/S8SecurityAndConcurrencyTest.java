@@ -56,6 +56,8 @@ final class S8SecurityAndConcurrencyTest {
         assertEquals("DENY", res.getHeader("X-Frame-Options"));
         assertEquals("strict-origin-when-cross-origin", res.getHeader("Referrer-Policy"));
         assertTrue(res.getHeader("Permissions-Policy").contains("microphone=(self)"));
+        assertEquals("same-origin", res.getHeader("Cross-Origin-Opener-Policy"));
+        assertEquals("same-site", res.getHeader("Cross-Origin-Resource-Policy"));
     }
 
     @Test
@@ -64,7 +66,7 @@ final class S8SecurityAndConcurrencyTest {
         assertTrue(openExt.getAllowedHeaders().contains("Range"));
         assertTrue(openExt.getExposedHeaders().containsAll(
                 List.of("X-Has-More", "Content-Range", "Accept-Ranges")));
-        assertTrue(openExt.getAllowedOriginPatterns().contains("chrome-extension://*"));
+        assertFalse(openExt.getAllowedOriginPatterns().contains("chrome-extension://*"));
 
         CorsConfiguration restrictedExt = new CorsConfig(
                 "https://app.example.com", "abcdefghijklmnopabcdefghijklmnop").buildCorsConfiguration();

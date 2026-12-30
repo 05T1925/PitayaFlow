@@ -15,3 +15,5 @@ services/agent-runtime/node_modules
 !.env.example
 *.log
 *.png
+apps/web/public/demo-media
+apps/web/public/demo-media-long

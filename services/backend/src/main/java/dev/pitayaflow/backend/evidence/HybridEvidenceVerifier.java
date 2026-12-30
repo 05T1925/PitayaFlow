@@ -141,7 +141,7 @@ public final class HybridEvidenceVerifier {
         this.timeoutMs = Math.clamp(timeoutMs, 100, 30_000);
         this.client = enabled && outboundGateway == null ? OutboundHttpGateway.newClient(Duration.ofMillis(this.timeoutMs)) : null;
         this.outbound = outboundGateway != null ? outboundGateway
-                : (this.client == null ? null : new OutboundHttpGateway(this.guard, this.client));
+                : (this.client == null ? null : OutboundHttpGateway.withClient(this.guard, this.client));
         this.ledger = ledgerService;
     }
 

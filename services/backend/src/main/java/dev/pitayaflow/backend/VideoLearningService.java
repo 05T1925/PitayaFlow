@@ -29,7 +29,7 @@ public final class VideoLearningService {
     private final JdbcTemplate db;
     private final PublicVideoService videos;
     private final TransactionTemplate transaction;
-    /** PF-S3-02: the window reads its revision and its rows in one read-only snapshot. */
+    /** PF-S3-02: danmu windows read their revision and rows in one read-only snapshot. */
     private final TransactionTemplate snapshot;
     /**
      * PF-S3-03 (R1): danmu sends run at REPEATABLE READ, pinned rather than inherited. At that level the
@@ -187,14 +187,13 @@ public final class VideoLearningService {
         var video = videos.visible(id);
         long version = video.version();
         requireCaptionExportLimit(id, version);
-        return output -> snapshot.executeWithoutResult(state -> {
+        return output -> {
             var current = videos.visible(id);
             if (current.version() != version) throw ApiError.conflict("video source version changed");
-            requireCaptionExportLimit(id, version);
             try {
                 writeCaptionPages(new java.io.OutputStreamWriter(output, java.nio.charset.StandardCharsets.UTF_8), id, version, vtt);
             } catch (IOException error) { throw new UncheckedIOException(error); }
-        });
+        };
     }
     private void requireCaptionExportLimit(String id, long version) {
         Integer count = db.queryForObject("SELECT COUNT(*) FROM pf_video_segment WHERE video_id=? AND source_version=? AND source_type='NARRATION' AND origin IN ('ASR','MANUAL','SYNTHETIC','SYNTHETIC_SCRIPT','PUBLISHER_ASR','COMMUNITY_SUB','AUTHOR_FILE','LOCAL_ASR')", Integer.class, id, version);
@@ -204,6 +203,8 @@ public final class VideoLearningService {
         if (vtt) { output.write("WEBVTT"); output.write('\n'); output.write('\n'); }
         long afterMs = -1, afterId = -1; int index = 1;
         while (true) {
+            var current = videos.visible(id);
+            if (current.version() != version) throw ApiError.conflict("video source version changed");
             List<Map<String,Object>> rows = queryCaptionRows(id, version, null, null, null, afterMs < 0 ? null : afterMs, afterId < 0 ? null : afterId, 500);
             if (rows.isEmpty()) break;
             for (Map<String,Object> row : rows) {
@@ -213,9 +214,9 @@ public final class VideoLearningService {
                 output.write(String.valueOf(row.getOrDefault("text", ""))); output.write('\n'); output.write('\n');
                 afterMs = start; afterId = ((Number) row.get("segment_id")).longValue();
             }
+            output.flush();
             if (rows.size() < 500) break;
         }
-        output.flush();
     }
 
     Map<String,Object> importCaptions(String id, long owner, long version, String origin, String lang, String format, String content) {

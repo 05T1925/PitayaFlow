@@ -142,7 +142,7 @@ final class OutboxPublisher {
                 int failed = db.update("UPDATE pf_job SET status='FAILED', failure_code='OUTBOX_DEAD_LETTERED', updated_at=NOW(3) "
                         + "WHERE id=? AND status IN ('QUEUED','RUNNING')", jobId);
                 if (failed != 1) {
-                    throw new IllegalStateException("outbox dead-letter job state changed");
+                    log.warn("outbox dead-letter committed while job already terminal job_id={} row_id={}", jobId, rowId);
                 }
             }
             return marked;

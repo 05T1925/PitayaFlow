@@ -6,8 +6,9 @@ PitayaFlow 高度重视用户私有音视频资料、模型凭据（BYOK）与�
 
 | 版本 | 支持状态 | 说明 |
 | :--- | :--- | :--- |
-| `v0.5.x` / `main` | ✅ 积极维护 | 最新安全修复、依赖升级与防线加固 |
-| `<= v0.4.x` | ⚠️ 仅作历史里程碑 | 请升级至最新主线或最新 Release |
+| v0.16.x | ✅ 积极维护 | 当前稳定发布线，包含安全修复与依赖升级 |
+| v0.17.x / main | ✅ 积极维护 | 当前开发发布线，包含最新安全修复与防线加固 |
+| <= v0.15.x | ⚠️ 仅作历史里程碑 | 请升级至当前发布线或 main |
 
 ## 核心安全防线与隐私边界
 
@@ -23,6 +24,15 @@ PitayaFlow 高度重视用户私有音视频资料、模型凭据（BYOK）与�
 4. **认证、限流与浏览器扩展最小权限**：
    - 支持 `OPEN / INVITE / ADMIN_ONLY` 多用户注册与多管理员 RBAC（含最后管理员防降级保护）、单 RTT Redis Lua 会话校验、`token_epoch` 全端吊销、真 CIDR 可信代理限流与统一 `SecurityHeadersFilter`。
    - Chrome MV3 扩展声明最小权限（无泛化 `host_permissions`），DOM 渲染严守纯 `textContent` 防 XSS。
+
+## 自部署生产前置清单
+
+生产部署前必须完成以下配置复核：
+
+- 替换 PF_BOOTSTRAP_TOKEN 的默认占位值，并使用仅管理员可见的随机值。
+- 将 /actuator/prometheus 仅开放给管理网络，或启用 Admin 鉴权后再暴露。
+- 在生产配置中为 pf.cors.allowed-extension-ids 写入明确的扩展 ID 白名单，不使用宽泛匹配。
+- 浏览器扩展保持按需授权的 optional_host_permissions。扩展默认将 Token 保存在会话级存储，只有用户主动勾选“记住登录”才写入本机持久存储。
 
 ## 报告安全漏洞
 

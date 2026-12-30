@@ -130,7 +130,7 @@ public final class CourseNotesModelGateway {
         this.timeoutMs = Math.clamp(timeoutMs <= 0 ? 12_000L : timeoutMs, 500L, 30_000L);
         this.client = httpClient != null ? httpClient
                 : outboundGateway == null ? OutboundHttpGateway.newClient(Duration.ofMillis(Math.min(4_000L, this.timeoutMs))) : null;
-        this.outbound = outboundGateway != null ? outboundGateway : new OutboundHttpGateway(this.urlGuard, this.client);
+        this.outbound = outboundGateway != null ? outboundGateway : OutboundHttpGateway.withClient(this.urlGuard, this.client);
         this.evidenceVerifier = evidenceVerifier;
     }
 

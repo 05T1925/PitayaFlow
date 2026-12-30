@@ -7,7 +7,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Opt-in local stop marker for the supervised Windows runtime. */
+/** Process-local stop marker watcher used by the supervised runtime. */
 @Component
 final class RuntimeShutdown {
     private final String marker;
@@ -15,6 +15,7 @@ final class RuntimeShutdown {
     RuntimeShutdown(@Value("${pf.shutdown-file:}") String marker, ConfigurableApplicationContext context) {
         this.marker=marker;this.context=context;
     }
+    /** Closes this application context when the local supervisor marker appears. */
     @Scheduled(fixedDelay=500)
     void check() {
         if (!marker.isBlank() && Files.isRegularFile(Path.of(marker))) context.close();

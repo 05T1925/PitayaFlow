@@ -16,13 +16,14 @@ import { connectSseStream, isOnline } from './lib/sse-client.js';
 import { createStreamLifecycle } from './lib/stream-lifecycle.js';
 import { buildLearningCardPayload, extractTimedCitations, formatCourseNoteSummary } from './lib/study-client.js';
 import { deleteNote, enqueueOfflineCard, flushOfflineCards, listNotes, normalizePageUrl, readVideoContext, saveNote, seekVideoInTab } from './lib/video-companion.js';
+import { clearExtensionTokens, loadExtensionState, saveExtensionState } from './lib/token-storage.js';
 
-const STORAGE_KEY = 'pf_extension_state_v1';
 const DEFAULT_SERVER_ORIGIN = 'http://127.0.0.1:18080';
 
 const state = {
   serverOrigin: DEFAULT_SERVER_ORIGIN,
   token: '',
+  rememberToken: false,
   username: '',
   userId: '',
   theme: 'light',
@@ -57,6 +58,7 @@ const els = {
   loginBtn: document.getElementById('login-btn'),
   logoutBtn: document.getElementById('logout-btn'),
   tokenInput: document.getElementById('token-input'),
+  rememberToken: document.getElementById('remember-token'),
   saveTokenBtn: document.getElementById('save-token-btn'),
   providerBadge: document.getElementById('provider-badge'),
   captureTabBtn: document.getElementById('capture-tab-btn'),
@@ -108,10 +110,6 @@ panelChannel?.addEventListener?.('message', event => {
   setTimeout(() => panelLifecycle.start(), Math.round(Math.random() * 250));
 });
 
-function hasChromeStorage() {
-  return Boolean(globalThis.chrome?.storage?.local);
-}
-
 async function ensureServerOriginPermission(origin) {
   const parsed = new URL(origin);
   if (['localhost', '127.0.0.1', '::1'].includes(parsed.hostname)) return true;
@@ -122,34 +120,18 @@ async function ensureServerOriginPermission(origin) {
 }
 
 async function loadPersistedState() {
-  if (hasChromeStorage()) {
-    const data = await chrome.storage.local.get(STORAGE_KEY);
-    return data?.[STORAGE_KEY] || {};
-  }
-  try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-  } catch {
-    return {};
-  }
+  return loadExtensionState();
 }
 
 async function savePersistedState() {
-  const payload = {
+  await saveExtensionState({
     serverOrigin: state.serverOrigin,
     token: state.token,
+    rememberToken: state.rememberToken,
     username: state.username,
     userId: state.userId,
     theme: state.theme,
-  };
-  if (hasChromeStorage()) {
-    await chrome.storage.local.set({ [STORAGE_KEY]: payload });
-    return;
-  }
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-  } catch {
-    // 忽略受限环境下的本地存储拒绝
-  }
+  });
 }
 
 function showBanner(message, tone = 'ok') {
@@ -280,6 +262,7 @@ async function handleUnauthorized() {
   state.username = '';
   state.userId = '';
   els.tokenInput.value = '';
+  await clearExtensionTokens();
   await savePersistedState();
   updateAuthUi();
 }
@@ -911,7 +894,8 @@ async function handleLoginSubmit(event) {
     }
     state.token = String(data.token);
     state.username = username;
-  state.userId = String(data.user_id || data.userId || data.user?.user_id || username);
+    state.userId = String(data.user_id || data.userId || data.user?.user_id || username);
+    state.rememberToken = Boolean(els.rememberToken?.checked);
     els.loginPassword.value = '';
     els.tokenInput.value = state.token;
     await savePersistedState();
@@ -941,6 +925,7 @@ async function handleSaveToken() {
   state.token = token;
   state.username = '';
   state.userId = String(state.userId || token.slice(0, 16));
+  state.rememberToken = Boolean(els.rememberToken?.checked);
   await savePersistedState();
   updateAuthUi();
   showBanner('已保存 Token，正在拉取活跃任务', 'ok');
@@ -952,6 +937,7 @@ async function init() {
   const saved = await loadPersistedState();
   state.serverOrigin = saved.serverOrigin || DEFAULT_SERVER_ORIGIN;
   state.token = saved.token || '';
+  state.rememberToken = saved.rememberToken === true;
   state.username = saved.username || '';
   state.userId = saved.userId || state.username || (state.token ? state.token.slice(0, 16) : '');
   applyTheme(saved.theme || 'system');
@@ -960,6 +946,7 @@ async function init() {
   if (state.token) {
     els.tokenInput.value = state.token;
   }
+  if (els.rememberToken) els.rememberToken.checked = state.rememberToken;
 
   updateNetworkBadge();
   updateAuthUi();
@@ -995,6 +982,11 @@ async function init() {
 
   els.saveTokenBtn.addEventListener('click', () => {
     void handleSaveToken();
+  });
+
+  els.rememberToken?.addEventListener('change', () => {
+    state.rememberToken = Boolean(els.rememberToken.checked);
+    void savePersistedState();
   });
 
   els.logoutBtn.addEventListener('click', async () => {

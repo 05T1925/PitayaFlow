@@ -12,10 +12,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.lang.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -23,6 +26,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public final class VideoAgentLoopService {
     private static final int MAX_ROUND = 2;
+    private static final Logger log = LoggerFactory.getLogger(VideoAgentLoopService.class);
 
     private final JdbcTemplate db;
     private final TransactionTemplate transaction;
@@ -31,6 +35,7 @@ public final class VideoAgentLoopService {
     private final TemporalVideoContextService contextService;
     private final VideoModeReportService reportService;
     private final EvidenceVerificationService verifier;
+    private final AtomicLong markFailedPersistenceFailures = new AtomicLong();
 
     @Autowired
     public VideoAgentLoopService(
@@ -155,7 +160,7 @@ public final class VideoAgentLoopService {
             response.put("final_report", report);
             return response;
         } catch (RuntimeException failure) {
-            markFailed(runId);
+            markFailed(runId, videoId, failure);
             throw failure;
         }
     }
@@ -347,12 +352,37 @@ public final class VideoAgentLoopService {
         if (saved != 1) throw ApiError.conflict("analysis run no longer active");
     }
 
-    private void markFailed(String runId) {
-        try {
-            db.update("UPDATE pf_video_analysis_run SET status='FAILED',updated_at=CURRENT_TIMESTAMP(3) WHERE run_id=?", runId);
-        } catch (RuntimeException ignored) {
-            // Preserve the original controlled failure.
+    private void markFailed(String runId, String videoId, RuntimeException originalFailure) {
+        RuntimeException persistenceFailure = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                db.update("UPDATE pf_video_analysis_run SET status='FAILED',updated_at=CURRENT_TIMESTAMP(3) WHERE run_id=?", runId);
+                return;
+            } catch (RuntimeException failure) {
+                persistenceFailure = failure;
+                if (attempt == 0) {
+                    log.warn("video_agent_mark_failed_retry run_id={} video_id={} type={}",
+                            runId, videoId, failure.getClass().getSimpleName());
+                    try {
+                        Thread.sleep(25L);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+            }
         }
+        markFailedPersistenceFailures.incrementAndGet();
+        if (persistenceFailure != null) {
+            originalFailure.addSuppressed(persistenceFailure);
+            String failureCode = originalFailure instanceof ApiError api && api.getReason() != null
+                    ? api.getReason() : originalFailure.getClass().getSimpleName();
+            log.error("video_agent_mark_failed_persistence_failed run_id={} video_id={} failure_code={}",
+                    runId, videoId, failureCode, persistenceFailure);
+        }
+    }
+
+    long markFailedPersistenceFailures() {
+        return markFailedPersistenceFailures.get();
     }
 
     private Map<String, Object> loadPublishedVideo(String videoId) {

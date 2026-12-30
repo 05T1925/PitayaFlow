@@ -87,7 +87,7 @@ public final class OpenAiCompatibleEmbeddingProvider implements DenseEmbeddingPr
         this.httpClient = httpClient != null ? httpClient
                 : outboundGateway == null ? OutboundHttpGateway.newClient(Duration.ofMillis(Math.min(5_000L, this.timeoutMs))) : null;
         this.outbound = outboundGateway != null ? outboundGateway
-                : new OutboundHttpGateway(new OutboundUrlGuard(true), this.httpClient);
+                : OutboundHttpGateway.withClient(new OutboundUrlGuard(true), this.httpClient);
         this.ledger = ledger;
     }
 

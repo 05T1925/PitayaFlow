@@ -22,7 +22,12 @@ final class IdentityFilter extends OncePerRequestFilter {
             "/login", "/videos", "/community", "/workbench", "/creator", "/assistant", "/traces", "/cards", "/favorites", "/history");
     private static final Pattern SPA_DEEP_ROUTE = Pattern.compile("^/(workbench|watch|space|runs|traces)/[^./]+$");
     private static final Pattern PUBLIC_COMMUNITY_GET = Pattern.compile(
-            "^/api/v1/(?:search(?:/(?:suggest|trending))?|community/(?:channels|feed|trending|series(?:/[^/]+)?|users/[^/]+/space|videos/[^/]+/(?:comments|related|series|presence)|videos/[^/]+/danmu/(?:stream|density))|videos/[^/]+/(?:cover|danmu/search|keyframes(?:/[^/]+/image)?))$");
+            "^/api/v1/(?:search(?:/(?:suggest|trending))?"
+            + "|community/(?:channels|feed|trending|series(?:/[^/]+)?|users/[^/]+/space"
+            + "|videos/[^/]+/(?:comments|related|series|presence|danmu/(?:stream|density)))"
+            + "|(?:public/)?videos(?:/(?!mine$)[^/]+)?"
+            + "|(?:public/)?videos/[^/]+/(?:play|playback|segments|captions(?:/page)?|captions[.](?:vtt|srt)"
+            + "|danmu(?:/(?:window|search|density|stream))?|cover|keyframes(?:/[^/]+/image)?))$");
 
     private final IdentityService identity;
     private final ErrorCodes codes;
@@ -55,7 +60,7 @@ final class IdentityFilter extends OncePerRequestFilter {
             return;
         }
         if (path.equals("/actuator/prometheus")) {
-            if (isLoopbackAddress(req.getRemoteAddr())) {
+            if (isLoopbackAddress(req.getRemoteAddr()) && !hasForwardedHeaders(req)) {
                 chain.doFilter(req, res);
                 return;
             }
@@ -117,6 +122,21 @@ final class IdentityFilter extends OncePerRequestFilter {
         if (remoteAddr == null || remoteAddr.isBlank()) return false;
         String clean = remoteAddr.trim();
         return "127.0.0.1".equals(clean) || "::1".equals(clean) || "0:0:0:0:0:0:0:1".equals(clean);
+    }
+
+    private static boolean hasForwardedHeaders(HttpServletRequest req) {
+        return hasHeader(req, "X-Forwarded-For")
+                || hasHeader(req, "Forwarded")
+                || hasHeader(req, "X-Real-IP");
+    }
+
+    private static boolean hasHeader(HttpServletRequest req, String name) {
+        var values = req.getHeaders(name);
+        if (values == null) return false;
+        while (values.hasMoreElements()) {
+            if (!values.nextElement().isBlank()) return true;
+        }
+        return false;
     }
 
     static boolean isOptionalAuthCommunityRead(String method, String path) {

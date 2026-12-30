@@ -15,6 +15,7 @@ import org.slf4j.LoggerFactory;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
+/** Process-local temporary file registry for probe and media work. It never cleans another process's live files. */
 @Component
 final class ProbeTempFiles {
     private static final Logger log=LoggerFactory.getLogger(ProbeTempFiles.class);
@@ -39,6 +40,7 @@ final class ProbeTempFiles {
             log.warn("private_temp_cleanup_retry exception_type={}",error.getClass().getSimpleName());
         }
     }
+    /** Retries deletion of files this process failed to remove after a request completed. */
     @Scheduled(fixedDelay=10_000,initialDelay=10_000)
     void retryPending() { for (Path file:pending) cleanup(file,null); }
     @EventListener(ApplicationReadyEvent.class)

@@ -1,5 +1,5 @@
 <script setup>
-import {computed, ref} from 'vue';
+import {computed, nextTick, onBeforeUnmount, ref} from 'vue';
 import Icon from '../../Icon.vue';
 
 const props = defineProps({
@@ -17,6 +17,9 @@ const props = defineProps({
 const emit = defineEmits(['refresh', 'open-task', 'focus-task', 'detach-task']);
 
 const open = ref(false);
+const triggerRef = ref(null);
+const panelRef = ref(null);
+const previouslyFocused = ref(null);
 const liveSet = computed(() => new Set(props.liveSseIds));
 const parkedSet = computed(() => new Set(props.parkedTaskIds));
 
@@ -40,9 +43,80 @@ const STATUS_LABELS = {
   CANCELLED: '已取消',
 };
 
+function panelFocusableElements() {
+  const panel = panelRef.value;
+  if (!panel) return [];
+  return [...panel.querySelectorAll(
+    'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+  )].filter(element => element.getAttribute('aria-hidden') !== 'true');
+}
+
+function restoreTriggerFocus() {
+  void nextTick(() => {
+    if (triggerRef.value?.isConnected) {
+      triggerRef.value.focus();
+      return;
+    }
+    previouslyFocused.value?.focus?.();
+  });
+}
+
+function closePanel({restoreFocus = true} = {}) {
+  if (!open.value) return;
+  open.value = false;
+  document.removeEventListener('keydown', onPanelKeydown);
+  document.removeEventListener('click', onOutsideClick);
+  if (restoreFocus) restoreTriggerFocus();
+}
+
+function onPanelKeydown(event) {
+  if (!open.value) return;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    closePanel();
+    return;
+  }
+  if (event.key !== 'Tab') return;
+  const focusable = panelFocusableElements();
+  if (!focusable.length) {
+    event.preventDefault();
+    panelRef.value?.focus?.();
+    return;
+  }
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (!panelRef.value?.contains(document.activeElement)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  } else if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
+function onOutsideClick(event) {
+  if (!event.target || event.target.closest?.('[data-task-overview]')) return;
+  closePanel();
+}
+
+function openPanel() {
+  previouslyFocused.value = document.activeElement;
+  open.value = true;
+  emit('refresh');
+  document.addEventListener('keydown', onPanelKeydown);
+  document.addEventListener('click', onOutsideClick);
+  void nextTick(() => {
+    const first = panelFocusableElements()[0];
+    (first || panelRef.value)?.focus?.();
+  });
+}
+
 function togglePanel() {
-  open.value = !open.value;
-  if (open.value) emit('refresh');
+  if (open.value) closePanel();
+  else openPanel();
 }
 
 function labelForOp(operation) {
@@ -61,8 +135,13 @@ function isActive(status) {
 function openTask(task) {
   emit('focus-task', task.task_id);
   emit('open-task', task);
-  open.value = false;
+  closePanel();
 }
+
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', onPanelKeydown);
+  document.removeEventListener('click', onOutsideClick);
+});
 </script>
 
 <template>
@@ -70,6 +149,7 @@ function openTask(task) {
     <button
       type="button"
       class="pf-task-capsule"
+      ref="triggerRef"
       :class="{ 'is-active': activeCount > 0, 'is-offline': offline }"
       :aria-expanded="open ? 'true' : 'false'"
       aria-haspopup="dialog"
@@ -87,7 +167,10 @@ function openTask(task) {
       v-if="open"
       class="pf-task-popover"
       role="dialog"
+      aria-modal="true"
       aria-label="后台任务总览"
+      tabindex="-1"
+      ref="panelRef"
       data-task-panel
     >
       <header class="pf-task-popover__head">
@@ -104,7 +187,7 @@ function openTask(task) {
           <button type="button" class="btn btn-ghost btn-sm" :disabled="loading" @click="emit('refresh')">
             <Icon :name="loading ? 'loader' : 'refresh'" :size="15" />刷新
           </button>
-          <button type="button" class="btn btn-ghost btn-sm" aria-label="收起任务面板" @click="open = false">
+          <button type="button" class="btn btn-ghost btn-sm" aria-label="收起任务面板" @click="closePanel()">
             <Icon name="x" :size="15" />
           </button>
         </div>

@@ -27,13 +27,16 @@ import java.util.TreeSet;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.lang.Nullable;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -52,6 +55,9 @@ public final class ChunkUploadService {
     private static final Logger log = LoggerFactory.getLogger(ChunkUploadService.class);
     private static final int SESSION_TTL_HOURS = 24;
     private static final long DEFAULT_MERGE_LEASE_SECONDS = 120L;
+    private static final int DEFAULT_IN_FLIGHT_UPLOADS = 16;
+    private static final int DEFAULT_IN_FLIGHT_UPLOADS_PER_USER = 4;
+    private static final int STREAM_BUFFER_SIZE = 64 * 1024;
     private static final int MAX_FILENAME_LENGTH = 255;
     private static final int MAX_CONTENT_TYPE_LENGTH = 128;
     private static final Pattern SAFE_UPLOAD_ID = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
@@ -73,6 +79,9 @@ public final class ChunkUploadService {
     private final Path stagingRoot;
     private final long maxTotalSize;
     private final boolean remoteChunkStaging;
+    private final Semaphore inFlightUploads;
+    private final ConcurrentHashMap<Long, AtomicInteger> inFlightByUser = new ConcurrentHashMap<>();
+    private final int maxInFlightUploadsPerUser;
     @Value("${pf.upload.merge-lease-seconds:120}")
     private long mergeLeaseSeconds = DEFAULT_MERGE_LEASE_SECONDS;
 
@@ -87,9 +96,12 @@ public final class ChunkUploadService {
             @Nullable PitayaMetrics metrics,
             @Value("${pf.upload.staging-dir:}") String stagingDir,
             @Value("${pf.upload.max-total-bytes:167772160}") long maxTotalSize,
-            @Value("${pf.upload.remote-staging-enabled:true}") boolean remoteChunkStaging) {
+            @Value("${pf.upload.remote-staging-enabled:true}") boolean remoteChunkStaging,
+            @Value("${pf.upload.max-in-flight:16}") int maxInFlightUploads,
+            @Value("${pf.upload.max-in-flight-per-user:4}") int maxInFlightUploadsPerUser) {
         this(db, transaction, mapper, objectStore, media, artifactCleanup, metrics,
-                resolveStagingRoot(stagingDir), maxTotalSize, remoteChunkStaging);
+                resolveStagingRoot(stagingDir), maxTotalSize, remoteChunkStaging,
+                maxInFlightUploads, maxInFlightUploadsPerUser);
     }
 
     public ChunkUploadService(
@@ -99,7 +111,8 @@ public final class ChunkUploadService {
             @Nullable ObjectStore objectStore,
             @Nullable MediaService media,
             Path stagingRoot) {
-        this(db, transaction, mapper, objectStore, media, null, null, stagingRoot, MAX_TOTAL_SIZE, false);
+        this(db, transaction, mapper, objectStore, media, null, null, stagingRoot, MAX_TOTAL_SIZE, false,
+                DEFAULT_IN_FLIGHT_UPLOADS, DEFAULT_IN_FLIGHT_UPLOADS_PER_USER);
     }
 
     public ChunkUploadService(
@@ -110,7 +123,8 @@ public final class ChunkUploadService {
             @Nullable MediaService media,
             @Nullable ArtifactCleanupService artifactCleanup,
             Path stagingRoot) {
-        this(db, transaction, mapper, objectStore, media, artifactCleanup, null, stagingRoot, MAX_TOTAL_SIZE, false);
+        this(db, transaction, mapper, objectStore, media, artifactCleanup, null, stagingRoot, MAX_TOTAL_SIZE, false,
+                DEFAULT_IN_FLIGHT_UPLOADS, DEFAULT_IN_FLIGHT_UPLOADS_PER_USER);
     }
 
     public ChunkUploadService(
@@ -124,7 +138,8 @@ public final class ChunkUploadService {
             long maxTotalSize,
             boolean remoteChunkStaging) {
         this(db, transaction, mapper, objectStore, media, artifactCleanup, null,
-                stagingRoot, maxTotalSize, remoteChunkStaging);
+                stagingRoot, maxTotalSize, remoteChunkStaging,
+                DEFAULT_IN_FLIGHT_UPLOADS, DEFAULT_IN_FLIGHT_UPLOADS_PER_USER);
     }
 
     public ChunkUploadService(
@@ -138,6 +153,23 @@ public final class ChunkUploadService {
             Path stagingRoot,
             long maxTotalSize,
             boolean remoteChunkStaging) {
+        this(db, transaction, mapper, objectStore, media, artifactCleanup, metrics, stagingRoot, maxTotalSize,
+                remoteChunkStaging, DEFAULT_IN_FLIGHT_UPLOADS, DEFAULT_IN_FLIGHT_UPLOADS_PER_USER);
+    }
+
+    public ChunkUploadService(
+            JdbcTemplate db,
+            TransactionTemplate transaction,
+            ObjectMapper mapper,
+            @Nullable ObjectStore objectStore,
+            @Nullable MediaService media,
+            @Nullable ArtifactCleanupService artifactCleanup,
+            @Nullable PitayaMetrics metrics,
+            Path stagingRoot,
+            long maxTotalSize,
+            boolean remoteChunkStaging,
+            int maxInFlightUploads,
+            int maxInFlightUploadsPerUser) {
         this.db = db;
         this.transaction = transaction;
         this.mapper = mapper;
@@ -148,6 +180,8 @@ public final class ChunkUploadService {
         this.stagingRoot = stagingRoot.toAbsolutePath().normalize();
         this.maxTotalSize = maxTotalSize <= 0 ? MAX_TOTAL_SIZE : Math.min(maxTotalSize, MAX_TOTAL_SIZE);
         this.remoteChunkStaging = remoteChunkStaging && objectStore != null;
+        this.inFlightUploads = new Semaphore(Math.max(1, maxInFlightUploads), true);
+        this.maxInFlightUploadsPerUser = Math.max(1, maxInFlightUploadsPerUser);
     }
 
     public ChunkUploadService(
@@ -281,30 +315,72 @@ public final class ChunkUploadService {
     }
 
     public Map<String, Object> uploadChunk(long ownerId, String uploadId, int index, byte[] payload) {
-        String safeId = requireSafeUploadId(uploadId);
+        if (payload == null || payload.length == 0 || payload.length > MAX_CHUNK_SIZE) {
+            throw ApiError.bad(payload == null || payload.length == 0 ? "chunk payload is empty" : "UPLOAD_CHUNK_INVALID");
+        }
+        try {
+            return withUploadPermit(ownerId, () -> {
+                String safeId = requireSafeUploadId(uploadId);
+                Path sessionDir = resolveSessionDir(safeId);
+                Files.createDirectories(sessionDir);
+                Path staged = Files.createTempFile(sessionDir, "incoming-", ".tmp");
+                try {
+                    Files.write(staged, payload);
+                    return uploadChunkFile(ownerId, safeId, index, staged, payload.length, sha256Hex(payload));
+                } finally {
+                    deleteQuietly(staged, safeId);
+                }
+            });
+        } catch (RuntimeException failure) {
+            throw failure;
+        } catch (Exception failure) {
+            throw new IllegalStateException("failed to stage upload chunk", failure);
+        }
+    }
+
+    public Map<String, Object> uploadChunk(long ownerId, String uploadId, int index, InputStream input, int expectedSize)
+            throws IOException {
+        if (input == null || expectedSize <= 0 || expectedSize > MAX_CHUNK_SIZE) {
+            throw ApiError.bad("UPLOAD_CHUNK_INVALID");
+        }
+        try {
+            return withUploadPermit(ownerId, () -> {
+                String safeId = requireSafeUploadId(uploadId);
+                Path sessionDir = resolveSessionDir(safeId);
+                Files.createDirectories(sessionDir);
+                Path staged = Files.createTempFile(sessionDir, "incoming-", ".tmp");
+                try {
+                    String digest = copyExactChunk(input, staged, expectedSize);
+                    return uploadChunkFile(ownerId, safeId, index, staged, expectedSize, digest);
+                } finally {
+                    deleteQuietly(staged, safeId);
+                }
+            });
+        } catch (RuntimeException failure) {
+            throw failure;
+        } catch (IOException failure) {
+            throw failure;
+        } catch (Exception failure) {
+            throw new IOException("failed to stage upload chunk", failure);
+        }
+    }
+
+    private Map<String, Object> uploadChunkFile(
+            long ownerId, String safeId, int index, Path staged, long payloadSize, String chunkSha256) {
         if (index < 0) {
             throw ApiError.bad("chunk index must be non-negative");
         }
-        if (payload == null || payload.length == 0) {
-            throw ApiError.bad("chunk payload is empty");
-        }
-        if (payload.length > MAX_CHUNK_SIZE) {
-            throw ApiError.bad("UPLOAD_CHUNK_INVALID");
-        }
-
-        String chunkSha256 = sha256Hex(payload);
-        // When remote MinIO staging is active, preflight-validate and write bytes outside any DB row lock
-        // so object-store network I/O never holds HikariCP FOR UPDATE locks across concurrent chunk uploads.
+        // Remote object-store I/O remains outside the row lock. The digest and exact size were verified before entry.
         boolean stagedBeforeLock = false;
         if (remoteChunkStaging) {
             SessionRow snapshot = loadOwnedSession(ownerId, safeId, false);
             int preflightSize = expectedChunkSize(snapshot, index);
-            if (payload.length != preflightSize) {
+            if (payloadSize != preflightSize) {
                 throw ApiError.bad("UPLOAD_CHUNK_INVALID");
             }
             TreeSet<Integer> preflightReceived = parseReceivedChunks(snapshot.receivedChunksJson());
             if (!preflightReceived.contains(index)) {
-                writeChunkPart(safeId, index, chunkSha256, payload);
+                writeChunkPart(safeId, index, chunkSha256, staged);
                 stagedBeforeLock = true;
             }
         }
@@ -313,84 +389,59 @@ public final class ChunkUploadService {
         Map<String, Object> result;
         try {
             result = transaction.execute(txStatus -> {
-            SessionRow locked = loadOwnedSession(ownerId, safeId, true);
-            int expectedSize = expectedChunkSize(locked, index);
-            if (payload.length != expectedSize) {
-                throw ApiError.bad("UPLOAD_CHUNK_INVALID");
-            }
-            TreeSet<Integer> received = parseReceivedChunks(locked.receivedChunksJson());
-            if (remoteChunkStaging) {
-                List<Map<String,Object>> bindings = db.queryForList(
-                        "SELECT sha256,object_key,size_bytes FROM pf_upload_chunk_binding WHERE upload_id=? AND part_index=? FOR UPDATE",
-                        safeId, index);
-                if (!bindings.isEmpty()) {
-                    String boundSha = String.valueOf(bindings.getFirst().get("sha256"));
-                    if (!boundSha.equals(chunkSha256)) {
-                        throw ApiError.conflict("UPLOAD_CHUNK_CONFLICT");
-                    }
-                } else {
-                    db.update(
-                            "INSERT INTO pf_upload_chunk_binding(upload_id,part_index,sha256,object_key,size_bytes) VALUES(?,?,?,?,?)",
-                            safeId, index, chunkSha256, remotePartKey(safeId, index, chunkSha256), payload.length);
+                SessionRow locked = loadOwnedSession(ownerId, safeId, true);
+                int expectedSize = expectedChunkSize(locked, index);
+                if (payloadSize != expectedSize) {
+                    throw ApiError.bad("UPLOAD_CHUNK_INVALID");
                 }
-            }
-            // Never replace acknowledged bytes, even on a retry with a stale connection.
-            if (received.contains(index)) {
-                // Release FOR UPDATE row lock before any filesystem/object-store digest verification.
-                verifyDuplicateOutsideLock[0] = true;
-                Map<String, Object> replay = sessionView(locked);
-                replay.put("chunk_index", index);
-                replay.put("chunk_size_bytes", payload.length);
-                replay.put("chunk_sha256", chunkSha256);
-                return replay;
-            }
-            if (!alreadyStagedRemotely) {
-                writeChunkPart(safeId, index, chunkSha256, payload);
-            }
-            received.add(index);
-            String updatedJson = serializeReceivedChunks(received);
-            int updated = db.update(
-                    "UPDATE pf_upload_session SET received_chunks_json=?, fence_token=fence_token+1, updated_at=NOW(3) "
-                            + "WHERE upload_id=? AND owner_id=? AND fence_token=? AND status='OPEN' AND expires_at>NOW(3)",
-                    updatedJson, safeId, ownerId, locked.fenceToken());
-            if (updated != 1) {
-                throw ApiError.conflict("upload session changed concurrently");
-            }
-            long nextFence = locked.fenceToken() + 1;
-            Map<String, Object> view = buildView(
-                    locked.uploadId(),
-                    locked.filename(),
-                    locked.contentType(),
-                    locked.totalSize(),
-                    locked.chunkSize(),
-                    locked.totalChunks(),
-                    List.copyOf(received),
-                    locked.manifestSha256(),
-                    locked.contentSha256(),
-                    nextFence,
-                    locked.status(),
-                    locked.mediaId());
-            withDestination(view, locked.publicTitle(), locked.videoId());
-            view.put("chunk_index", index);
-            view.put("chunk_size_bytes", payload.length);
-            view.put("chunk_sha256", chunkSha256);
-            return view;
+                TreeSet<Integer> received = parseReceivedChunks(locked.receivedChunksJson());
+                if (remoteChunkStaging) {
+                    List<Map<String,Object>> bindings = db.queryForList(
+                            "SELECT sha256,object_key,size_bytes FROM pf_upload_chunk_binding WHERE upload_id=? AND part_index=? FOR UPDATE",
+                            safeId, index);
+                    if (!bindings.isEmpty()) {
+                        String boundSha = String.valueOf(bindings.getFirst().get("sha256"));
+                        if (!boundSha.equals(chunkSha256)) throw ApiError.conflict("UPLOAD_CHUNK_CONFLICT");
+                    } else {
+                        db.update("INSERT INTO pf_upload_chunk_binding(upload_id,part_index,sha256,object_key,size_bytes) VALUES(?,?,?,?,?)",
+                                safeId, index, chunkSha256, remotePartKey(safeId, index, chunkSha256), payloadSize);
+                    }
+                }
+                if (received.contains(index)) {
+                    verifyDuplicateOutsideLock[0] = true;
+                    Map<String, Object> replay = sessionView(locked);
+                    replay.put("chunk_index", index);
+                    replay.put("chunk_size_bytes", payloadSize);
+                    replay.put("chunk_sha256", chunkSha256);
+                    return replay;
+                }
+                if (!alreadyStagedRemotely) writeChunkPart(safeId, index, chunkSha256, staged);
+                received.add(index);
+                String updatedJson = serializeReceivedChunks(received);
+                int updated = db.update(
+                        "UPDATE pf_upload_session SET received_chunks_json=?, fence_token=fence_token+1, updated_at=NOW(3) "
+                                + "WHERE upload_id=? AND owner_id=? AND fence_token=? AND status='OPEN' AND expires_at>NOW(3)",
+                        updatedJson, safeId, ownerId, locked.fenceToken());
+                if (updated != 1) throw ApiError.conflict("upload session changed concurrently");
+                Map<String, Object> view = buildView(locked.uploadId(), locked.filename(), locked.contentType(),
+                        locked.totalSize(), locked.chunkSize(), locked.totalChunks(), List.copyOf(received),
+                        locked.manifestSha256(), locked.contentSha256(), locked.fenceToken() + 1,
+                        locked.status(), locked.mediaId());
+                withDestination(view, locked.publicTitle(), locked.videoId());
+                view.put("chunk_index", index);
+                view.put("chunk_size_bytes", payloadSize);
+                view.put("chunk_sha256", chunkSha256);
+                return view;
             });
         } catch (RuntimeException failure) {
-            if (remoteChunkStaging && stagedBeforeLock) {
-                cleanupRemotePartIfUnbound(safeId, index, chunkSha256);
-            }
+            if (remoteChunkStaging && stagedBeforeLock) cleanupRemotePartIfUnbound(safeId, index, chunkSha256);
             throw failure;
         }
-        if (verifyDuplicateOutsideLock[0]) {
-            String existingDigest = stagedDigestForPart(safeId, index, payload.length);
-            if (!existingDigest.equals(chunkSha256)) {
-                throw ApiError.conflict("UPLOAD_CHUNK_CONFLICT");
-            }
+        if (verifyDuplicateOutsideLock[0]
+                && !stagedDigestForPart(safeId, index, (int) payloadSize).equals(chunkSha256)) {
+            throw ApiError.conflict("UPLOAD_CHUNK_CONFLICT");
         }
-        if (metrics != null) {
-            metrics.recordUploadChunkBytes(payload.length, remoteChunkStaging);
-        }
+        if (metrics != null) metrics.recordUploadChunkBytes(payloadSize, remoteChunkStaging);
         return result;
     }
 
@@ -626,7 +677,6 @@ public final class ChunkUploadService {
             "expires_at<=NOW(3) AND (status='OPEN' OR (status='MERGING' AND "
             + "(merge_lease_until IS NULL OR merge_lease_until<=NOW(3))))";
 
-    @Scheduled(fixedDelay = 300_000, initialDelay = 120_000)
     public int cleanupExpiredSessions() {
         List<Map<String, Object>> stale = db.queryForList(
                 "SELECT upload_id,status,fence_token FROM pf_upload_session WHERE " + RECLAIMABLE
@@ -769,6 +819,65 @@ public final class ChunkUploadService {
         }
     }
 
+    private static String copyExactChunk(InputStream input, Path destination, int expectedSize) throws IOException {
+        MessageDigest digest = newSha256();
+        byte[] buffer = new byte[STREAM_BUFFER_SIZE];
+        long total = 0L;
+        try (OutputStream output = Files.newOutputStream(destination)) {
+            while (total < expectedSize) {
+                int requested = (int) Math.min(buffer.length, expectedSize - total + 1L);
+                int read = input.read(buffer, 0, requested);
+                if (read < 0) break;
+                if (read == 0) continue;
+                int accepted = (int) Math.min(read, expectedSize - total);
+                output.write(buffer, 0, accepted);
+                digest.update(buffer, 0, accepted);
+                total += accepted;
+                if (read > accepted) throw ApiError.bad("UPLOAD_CHUNK_INVALID");
+            }
+            if (total != expectedSize) throw ApiError.bad("UPLOAD_CHUNK_INVALID");
+            int extra = input.read();
+            if (extra != -1) throw ApiError.bad("UPLOAD_CHUNK_INVALID");
+        }
+        return HexFormat.of().formatHex(digest.digest());
+    }
+
+    @FunctionalInterface
+    private interface UploadWork<T> {
+        T run() throws Exception;
+    }
+
+    private <T> T withUploadPermit(long ownerId, UploadWork<T> work) throws Exception {
+        boolean[] userAdmitted = {false};
+        inFlightByUser.compute(ownerId, (ignored, current) -> {
+            int next = current == null ? 1 : current.get() + 1;
+            if (next > maxInFlightUploadsPerUser) return current;
+            userAdmitted[0] = true;
+            if (current == null) return new AtomicInteger(1);
+            current.set(next);
+            return current;
+        });
+        if (!userAdmitted[0]) {
+            throw ApiError.tooManyRequests("UPLOAD_CONCURRENCY_LIMIT");
+        }
+        boolean acquired = false;
+        try {
+            acquired = inFlightUploads.tryAcquire(1, TimeUnit.MILLISECONDS);
+            if (!acquired) throw ApiError.tooManyRequests("UPLOAD_CONCURRENCY_LIMIT");
+            return work.run();
+        } finally {
+            if (acquired) inFlightUploads.release();
+            releaseUserPermit(ownerId);
+        }
+    }
+
+    private void releaseUserPermit(long ownerId) {
+        inFlightByUser.computeIfPresent(ownerId, (ignored, current) -> {
+            int remaining = current.decrementAndGet();
+            return remaining <= 0 ? null : current;
+        });
+    }
+
     private static String remotePartKey(String uploadId, int index, String sha256) {
         return "upload-staging/" + uploadId + "/chunk-" + index + "-" + sha256 + ".part";
     }
@@ -801,16 +910,17 @@ public final class ChunkUploadService {
         return stagedDigest(sessionDirectory(uploadId).resolve("chunk-" + index + ".part"));
     }
 
-    private void writeChunkPart(String uploadId, int index, String sha256, byte[] payload) {
+    private void writeChunkPart(String uploadId, int index, String sha256, Path staged) {
         if (remoteChunkStaging) {
             try {
-                Objects.requireNonNull(objectStore).putBytes(remotePartKey(uploadId, index, sha256), payload);
+                Objects.requireNonNull(objectStore).putFile(remotePartKey(uploadId, index, sha256), staged,
+                        "application/octet-stream");
                 return;
             } catch (Exception ex) {
                 throw new IllegalStateException("failed to stage upload chunk in object store", ex);
             }
         }
-        writeChunkFile(uploadId, index, payload);
+        writeChunkFile(uploadId, index, staged);
     }
 
     /** Called only after a terminal transition. Keep bindings through any storage or SQL outage. */
@@ -845,16 +955,13 @@ public final class ChunkUploadService {
         }
     }
 
-    private void writeChunkFile(String uploadId, int index, byte[] payload) {
+    private void writeChunkFile(String uploadId, int index, Path staged) {
         Path sessionDir = resolveSessionDir(uploadId);
-        Path tempFile = sessionDir.resolve("chunk-" + index + "." + UUID.randomUUID() + ".tmp");
         Path targetFile = sessionDir.resolve("chunk-" + index + ".part");
         try {
             Files.createDirectories(sessionDir);
-            Files.write(tempFile, payload);
-            Files.move(tempFile, targetFile, StandardCopyOption.REPLACE_EXISTING);
+            Files.move(staged, targetFile, StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException ex) {
-            deleteQuietly(tempFile, uploadId);
             throw new IllegalStateException("failed to stage upload chunk", ex);
         }
     }

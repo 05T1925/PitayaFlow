@@ -3,6 +3,7 @@ package dev.pitayaflow.backend;
 // Private object-storage bucket operations only.
 
 import io.minio.BucketExistsArgs;
+import io.minio.errors.ErrorResponseException;
 import io.minio.GetObjectArgs;
 import io.minio.ListObjectsArgs;
 import io.minio.MakeBucketArgs;
@@ -19,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import okhttp3.OkHttpClient;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -28,6 +30,7 @@ public final class ObjectStore {
     private final MinioClient minioStream;
     private final String bucket;
     private final AtomicBoolean bucketEnsured = new AtomicBoolean(false);
+    @Autowired
     ObjectStore(@Value("${pf.minio.endpoint}") String endpoint, @Value("${pf.minio.access-key}") String access,
                 @Value("${pf.minio.secret-key}") String secret, @Value("${pf.minio.bucket}") String bucket) {
         OkHttpClient bounded = new OkHttpClient.Builder().connectTimeout(Duration.ofSeconds(5))
@@ -40,11 +43,20 @@ public final class ObjectStore {
         this.minioStream = MinioClient.builder().endpoint(endpoint).credentials(access, secret).httpClient(streaming).build();
         this.bucket = bucket;
     }
+
+    ObjectStore(MinioClient minio, MinioClient minioStream, String bucket) {
+        this.minio = minio;
+        this.minioStream = minioStream;
+        this.bucket = bucket;
+    }
     public void put(String key, Path path) throws Exception {
+        putFile(key, path, "application/octet-stream");
+    }
+    public void putFile(String key, Path path, String contentType) throws Exception {
         ensureBucket();
         try (InputStream input = Files.newInputStream(path)) {
             minioStream.putObject(PutObjectArgs.builder().bucket(bucket).object(key).stream(input, Files.size(path), -1)
-                    .contentType("application/octet-stream").build());
+                    .contentType(contentType == null || contentType.isBlank() ? "application/octet-stream" : contentType).build());
         }
     }
     public void putBytes(String key, byte[] payload) throws Exception {
@@ -55,44 +67,72 @@ public final class ObjectStore {
         }
     }
     public byte[] getBytes(String key, int maxBytes) throws Exception {
-        try (InputStream input = minioStream.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build())) {
-            byte[] data = input.readNBytes(maxBytes + 1);
-            if (data.length > maxBytes) {
-                throw new IllegalStateException("object exceeds maxBytes");
+        try {
+            try (InputStream input = minioStream.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build())) {
+                byte[] data = input.readNBytes(maxBytes + 1);
+                if (data.length > maxBytes) {
+                    throw new IllegalStateException("object exceeds maxBytes");
+                }
+                return data;
             }
-            return data;
+        } catch (ErrorResponseException error) {
+            throw bucketReadFailure(error);
         }
     }
     long size(String key) throws Exception {
-        return minio.statObject(StatObjectArgs.builder().bucket(bucket).object(key).build()).size();
+        try {
+            return minio.statObject(StatObjectArgs.builder().bucket(bucket).object(key).build()).size();
+        } catch (ErrorResponseException error) {
+            throw bucketReadFailure(error);
+        }
     }
     public InputStream openStream(String key) throws Exception {
-        return minioStream.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build());
+        try {
+            return minioStream.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build());
+        } catch (ErrorResponseException error) {
+            throw bucketReadFailure(error);
+        }
     }
     byte[] get(String key) throws Exception {
-        try (InputStream input = minio.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build())) {
-            byte[] data = input.readNBytes(33 * 1024 * 1024 + 1);
-            if (data.length > 33 * 1024 * 1024) throw new IllegalStateException("object too large");
-            return data;
+        try {
+            try (InputStream input = minio.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build())) {
+                byte[] data = input.readNBytes(33 * 1024 * 1024 + 1);
+                if (data.length > 33 * 1024 * 1024) throw new IllegalStateException("object too large");
+                return data;
+            }
+        } catch (ErrorResponseException error) {
+            throw bucketReadFailure(error);
         }
     }
     public void copyTo(String key,Path destination,long limit) throws Exception {
-        try(InputStream input=minioStream.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build())) {
-            try(var output=Files.newOutputStream(destination)) {
-                byte[] buffer=new byte[256 * 1024];long total=0;
-                for(int n;(n=input.read(buffer))!=-1;) {total+=n;if(total>limit)throw new IllegalStateException("object too large");output.write(buffer,0,n);}
+        try {
+            try(InputStream input=minioStream.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build())) {
+                try(var output=Files.newOutputStream(destination)) {
+                    byte[] buffer=new byte[256 * 1024];long total=0;
+                    for(int n;(n=input.read(buffer))!=-1;) {total+=n;if(total>limit)throw new IllegalStateException("object too large");output.write(buffer,0,n);}
+                }
             }
+        } catch (ErrorResponseException error) {
+            throw bucketReadFailure(error);
         }
     }
     InputStream openRange(String key,long offset,long length) throws Exception {
-        return minioStream.getObject(GetObjectArgs.builder().bucket(bucket).object(key).offset(offset).length(length).build());
+        try {
+            return minioStream.getObject(GetObjectArgs.builder().bucket(bucket).object(key).offset(offset).length(length).build());
+        } catch (ErrorResponseException error) {
+            throw bucketReadFailure(error);
+        }
     }
     public void remove(String key) throws Exception { minio.removeObject(RemoveObjectArgs.builder().bucket(bucket).object(key).build()); }
     public void delete(String key) throws Exception { remove(key); }
     List<String> keys() throws Exception {
         List<String> result = new ArrayList<>();
-        for (var item : minio.listObjects(ListObjectsArgs.builder().bucket(bucket).prefix("media/").build())) {
-            Item entry = item.get(); result.add(entry.objectName());
+        try {
+            for (var item : minio.listObjects(ListObjectsArgs.builder().bucket(bucket).prefix("media/").build())) {
+                Item entry = item.get(); result.add(entry.objectName());
+            }
+        } catch (ErrorResponseException error) {
+            throw bucketReadFailure(error);
         }
         return result;
     }
@@ -105,9 +145,30 @@ public final class ObjectStore {
                 return;
             }
             if (!minio.bucketExists(BucketExistsArgs.builder().bucket(bucket).build())) {
-                minio.makeBucket(MakeBucketArgs.builder().bucket(bucket).build());
+                try {
+                    minio.makeBucket(MakeBucketArgs.builder().bucket(bucket).build());
+                } catch (ErrorResponseException error) {
+                    String code = error.errorResponse() == null ? "" : error.errorResponse().code();
+                    if (!"BucketAlreadyOwnedByYou".equals(code) && !"BucketAlreadyExists".equals(code)) {
+                        throw error;
+                    }
+                }
             }
             bucketEnsured.set(true);
+        }
+    }
+
+    private static Exception bucketReadFailure(ErrorResponseException error) {
+        String code = error.errorResponse() == null ? "" : error.errorResponse().code();
+        if ("NoSuchBucket".equals(code)) {
+            return new BucketUnavailableException(error);
+        }
+        return error;
+    }
+
+    static final class BucketUnavailableException extends java.io.IOException {
+        BucketUnavailableException(ErrorResponseException cause) {
+            super("object storage bucket is unavailable", cause);
         }
     }
 }

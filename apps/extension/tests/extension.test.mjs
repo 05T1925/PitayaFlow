@@ -29,6 +29,7 @@ import {
 } from '../lib/study-client.js';
 import { collectVideosDeep, deleteNote, enqueueOfflineCard, flushOfflineCards, listNotes, normalizePageUrl, offlineCardQueueKey, pickPrimaryVideoDescriptor, readVideoContext, saveNote, seekVideoInTab, NOTES_KEY } from '../lib/video-companion.js';
 import { createStreamLifecycle } from '../lib/stream-lifecycle.js';
+import { clearExtensionTokens, EXTENSION_STATE_KEY, loadExtensionState, saveExtensionState } from '../lib/token-storage.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const extRoot = path.resolve(__dirname, '..');
@@ -57,6 +58,49 @@ test('manifest.json declares MV3 sidePanel/activeTab/storage/scripting with expl
     sidepanelSource.includes("DEFAULT_SERVER_ORIGIN = 'http://127.0.0.1:18080'"),
     'sidepanel default origin must match backend port 18080',
   );
+});
+
+test('extension auth defaults to session Token storage, persists only when remembered, and clears both areas on logout', async () => {
+  const areas = {local: {}, session: {}};
+  const makeArea = area => ({
+    get: async key => ({[key]: areas[area][key]}),
+    set: async value => Object.assign(areas[area], value),
+    remove: async key => { delete areas[area][key]; },
+  });
+  const chromeApi = {storage: {local: makeArea('local'), session: makeArea('session')}};
+  const base = {serverOrigin: 'http://127.0.0.1:18080', username: 'alice', userId: 'u-1', theme: 'light'};
+
+  await saveExtensionState({...base, token: 'session-token', rememberToken: false}, {chromeApi});
+  assert.equal(areas.local[EXTENSION_STATE_KEY].token, undefined, 'default login must not write a persistent Token');
+  assert.equal(areas.session[EXTENSION_STATE_KEY].token, 'session-token');
+
+  await saveExtensionState({...base, token: 'persistent-token', rememberToken: true}, {chromeApi});
+  assert.equal(areas.local[EXTENSION_STATE_KEY].token, 'persistent-token', 'remembered login must use local storage');
+  assert.equal(areas.session[EXTENSION_STATE_KEY], undefined, 'remembered login must not leave a session copy');
+  assert.equal((await loadExtensionState({chromeApi})).token, 'persistent-token');
+
+  await saveExtensionState({...base, token: 'session-token-2', rememberToken: false}, {chromeApi});
+  assert.equal(areas.local[EXTENSION_STATE_KEY].token, undefined, 'unchecking remember must remove the old local Token');
+  assert.equal(areas.session[EXTENSION_STATE_KEY].token, 'session-token-2');
+  assert.equal((await loadExtensionState({chromeApi})).token, 'session-token-2');
+
+  await clearExtensionTokens({chromeApi});
+  assert.equal(areas.local[EXTENSION_STATE_KEY].token, undefined, 'logout must clear local Token');
+  assert.equal(areas.session[EXTENSION_STATE_KEY], undefined, 'logout must clear session Token');
+
+  const makeWebStore = () => {
+    const values = new Map();
+    return {
+      getItem: key => values.get(key) || null,
+      setItem: (key, value) => values.set(key, value),
+      removeItem: key => values.delete(key),
+    };
+  };
+  const localStore = makeWebStore();
+  const sessionStore = makeWebStore();
+  await saveExtensionState({...base, token: 'fallback-session-token', rememberToken: false}, {chromeApi: {}, localStore, sessionStore});
+  assert.equal(JSON.parse(sessionStore.getItem(EXTENSION_STATE_KEY)).token, 'fallback-session-token');
+  assert.equal(JSON.parse(localStore.getItem(EXTENSION_STATE_KEY)).token, undefined);
 });
 
 test('video companion normalizes page URLs and persists timestamp notes without HTML rendering', async () => {

@@ -49,6 +49,8 @@ public final class DanmuMicroBatchService {
     private final AtomicLong pendingEstimate = new AtomicLong();
     private final AtomicLong lastCalibrationNanos = new AtomicLong();
     private final AtomicLong lastCalibrationEstimate = new AtomicLong();
+    @Value("${pf.role:api}")
+    private String role = "api";
     @Value("${pf.danmu.max-pending:10000}")
     private int maxPending = MAX_PENDING;
 
@@ -229,6 +231,9 @@ public final class DanmuMicroBatchService {
 
     @Scheduled(fixedDelay = 25)
     public void scheduledFlush() {
+        if (!"api".equalsIgnoreCase(role) && !"all".equalsIgnoreCase(role)) {
+            return;
+        }
         flushPendingBatch(DEFAULT_BATCH_SIZE);
     }
 

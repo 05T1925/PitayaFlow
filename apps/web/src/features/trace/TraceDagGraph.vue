@@ -391,6 +391,7 @@ onBeforeUnmount(() => {
           @mouseenter="emit('hover', node.node_id)"
           @mouseleave="emit('hover', '')"
           @keydown.enter.prevent="emit('select', node.node_id)"
+          @keydown.space.prevent="emit('select', node.node_id)"
         >
           <rect
             class="pf-dag-node__rect"

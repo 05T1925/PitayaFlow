@@ -1,5 +1,5 @@
 <script setup>
-import {onBeforeUnmount, onMounted, ref, watch} from 'vue';
+import {nextTick, onBeforeUnmount, onMounted, ref, watch} from 'vue';
 import Icon from '../Icon.vue';
 import {apiJson} from '../features/shared/apiClient.js';
 
@@ -11,6 +11,7 @@ const props = defineProps({
 const emit = defineEmits(['navigate']);
 
 const rootRef = ref(null);
+const triggerRef = ref(null);
 const open = ref(false);
 const loading = ref(false);
 const unreadCount = ref(0);
@@ -62,8 +63,18 @@ async function loadNotifications() {
   }
 }
 
+function closePopover() {
+  if (!open.value) return;
+  open.value = false;
+  void nextTick(() => triggerRef.value?.focus?.());
+}
+
 async function toggleOpen() {
-  open.value = !open.value;
+  if (open.value) {
+    closePopover();
+    return;
+  }
+  open.value = true;
   if (open.value) {
     await loadNotifications();
   }
@@ -85,7 +96,7 @@ async function markRead(item) {
       }
     }
   }
-  open.value = false;
+  closePopover();
   if (item.target_url) {
     emit('navigate', item.target_url);
   }
@@ -106,10 +117,13 @@ async function markAllRead() {
 }
 
 function onDocClick(e) {
-  if (!rootRef.value?.contains?.(e.target)) open.value = false;
+  if (!rootRef.value?.contains?.(e.target)) closePopover();
 }
 function onDocKey(e) {
-  if (e.key === 'Escape') open.value = false;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    closePopover();
+  }
 }
 
 watch(() => [props.token, props.demoMode], () => {
@@ -132,6 +146,7 @@ onBeforeUnmount(() => {
 <template>
   <div ref="rootRef" class="pf-ui-notif-wrap" data-notification-bell>
     <button
+      ref="triggerRef"
       type="button"
       class="btn btn-ghost btn-sm pf-ui-notif-btn"
       :aria-expanded="open ? 'true' : 'false'"
@@ -143,7 +158,7 @@ onBeforeUnmount(() => {
       <span v-if="unreadCount > 0" class="pf-ui-notif-badge pf-tabular">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
     </button>
 
-    <div v-if="open" class="pf-ui-notif-popover" role="dialog" aria-label="通知收件箱" data-notification-popover>
+    <div v-if="open" class="pf-ui-notif-popover" role="dialog" aria-modal="true" aria-label="通知收件箱" data-notification-popover>
       <header class="pf-ui-notif-popover__head">
         <strong>消息通知 <small v-if="unreadCount" class="pf-tabular">({{ unreadCount }} 未读)</small></strong>
         <button
