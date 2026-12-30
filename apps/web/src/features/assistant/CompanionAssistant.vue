@@ -5,7 +5,6 @@ import {citationTarget, verifiedTarget} from './citationTarget.js';
 import MemoryManagerPanel from './MemoryManagerPanel.vue';
 import {formatStamp} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
-import {recordLiveDemoTrace} from '../trace/liveDemoTraces.js';
 
 const props = defineProps({
   token: { type: String, default: '' },
@@ -32,6 +31,16 @@ const sending = ref(false);
 const errorText = ref('');
 const activeSessionId = ref('');
 let activeRequest = null;
+let liveTracesMod = null;
+let liveTracesPromise = null;
+function preloadLiveDemoTraces() {
+  if (liveTracesMod) return Promise.resolve(liveTracesMod);
+  liveTracesPromise ||= import('../trace/liveDemoTraces.js').then(mod => {
+    liveTracesMod = mod;
+    return mod;
+  });
+  return liveTracesPromise;
+}
 const messages = ref([
   {
     id: 'welcome',
@@ -141,6 +150,29 @@ defineExpose({ openDrawer, toggleDrawer });
 function minimizeLauncher() {
   closeDrawer();
   minimized.value = true;
+}
+
+function openFullAssistant() {
+  closeDrawer();
+  const playbackMs = Math.max(0, Math.round(Number(props.playedMs) || 0));
+  const payload = props.activeVideoId
+    ? {
+        videoId: props.activeVideoId,
+        mediaId: '',
+        sourceVersion: Math.max(1, Number(props.activeSourceVersion) || 1),
+        playbackMs,
+        title: props.activeTitle || '',
+      }
+    : props.activeMediaId
+      ? {
+          videoId: '',
+          mediaId: props.activeMediaId,
+          sourceVersion: null,
+          playbackMs,
+          title: props.activeTitle || '',
+        }
+      : null;
+  emit('open-full-assistant', payload);
 }
 
 function onKeydown(event) {
@@ -321,6 +353,8 @@ async function sendPrompt(text = promptText.value) {
       ? `当前课程已装填高能弹幕讨论，峰值集中在 ${formatStamp(anchorMs)} 附近（观众观点统计，不作为知识事实）。点击下方时间码可直接跳播核对原片讲解。`
       : `已关联 ${stampHint}（${MODE_LABELS[mode] || mode}）。建议先对照原文完整句确认边界与数字一致，再整理可复述的 60 秒结构化结论。`;
     const elapsedMs = Math.max(32, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt + (isDanmu ? 64 : 96)));
+    const {recordLiveDemoTrace} = liveTracesMod || await preloadLiveDemoTraces();
+    if (signal.aborted) return;
     const liveRun = recordLiveDemoTrace({
       scenario: mode === 'AUDIT' ? 'INTERVIEW_REVIEW' : 'COMPANION_CHAT',
       intent: isDanmu ? 'DANMU_METRICS' : (mode === 'AUDIT' ? 'INTERVIEW_COACH' : 'COURSE_QA'),
@@ -384,7 +418,10 @@ function clearContext() {
 watch(() => [props.activeVideoId, props.activeMediaId, props.activeSourceVersion, props.token, props.demoMode],
   clearContext, {flush: 'sync'});
 
-onMounted(() => document.addEventListener('keydown', onKeydown));
+onMounted(() => {
+  document.addEventListener('keydown', onKeydown);
+  if (props.demoMode) void preloadLiveDemoTraces();
+});
 onBeforeUnmount(() => {
   activeRequest?.abort();
   document.removeEventListener('keydown', onKeydown);
@@ -441,7 +478,8 @@ onBeforeUnmount(() => {
             type="button"
             class="btn btn-ghost btn-sm"
             title="打开全屏个人助手工作台"
-            @click="closeDrawer(); emit('open-full-assistant')"
+            data-companion-open-full-assistant
+            @click="openFullAssistant"
           >
             全页 ↗
           </button>

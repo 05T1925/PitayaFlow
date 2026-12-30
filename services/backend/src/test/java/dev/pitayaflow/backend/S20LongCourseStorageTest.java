@@ -251,7 +251,9 @@ class S20LongCourseStorageTest {
         assertEquals("not_executed", spans.at("/3/status").asText());
         assertEquals("span-3", spans.at("/3/blocked_by").asText());
         assertEquals(0, segmentCount(id));
-        assertTrue(checkpoints.loadAll(task, "VIDEO_ASR").isEmpty());
+        var remaining = checkpoints.loadAll(task, "VIDEO_ASR");
+        assertEquals(2, remaining.size());
+        assertTrue(remaining.values().stream().allMatch(c -> "COMPLETED".equals(c.status())));
         var call = ledger.callsByJob(owner, task).getLast();
         assertEquals("UNKNOWN", call.get("state"));
         assertEquals("ASR_TIMEOUT", call.get("failure_code"));

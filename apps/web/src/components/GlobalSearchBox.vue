@@ -72,7 +72,7 @@ function clearHistory() {
 
 async function loadTrending() {
   if (props.demoMode) {
-    const { DEMO_HOT_SEARCHES } = await import('../features/demo/demoData.js');
+    const { DEMO_HOT_SEARCHES } = await import('../features/demo/demoManifest.js');
     trendingQueries.value = Array.isArray(DEMO_HOT_SEARCHES) ? DEMO_HOT_SEARCHES : [];
     return;
   }

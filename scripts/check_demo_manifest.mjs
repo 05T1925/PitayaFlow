@@ -9,12 +9,7 @@ const SHORT_MAX_FILE_BYTES = 1 * 1024 * 1024;
 const SHORT_MAX_TOTAL_BYTES = 10 * 1024 * 1024;
 const LONG_MAX_FILE_BYTES = 2 * 1024 * 1024;
 const LONG_MAX_TOTAL_BYTES = 8 * 1024 * 1024;
-const POSTER_NAMES = [
-  'lc-otel-zero-code-poster.jpg',
-  'lc-vllm-tool-use-poster.jpg',
-  'lc-java-jfr-ebpf-poster.jpg',
-  'lc-f1-postmortem-poster.jpg',
-];
+const EXPECTED_VIDEO_POSTERS = 26;
 const POSTER_MIN_WIDTH = 960;
 const POSTER_MIN_HEIGHT = 540;
 const MEDIA_SUFFIXES = new Set(['.mp3', '.mp4', '.m4a', '.mov', '.wav', '.webm', '.flac', '.ogg']);
@@ -93,29 +88,64 @@ function jpegDimensions(bytes) {
   return null;
 }
 
-function validatePosters() {
-  return POSTER_NAMES.flatMap(name => {
-    const relativePath = 'apps/web/public/demo-media-long/storyboard/' + name;
+function validatePosters(mergedItems) {
+  const registeredPosterFiles = new Set();
+  const posters = [];
+  const videoItems = mergedItems.filter(item => item?.kind === 'video');
+  for (const item of videoItems) {
+    const label = 'poster for ' + String(item?.id || 'unknown');
+    const declaredPoster = isNonEmptyString(item?.poster)
+      ? String(item.poster)
+      : (isNonEmptyString(item?.id) ? `posters/${item.id}-poster.jpg` : '');
+    if (!declaredPoster) {
+      fail(label + ': missing poster path');
+      continue;
+    }
+    const relInsideLong = declaredPoster.replace(/^long\//, '');
+    if (!/^(?:posters|storyboard)\/[a-z0-9-]+-poster\.jpg$/.test(relInsideLong)) {
+      fail(label + ': invalid poster path ' + item.poster);
+      continue;
+    }
+    const relativePath = 'apps/web/public/demo-media-long/' + relInsideLong;
+    if (relInsideLong.startsWith('posters/')) registeredPosterFiles.add(path.basename(relInsideLong));
     const size = fileSize(relativePath);
-    if (size === null || size > LONG_MAX_FILE_BYTES) return [];
+    if (size === null) continue;
+    if (size > LONG_MAX_FILE_BYTES) {
+      fail(relativePath + ': exceeds ' + LONG_MAX_FILE_BYTES + ' bytes');
+      continue;
+    }
     let dimensions;
     try {
       dimensions = jpegDimensions(readFileSync(path.join(root, relativePath)));
     } catch (error) {
       fail(relativePath + ': cannot read JPEG (' + error.message + ')');
-      return [];
+      continue;
     }
     if (!dimensions) {
       fail(relativePath + ': expected a valid baseline or progressive JPEG');
-      return [];
+      continue;
     }
     const {width, height} = dimensions;
     if (width < POSTER_MIN_WIDTH || height < POSTER_MIN_HEIGHT) {
       fail(relativePath + ': JPEG is ' + width + 'x' + height + ', expected at least '
         + POSTER_MIN_WIDTH + 'x' + POSTER_MIN_HEIGHT);
     }
-    return [{file: name, width, height}];
-  });
+    posters.push({file: path.basename(relInsideLong), path: relInsideLong, width, height, bytes: size});
+  }
+  if (posters.length !== EXPECTED_VIDEO_POSTERS) {
+    fail('validated long video poster count is ' + posters.length + ', expected ' + EXPECTED_VIDEO_POSTERS);
+  }
+  const postersDir = path.join(LONG_DIR, 'posters');
+  try {
+    for (const name of readdirSync(postersDir)) {
+      if (!registeredPosterFiles.has(name)) {
+        fail('apps/web/public/demo-media-long/posters/' + name + ': unregistered poster file');
+      }
+    }
+  } catch {
+    fail('apps/web/public/demo-media-long/posters: directory is missing');
+  }
+  return posters;
 }
 
 function isNonEmptyString(value) {
@@ -231,7 +261,7 @@ function validateShortCatalog(catalog) {
 
 function validateLongCatalog(index, extra) {
   const result = {core_items: 0, extra_items: 0, merged_items: 0, video_storyboards: 0, duration_ms: 0, bytes: 0,
-    posters: validatePosters()};
+    posters: []};
   if (!index || index.schema !== 'pitayaflow.long-demo-index.v1' || !Array.isArray(index.items)) {
     fail('apps/web/public/demo-media-long/index.json: invalid schema or items array');
     return result;
@@ -274,6 +304,7 @@ function validateLongCatalog(index, extra) {
   const merged = [...index.items, ...extra.items];
   result.merged_items = merged.length;
   if (merged.length !== 30) fail('merged long item count is ' + merged.length + ', expected 30');
+  result.posters = validatePosters(merged);
   for (const item of merged) {
     if (item?.kind === 'video' && item?.storyboard?.pages?.length) result.video_storyboards += 1;
     for (const page of item?.storyboard?.pages || []) {

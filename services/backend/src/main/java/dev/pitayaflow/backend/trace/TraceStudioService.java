@@ -45,6 +45,8 @@ public final class TraceStudioService {
     private static final Logger log = LoggerFactory.getLogger(TraceStudioService.class);
     private static final Set<String> VALID_USAGE_STATUS = Set.of("REPORTED", "PARTIAL", "UNREPORTED");
     private static final Set<String> VALID_REASONING_EFFORTS = Set.of("off", "low", "medium", "high");
+    private static final Set<String> VALID_SPAN_STATUSES = Set.of(
+            "BLOCKED", "FAILED", "CANCELLED", "INCOMPLETE", "SUCCEEDED");
     private static final Pattern SAFE_BUCKET_KEY = Pattern.compile("^[A-Za-z][A-Za-z0-9_-]{0,31}$");
     // The reserved key cannot be supplied by a context bucket and never participates in token totals.
     private static final String SPAN_STATUS_SQL = "IF(JSON_VALID(m.context_breakdown_json), "
@@ -69,7 +71,29 @@ public final class TraceStudioService {
             @Nullable String modelSlot,
             @Nullable String reasoningEffort,
             @Nullable Integer fittedOutputCap,
-            @Nullable Boolean capReduced) {
+            @Nullable Boolean capReduced,
+            @Nullable String spanStatus) {
+        public AttemptMetricsInput(
+                String attemptId,
+                long ownerId,
+                String scenario,
+                @Nullable Long ttftMs,
+                long totalMs,
+                @Nullable Integer inputTokens,
+                @Nullable Integer outputTokens,
+                @Nullable Integer cachedTokens,
+                @Nullable Double prefixHitRatio,
+                String usageStatus,
+                @Nullable Map<String, Integer> contextBreakdown,
+                @Nullable String modelSlot,
+                @Nullable String reasoningEffort,
+                @Nullable Integer fittedOutputCap,
+                @Nullable Boolean capReduced) {
+            this(attemptId, ownerId, scenario, ttftMs, totalMs, inputTokens, outputTokens, cachedTokens,
+                    prefixHitRatio, usageStatus, contextBreakdown, modelSlot, reasoningEffort, fittedOutputCap,
+                    capReduced, null);
+        }
+
         public AttemptMetricsInput(
                 String attemptId,
                 long ownerId,
@@ -83,7 +107,7 @@ public final class TraceStudioService {
                 String usageStatus,
                 @Nullable Map<String, Integer> contextBreakdown) {
             this(attemptId, ownerId, scenario, ttftMs, totalMs, inputTokens, outputTokens, cachedTokens,
-                    prefixHitRatio, usageStatus, contextBreakdown, null, null, null, null);
+                    prefixHitRatio, usageStatus, contextBreakdown, null, null, null, null, null);
         }
     }
 
@@ -121,6 +145,7 @@ public final class TraceStudioService {
         if (raw == null || raw.isBlank()) return "UNKNOWN";
         String value = raw.strip().replaceAll("\\s+", "_");
         if ("companion".equalsIgnoreCase(value)) return "COMPANION_CHAT";
+        if ("review".equalsIgnoreCase(value)) return "INTERVIEW_REVIEW";
         return value.length() > 64 ? value.substring(0, 64) : value;
     }
 
@@ -149,8 +174,12 @@ public final class TraceStudioService {
         Double clampedRatio = "REPORTED".equals(usageStatus) && inputTokens != null && inputTokens > 0 && cachedTokens != null
                 ? round4(Math.clamp((double) cachedTokens / inputTokens, 0.0, 1.0)) : null;
         var inline = immutableTraceCache.get(input.ownerId() + ":" + input.attemptId().trim());
-        String breakdownJson = serializeBreakdown(input.contextBreakdown(),
-                inline == null || "VIDEO_ASR".equals(normalizeScenario(scenario)) ? null : spanStatus(extractSpans(inline)));
+        String explicitSpanStatus = normalizeSpanStatus(input.spanStatus());
+        String resolvedSpanStatus = "VIDEO_ASR".equals(normalizeScenario(scenario))
+                ? null
+                : (explicitSpanStatus != null ? explicitSpanStatus
+                        : (inline == null ? null : spanStatus(extractSpans(inline))));
+        String breakdownJson = serializeBreakdown(input.contextBreakdown(), resolvedSpanStatus);
         String modelSlot = normalizeModelSlot(input.modelSlot());
         String reasoningEffort = normalizeReasoningEffort(input.reasoningEffort());
         Integer fittedOutputCap = normalizeFittedOutputCap(input.fittedOutputCap());
@@ -220,7 +249,8 @@ public final class TraceStudioService {
                         + "j.status AS job_status, t.object_key AS trace_object_key, " + SPAN_STATUS_SQL + " AS span_status "
                         + "FROM pf_attempt_metrics m "
                         + "LEFT JOIN pf_attempt_trace t ON t.attempt_id = m.attempt_id AND t.owner_id=m.owner_id "
-                        + "LEFT JOIN pf_job j ON j.id = t.job_id AND j.owner_id=m.owner_id "
+                        + "LEFT JOIN pf_job j ON j.id = COALESCE(t.job_id, IF(m.scenario='VIDEO_ASR', m.attempt_id, NULL)) "
+                        + "AND j.owner_id=m.owner_id "
                         + "WHERE m.owner_id=? "
                         + "ORDER BY m.created_at DESC, m.attempt_id DESC LIMIT ?",
                 ownerId, RECENT_LIMIT);
@@ -371,25 +401,91 @@ public final class TraceStudioService {
 
     private record RunOutcome(String scenario, String status) {}
 
+    private record NarrationProjection(
+            NarrationSnapshot narration, List<JsonNode> spans, Object jobStatus, boolean unknownLedger) {}
+
     private RunOutcome summarizeRun(long ownerId, Map<String, Object> row) {
         String rawScenario = (String) row.get("scenario");
+        String attemptId = row.get("attempt_id") instanceof String id ? id : null;
+        String preliminary = rawScenario != null ? normalizeScenario(rawScenario)
+                : (row.get("operation") != null ? normalizeScenario((String) row.get("operation")) : null);
+        Map<String, Object> payload = null;
         String observed = null;
         // Legacy rows and trace-only writes have no summary. Use the same owner-checked source as detail.
-        if (row.get("span_status") == null && row.get("attempt_id") instanceof String id) {
+        if (!"VIDEO_ASR".equals(preliminary) && row.get("span_status") == null && attemptId != null) {
             try {
-                var payload = loadTrace(ownerId, id, row);
+                payload = loadTrace(ownerId, attemptId, row);
                 if (rawScenario == null) rawScenario = (String) extractMeta(payload).get("scenario");
                 observed = observedStatus(row, payload, extractSpans(payload));
             } catch (Exception failure) {
-                log.warn("trace_summary_unavailable attempt_id={} type={}", id, failure.getClass().getSimpleName());
+                log.warn("trace_summary_unavailable attempt_id={} type={}", attemptId, failure.getClass().getSimpleName());
                 observed = "INCOMPLETE";
             }
         }
         String scenario = normalizeScenario(rawScenario == null ? (String) row.get("operation") : rawScenario);
+        if ("VIDEO_ASR".equals(scenario)) {
+            return new RunOutcome(scenario, summarizeVideoAsrStatus(ownerId, row, attemptId, payload));
+        }
         return new RunOutcome(scenario, deriveUnifiedStatus(row.get("job_status"), intOrZero(row.get("error_count")),
                 row.get("span_status"), observed, scenario));
     }
 
+    private String summarizeVideoAsrStatus(long ownerId, Map<String, Object> row,
+            @Nullable String attemptId, @Nullable Map<String, Object> cachedPayload) {
+        Object linkedJob = row.get("job_id");
+        if (linkedJob == null) linkedJob = extractMeta(cachedPayload).get("job_id");
+        if (linkedJob == null) linkedJob = attemptId;
+        String resolvedJobId = linkedJob == null ? null : String.valueOf(linkedJob);
+        Object jobStatus = row.get("job_status");
+        List<Map<String, Object>> ledgerRows = resolvedJobId == null
+                ? List.of()
+                : DurableCallLedgerService.callsByJob(db, ownerId, resolvedJobId, attemptId);
+        boolean unknownLedger = hasUnknownLedgerCall(ledgerRows, resolvedJobId, attemptId);
+        if (resolvedJobId != null && (isActiveJobStatus(jobStatus) || "FAILED".equals(jobStatus)
+                || unknownLedger || jobStatus == null)) {
+            Map<String, Object> job = loadNarrationJobOrNull(resolvedJobId, ownerId);
+            if (job != null) {
+                return projectNarrationStatus(job, resolvedJobId, ledgerRows, longOrZero(row.get("total_ms")));
+            }
+            if ("FAILED".equals(jobStatus) || unknownLedger) {
+                return "FAILED";
+            }
+            if (isActiveJobStatus(jobStatus)) {
+                return String.valueOf(jobStatus);
+            }
+        }
+        String observed = null;
+        if (row.get("span_status") == null && attemptId != null) {
+            try {
+                Map<String, Object> payload = cachedPayload != null ? cachedPayload : loadTrace(ownerId, attemptId, row);
+                observed = observedStatus(row, payload, extractSpans(payload));
+            } catch (Exception failure) {
+                log.warn("trace_summary_unavailable attempt_id={} type={}", attemptId, failure.getClass().getSimpleName());
+                observed = "INCOMPLETE";
+            }
+        }
+        return deriveUnifiedStatus(jobStatus, intOrZero(row.get("error_count")),
+                row.get("span_status"), observed, "VIDEO_ASR");
+    }
+
+    private static boolean isActiveJobStatus(@Nullable Object status) {
+        return "QUEUED".equals(status) || "RUNNING".equals(status);
+    }
+
+    private static boolean hasUnknownLedgerCall(List<Map<String, Object>> ledgerRows,
+            @Nullable String jobId, @Nullable String attemptId) {
+        for (Map<String, Object> call : ledgerRows) {
+            Object callJobId = call.get("job_id");
+            boolean matches = (jobId != null && jobId.equals(callJobId))
+                    || (callJobId == null && attemptId != null && attemptId.equals(call.get("attempt_id")));
+            if (matches && ("UNKNOWN".equals(call.get("state")) || "UNKNOWN_CHARGED".equals(call.get("state")))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Nullable
     private static String observedStatus(Map<String, Object> row, @Nullable Map<String, Object> payload,
             List<JsonNode> spans) {
         if (payload == null && spans.isEmpty() && row.get("span_status") == null
@@ -475,6 +571,7 @@ public final class TraceStudioService {
         Double prefixHitRatio = metricsRow == null ? null : cacheHitRatio(metricsRow);
 
         NarrationSnapshot narration = null;
+        NarrationProjection narrationProjection = null;
         Object jobStatus = metricsRow == null ? null : metricsRow.get("job_status");
         if (metricsRow == null && linkedJob != null && !"VIDEO_ASR".equals(scenario)) {
             var jobs = db.queryForList("SELECT status FROM pf_job WHERE id=? AND owner_id=?", linkedJob, ownerId);
@@ -482,23 +579,20 @@ public final class TraceStudioService {
         }
         if ("VIDEO_ASR".equals(scenario) && resolvedJobId != null) {
             var job = narrationJob == null ? loadNarrationJob(resolvedJobId, ownerId) : narrationJob;
-            jobStatus = job.get("status");
-            Long duration = nullableLong(job.get("current_duration"));
-            JsonNode result = job.get("result_json") == null ? null : mapper.readTree((String) job.get("result_json"));
-            String taskId = resolvedJobId;
-            var calls = ledgerRawRows.stream().filter(row -> taskId.equals(row.get("job_id"))).toList();
-            narration = PipelineCheckpointStore.readNarration(mapper, checkpoints, taskId, String.valueOf(jobStatus),
-                    result, PipelineCheckpointStore.windows(duration, segmentedCourseEnabled), longOrZero(job.get("epoch")), calls);
+            narrationProjection = projectNarration(job, resolvedJobId, ledgerRawRows, totalMs);
+            jobStatus = narrationProjection.jobStatus();
+            narration = narrationProjection.narration();
             // Inline snapshots are mutable across workers. Project the current DAG even on an older cache hit.
-            if (!narration.stages().isEmpty()) {
-                spans = narrationSpans(narration.stages(), narration.published(), totalMs, (String) job.get("failure_code"))
-                        .stream().map(mapper::<JsonNode>valueToTree).toList();
+            if (!narrationProjection.spans().isEmpty()) {
+                spans = narrationProjection.spans();
             }
         }
         Map<String, Object> dag = buildExecutionDag(spans);
         Map<String, Object> summary = metricsRow == null ? traceMeta : metricsRow;
-        String status = deriveUnifiedStatus(jobStatus, intOrZero(summary.get("error_count")),
-                summary.get("span_status"), observedStatus(summary, tracePayload, spans), scenario);
+        String status = narrationProjection != null
+                ? deriveNarrationStatus(narrationProjection)
+                : deriveUnifiedStatus(jobStatus, intOrZero(summary.get("error_count")),
+                        summary.get("span_status"), observedStatus(summary, tracePayload, spans), scenario);
 
         Long modelDurationMs = sumModelSpanMs(spans);
         Long modelDecodeMs = (modelDurationMs != null && ttftMs != null && modelDurationMs >= ttftMs)
@@ -558,6 +652,7 @@ public final class TraceStudioService {
         detail.put("dag", dag);
         detail.put("planned_tool_calls", dag.get("planned_tool_calls"));
         detail.put("executed_tool_calls", dag.get("executed_tool_calls"));
+        detail.put("interrupted_tool_calls", dag.get("interrupted_tool_calls"));
         detail.put("not_executed_tool_calls", dag.get("not_executed_tool_calls"));
         detail.put("blocked_tool_calls", dag.get("blocked_tool_calls"));
         detail.put("skipped_tool_calls", dag.get("skipped_tool_calls"));
@@ -569,13 +664,66 @@ public final class TraceStudioService {
     }
 
     private Map<String, Object> loadNarrationJob(String jobId, long ownerId) {
+        Map<String, Object> job = loadNarrationJobOrNull(jobId, ownerId);
+        if (job == null) throw ApiError.missing();
+        return job;
+    }
+
+    @Nullable
+    private Map<String, Object> loadNarrationJobOrNull(String jobId, long ownerId) {
         var jobs = db.queryForList("SELECT j.status,j.epoch,j.result_json,j.failure_code, "
                 + "CASE WHEN v.source_version=j.media_version AND v.status='DRAFT' AND v.owner_id=j.owner_id "
                 + "THEN v.duration_ms END AS current_duration FROM pf_job j JOIN pf_public_video v ON v.id=j.media_id "
                 + "WHERE j.id=? AND j.owner_id=? AND j.operation='VIDEO_ASR' AND j.subject_kind='PUBLIC_VIDEO'",
                 jobId, ownerId);
-        if (jobs.size() != 1) throw ApiError.missing();
-        return jobs.getFirst();
+        return jobs.size() == 1 ? jobs.getFirst() : null;
+    }
+
+    private NarrationProjection projectNarration(Map<String, Object> job, String taskId,
+            List<Map<String, Object>> ledgerRawRows, long totalMs) throws Exception {
+        Object jobStatus = job.get("status");
+        Long duration = nullableLong(job.get("current_duration"));
+        JsonNode result = job.get("result_json") == null ? null : mapper.readTree((String) job.get("result_json"));
+        var calls = ledgerRawRows.stream().filter(row -> taskId.equals(row.get("job_id"))).toList();
+        NarrationSnapshot narration = PipelineCheckpointStore.readNarration(mapper, checkpoints, taskId,
+                String.valueOf(jobStatus), result, PipelineCheckpointStore.windows(duration, segmentedCourseEnabled),
+                longOrZero(job.get("epoch")), calls);
+        List<JsonNode> projectedSpans = narration.stages().isEmpty()
+                ? List.of()
+                : narrationSpans(narration.stages(), narration.published(), totalMs, (String) job.get("failure_code"))
+                        .stream().map(mapper::<JsonNode>valueToTree).toList();
+        boolean unknownLedger = hasUnknownLedgerCall(ledgerRawRows, taskId, taskId);
+        return new NarrationProjection(narration, projectedSpans, jobStatus, unknownLedger);
+    }
+
+    private String deriveNarrationStatus(NarrationProjection projection) {
+        if (!projection.spans().isEmpty()) {
+            int projectedErrors = 0;
+            for (JsonNode span : projection.spans()) {
+                if ("error".equalsIgnoreCase(span.path("status").asText())) {
+                    projectedErrors++;
+                }
+            }
+            return deriveUnifiedStatus(projection.jobStatus(), projectedErrors, null,
+                    spanStatus(projection.spans()), "VIDEO_ASR");
+        }
+        if (projection.unknownLedger()) {
+            return "FAILED";
+        }
+        return deriveUnifiedStatus(projection.jobStatus(), 0, null, null, "VIDEO_ASR");
+    }
+
+    private String projectNarrationStatus(Map<String, Object> job, String taskId,
+            List<Map<String, Object>> ledgerRows, long totalMs) {
+        try {
+            return deriveNarrationStatus(projectNarration(job, taskId, ledgerRows, totalMs));
+        } catch (Exception failure) {
+            log.warn("video_asr_projection_failed job_id={} type={}", taskId, failure.getClass().getSimpleName());
+            if ("FAILED".equals(job.get("status")) || hasUnknownLedgerCall(ledgerRows, taskId, taskId)) {
+                return "FAILED";
+            }
+            return "INCOMPLETE";
+        }
     }
 
     public static List<Map<String, Object>> narrationSpans(List<WindowStage> stages, boolean published,
@@ -875,7 +1023,7 @@ public final class TraceStudioService {
         String lastModelNodeId = null;
         int modelCount = 0;
         Map<String, List<String>> tools = new LinkedHashMap<>();
-        for (String group : List.of("planned", "executed", "not_executed", "blocked", "skipped")) {
+        for (String group : List.of("planned", "executed", "interrupted", "not_executed", "blocked", "skipped")) {
             tools.put(group, new ArrayList<>());
         }
         int errorCount = 0;
@@ -892,12 +1040,20 @@ public final class TraceStudioService {
             long atMs = span.path("at_ms").asLong(0L);
             String status = span.path("status").asText("ok");
             boolean notExecuted = "not_executed".equalsIgnoreCase(status);
-            String nodeId = "span-" + seq;
+            String baseNodeId = "span-" + seq;
+            String nodeId = baseNodeId;
+            int duplicateSuffix = 2;
+            while (precedingNodeIds.contains(nodeId)) {
+                nodeId = baseNodeId + "-" + duplicateSuffix++;
+            }
 
             if ("model".equals(type)) modelCount++;
             if ("tool".equals(type)) {
                 tools.get("planned").add(nodeId);
                 tools.get(toolGroup(status)).add(nodeId);
+                if (isInterruptedTool(status, span)) {
+                    tools.get("interrupted").add(nodeId);
+                }
             }
             if ("error".equalsIgnoreCase(status)) errorCount++;
             if ("blocked".equalsIgnoreCase(status)) blockedCount++;
@@ -1002,6 +1158,11 @@ public final class TraceStudioService {
         return dag;
     }
 
+    private static boolean isInterruptedTool(String status, JsonNode span) {
+        return "interrupted".equalsIgnoreCase(status)
+                || "TOOL_RESULT_MISSING".equals(span.path("error_code").asText());
+    }
+
     private static void copySpanCause(JsonNode span, Map<String, Object> node) {
         String legacy = span.path("error_code").textValue();
         if (!"not_executed".equalsIgnoreCase(span.path("status").asText())) {
@@ -1048,15 +1209,16 @@ public final class TraceStudioService {
         List<Map<String, Object>> runs = db.queryForList("""
                 SELECT CAST(DATE(m.created_at) AS CHAR) AS run_date, m.scenario, m.total_ms,
                        m.input_tokens, m.output_tokens, m.cached_tokens, m.usage_status, t.error_count,
-                       j.status AS job_status, m.attempt_id, t.object_key AS trace_object_key,
+                       j.status AS job_status, m.attempt_id, t.job_id, t.object_key AS trace_object_key,
                        %s AS span_status, NULL AS operation, t.span_count
                 FROM pf_attempt_metrics m
                 LEFT JOIN pf_attempt_trace t ON t.attempt_id=m.attempt_id AND t.owner_id=m.owner_id
-                LEFT JOIN pf_job j ON j.id=t.job_id AND j.owner_id=m.owner_id
+                LEFT JOIN pf_job j ON j.id=COALESCE(t.job_id, IF(m.scenario='VIDEO_ASR', m.attempt_id, NULL))
+                      AND j.owner_id=m.owner_id
                 WHERE m.owner_id=? AND m.created_at>=? AND m.created_at<?
                 UNION ALL
                 SELECT CAST(DATE(t.created_at) AS CHAR), NULL, t.total_ms,
-                       NULL, NULL, NULL, 'UNREPORTED', t.error_count, j.status, t.attempt_id, t.object_key,
+                       NULL, NULL, NULL, 'UNREPORTED', t.error_count, j.status, t.attempt_id, t.job_id, t.object_key,
                        NULL, j.operation, t.span_count
                 FROM pf_attempt_trace t
                 LEFT JOIN pf_attempt_metrics m ON m.attempt_id=t.attempt_id AND m.owner_id=t.owner_id
@@ -1198,13 +1360,16 @@ public final class TraceStudioService {
         boolean scenarioMatch = !"UNKNOWN".equals(a.get("scenario")) && a.get("scenario").equals(b.get("scenario"));
         Object slotA = a.get("model_slot");
         Object slotB = b.get("model_slot");
-        boolean bothSlotsKnown = nonBlank(slotA) && nonBlank(slotB);
+        boolean slotAKnown = nonBlank(slotA);
+        boolean slotBKnown = nonBlank(slotB);
+        boolean bothSlotsKnown = slotAKnown && slotBKnown;
+        boolean anySlotKnown = slotAKnown || slotBKnown;
         boolean modelSlotMatch = bothSlotsKnown && slotA.equals(slotB);
         boolean outcomeMatch = a.get("status").equals(b.get("status"));
         boolean usageMatch = tokA.get("usage_status").equals(tokB.get("usage_status"));
         List<String> reasons = new ArrayList<>();
         if (!scenarioMatch) reasons.add("SCENARIO_MISMATCH");
-        if (bothSlotsKnown && !modelSlotMatch) reasons.add("MODEL_SLOT_MISMATCH");
+        if (anySlotKnown && !modelSlotMatch) reasons.add("MODEL_SLOT_MISMATCH");
         if (!outcomeMatch) {
             reasons.add("OUTCOME_MISMATCH");
         } else if (!"SUCCEEDED".equals(a.get("status"))) {
@@ -1344,7 +1509,9 @@ public final class TraceStudioService {
     }
 
     /** Span evidence only. A job may finish after these spans are recorded. */
-    public static String spanStatus(List<JsonNode> spans) {
+    @Nullable
+    public static String spanStatus(@Nullable List<JsonNode> spans) {
+        if (spans == null || spans.isEmpty()) return null;
         boolean failed = false;
         boolean cancelled = false;
         boolean incomplete = false;
@@ -1356,6 +1523,7 @@ public final class TraceStudioService {
                 cancelled = true;
             }
             if ("interrupted".equals(status) || "incomplete".equals(status) || "running".equals(status)
+                    || "truncated".equals(status)
                     || "TOOL_RESULT_MISSING".equals(span.path("error_code").asText())) {
                 incomplete = true;
             }
@@ -1363,6 +1531,13 @@ public final class TraceStudioService {
         if (failed) return "FAILED";
         if (cancelled) return "CANCELLED";
         return incomplete ? "INCOMPLETE" : "SUCCEEDED";
+    }
+
+    @Nullable
+    private static String normalizeSpanStatus(@Nullable String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String normalized = raw.trim().toUpperCase(Locale.ROOT);
+        return VALID_SPAN_STATUSES.contains(normalized) ? normalized : null;
     }
 
     private static String deriveUnifiedStatus(@Nullable Object jobStatus, int errorCount,

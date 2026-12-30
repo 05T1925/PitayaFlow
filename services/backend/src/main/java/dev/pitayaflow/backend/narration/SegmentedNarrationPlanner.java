@@ -245,7 +245,7 @@ public final class SegmentedNarrationPlanner {
                 continue;
             }
             TimedUtterance prev = accepted.getLast();
-            if (isOverlapDuplicate(prev, candidate)) {
+            if (isOverlapDuplicate(prev, candidate, windowByIndex)) {
                 if (preferCandidate(prev, candidate, windowByIndex)) {
                     accepted.set(accepted.size() - 1, candidate);
                 }
@@ -349,7 +349,10 @@ public final class SegmentedNarrationPlanner {
         return list;
     }
 
-    private static boolean isOverlapDuplicate(TimedUtterance prev, TimedUtterance cur) {
+    private static boolean isOverlapDuplicate(
+            TimedUtterance prev,
+            TimedUtterance cur,
+            Map<Integer, TranscriptionWindow> windows) {
         String normPrev = normalizeForCompare(prev.text());
         String normCur = normalizeForCompare(cur.text());
         if (prev.startMs() == cur.startMs() && prev.endMs() == cur.endMs() && normPrev.equals(normCur)) {
@@ -358,21 +361,54 @@ public final class SegmentedNarrationPlanner {
         if (prev.windowIndex() == cur.windowIndex()) {
             return false;
         }
+        if (!inWindowOverlapZone(prev, cur, windows)) {
+            return false;
+        }
         long overlap = Math.min(prev.endMs(), cur.endMs()) - Math.max(prev.startMs(), cur.startMs());
         long minSpan = Math.max(1L, Math.min(prev.endMs() - prev.startMs(), cur.endMs() - cur.startMs()));
         double timeOverlapRatio = (double) overlap / minSpan;
-        boolean nearInTime = overlap > 0 || Math.abs(cur.startMs() - prev.startMs()) <= 1_500L;
+        boolean nearInTime = overlap > 0
+                || (Math.abs(cur.startMs() - prev.startMs()) <= 500L && cur.startMs() < prev.endMs() + 250L);
         if (!nearInTime) {
             return false;
         }
         if (normPrev.equals(normCur)) {
             return true;
         }
-        boolean textMatches = textSimilar(normPrev, normCur);
-        if (overlap > 0 && textMatches) {
+        if (overlap > 0 && bigramSimilar(normPrev, normCur)) {
             return true;
         }
-        return timeOverlapRatio >= 0.65 && (normPrev.contains(normCur) || normCur.contains(normPrev));
+        return timeOverlapRatio >= 0.65 && containmentSimilar(normPrev, normCur);
+    }
+
+    private static boolean inWindowOverlapZone(
+            TimedUtterance prev,
+            TimedUtterance cur,
+            Map<Integer, TranscriptionWindow> windows) {
+        TranscriptionWindow prevWin = windows.get(prev.windowIndex());
+        TranscriptionWindow curWin = windows.get(cur.windowIndex());
+        if (prevWin == null || curWin == null) {
+            return true;
+        }
+        long zoneStart = Math.max(prevWin.startMs(), curWin.startMs());
+        long zoneEnd = Math.min(prevWin.endMs(), curWin.endMs());
+        if (zoneStart >= zoneEnd) {
+            return false;
+        }
+        return prev.endMs() > zoneStart && prev.startMs() < zoneEnd
+                && cur.endMs() > zoneStart && cur.startMs() < zoneEnd;
+    }
+
+    private static boolean containmentSimilar(String a, String b) {
+        if (a.isEmpty() || b.isEmpty()) {
+            return false;
+        }
+        if (!(a.contains(b) || b.contains(a))) {
+            return false;
+        }
+        int shorter = Math.min(a.length(), b.length());
+        int longer = Math.max(a.length(), b.length());
+        return shorter >= 4 && ((double) shorter / longer) >= 0.6;
     }
 
     private static boolean preferCandidate(
@@ -399,14 +435,11 @@ public final class SegmentedNarrationPlanner {
         return NON_WORD_OR_PUNCT.matcher(nfkc).replaceAll("");
     }
 
-    private static boolean textSimilar(String a, String b) {
+    private static boolean bigramSimilar(String a, String b) {
         if (a.isEmpty() || b.isEmpty()) {
             return false;
         }
         if (a.equals(b)) {
-            return true;
-        }
-        if ((a.contains(b) || b.contains(a)) && Math.min(a.length(), b.length()) >= 4) {
             return true;
         }
         Set<String> gramsA = charBigrams(a);

@@ -1,7 +1,7 @@
 <script setup>
 import {computed, ref, watch, onBeforeUnmount} from 'vue';
 import {reportRows, reportMarkdown, reportStatus, runRows} from './mode-report.js';
-import {originLabel} from '../../lib/narration.js';
+import {NARRATION_ORIGINS, VISUAL_QUOTABLE_ORIGINS, isQuotableSegment, originLabel} from '../../lib/narration.js';
 import Icon from '../../Icon.vue';
 import {formatStamp} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
@@ -138,9 +138,9 @@ const historyPage = ref(0);
 const reportHistory = ref([]);
 const reportHistoryError = ref('');
 const revisionGoal = ref('');
-const canGenerate = computed(() => props.segments.some(item => item.text?.trim()
-  && !['INTERACTION', 'COMMENT', 'DANMU'].includes(item.source_type)
-  && !['KEYFRAME', 'OCR_FAILED', 'OCR_EMPTY'].includes(item.origin)));
+const quotableSegments = computed(() => (props.segments || []).filter(isQuotableSegment));
+const interactionSegments = computed(() => (props.segments || []).filter(item => String(item?.source_type || '').trim().toUpperCase() === 'INTERACTION'));
+const canGenerate = computed(() => quotableSegments.value.length > 0);
 const rows = computed(() => reportRows(insightReport.value));
 const rounds = computed(() => runRows(agentRun.value));
 const canRevise = computed(() => !props.demoMode && props.token && insightReport.value?.requester_id
@@ -156,7 +156,7 @@ const reportPath = () => '/videos/' + encodeURIComponent(props.videoId) + '/mode
 watch(() => props.initialReport, next => {
   report.value = clonePlain(next);
 });
-watch(() => props.segments, list => {
+watch(quotableSegments, list => {
   if (!list?.length) claimSegmentId.value = '';
   else if (!list.some(s => s.segment_id === claimSegmentId.value)) {
     claimSegmentId.value = list[0].segment_id;
@@ -210,10 +210,15 @@ function isConflictReason(verdict) {
 }
 
 function fillFromSelectedSegment() {
-  const seg = props.segments.find(item => item.segment_id === claimSegmentId.value);
+  const seg = quotableSegments.value.find(item => item.segment_id === claimSegmentId.value);
   if (!seg) return;
   claimQuote.value = seg.text;
   if (!claimAssertion.value) claimAssertion.value = seg.text;
+}
+
+function isAllowedVerifySource(sourceType) {
+  const normalized = String(sourceType || '').trim().toUpperCase();
+  return normalized === 'MATERIAL' || NARRATION_ORIGINS.has(normalized) || VISUAL_QUOTABLE_ORIGINS.has(normalized);
 }
 
 function localVerifyFallback(segments, claims) {
@@ -224,7 +229,7 @@ function localVerifyFallback(segments, claims) {
       return { claim_id: claim.claim_id || `claim-${idx + 1}`, status: 'INSUFFICIENT', reason_code: 'SEGMENT_NOT_FOUND', boundary: 'UNMATCHED', timestamp_ms: -1, source_type: 'UNKNOWN', quote: claim.quote, assertion: claim.assertion };
     }
     const text = String(seg.text || '');
-    if (!['ASR', 'OCR', 'ASR+OCR', 'MATERIAL'].includes(seg.source_type)) {
+    if (!isAllowedVerifySource(seg.source_type)) {
       return { ...claim, status: 'CONTRADICTED', reason_code: 'FORBIDDEN_SOURCE_TYPE', boundary: 'UNMATCHED', timestamp_ms: seg.start_ms, source_type: seg.source_type };
     }
     const quote = String(claim.quote || '').trim();
@@ -273,7 +278,7 @@ async function runVerify() {
   }
   const existingClaims = verdicts.value.map(v => ({
     claim_id: v.claim_id,
-    segment_id: v.segment_id || props.segments[0]?.segment_id || '',
+    segment_id: v.segment_id || quotableSegments.value[0]?.segment_id || '',
     quote: v.quote || '',
     assertion: v.assertion || '',
   })).filter(c => c.assertion);
@@ -288,8 +293,9 @@ async function runVerify() {
     segments: props.segments.filter(s => s.segment_id === newClaim.segment_id ||
       existingClaims.some(item => item.segment_id === s.segment_id)).map(s => ({
       segment_id: s.segment_id,
-      source_type: ['INTERACTION', 'DANMU', 'COMMENT'].includes(s.source_type) ? s.source_type
-        : s.origin || COURSE_SOURCES.get(s.source_type) || s.source_type || 'UNKNOWN',
+      source_type: isQuotableSegment(s)
+        ? (s.origin || COURSE_SOURCES.get(s.source_type) || s.source_type || 'UNKNOWN')
+        : (s.source_type || 'UNKNOWN'),
       text: s.text,
       start_ms: Number(s.start_ms) || 0,
       end_ms: Number(s.end_ms) || 0,
@@ -347,8 +353,7 @@ function localRouteFallback(prompt, mode) {
 }
 
 function localModeReport(mode) {
-  const source = props.segments.filter(segment => segment.text?.trim()
-    && !['INTERACTION','COMMENT','DANMU'].includes(segment.source_type)).slice(0, 6);
+  const source = quotableSegments.value.slice(0, 6);
   const base = source.map((segment, index) => ({
     id: segment.segment_id || 'claim-' + (index + 1),
     title: '时间点 ' + formatStamp(segment.start_ms || 0) + ' 的核心内容',
@@ -503,7 +508,7 @@ async function runAgentLoop() {
   agentError.value = '';
   try {
     if (props.demoMode) {
-      agentRun.value = buildDemoAgentRun({goal, mode: agentMode.value, segments: props.segments});
+      agentRun.value = buildDemoAgentRun({goal, mode: agentMode.value, segments: quotableSegments.value});
       return;
     }
     if (!props.token || !props.videoId) throw new Error('请登录并打开已发布作品。');
@@ -765,11 +770,14 @@ onBeforeUnmount(resetScope);
         <label class="field">
           关联原文片段
           <select v-model="claimSegmentId">
-            <option v-for="seg in segments" :key="seg.segment_id" :value="seg.segment_id">
+            <option v-for="seg in quotableSegments" :key="seg.segment_id" :value="seg.segment_id">
               [{{ formatStamp(seg.start_ms || 0) }}] {{ String(seg.text || '').slice(0, 38) }}
             </option>
           </select>
         </label>
+        <p v-if="interactionSegments.length" class="muted pf-form-grid__full" data-interaction-excluded-notice>
+          已将 {{ interactionSegments.length }} 条互动片段（INTERACTION）与可引用原文分离，互动内容不参与事实核验。
+        </p>
         <label class="field">
           引用原文（检验完整句边界与否定截断）
           <input v-model="claimQuote" placeholder="粘贴需要校验的完整句或子句" />

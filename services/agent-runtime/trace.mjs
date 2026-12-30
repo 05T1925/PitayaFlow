@@ -244,13 +244,20 @@ export function toSpans(events, options = {}) {
  * Write JSONL with a meta line first. A falsy path keeps the previous no-op behaviour.
  * @param {string|null|undefined} file
  * @param {Array<object>} spans
- * @param {{attemptId?: string|null}} meta
+ * @param {{attemptId?: string|null, scenario?: string|null}} meta
  * @returns {{file:string, spans:number, bytes:number}|null}
  */
 export function writeTrace(file, spans, meta = {}) {
   if (!file) return null
   const list = Array.isArray(spans) ? spans : []
-  const header = {kind: 'meta', attempt: meta.attemptId ?? null, schema: SPAN_SCHEMA, spans: list.length}
+  const scenario = safeId(meta?.scenario)
+  const header = {
+    kind: 'meta',
+    attempt: meta?.attemptId ?? null,
+    ...(scenario ? {scenario} : {}),
+    schema: SPAN_SCHEMA,
+    spans: list.length,
+  }
   const text = [JSON.stringify(header), ...list.map(span => JSON.stringify(span))].join('\n') + '\n'
   writeFileSync(file, text, 'utf8')
   return {file, spans: list.length, bytes: Buffer.byteLength(text, 'utf8')}

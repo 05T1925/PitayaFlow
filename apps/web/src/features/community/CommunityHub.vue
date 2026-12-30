@@ -1,6 +1,7 @@
 <script setup>
 import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
+import CoverImage from '../../components/CoverImage.vue';
 import {rememberDemoPosts} from '../demo/demoInteractions.js';
 import {resolveStoryboardCell} from '../demo/longDemo.js';
 import {useCommentPages} from './useCommentPages.js';
@@ -9,7 +10,7 @@ import CommentThread from './CommentThread.vue';
 import {formatCount, formatDuration, formatStamp} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
 import {BANNER_DARK, BANNER_LIGHT} from '../demo/demoCovers.js';
-import {getLoadedDemoModule, loadDemoModule} from '../demo/demoLoader.js';
+import {getLoadedDemoModule, loadDemoManifest, loadDemoModule} from '../demo/demoLoader.js';
 
 const props = defineProps({
   viewerId: {type: [Number, String], default: null},
@@ -116,7 +117,8 @@ const immersiveIndex = ref(0);
 const immersiveSlideDir = ref('next');
 const hoveredPreview = ref({}); // { [videoId]: { pct, chapter } }
 const activePreviewId = ref('');
-const coverErrors = ref(new Set());
+const immersiveCoverRef = ref(null);
+const immersiveCoverState = ref({ state: 'idle', retryCount: 0, lastErrorReason: '' });
 const poppingKeys = ref(new Set());
 const comments = ref([]);
 const {nextCursor: commentCursor, resetPages: resetCommentPages, loadMore: loadMoreComments, loadReplies} =
@@ -231,23 +233,21 @@ function triggerPop(key) {
   popTimers.set(key, timer);
 }
 
-function coverSpriteStyleFor(video) {
-  const hover = hoveredPreview.value[video?.video_id];
-  if (hover?.spriteCell?.sprite_url) {
-    const c = hover.spriteCell;
-    return {
-      backgroundImage: `url(${c.sprite_url})`,
-      backgroundSize: `${c.sprite_cols * 100}% ${c.sprite_rows * 100}%`,
-      backgroundPosition: `${c.sprite_cols > 1 ? (c.sprite_col / (c.sprite_cols - 1)) * 100 : 0}% ${c.sprite_rows > 1 ? (c.sprite_row / (c.sprite_rows - 1)) * 100 : 0}%`,
-    };
-  }
-  const c = video?.cover_sprite;
+const HERO_COVER_SIZES = '(max-width: 768px) 94vw, 560px';
+const CARD_COVER_SIZES = '(max-width: 768px) 94vw, (max-width: 1200px) 32vw, 280px';
+
+function hoverScrubSpriteStyleFor(video) {
+  const c = hoveredPreview.value[video?.video_id]?.spriteCell;
   if (!c?.sprite_url) return null;
   return {
     backgroundImage: `url(${c.sprite_url})`,
     backgroundSize: `${c.sprite_cols * 100}% ${c.sprite_rows * 100}%`,
     backgroundPosition: `${c.sprite_cols > 1 ? (c.sprite_col / (c.sprite_cols - 1)) * 100 : 0}% ${c.sprite_rows > 1 ? (c.sprite_row / (c.sprite_rows - 1)) * 100 : 0}%`,
   };
+}
+
+function onImmersiveCoverState(next) {
+  immersiveCoverState.value = next || { state: 'idle', retryCount: 0, lastErrorReason: '' };
 }
 
 function onCoverMouseMove(video, event) {
@@ -324,19 +324,9 @@ function openWorkbench(video) {
     return;
   }
   authPrompt.value = '';
-  emit('open-workbench', { ...video, resume_ms: resumeMs(video) });
-}
-
-function onCoverError(video) {
-  const next = new Set(coverErrors.value);
-  next.add(video.video_id);
-  coverErrors.value = next;
-}
-
-function retryCover(video) {
-  const next = new Set(coverErrors.value);
-  next.delete(video.video_id);
-  coverErrors.value = next;
+  const hasExplicitResume = video?.resume_ms !== undefined && video?.resume_ms !== null && video?.resume_ms !== '' && Number.isFinite(Number(video.resume_ms));
+  const targetResumeMs = hasExplicitResume ? Math.max(0, Math.round(Number(video.resume_ms))) : resumeMs(video);
+  emit('open-workbench', { ...video, resume_ms: targetResumeMs });
 }
 
 function clearVideoPreview() {
@@ -493,8 +483,9 @@ function applyHotSearch(term) {
 
 async function loadChannels() {
   if (props.demoMode) {
-    const demo = await loadDemoState();
-    channels.value = demo.channels;
+    const manifest = await loadDemoManifest();
+    channels.value = manifest.DEMO_CHANNELS;
+    if (!hotSearches.value.length) hotSearches.value = manifest.DEMO_HOT_SEARCHES.slice(0, 6);
     return;
   }
   try {
@@ -532,14 +523,14 @@ async function loadFeed(append = false) {
           if (v.liked) nextLiked.add(v.video_id);
           if (v.favorited) nextFav.add(v.video_id);
           if (v.following) nextFollow.add(v.owner_id);
-          v.comment_count = countCommentTree(v.comments);
+          if (!Number.isFinite(v.comment_count)) v.comment_count = countCommentTree(v.comments);
         }
         likedIds.value = nextLiked;
         favoritedIds.value = nextFav;
         followedAuthors.value = nextFollow;
       } else {
         for (const v of catalogPool) {
-          v.comment_count = countCommentTree(v.comments);
+          if (!Number.isFinite(v.comment_count)) v.comment_count = countCommentTree(v.comments);
         }
       }
       videos.value = filteredDemoVideos.value;
@@ -1280,26 +1271,25 @@ onBeforeUnmount(() => {
               @mousemove="onCoverMouseMove(heroVideo, $event)"
               @mouseleave="onCoverMouseLeave(heroVideo)"
             >
-              <img
-                v-if="heroVideo.cover_url && !coverErrors.has(heroVideo.video_id)"
-                :src="heroVideo.cover_url"
+              <AudioCover v-if="heroVideo.media_kind === 'MP3' && !heroVideo.cover_url" :seed="heroVideo.video_id || heroVideo.title" />
+              <CoverImage
+                v-else
+                :src="heroVideo.cover_url || ''"
+                :srcset="heroVideo.cover_srcset || ''"
+                :sizes="HERO_COVER_SIZES"
                 :alt="heroVideo.title"
-                class="pf-ui-hero-carousel__img"
-                loading="eager" fetchpriority="high"
-                @error="onCoverError(heroVideo)"
+                loading="eager"
+                fetchpriority="high"
+                img-class="pf-ui-hero-carousel__img"
+                :fallback-label="heroVideo.channel_name || '精选视频'"
+                :cache-bust-on-retry="false"
               />
               <span
-                v-else-if="coverSpriteStyleFor(heroVideo)"
+                v-if="hoverScrubSpriteStyleFor(heroVideo)"
                 class="pf-ui-hero-carousel__sprite"
-                :style="coverSpriteStyleFor(heroVideo)"
-                role="img"
-                :aria-label="heroVideo.title"
+                :style="hoverScrubSpriteStyleFor(heroVideo)"
+                aria-hidden="true"
               ></span>
-              <AudioCover v-else-if="heroVideo.media_kind === 'MP3'" :seed="heroVideo.video_id || heroVideo.title" />
-              <div v-else-if="coverErrors.has(heroVideo.video_id)" class="pf-ui-card__cover-fallback">
-                <Icon name="video" :size="24" />
-                <span>封面加载失败</span>
-              </div>
               <video
                 v-if="activePreviewId === heroVideo.video_id && (heroVideo.preview_url || heroVideo.playback_url)"
                 :ref="setPreviewVideoEl"
@@ -1325,8 +1315,6 @@ onBeforeUnmount(() => {
               </div>
               <span class="pf-ui-hero-carousel__dur pf-tabular">{{ formatDuration(heroVideo.duration_ms || 0) }}</span>
             </div>
-            <button v-if="coverErrors.has(heroVideo.video_id) && !coverSpriteStyleFor(heroVideo)" type="button"
-              class="btn btn-ghost btn-sm pf-comm-cover-retry" @click="retryCover(heroVideo)">重试封面</button>
           </div>
           <div class="pf-ui-hero-carousel__panel">
             <div class="pf-ui-hero-carousel__meta">
@@ -1404,7 +1392,7 @@ onBeforeUnmount(() => {
         <!-- 右 3×2 = 6 张清透 现代视频社区卡 -->
         <div class="pf-ui-hero-cards">
           <article
-            v-for="video in heroSideVideos"
+            v-for="(video, sideIdx) in heroSideVideos"
             :key="video.video_id"
             class="pf-comm-card pf-ui-feed-card"
             :class="{ 'is-selected': selectedVideo?.video_id === video.video_id }"
@@ -1424,26 +1412,23 @@ onBeforeUnmount(() => {
                 @mousemove="onCoverMouseMove(video, $event)"
                 @mouseleave="onCoverMouseLeave(video)"
               >
+                <AudioCover v-if="video.media_kind === 'MP3' && !video.cover_url" :seed="video.video_id || video.title" />
+                <CoverImage
+                  v-else
+                  :src="video.cover_url || ''"
+                  :srcset="video.cover_srcset || ''"
+                  :sizes="CARD_COVER_SIZES"
+                  :alt="video.title"
+                  :loading="sideIdx < 2 ? 'eager' : 'lazy'"
+                  img-class="pf-comm-card__img"
+                  :fallback-label="video.channel_name || '精选课程'"
+                />
                 <span
-                  v-if="hoveredPreview[video.video_id]?.spriteCell?.sprite_url"
+                  v-if="hoverScrubSpriteStyleFor(video)"
                   class="pf-comm-card__sprite"
-                  :style="coverSpriteStyleFor(video)"
-                  role="img"
-                  :aria-label="video.title"
+                  :style="hoverScrubSpriteStyleFor(video)"
+                  aria-hidden="true"
                 ></span>
-                <img v-else-if="video.cover_url && !coverErrors.has(video.video_id)" :src="video.cover_url" :alt="video.title" class="pf-comm-card__img" loading="eager" decoding="async" @error="onCoverError(video)" />
-                <span
-                  v-else-if="coverSpriteStyleFor(video)"
-                  class="pf-comm-card__sprite"
-                  :style="coverSpriteStyleFor(video)"
-                  role="img"
-                  :aria-label="video.title"
-                ></span>
-                <AudioCover v-else-if="video.media_kind === 'MP3'" :seed="video.video_id || video.title" />
-                <div v-else class="pf-ui-card__cover-fallback">
-                  <Icon name="video" :size="24" />
-                  <span>{{ coverErrors.has(video.video_id) ? '封面加载失败' : (video.channel_name || '精选课程') }}</span>
-                </div>
                 <video
                   v-if="activePreviewId === video.video_id"
                   :ref="setPreviewVideoEl"
@@ -1489,8 +1474,6 @@ onBeforeUnmount(() => {
               >
                 <Icon :name="favoritedIds.has(video.video_id) ? 'check' : 'clock'" :size="13" />
               </button>
-              <button v-if="coverErrors.has(video.video_id) && !coverSpriteStyleFor(video)" type="button"
-                class="btn btn-ghost btn-sm pf-comm-cover-retry" @click="retryCover(video)">重试封面</button>
             </div>
 
             <div class="pf-ui-feed-card__body">
@@ -1567,26 +1550,23 @@ onBeforeUnmount(() => {
               @mousemove="onCoverMouseMove(video, $event)"
               @mouseleave="onCoverMouseLeave(video)"
             >
+              <AudioCover v-if="video.media_kind === 'MP3' && !video.cover_url" :seed="video.video_id || video.title" />
+              <CoverImage
+                v-else
+                :src="video.cover_url || ''"
+                :srcset="video.cover_srcset || ''"
+                :sizes="CARD_COVER_SIZES"
+                :alt="video.title"
+                loading="lazy"
+                img-class="pf-comm-card__img"
+                :fallback-label="video.channel_name || '精选课程'"
+              />
               <span
-                v-if="hoveredPreview[video.video_id]?.spriteCell?.sprite_url"
+                v-if="hoverScrubSpriteStyleFor(video)"
                 class="pf-comm-card__sprite"
-                :style="coverSpriteStyleFor(video)"
-                role="img"
-                :aria-label="video.title"
+                :style="hoverScrubSpriteStyleFor(video)"
+                aria-hidden="true"
               ></span>
-              <img v-else-if="video.cover_url && !coverErrors.has(video.video_id)" :src="video.cover_url" :alt="video.title" class="pf-comm-card__img" loading="lazy" decoding="async" @error="onCoverError(video)" />
-              <span
-                v-else-if="coverSpriteStyleFor(video)"
-                class="pf-comm-card__sprite"
-                :style="coverSpriteStyleFor(video)"
-                role="img"
-                :aria-label="video.title"
-              ></span>
-              <AudioCover v-else-if="video.media_kind === 'MP3'" :seed="video.video_id || video.title" />
-                <div v-else class="pf-ui-card__cover-fallback">
-                <Icon name="video" :size="24" />
-                <span>{{ coverErrors.has(video.video_id) ? '封面加载失败' : (video.channel_name || '精选课程') }}</span>
-              </div>
               <video
                 v-if="activePreviewId === video.video_id"
                 :ref="setPreviewVideoEl"
@@ -1632,8 +1612,6 @@ onBeforeUnmount(() => {
             >
               <Icon :name="favoritedIds.has(video.video_id) ? 'check' : 'clock'" :size="13" />
             </button>
-            <button v-if="coverErrors.has(video.video_id) && !coverSpriteStyleFor(video)" type="button"
-              class="btn btn-ghost btn-sm pf-comm-cover-retry" @click="retryCover(video)">重试封面</button>
           </div>
 
           <div class="pf-ui-feed-card__body">
@@ -1722,9 +1700,23 @@ onBeforeUnmount(() => {
         :data-immersive-video="immersiveVideo.video_id"
       >
         <div class="pf-immersive-stage">
-          <img v-if="immersiveVideo.cover_url && !coverErrors.has(immersiveVideo.video_id)" :src="immersiveVideo.cover_url"
-            :alt="immersiveVideo.title" class="pf-immersive-stage__img" @error="onCoverError(immersiveVideo)" />
-          <AudioCover v-else-if="immersiveVideo.media_kind === 'MP3'" :seed="immersiveVideo.video_id || immersiveVideo.title" />
+          <AudioCover v-if="immersiveVideo.media_kind === 'MP3' && !immersiveVideo.cover_url" :seed="immersiveVideo.video_id || immersiveVideo.title" />
+          <CoverImage
+            v-else
+            ref="immersiveCoverRef"
+            :key="immersiveVideo.video_id"
+            class="pf-immersive-stage__cover"
+            :src="immersiveVideo.cover_url || ''"
+            :srcset="immersiveVideo.cover_srcset || ''"
+            :sizes="HERO_COVER_SIZES"
+            :alt="immersiveVideo.title"
+            loading="eager"
+            img-class="pf-immersive-stage__img"
+            :show-retry="false"
+            :show-fallback="false"
+            :cache-bust-on-retry="false"
+            @state-change="onImmersiveCoverState"
+          />
           <div class="pf-immersive-stage__copy">
             <div class="pf-immersive-top">
               <span class="pf-hero-pill">{{ immersiveVideo.channel_name || '精选学习' }}</span>
@@ -1732,9 +1724,9 @@ onBeforeUnmount(() => {
               <span class="pf-hero-stat pf-tabular">{{ formatDuration(immersiveVideo.duration_ms || 0) }}</span>
             </div>
             <h2 class="pf-immersive-title" data-immersive-title>{{ immersiveVideo.title }}</h2>
-            <div v-if="coverErrors.has(immersiveVideo.video_id)" class="pf-inline-actions" role="status">
+            <div v-if="immersiveCoverState.state === 'error'" class="pf-inline-actions" role="status">
               <span>封面加载失败</span>
-              <button type="button" class="btn btn-sm" data-immersive-cover-retry @click="retryCover(immersiveVideo)">重新加载封面</button>
+              <button type="button" class="btn btn-sm" data-immersive-cover-retry :disabled="immersiveCoverState.retryCount >= 2" @click="immersiveCoverRef?.retry?.()">重新加载封面</button>
             </div>
             <p class="pf-immersive-subtitle">{{ coverMetaFor(immersiveVideo).headline }} · {{ formatCount(immersiveVideo.play_count || 0) }} 播放 · {{ formatCount(immersiveVideo.danmu_count || 0) }} 弹幕</p>
             <ul v-if="immersiveVideo.chapters?.length" class="pf-immersive-chapters">
@@ -1834,8 +1826,18 @@ onBeforeUnmount(() => {
                 <span class="pf-ui-rank-badge pf-tabular" :class="`is-rank-${idx + 1}`">{{ idx + 1 }}</span>
                 <span v-if="idx === 0" class="pf-ui-trending-hero">
                   <span class="pf-ui-trending-thumb">
-                    <img v-if="item.cover_url" :src="item.cover_url" :alt="item.title" loading="lazy" />
-                    <span v-else>TOP 1</span>
+                    <CoverImage
+                      :src="item.cover_url || ''"
+                      :srcset="item.cover_srcset || ''"
+                      sizes="74px"
+                      :alt="item.title"
+                      :width="148"
+                      :height="88"
+                      loading="lazy"
+                      :show-retry="false"
+                      fallback-label="TOP 1"
+                      :compact-fallback="true"
+                    />
                   </span>
                   <span class="pf-ui-trending-copy">
                     <strong>{{ item.title }}</strong>
@@ -1899,6 +1901,11 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.pf-immersive-stage__cover {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
 .pf-comm-card__video-preview {
   position: absolute;
   inset: 0;

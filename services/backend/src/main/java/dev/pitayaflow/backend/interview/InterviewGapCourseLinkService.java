@@ -1,6 +1,7 @@
 package dev.pitayaflow.backend.interview;
 
 import dev.pitayaflow.backend.ApiError;
+import dev.pitayaflow.backend.VideoSegmentOrigin;
 import dev.pitayaflow.backend.retrieval.LexicalTokenizer;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -113,8 +114,7 @@ public final class InterviewGapCourseLinkService {
                                 + "s.start_ms,s.end_ms,s.source_type,s.text_content AS snippet "
                                 + "FROM pf_public_video v JOIN pf_video_segment s ON s.video_id=v.id "
                                 + "AND s.source_version=v.source_version "
-                                + "WHERE v.status='PUBLISHED' AND s.source_type IN ('NARRATION','VISUAL','OCR','ASR') "
-                                + "AND COALESCE(s.origin, '') NOT IN ('KEYFRAME','OCR_EMPTY','OCR_FAILED') "
+                                + "WHERE v.status='PUBLISHED' AND " + VideoSegmentOrigin.QUOTABLE_SQL + " "
                                 + "AND (MATCH(s.text_content) AGAINST(? IN BOOLEAN MODE) "
                                 + "OR MATCH(v.title) AGAINST(? IN BOOLEAN MODE)) "
                                 + "ORDER BY (MATCH(s.text_content) AGAINST(? IN BOOLEAN MODE) "
@@ -133,8 +133,7 @@ public final class InterviewGapCourseLinkService {
                             + "s.start_ms,s.end_ms,s.source_type,s.text_content AS snippet "
                             + "FROM pf_public_video v JOIN pf_video_segment s ON s.video_id=v.id "
                             + "AND s.source_version=v.source_version "
-                            + "WHERE v.status='PUBLISHED' AND s.source_type IN ('NARRATION','VISUAL','OCR','ASR') "
-                            + "AND COALESCE(s.origin, '') NOT IN ('KEYFRAME','OCR_EMPTY','OCR_FAILED') "
+                            + "WHERE v.status='PUBLISHED' AND " + VideoSegmentOrigin.QUOTABLE_SQL + " "
                             + "ORDER BY v.id,s.start_ms,s.id LIMIT " + MAX_CANDIDATE_SCAN);
         }
         if (rows.isEmpty()) {

@@ -83,7 +83,7 @@ final class LearningCardService {
         var state = db.query(
                 "SELECT v.status AS status, v.source_version AS version, " +
                 " (SELECT COUNT(*) FROM pf_video_segment s WHERE s.id=? AND s.video_id=? AND s.source_version=? " +
-                "   AND s.source_type IN ('NARRATION','VISUAL') AND s.start_ms=? AND s.end_ms=?) AS seg_ok " +
+                "   AND " + VideoSegmentOrigin.QUOTABLE_SQL + " AND s.start_ms=? AND s.end_ms=?) AS seg_ok " +
                 "FROM pf_public_video v WHERE v.id=?",
                 (rs, n) -> Map.of("status", rs.getString("status"), "version", rs.getLong("version"),
                         "seg_ok", rs.getInt("seg_ok")),
@@ -137,11 +137,14 @@ final class LearningCardService {
             // The client supplies only a segment id; all binding fields come from
             // the current-version segment row inside the same transaction.
             var srows = db.queryForList(
-                    "SELECT start_ms, end_ms, source_type FROM pf_video_segment WHERE id=? AND video_id=? AND source_version=?",
+                    "SELECT start_ms, end_ms, source_type, origin FROM pf_video_segment "
+                            + "WHERE id=? AND video_id=? AND source_version=? AND " + VideoSegmentOrigin.QUOTABLE_SQL,
                     segmentId, videoId, sourceVersion);
             if (srows.size() != 1) throw ApiError.missing();
             var seg = srows.getFirst();
-            if (!List.of("NARRATION", "VISUAL").contains(String.valueOf(seg.get("source_type")))) {
+            if (!VideoSegmentOrigin.canQuote(
+                    seg.get("source_type") == null ? null : String.valueOf(seg.get("source_type")),
+                    seg.get("origin") == null ? null : String.valueOf(seg.get("origin")))) {
                 throw ApiError.bad("source segment type is not citable");
             }
             long start = ((Number) seg.get("start_ms")).longValue();
@@ -220,7 +223,7 @@ final class LearningCardService {
         if (!publishedVersions.isEmpty()) {
             String segIn = String.join(",", java.util.Collections.nCopies(segmentIds.size(), "?"));
             db.query("SELECT id, video_id, source_version, start_ms, end_ms FROM pf_video_segment "
-                            + "WHERE id IN (" + segIn + ") AND source_type IN ('NARRATION','VISUAL')",
+                            + "WHERE id IN (" + segIn + ") AND " + VideoSegmentOrigin.QUOTABLE_SQL,
                     rs -> {
                         liveSegments.add(new SegKey(rs.getLong("id"), rs.getString("video_id"),
                                 rs.getLong("source_version"), rs.getLong("start_ms"), rs.getLong("end_ms")));

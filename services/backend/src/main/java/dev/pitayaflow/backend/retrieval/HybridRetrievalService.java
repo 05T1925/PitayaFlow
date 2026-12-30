@@ -1,6 +1,7 @@
 package dev.pitayaflow.backend.retrieval;
 
 import dev.pitayaflow.backend.ApiError;
+import dev.pitayaflow.backend.VideoSegmentOrigin;
 import dev.pitayaflow.backend.evidence.AnalysisModeRouter;
 import dev.pitayaflow.backend.evidence.EvidenceVerificationService;
 import dev.pitayaflow.backend.memory.PersonalMemoryService;
@@ -220,8 +221,7 @@ public final class HybridRetrievalService implements RetrievalPort {
 
         List<Map<String, Object>> segmentRows = db.queryForList(
                 "SELECT id, start_ms, end_ms, source_type, text_content, unit_key FROM pf_video_segment "
-                        + "WHERE video_id=? AND source_version=? AND source_type NOT IN ('INTERACTION','DANMU','COMMENT') "
-                        + "AND COALESCE(origin, '') NOT IN ('KEYFRAME','OCR_FAILED','OCR_EMPTY') "
+                        + "WHERE video_id=? AND source_version=? AND " + VideoSegmentOrigin.QUOTABLE_SQL + " "
                         + "ORDER BY start_ms, id",
                 cleanVideoId, sourceVersion);
         List<EvidenceVerificationService.SourceSegment> segments = new ArrayList<>(segmentRows.size());
@@ -378,8 +378,7 @@ public final class HybridRetrievalService implements RetrievalPort {
 
         List<Map<String, Object>> segments = db.queryForList(
                 "SELECT id, start_ms, end_ms, source_type, text_content FROM pf_video_segment "
-                        + "WHERE video_id=? AND source_version=? AND source_type NOT IN ('INTERACTION','DANMU','COMMENT') "
-                        + "AND COALESCE(origin, '') NOT IN ('KEYFRAME','OCR_FAILED','OCR_EMPTY') "
+                        + "WHERE video_id=? AND source_version=? AND " + VideoSegmentOrigin.QUOTABLE_SQL + " "
                         + "ORDER BY start_ms, id",
                 videoId, sourceVersion);
         List<String> queryTerms = extractSearchTerms(query);

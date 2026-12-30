@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.pitayaflow.backend.ApiError;
 import dev.pitayaflow.backend.UtcTimestamps;
+import dev.pitayaflow.backend.VideoSegmentOrigin;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -48,8 +49,6 @@ public final class InterviewGapRepracticeService {
     private static final int MAX_REVISED_CHARS = 10_000;
     private static final int MAX_REVISIONS = 10;
     private static final int MAX_CARD_IDS = 20;
-    private static final Set<String> CITABLE_SOURCE_TYPES = Set.of("NARRATION", "VISUAL");
-    private static final Set<String> FORBIDDEN_ORIGINS = Set.of("KEYFRAME", "OCR_EMPTY", "OCR_FAILED");
 
     private static final Pattern QUESTION_ID_PATTERN = Pattern.compile("[A-Za-z0-9_-]{1,64}");
     private static final Pattern SENTENCE_SPLIT = Pattern.compile("[。！？!?；;\\r\\n]+");
@@ -889,15 +888,12 @@ public final class InterviewGapRepracticeService {
             return false;
         }
         String sourceType = row.get("segment_source_type") == null
-                ? ""
-                : String.valueOf(row.get("segment_source_type")).toUpperCase(Locale.ROOT);
-        if (!CITABLE_SOURCE_TYPES.contains(sourceType)) {
-            return false;
-        }
+                ? null
+                : String.valueOf(row.get("segment_source_type"));
         String origin = row.get("segment_origin") == null
-                ? ""
-                : String.valueOf(row.get("segment_origin")).toUpperCase(Locale.ROOT);
-        if (FORBIDDEN_ORIGINS.contains(origin)) {
+                ? null
+                : String.valueOf(row.get("segment_origin"));
+        if (!VideoSegmentOrigin.canQuote(sourceType, origin)) {
             return false;
         }
         long cardStart = asLong(row.get("start_ms"), -1L);

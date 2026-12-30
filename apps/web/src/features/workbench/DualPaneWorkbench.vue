@@ -8,7 +8,7 @@ import LiveDanmuStage from './LiveDanmuStage.vue';
 import KeyframeFilmstrip from './KeyframeFilmstrip.vue';
 import CourseStudy from './CourseStudy.vue';
 import {rememberDemoPosts} from '../demo/demoInteractions.js';
-import {recordLiveDemoTrace} from '../trace/liveDemoTraces.js';
+import {originLabel} from '../../lib/narration.js';
 import {useCommentPages} from '../community/useCommentPages.js';
 import CommentThread from '../community/CommentThread.vue';
 import {apiJson} from '../shared/apiClient.js';
@@ -114,6 +114,16 @@ const lightsOut = ref(Boolean(initialPrefs.lightsOut));
 const openPracticeId = ref(null);
 const demoModuleRef = shallowRef(getLoadedDemoModule());
 const syntheticSourceKey = ref('');
+let liveTracesMod = null;
+let liveTracesPromise = null;
+function preloadLiveDemoTraces() {
+  if (liveTracesMod) return Promise.resolve(liveTracesMod);
+  liveTracesPromise ||= import('../trace/liveDemoTraces.js').then(mod => {
+    liveTracesMod = mod;
+    return mod;
+  });
+  return liveTracesPromise;
+}
 
 // S14: Progress scrubber hover preview + multi-P auto-next + canvas frame snapshot + watch-page comments
 const scrubPreview = ref(null); // { pct, ms, chapterTitle }
@@ -733,6 +743,7 @@ function onPlayerHotkey(e) {
 
 onMounted(() => {
   window.addEventListener('keydown', onPlayerHotkey);
+  if (props.demoMode) void preloadLiveDemoTraces();
 });
 const practiceDrafts = ref({});
 const demoCoachInput = ref({});
@@ -810,6 +821,7 @@ function mapDemoVideoToSource(video) {
 }
 
 const narrationOrigins = new Set(['ASR', 'PUBLISHER_ASR', 'COMMUNITY_SUB', 'AUTHOR_FILE', 'LOCAL_ASR', 'MANUAL', 'SYNTHETIC', 'SYNTHETIC_SCRIPT']);
+const QUOTABLE_TYPES = new Set(['NARRATION', 'VISUAL']);
 
 // 视频需要保留版本化片段的 origin 和 time_precision，通用转写映射只保留文本与时间。
 async function readCourseSegments(source, signal) {
@@ -827,16 +839,31 @@ async function readCourseSegments(source, signal) {
 
 function openFullAssistant() {
   const source = currentSource.value;
-  if (source?.kind !== 'VIDEO' || !source.id || !Number.isSafeInteger(source.source_version)) return;
-  emit('open-assistant', '__FULL__', {
-    videoId: source.id, sourceVersion: source.source_version,
-    playbackMs: Math.max(0, Math.round(currentMs.value)), title: source.title,
-  });
+  if (!source?.id) return;
+  if (source.kind === 'VIDEO') {
+    if (!Number.isSafeInteger(source.source_version)) return;
+    emit('open-assistant', '__FULL__', {
+      videoId: source.id,
+      sourceVersion: source.source_version,
+      playbackMs: Math.max(0, Math.round(currentMs.value)),
+      title: source.title,
+    });
+    return;
+  }
+  if (source.kind === 'INTERVIEW') {
+    emit('open-assistant', '__FULL__', {
+      mediaId: source.id,
+      playbackMs: Math.max(0, Math.round(currentMs.value)),
+      title: source.title,
+    });
+  }
 }
 
 function buildRealVideoSource(video) {
   const cached = snapshot.value.key === `VIDEO:${video.video_id}:${video.source_version}` ? snapshot.value : {};
-  const rawSegments = (cached.segments || []).filter(segment => segment.source_type !== 'INTERACTION');
+  const rawSegments = (cached.segments || []).filter(
+    segment => QUOTABLE_TYPES.has(segment.source_type) || (!segment.source_type && !segment.origin),
+  );
   const captions = rawSegments.filter(segment => segment.source_type === 'NARRATION' && narrationOrigins.has(segment.origin));
   const chapters = rawSegments.map((seg, i) => ({
     id: seg.segment_id,
@@ -1112,17 +1139,21 @@ function storyboardStyle(frame) {
 }
 
 function captionOrigin(caption) {
-  const labels = {
+  if (selectedCaptionTrack.value) return selectedCaptionTrack.value.label;
+  const demoLabels = {
     FOSDEM_OFFICIAL_VTT: '原片字幕',
     OFFICIAL_TRANSCRIPT: '原片文稿',
     SCENE_NOTES: '画面注记',
-    MANUAL: '作者讲解',
-    SYNTHETIC: '合成讲稿',
-    SYNTHETIC_SCRIPT: '合成讲稿',
-    ASR: '语音转写',
+    PUBLISHER_MACHINE_TRANSCRIPT: '出版方自动字幕',
+    PUBLISHER_TRANSCRIPT: '出版方逐字稿',
+    COMMUNITY_SUBTITLE: '社区字幕',
+    LOCAL_WHISPER_ASR: '本地识别字幕',
+    SYNTHETIC_DEMO_DIALOGUE: '合成对话',
   };
-  if (selectedCaptionTrack.value) return selectedCaptionTrack.value.label;
-  return labels[caption.origin] || (caption.source_type === 'ASR' ? '语音转写' : '字幕');
+  if (demoLabels[caption?.origin]) return demoLabels[caption.origin];
+  const mapped = originLabel(caption);
+  if (mapped !== '来源待确认') return mapped;
+  return caption?.source_type === 'ASR' ? '语音转写' : '字幕';
 }
 const activeCaption = computed(() => captionEnabled.value ? findActiveCaption(captionList.value, currentMs.value) : null);
 const activeCaptionReference = computed(() => createCaptionReference({
@@ -1363,6 +1394,7 @@ async function sendDockedPrompt(explicitText = null) {
     }
     const elapsedMs = Math.max(38, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt + (isDanmu ? 54 : 88)));
     const evidenceBytes = citations.reduce((sum, c) => sum + String(c.text || '').length * 3, 520);
+    const {recordLiveDemoTrace} = liveTracesMod || await preloadLiveDemoTraces();
     const liveRun = recordLiveDemoTrace({
       scenario: isDanmu ? 'COMPANION_CHAT' : 'VIDEO_QA',
       intent: isDanmu ? 'DANMU_METRICS' : 'COURSE_QA',
@@ -1753,6 +1785,7 @@ watch([sourceKey, () => props.token, () => props.transcript?.revision, refreshTi
   emit('active-context', {
     title: source?.title || '',
     videoId: source?.kind === 'VIDEO' ? source.id : '',
+    mediaId: source?.kind === 'INTERVIEW' ? source.id : '',
     sourceVersion: source?.source_version || 1,
   });
   const pending = pendingCourseSeek.value && pendingCourseSeek.value.videoId === source?.id
@@ -2537,6 +2570,7 @@ defineExpose({ seekTo });
             <div class="pf-stage-visual__top">
               <span class="pf-badge pf-badge--brand">面试原声</span>
               <span class="pf-stage-clock pf-tabular">{{ formatStamp(currentMs) }} / {{ formatStamp(currentSource.duration_ms || 0) }}</span>
+              <button type="button" class="btn btn-ghost btn-sm" data-interview-open-full-assistant @click="openFullAssistant">全页助手 ↗</button>
             </div>
             <h2 class="pf-stage-visual__title" data-workbench-source-title>{{ currentSource.title }}</h2>
             <small class="pf-media-info-badge" data-media-info>{{ mediaInfoLabel }}</small>

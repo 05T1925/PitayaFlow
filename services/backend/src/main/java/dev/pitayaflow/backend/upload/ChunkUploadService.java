@@ -12,10 +12,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -35,10 +37,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.lang.Nullable;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Resumable chunked upload session manager backed by {@code pf_upload_session}
@@ -60,6 +65,9 @@ public final class ChunkUploadService {
     private static final int DEFAULT_IN_FLIGHT_MERGES = 4;
     private static final int DEFAULT_MAX_OPEN_SESSIONS_PER_USER = 8;
     private static final long DEFAULT_MAX_OPEN_BYTES_PER_USER = 512L * 1024 * 1024;
+    private static final long DEFAULT_MIN_FREE_DISK_BYTES = 512L * 1024 * 1024;
+    private static final long INCOMING_TEMP_STALE_SECONDS = 15L * 60L;
+    private static final int LOCAL_CLEANUP_SCAN_LIMIT = 200;
     private static final int REMOTE_CHUNK_PENDING_TTL_SECONDS = 1_800;
     private static final int STREAM_BUFFER_SIZE = 64 * 1024;
     private static final int MAX_FILENAME_LENGTH = 255;
@@ -89,6 +97,7 @@ public final class ChunkUploadService {
     private final int maxInFlightUploadsPerUser;
     private final int maxOpenSessionsPerUser;
     private final long maxOpenBytesPerUser;
+    private final long minFreeDiskBytes;
     @Value("${pf.upload.merge-lease-seconds:120}")
     private long mergeLeaseSeconds = DEFAULT_MERGE_LEASE_SECONDS;
 
@@ -108,11 +117,12 @@ public final class ChunkUploadService {
             @Value("${pf.upload.max-in-flight-per-user:4}") int maxInFlightUploadsPerUser,
             @Value("${pf.upload.max-in-flight-merges:4}") int maxInFlightMerges,
             @Value("${pf.upload.max-open-sessions-per-user:8}") int maxOpenSessionsPerUser,
-            @Value("${pf.upload.max-open-bytes-per-user:536870912}") long maxOpenBytesPerUser) {
+            @Value("${pf.upload.max-open-bytes-per-user:536870912}") long maxOpenBytesPerUser,
+            @Value("${pf.upload.min-free-disk-bytes:536870912}") long minFreeDiskBytes) {
         this(db, transaction, mapper, objectStore, media, artifactCleanup, metrics,
                 resolveStagingRoot(stagingDir), maxTotalSize, remoteChunkStaging,
                 maxInFlightUploads, maxInFlightUploadsPerUser,
-                maxInFlightMerges, maxOpenSessionsPerUser, maxOpenBytesPerUser);
+                maxInFlightMerges, maxOpenSessionsPerUser, maxOpenBytesPerUser, minFreeDiskBytes);
     }
 
     public ChunkUploadService(
@@ -202,6 +212,28 @@ public final class ChunkUploadService {
             int maxInFlightMerges,
             int maxOpenSessionsPerUser,
             long maxOpenBytesPerUser) {
+        this(db, transaction, mapper, objectStore, media, artifactCleanup, metrics, stagingRoot, maxTotalSize,
+                remoteChunkStaging, maxInFlightUploads, maxInFlightUploadsPerUser,
+                maxInFlightMerges, maxOpenSessionsPerUser, maxOpenBytesPerUser, DEFAULT_MIN_FREE_DISK_BYTES);
+    }
+
+    public ChunkUploadService(
+            JdbcTemplate db,
+            TransactionTemplate transaction,
+            ObjectMapper mapper,
+            @Nullable ObjectStore objectStore,
+            @Nullable MediaService media,
+            @Nullable ArtifactCleanupService artifactCleanup,
+            @Nullable PitayaMetrics metrics,
+            Path stagingRoot,
+            long maxTotalSize,
+            boolean remoteChunkStaging,
+            int maxInFlightUploads,
+            int maxInFlightUploadsPerUser,
+            int maxInFlightMerges,
+            int maxOpenSessionsPerUser,
+            long maxOpenBytesPerUser,
+            long minFreeDiskBytes) {
         this.db = db;
         this.transaction = transaction;
         this.mapper = mapper;
@@ -217,6 +249,7 @@ public final class ChunkUploadService {
         this.maxInFlightUploadsPerUser = Math.max(1, maxInFlightUploadsPerUser);
         this.maxOpenSessionsPerUser = Math.max(1, maxOpenSessionsPerUser);
         this.maxOpenBytesPerUser = maxOpenBytesPerUser <= 0 ? DEFAULT_MAX_OPEN_BYTES_PER_USER : maxOpenBytesPerUser;
+        this.minFreeDiskBytes = minFreeDiskBytes < 0 ? DEFAULT_MIN_FREE_DISK_BYTES : minFreeDiskBytes;
     }
 
     public ChunkUploadService(
@@ -225,6 +258,18 @@ public final class ChunkUploadService {
             ObjectMapper mapper,
             Path stagingRoot) {
         this(db, transaction, mapper, null, null, stagingRoot);
+    }
+
+    public ChunkUploadService(
+            JdbcTemplate db,
+            TransactionTemplate transaction,
+            ObjectMapper mapper,
+            Path stagingRoot,
+            long minFreeDiskBytes) {
+        this(db, transaction, mapper, null, null, null, null, stagingRoot, MAX_TOTAL_SIZE, false,
+                DEFAULT_IN_FLIGHT_UPLOADS, DEFAULT_IN_FLIGHT_UPLOADS_PER_USER,
+                DEFAULT_IN_FLIGHT_MERGES, DEFAULT_MAX_OPEN_SESSIONS_PER_USER,
+                DEFAULT_MAX_OPEN_BYTES_PER_USER, minFreeDiskBytes);
     }
 
     private record SessionRow(
@@ -372,6 +417,7 @@ public final class ChunkUploadService {
         try {
             return withUploadPermit(ownerId, () -> {
                 String safeId = requireSafeUploadId(uploadId);
+                requireDiskHeadroom(payload.length);
                 Path sessionDir = resolveSessionDir(safeId);
                 Files.createDirectories(sessionDir);
                 Path staged = Files.createTempFile(sessionDir, "incoming-", ".tmp");
@@ -397,6 +443,7 @@ public final class ChunkUploadService {
         try {
             return withUploadPermit(ownerId, () -> {
                 String safeId = requireSafeUploadId(uploadId);
+                requireDiskHeadroom(expectedSize);
                 Path sessionDir = resolveSessionDir(safeId);
                 Files.createDirectories(sessionDir);
                 Path staged = Files.createTempFile(sessionDir, "incoming-", ".tmp");
@@ -600,7 +647,7 @@ public final class ChunkUploadService {
         boolean finalized = false;
         boolean markedFailed = false;
         try {
-            MergeResult merged = mergeChunkFiles(safeId, claim.session().totalChunks());
+            MergeResult merged = mergeChunkFiles(safeId, claim.session().totalChunks(), claim.session().totalSize());
             if (merged.mergedSize() != claim.session().totalSize()) {
                 markSessionFailed(ownerId, safeId, claim.mergingFence());
                 markedFailed = true;
@@ -788,6 +835,112 @@ public final class ChunkUploadService {
         }
         reapOrphanLocalStagingDirs();
         return cleaned;
+    }
+
+    /** Periodic lightweight local staging cleanup on every API/worker node hosting {@code stagingRoot}. */
+    @Scheduled(
+            fixedDelayString = "${pf.upload.local-cleanup-interval-ms:300000}",
+            initialDelayString = "${pf.upload.local-cleanup-initial-delay-ms:120000}")
+    public void scheduledLocalStagingCleanup() {
+        try {
+            cleanupLocalStagingFiles();
+        } catch (RuntimeException ex) {
+            log.warn("chunk_upload_local_cleanup_failed type={}", ex.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * Reaps stale local staging artifacts under this node's {@code stagingRoot}:
+     * terminal sessions' {@code merged.*.tmp}/{@code merged.bin}, expired-lease/open sessions'
+     * stale {@code merged.*.tmp}/{@code merged.bin}, and {@code incoming-*.tmp} older than 15 minutes.
+     */
+    public int cleanupLocalStagingFiles() {
+        if (!Files.isDirectory(stagingRoot, LinkOption.NOFOLLOW_LINKS)) {
+            return 0;
+        }
+        Instant now = Instant.now();
+        Instant mergeCutoff = now.minusSeconds(Math.max(1L, mergeLeaseSeconds));
+        Instant incomingCutoff = now.minusSeconds(INCOMING_TEMP_STALE_SECONDS);
+        int removed = 0;
+        try (Stream<Path> dirs = Files.list(stagingRoot)) {
+            for (Path dir : dirs.limit(LOCAL_CLEANUP_SCAN_LIMIT).toList()) {
+                if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
+                    continue;
+                }
+                String uploadId = dir.getFileName().toString();
+                if (!SAFE_UPLOAD_ID.matcher(uploadId).matches()) {
+                    continue;
+                }
+                List<Map<String, Object>> rows = db.queryForList(
+                        "SELECT status, CASE WHEN merge_lease_until IS NOT NULL AND merge_lease_until > NOW(3) "
+                                + "THEN 1 ELSE 0 END AS active_lease FROM pf_upload_session WHERE upload_id=?",
+                        uploadId);
+                boolean terminal;
+                boolean activeLease = false;
+                if (rows.isEmpty()) {
+                    terminal = true;
+                } else {
+                    String status = String.valueOf(rows.getFirst().get("status"));
+                    terminal = !"OPEN".equals(status) && !"MERGING".equals(status);
+                    if ("MERGING".equals(status)) {
+                        Object leaseFlag = rows.getFirst().get("active_lease");
+                        activeLease = Boolean.TRUE.equals(leaseFlag)
+                                || (leaseFlag instanceof Number n && n.intValue() == 1);
+                    }
+                }
+                removed += reapLocalSessionArtifacts(dir, terminal, activeLease, mergeCutoff, incomingCutoff);
+            }
+        } catch (IOException | RuntimeException ex) {
+            log.debug("chunk_upload_local_reap_skipped type={}", ex.getClass().getSimpleName());
+        }
+        return removed;
+    }
+
+    /** Shared helper used by both node-local API cleanup and worker reconciliation. */
+    public static int reapStaleTempFilesInDir(
+            Path dir, Instant mergeCutoff, Instant incomingCutoff, boolean deleteMergeUnconditionally) {
+        return reapLocalSessionArtifacts(dir, deleteMergeUnconditionally, false, mergeCutoff, incomingCutoff);
+    }
+
+    private static int reapLocalSessionArtifacts(
+            Path dir,
+            boolean deleteMergeUnconditionally,
+            boolean activeMergeLease,
+            Instant mergeCutoff,
+            Instant incomingCutoff) {
+        if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
+            return 0;
+        }
+        int removed = 0;
+        try (var stream = Files.newDirectoryStream(dir)) {
+            for (Path file : stream) {
+                if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                    continue;
+                }
+                String name = file.getFileName().toString();
+                boolean isMergeArtifact = "merged.bin".equals(name)
+                        || (name.startsWith("merged.") && name.endsWith(".tmp"));
+                boolean isIncomingTemp = name.startsWith("incoming-") && name.endsWith(".tmp");
+                if (!isMergeArtifact && !isIncomingTemp) {
+                    continue;
+                }
+                Instant modified = Files.getLastModifiedTime(file, LinkOption.NOFOLLOW_LINKS).toInstant();
+                boolean shouldDelete;
+                if (isMergeArtifact) {
+                    shouldDelete = !activeMergeLease
+                            && (deleteMergeUnconditionally || modified.isBefore(mergeCutoff));
+                } else {
+                    shouldDelete = modified.isBefore(incomingCutoff);
+                }
+                if (shouldDelete && Files.deleteIfExists(file)) {
+                    removed++;
+                }
+            }
+        } catch (IOException failure) {
+            log.warn("chunk_upload_temp_reap_failed dir={} type={}",
+                    dir.getFileName(), failure.getClass().getSimpleName());
+        }
+        return removed;
     }
 
     /** Removes local staging directories whose session row is already terminal or expired on another node. */
@@ -1049,7 +1202,30 @@ public final class ChunkUploadService {
         }
     }
 
-    private MergeResult mergeChunkFiles(String uploadId, int totalChunks) {
+    private void requireDiskHeadroom(long requiredBytes) {
+        long safeRequired = Math.max(0L, requiredBytes);
+        long threshold = safeRequired > Long.MAX_VALUE - minFreeDiskBytes
+                ? Long.MAX_VALUE
+                : safeRequired + minFreeDiskBytes;
+        try {
+            Files.createDirectories(stagingRoot);
+            long usable = Files.getFileStore(stagingRoot).getUsableSpace();
+            if (usable < threshold) {
+                log.warn("chunk_upload_disk_low usable_bytes={} required_bytes={} min_free_bytes={}",
+                        usable, safeRequired, minFreeDiskBytes);
+                throw new ResponseStatusException(
+                        HttpStatus.SERVICE_UNAVAILABLE, "insufficient upload staging disk space");
+            }
+        } catch (ResponseStatusException unavailable) {
+            throw unavailable;
+        } catch (IOException ex) {
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE, "upload staging storage unavailable", ex);
+        }
+    }
+
+    private MergeResult mergeChunkFiles(String uploadId, int totalChunks, long expectedTotalSize) {
+        requireDiskHeadroom(expectedTotalSize);
         Path sessionDir = resolveSessionDir(uploadId);
         if (!remoteChunkStaging) {
             for (int i = 0; i < totalChunks; i++) {
@@ -1086,9 +1262,9 @@ public final class ChunkUploadService {
             Files.move(tempMerged, mergedFile, StandardCopyOption.REPLACE_EXISTING);
             return new MergeResult(HexFormat.of().formatHex(digest.digest()),
                     HexFormat.of().formatHex(manifest.digest()), mergedSize, mergedFile);
-        } catch (ApiError apiError) {
+        } catch (ResponseStatusException statusError) {
             deleteQuietly(tempMerged, uploadId);
-            throw apiError;
+            throw statusError;
         } catch (Exception ex) {
             deleteQuietly(tempMerged, uploadId);
             throw new IllegalStateException("failed to merge uploaded chunks", ex);

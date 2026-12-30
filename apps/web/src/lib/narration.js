@@ -69,13 +69,76 @@ export function coverageText(unit) {
   return String(unit.status);
 }
 
+export const QUOTABLE_SOURCE_TYPES = new Set(['NARRATION', 'VISUAL']);
+
+export const NARRATION_ORIGINS = new Set([
+  'ASR',
+  'PUBLISHER_ASR',
+  'PUBLISHER_MACHINE_TRANSCRIPT',
+  'PUBLISHER_TRANSCRIPT',
+  'COMMUNITY_SUB',
+  'COMMUNITY_SUBTITLE',
+  'AUTHOR_FILE',
+  'LOCAL_ASR',
+  'LOCAL_WHISPER_ASR',
+  'SUBTITLE',
+  'CAPTION',
+  'MANUAL',
+  'MANUAL_NARRATION',
+  'SYNTHETIC',
+  'SYNTHETIC_SCRIPT',
+  'SYNTHETIC_DEMO_DIALOGUE',
+  'CATALOG',
+]);
+
+export const VISUAL_QUOTABLE_ORIGINS = new Set([
+  'OCR',
+  'ASR+OCR',
+  'MANUAL',
+  'SYNTHETIC',
+  'SYNTHETIC_SCRIPT',
+]);
+
+const DIRECT_EVIDENCE_SOURCE_TYPES = new Set([
+  'ASR',
+  'OCR',
+  'ASR+OCR',
+  'MATERIAL',
+  'MANUAL',
+  'MANUAL_NARRATION',
+  'SUBTITLE',
+  'CAPTION',
+]);
+
+/** 正向白名单判断片段是否可作为字幕/可引用事实依据（排除 INTERACTION/DANMU/COMMENT/KEYFRAME/OCR_FAILED/OCR_EMPTY/UNKNOWN）。 */
+export function isQuotableSegment(seg) {
+  if (!seg || typeof seg !== 'object') return false;
+  if (!String(seg.text || '').trim()) return false;
+  const sourceType = String(seg.source_type || '').trim().toUpperCase();
+  const origin = (seg.origin === null || seg.origin === undefined) ? '' : String(seg.origin).trim().toUpperCase();
+
+  if (QUOTABLE_SOURCE_TYPES.has(sourceType)) {
+    if (sourceType === 'NARRATION') {
+      return origin ? NARRATION_ORIGINS.has(origin) : true;
+    }
+    return origin ? VISUAL_QUOTABLE_ORIGINS.has(origin) : false;
+  }
+  if (DIRECT_EVIDENCE_SOURCE_TYPES.has(sourceType)) {
+    return origin ? (NARRATION_ORIGINS.has(origin) || VISUAL_QUOTABLE_ORIGINS.has(origin)) : true;
+  }
+  return false;
+}
+
 export const ORIGINS = new Map([
   ['ASR', '自动转写'], ['MANUAL', '作者手写'], ['MANUAL_NARRATION', '作者手写'],
   ['SYNTHETIC', '合成片段'], ['SYNTHETIC_SCRIPT', '合成片段'],
   ['OCR', '画面文字识别'], ['VISUAL_KEYFRAME', '关键帧'], ['KEYFRAME', '关键帧'],
   ['OCR_FAILED', '画面识别失败'], ['OCR_EMPTY', '画面未识别出文字'], ['ASR+OCR', '音画互证'],
-  ['PUBLISHER_ASR', '出版方字幕'], ['COMMUNITY_SUB', '社区字幕'],
-  ['AUTHOR_FILE', '作者导入字幕'], ['LOCAL_ASR', '本地识别字幕'],
+  ['PUBLISHER_ASR', '出版方字幕'], ['PUBLISHER_MACHINE_TRANSCRIPT', '出版方机器转写'],
+  ['PUBLISHER_TRANSCRIPT', '出版方逐字稿'], ['COMMUNITY_SUB', '社区字幕'],
+  ['COMMUNITY_SUBTITLE', '社区字幕'], ['AUTHOR_FILE', '作者导入字幕'],
+  ['LOCAL_ASR', '本地识别字幕'], ['LOCAL_WHISPER_ASR', '本机识别字幕'],
+  ['SUBTITLE', '字幕'], ['CAPTION', '字幕'],
   ['UNKNOWN', '来源未知'],
 ]);
 

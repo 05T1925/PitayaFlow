@@ -226,6 +226,9 @@ export function validateLongIndex(index) {
       || item.stream_sources.some(s => !/^https:\/\//.test(s.url) || typeof s.type !== 'string')
       || !Array.isArray(item.captions) || item.captions.some(c => !/^long\/captions\/[a-z0-9.-]+\.vtt$/.test(c.src) || !Array.isArray(c.cues))
       || !Array.isArray(item.chapters) || !Array.isArray(item.danmaku) || !Array.isArray(item.comments)) throw new Error('长片条目格式无效');
+    if (item.poster !== null && item.poster !== undefined && (typeof item.poster !== 'string' || !/^(?:long\/)?(?:posters|storyboard)\/[a-z0-9-]+\.(?:jpe?g|webp|png)$/.test(item.poster))) {
+      throw new Error('长片海报路径无效');
+    }
   }
   return index;
 }
@@ -300,6 +303,15 @@ export function mapLongVideo(item, legacy) {
     origin: 'PRE_AUTHORED_DEMO',
   }));
 
+  const resolvedPoster = item.poster !== undefined
+    ? item.poster
+    : (item.kind === 'video' ? `posters/${item.id}-poster.jpg` : null);
+  const posterUrl = resolvedPoster ? longMediaUrl(resolvedPoster) : null;
+  const legacyCoverUrl = legacy?.cover_url || null;
+  const coverUrl = posterUrl || legacyCoverUrl || null;
+  const coverSrcset = posterUrl
+    ? (legacyCoverUrl && legacyCoverUrl !== posterUrl ? `${legacyCoverUrl} 512w, ${posterUrl} 960w` : `${posterUrl} 960w`)
+    : null;
   const normalizedChannel = LONG_CHANNEL_SLUGS[item.category] || item.category;
   const featuredFollowingIds = new Set(['lc-zgc-onramp', 'lc-postgres-20y', 'lc-firefox-llm-review']);
   const mapped = {
@@ -329,7 +341,8 @@ export function mapLongVideo(item, legacy) {
     preview_url: item.kind === 'audio' ? null : (legacy?.playback_url || null),
     has_audio: true,
     license_attribution: item.publisher + ' · ' + item.license,
-    cover_url: item.poster ? longMediaUrl(item.poster) : (legacy?.cover_url || null),
+    cover_url: coverUrl,
+    cover_srcset: coverSrcset,
     cover_sprite: coverSprite,
     legacy_preview: legacy || null,
     caption_tracks: captions,

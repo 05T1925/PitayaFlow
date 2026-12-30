@@ -364,7 +364,7 @@ final class AgentService {
         try {
             String modelSlot=nonBlankText(metrics.path("model_slot"));
             String modeText=nonBlankText(spec.path("mode"));
-            String scenarioLabel=modelSlot!=null?modelSlot:(modeText!=null?modeText:"AGENT");
+            String scenarioLabel=resolveBusinessScenario(metrics,modeText);
             String usageStatus=metrics.path("usage_status").asText("UNREPORTED").trim();
             if(!java.util.Set.of("REPORTED","PARTIAL","UNREPORTED").contains(usageStatus))usageStatus="UNREPORTED";
             boolean unreported="UNREPORTED".equals(usageStatus);
@@ -392,6 +392,20 @@ final class AgentService {
         } catch(Exception error) {
             log.warn("agent_runtime_metrics_skipped attempt_id={} exception_type={}",attemptId,error.getClass().getSimpleName());
         }
+    }
+    private static String resolveBusinessScenario(JsonNode metrics,@Nullable String modeText) {
+        String explicit=nonBlankText(metrics.path("scenario"));
+        if(explicit==null)explicit=nonBlankText(metrics.path("scenario_id"));
+        if(explicit!=null)return TraceStudioService.normalizeScenario(explicit);
+        if(modeText!=null) {
+            String lower=modeText.toLowerCase(java.util.Locale.ROOT);
+            if("review".equals(lower)||"review-live".equals(lower))return "INTERVIEW_REVIEW";
+            if("video-qa".equals(lower)||"video-qa-live".equals(lower))return "VIDEO_QA";
+            if("synthetic".equals(lower)||"live".equals(lower))return "AGENT";
+            String base=lower.endsWith("-live")&&modeText.length()>5?modeText.substring(0,modeText.length()-5):modeText;
+            return TraceStudioService.normalizeScenario(base);
+        }
+        return "AGENT";
     }
     @Nullable
     private static String nonBlankText(JsonNode node) {

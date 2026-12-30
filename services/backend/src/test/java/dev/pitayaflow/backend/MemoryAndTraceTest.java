@@ -362,7 +362,7 @@ class MemoryAndTraceTest {
         List<Map<String, Object>> recent = service.listRecent(7L);
         assertEquals(1, recent.size());
         assertEquals("att-trace-only", recent.getFirst().get("attempt_id"));
-        assertEquals("REVIEW", recent.getFirst().get("scenario"));
+        assertEquals("INTERVIEW_REVIEW", recent.getFirst().get("scenario"));
         assertEquals("UNREPORTED", recent.getFirst().get("usage_status"));
         assertNull(recent.getFirst().get("prefix_hit_ratio"));
         assertEquals(850L, recent.getFirst().get("total_ms"));

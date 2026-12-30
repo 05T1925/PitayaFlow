@@ -26,6 +26,7 @@ public final class ArtifactCleanupService {
     private static final int BASE_BACKOFF_SECONDS = 10;
     private static final int MAX_BACKOFF_SECONDS = 3600;
     private static final int MAX_ERROR_LENGTH = 200;
+    private static final String UPLOAD_STAGING_PREFIX = "upload-staging/";
 
     private final JdbcTemplate db;
     @Nullable
@@ -143,13 +144,16 @@ public final class ArtifactCleanupService {
                     int mediaReferences = countActiveMediaReferences(objectKey);
                     int publicVideoReferences = countActivePublicVideoReferences(objectKey);
                     int keyframeReferences = countActiveKeyframeReferences(objectKey);
-                    if (mediaReferences > 0 || publicVideoReferences > 0 || keyframeReferences > 0) {
+                    int uploadChunkReferences = countActiveUploadChunkReferences(objectKey);
+                    if (mediaReferences > 0 || publicVideoReferences > 0
+                            || keyframeReferences > 0 || uploadChunkReferences > 0) {
                         db.update(
                                 "UPDATE pf_media_cleanup SET completed_at = NOW(3), claim_token = NULL, claim_until = NULL, last_error = ? "
                                         + "WHERE id = ? AND claim_token = ? AND completed_at IS NULL",
                                 "SKIPPED_ACTIVE_REFERENCE", id, claimToken);
-                        log.warn("artifact_cleanup_skipped_active_reference id={} media_refs={} public_video_refs={} keyframe_refs={}",
-                                id, mediaReferences, publicVideoReferences, keyframeReferences);
+                        log.warn("artifact_cleanup_skipped_active_reference id={} media_refs={} public_video_refs={} "
+                                + "keyframe_refs={} upload_chunk_refs={}",
+                                id, mediaReferences, publicVideoReferences, keyframeReferences, uploadChunkReferences);
                         completed++;
                         continue;
                     }
@@ -210,6 +214,26 @@ public final class ArtifactCleanupService {
         } catch (Exception failure) {
             throw new IllegalStateException("active keyframe reference check failed", failure);
         }
+    }
+
+    private int countActiveUploadChunkReferences(String objectKey) {
+        if (objectKey == null || !objectKey.startsWith(UPLOAD_STAGING_PREFIX)) {
+            return 0;
+        }
+        int slash = objectKey.indexOf('/', UPLOAD_STAGING_PREFIX.length());
+        if (slash <= UPLOAD_STAGING_PREFIX.length()) {
+            return 0;
+        }
+        String uploadId = objectKey.substring(UPLOAD_STAGING_PREFIX.length(), slash);
+        if (uploadId.isBlank()) {
+            return 0;
+        }
+        Integer count = db.queryForObject(
+                "SELECT COUNT(*) FROM pf_upload_chunk_binding b "
+                        + "JOIN pf_upload_session s ON s.upload_id = b.upload_id "
+                        + "WHERE b.upload_id = ? AND b.object_key = ? AND s.status IN ('OPEN', 'MERGING')",
+                Integer.class, uploadId, objectKey);
+        return count == null ? 0 : count;
     }
 
     private static String sanitizeError(Exception ex) {

@@ -1,7 +1,7 @@
 <script setup>
 import {getLoadedDemoModule} from './features/demo/demoLoader.js';
 import {clearDemoPosts} from './features/demo/demoInteractions.js';
-import {clearLiveDemoTraces} from './features/trace/liveDemoTraces.js';
+import {clearLiveDemoTraces} from './features/trace/liveTraceStorage.js';
 import {provide,ref,computed,watch,onMounted,onBeforeUnmount,onErrorCaptured,nextTick} from 'vue';
 import {lazyPanel as lazy} from './features/shared/lazyPanel.js';
 const ReviewPanel=lazy(()=>import('./ReviewPanel.vue'));
@@ -289,7 +289,7 @@ function markReviewed(mediaId){
   try{localStorage.setItem(REVIEW_KEY,JSON.stringify([...next].slice(-500)));}catch{/* best-effort cache */}
 }
 const playedMs=ref(0),playerRef=ref(null),reviewRef=ref(null);
-const workbenchVideo=ref(null),workbenchContext=ref({title:'',videoId:'',sourceVersion:1});
+const workbenchVideo=ref(null),workbenchContext=ref({title:'',videoId:'',mediaId:'',sourceVersion:1});
 const isWorkbench=computed(()=>route.value.name==='workbench'||route.value.name==='watch');
 const isWatchRoute=computed(()=>route.value.name==='watch');
 const isWorkbenchSession=computed(()=>route.value.name==='workbench'&&Boolean(route.value.params?.mediaId)&&!demoMode.value&&Boolean(token.value));
@@ -298,7 +298,7 @@ const isVideos=computed(()=>route.value.name==='videos');
 const isCommunity=computed(()=>route.value.name==='community');
 const isCreator=computed(()=>route.value.name==='creator');
 const isSpace=computed(()=>route.value.name==='space');
-const assistantCourse=ref(null);
+const assistantContext=ref(null);
 const isAssistant=computed(()=>route.value.name==='assistant');
 const isTraces=computed(()=>route.value.name==='traces');
 const tracesAttemptParam=computed(()=>route.value.params?.attemptId||query.value?.attempt||'');
@@ -306,6 +306,7 @@ const hasAccess=computed(()=>Boolean(token.value)||demoMode.value);
 const showDualPaneWorkbench=computed(()=>isWatchRoute.value||(isWorkbench.value&&!isWorkbenchSession.value&&(demoMode.value||workbenchMode.value==='dual'||Boolean(workbenchVideo.value))));
 const companionTitle=computed(()=>isWorkbenchSession.value?selected.value?.filename||'':isWorkbench.value?workbenchContext.value.title:'');
 const companionVideoId=computed(()=>isWorkbench.value&&!isWorkbenchSession.value?workbenchContext.value.videoId:'');
+const companionMediaId=computed(()=>isWorkbenchSession.value?(selected.value?.media_id||''):(isWorkbench.value?(workbenchContext.value.mediaId||''):''));
 const companionSourceVersion=computed(()=>companionVideoId.value?workbenchContext.value.sourceVersion:1);
 const deleteCancelsTask=computed(()=>['QUEUED','RUNNING'].includes(task.value?.status)||reviewActive.value);
 const reviewActive=ref(false),outlineBinding=ref(null),transcriptSaveStatus=ref(null);
@@ -470,16 +471,26 @@ function goWorkbench(){
 }
 function goVideos(){goView('videos');}
 function goCreator(tab='watch'){goView('creator',{query:{tab}});}
-function goAssistant(course){
-  assistantCourse.value=course?.videoId?course:null;
+function goAssistant(context){
+  if(context&&typeof context==='object'&&(context.videoId||context.mediaId)){
+    assistantContext.value={
+      videoId:context.videoId||'',
+      mediaId:context.videoId?'':(context.mediaId||''),
+      sourceVersion:context.videoId?(context.sourceVersion??null):null,
+      playbackMs:Number.isFinite(Number(context.playbackMs))?Math.max(0,Math.round(Number(context.playbackMs))):0,
+      title:context.title||'',
+    };
+  }else{
+    assistantContext.value=null;
+  }
   goView('assistant');
 }
-function onWorkbenchAssistant(prompt,course){
-  if(prompt==='__FULL__')goAssistant(course);
+function onWorkbenchAssistant(prompt,context){
+  if(prompt==='__FULL__')goAssistant(context);
   else if(!String(prompt||'').startsWith('__DOCKED__:'))companionRef.value?.openDrawer?.(prompt);
 }
 watch([isAssistant,token],([active,session],[,previous])=>{
-  if(!active||session!==previous)assistantCourse.value=null;
+  if(!active||session!==previous)assistantContext.value=null;
 });
 function goTraces(attemptId=''){
   const query = demoMode.value ? {demo:'1'} : undefined;
@@ -498,6 +509,7 @@ function openVideoInWorkbench(video){
     workbenchContext.value={
       title:video.title||'',
       videoId:video.video_id||'',
+      mediaId:'',
       sourceVersion:Number(video.source_version)||1,
     };
     const tSec=Math.round(Number(video.resume_ms)||0)/1000;
@@ -511,6 +523,7 @@ function onWorkbenchContext(ctx){
   workbenchContext.value={
     title:ctx.title||'',
     videoId:ctx.videoId||'',
+    mediaId:ctx.mediaId||'',
     sourceVersion:Number(ctx.sourceVersion)||1,
   };
 }
@@ -583,7 +596,7 @@ function clearAccount(){
   sessionStorage.removeItem(CHUNK_SESSION_KEY);sessionStorage.removeItem(URL_IMPORTS_SESSION_KEY);
   sessionStorage.removeItem(WATCH_UNDO_STORAGE_KEY);sessionStorage.removeItem(PRACTICE_DRAFTS_KEY);
   tellWorker();
-  selected.value=null;workbenchVideo.value=null;workbenchContext.value={title:'',videoId:'',sourceVersion:1};
+  selected.value=null;workbenchVideo.value=null;workbenchContext.value={title:'',videoId:'',mediaId:'',sourceVersion:1};
   task.value=null;transcript.value=null;media.value=[];mediaLoaded.value=false;
   taskOverview.tasks.value=[];taskOverview.activeCount.value=0;
   partialSegments.value=[];failedIntervals.value=[];deleteConfirmationOpen.value=false;denied.value=false;missing.value=false;
@@ -899,7 +912,7 @@ watch([demoMode,sessionToken],()=>{
   reviewTarget.value=null;
   interviewRepracticeContext.value=null;
   workbenchVideo.value=null;
-  workbenchContext.value={title:'',videoId:'',sourceVersion:1};
+  workbenchContext.value={title:'',videoId:'',mediaId:'',sourceVersion:1};
   playedMs.value=0;
   error.value='';notice.value='';missing.value=false;settingsOpen.value=false;userMenuOpen.value=false;
   taskOverview.reset();
@@ -1258,11 +1271,11 @@ onBeforeUnmount(()=>{
       :key="'Assistant-' + demoMode"
       :token="token"
       :demo-mode="demoMode"
-      :initial-video-id="assistantCourse?.videoId || ''"
-      :initial-video-title="assistantCourse?.title || ''"
-      :initial-source-version="assistantCourse?.sourceVersion"
-      :initial-playback-ms="assistantCourse?.playbackMs"
-      :initial-media-id="isWorkbenchSession ? selected?.media_id || '' : ''"
+      :initial-video-id="assistantContext?.videoId || ''"
+      :initial-video-title="assistantContext?.title || ''"
+      :initial-source-version="assistantContext?.sourceVersion ?? null"
+      :initial-playback-ms="assistantContext?.playbackMs || 0"
+      :initial-media-id="assistantContext?.mediaId || ''"
       @open-trace="goTraces"
       @open-video="onAssistantOpenVideo"
       @open-workbench="goWorkbench"
@@ -1520,7 +1533,7 @@ onBeforeUnmount(()=>{
       :played-ms="playedMs"
       :active-title="companionTitle"
       :active-video-id="companionVideoId"
-      :active-media-id="isWorkbenchSession ? selected?.media_id || '' : ''"
+      :active-media-id="companionMediaId"
       :active-source-version="companionSourceVersion"
       @seek="onCompanionSeek"
       @open-video="onAssistantOpenVideo"

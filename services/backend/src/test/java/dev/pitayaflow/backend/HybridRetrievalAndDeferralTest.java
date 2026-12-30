@@ -380,7 +380,7 @@ class HybridRetrievalAndDeferralTest {
         realStudio.recordMetrics(captured);
         verify(db).update(
                 contains("model_slot, reasoning_effort, fitted_output_cap, cap_reduced"),
-                eq("att-w2"), eq(7L), eq("interview-review"), eq(420L), eq(1850L),
+                eq("att-w2"), eq(7L), eq("INTERVIEW_REVIEW"), eq(420L), eq(1850L),
                 eq(2400), eq(680), eq(1200), eq(0.5), eq("REPORTED"),
                 anyString(), eq("interview-review"), eq("medium"), eq(3072), eq(true));
 

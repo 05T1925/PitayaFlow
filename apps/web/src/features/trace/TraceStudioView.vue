@@ -561,11 +561,14 @@ function syncAttemptUrl(attemptId) {
   const prefix = getBasePrefix();
   const url = new URL(window.location.href);
   const path = url.pathname.slice(prefix.length).replace(/\/+$/, '');
+  const isTracesRoute = /^\/traces(?:\/|$)/.test(path);
   if (path === '/creator') {
     url.searchParams.set('tab', 'traces');
     url.searchParams.set('attempt', attemptId);
-  } else if (/^\/traces(?:\/|$)/.test(path)) {
-    if (/^[A-Za-z0-9_-]{1,64}$/.test(attemptId)) {
+  } else if (isTracesRoute) {
+    const isEphemeralDemoTrace = (props.demoMode || import.meta.env?.VITE_STATIC_DEMO === '1')
+      && String(attemptId || '').startsWith('live-trace-');
+    if (!isEphemeralDemoTrace && /^[A-Za-z0-9_-]{1,64}$/.test(attemptId)) {
       url.pathname = prefix + '/traces/' + encodeURIComponent(attemptId);
       url.searchParams.delete('attempt');
     } else {
@@ -573,10 +576,14 @@ function syncAttemptUrl(attemptId) {
       url.searchParams.set('attempt', attemptId);
     }
   } else return;
-  if (!props.demoMode && selectedSource.value === 'LOCAL_LOG') {
-    // 离线 ID 仅跟随本地历史项，避免刷新或拷贝地址时命中同名在线运行。
-    if (path.startsWith('/traces')) url.pathname = prefix + '/traces';
-    url.searchParams.delete('attempt');
+  if (selectedSource.value === 'LOCAL_LOG') {
+    // 离线 ID 仅跟随本地历史项，避免演示或在线模式下将离线 ID 写入 /traces/<id> 造成分享或刷新失效。
+    if (isTracesRoute) {
+      url.pathname = prefix + '/traces';
+      url.searchParams.delete('attempt');
+    } else if (!props.demoMode) {
+      url.searchParams.delete('attempt');
+    }
   }
   window.history.replaceState({...window.history.state, localTraceId: selectedSource.value === 'LOCAL_LOG' ? attemptId : null}, '', url);
 }

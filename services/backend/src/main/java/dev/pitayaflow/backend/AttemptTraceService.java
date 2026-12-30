@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -117,12 +118,27 @@ public final class AttemptTraceService {
         int models = 0;
         int errors = 0;
         long total = 0;
-        for (JsonNode span : spans) {
+        Set<Integer> seenSeq = new HashSet<>();
+        for (int index = 0; index < spans.size(); index++) {
+            JsonNode span = spans.get(index);
             if (!span.isObject()) throw new IllegalStateException("trace span must be an object");
             var names = span.fieldNames();
             while (names.hasNext()) {
                 String field = names.next();
                 if (!SPAN_FIELDS.contains(field)) throw new IllegalStateException("trace span contains a non-structural field: " + field);
+            }
+            int seqValue;
+            if (span.has("seq")) {
+                JsonNode seqNode = span.get("seq");
+                if (!seqNode.isIntegralNumber() || !seqNode.canConvertToInt() || seqNode.asInt() <= 0) {
+                    throw new IllegalStateException("trace span seq must be a positive integer");
+                }
+                seqValue = seqNode.asInt();
+            } else {
+                seqValue = index + 1;
+            }
+            if (!seenSeq.add(seqValue)) {
+                throw new IllegalStateException("trace span contains duplicate seq");
             }
             validateCause(span);
             String type = span.path("type").asText("");
@@ -215,11 +231,13 @@ public final class AttemptTraceService {
     }
 
     private void saveSpanStatus(String attemptId, long ownerId, List<JsonNode> spans) {
+        String status = TraceStudioService.spanStatus(spans);
+        if (status == null) return;
         db.update("""
                 UPDATE pf_attempt_metrics SET context_breakdown_json = JSON_SET(
                     COALESCE(context_breakdown_json, JSON_OBJECT()), '$._span_status', ?)
                 WHERE attempt_id=? AND owner_id=? AND (context_breakdown_json IS NULL OR JSON_VALID(context_breakdown_json))
-                """, TraceStudioService.spanStatus(spans), attemptId, ownerId);
+                """, status, attemptId, ownerId);
     }
 
     private static void validateCause(JsonNode span) {

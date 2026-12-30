@@ -18,7 +18,7 @@ import {applyReduceMotion,read as readPrefs,subscribe as subscribePrefs} from '.
 import {applyWindowPage,emptyDanmakuWindow,nextWindowRequest,DANMAKU_TRAIL_MS,DANMAKU_WINDOW_LIMIT} from './lib/danmaku.js';
 
 import {danmuBody,prepareDanmuSend,retryableDanmuFailure} from './lib/danmu-send.js';
-import {NARRATION_POLL_MS,acceptRefusalText,coverageText,formatWindowRange,isActiveJob,jobStatusText,ledgerStateLabel,narrationKey,originLabel,summarizeWindowStages,windowStageIndex,windowStageLabel} from './lib/narration.js';
+import {NARRATION_POLL_MS,acceptRefusalText,coverageText,formatWindowRange,isActiveJob,isQuotableSegment,jobStatusText,ledgerStateLabel,narrationKey,originLabel,summarizeWindowStages,windowStageIndex,windowStageLabel} from './lib/narration.js';
 import {MAX_SEARCH_CHARS,SEARCH_HINT,searchFailureText,searchPath,searchScope} from './lib/video-search.js';
 import {QA_POLL_MS} from './lib/video-qa.js';
 import {httpError} from './lib/http-error.js';
@@ -82,8 +82,10 @@ const transcriptionBlock=computed(()=>{
   if(narration.value?.asr_configured===false)return '当前实例未配置语音识别，仍可发布或手写字幕。';
   return '';
 });
-const canAsk=computed(()=>segments.value.some(part=>part.source_type!=='INTERACTION' && part.text?.trim()
-  && !['OCR_FAILED','KEYFRAME','OCR_EMPTY'].includes(part.origin)));
+const quotableSegments=computed(()=>segments.value.filter(isQuotableSegment));
+const interactionSegments=computed(()=>segments.value.filter(part=>String(part?.source_type||'').trim().toUpperCase()==='INTERACTION'));
+const draftCaptionSegments=computed(()=>segments.value.filter(part=>String(part?.source_type||'').trim().toUpperCase()!=='INTERACTION'));
+const canAsk=computed(()=>quotableSegments.value.length>0);
 const publicLink=computed(()=>{
   if(selected.value?.status!=='PUBLISHED')return '';
   const url=new URL(buildTimestampShareUrl(window.location.href,{videoId:selected.value.video_id,startMs:0}));
@@ -139,15 +141,15 @@ const sideTabs=computed(()=>{
   if(!video)return [];
   const items=[];
   if(searchMode.value)items.push({value:'search',label:audioOnly.value?'音频内搜索':'视频内搜索'});
-  if(video.status==='PUBLISHED')items.push({value:'sources',label:'可核对来源',count:segments.value.length},{value:'danmu',label:'弹幕'});
+  if(video.status==='PUBLISHED')items.push({value:'sources',label:'可核对来源',count:quotableSegments.value.length},{value:'danmu',label:'弹幕'});
   items.push({value:'more',label:audioOnly.value?'更多作品':'更多视频',count:moreVideos.value.length});
   return items;
 });
 const activeSide=computed(()=>sideTabs.value.some(item=>item.value===sideTab.value)?sideTab.value:(sideTabs.value[0]?.value??'more'));
-// PF-UI-06 (U0 ④): the source mix of the segments already loaded, counted here; no extra request.
+// PF-UI-06 (U0 ④): the source mix of the quotable segments already loaded, counted here; no extra request.
 const originCounts=computed(()=>{
   const counts=new Map();
-  for(const part of segments.value){const label=originLabel(part);counts.set(label,(counts.get(label)||0)+1);}
+  for(const part of quotableSegments.value){const label=originLabel(part);counts.set(label,(counts.get(label)||0)+1);}
   return [...counts].map(([label,count])=>({label,count}));
 });
 const STATUS_VIEW={PUBLISHED:{label:'已发布',tone:'ok'},DRAFT:{label:'草稿',tone:'info'},WITHDRAWN:{label:'已撤回',tone:'warn'}};
@@ -563,8 +565,12 @@ onMounted(()=>{void act(async()=>{
           </template>
         </section>
         <section v-if="selected.status==='PUBLISHED'" id="vd-side-panel-sources" class="vd-panel" role="tabpanel" aria-labelledby="vd-side-tab-sources" :hidden="activeSide!=='sources'">
-          <ul class="source-list vd-list"><li v-for="part in segments" :key="part.segment_id"><button class="vd-time" @click="seek(part.start_ms)">▶ {{formatStamp(part.start_ms)}}–{{formatStamp(part.end_ms)}}</button> <span class="origin-tag" :data-origin="part.origin">{{originLabel(part)}}</span> {{part.source_type}} · {{part.text}}</li></ul>
-          <p v-if="!segments.length" class="muted">暂无可核对的来源片段。</p>
+          <ul class="source-list vd-list"><li v-for="part in quotableSegments" :key="part.segment_id"><button class="vd-time" @click="seek(part.start_ms)">▶ {{formatStamp(part.start_ms)}}–{{formatStamp(part.end_ms)}}</button> <span class="origin-tag" :data-origin="part.origin">{{originLabel(part)}}</span> {{part.source_type}} · {{part.text}}</li></ul>
+          <p v-if="!quotableSegments.length" class="muted">暂无可核对的来源片段。</p>
+          <div v-if="interactionSegments.length" class="vd-interaction-segments" data-interaction-segments>
+            <p class="muted">互动备注（非字幕 · 不作事实依据，共 {{interactionSegments.length}} 条）</p>
+            <ul class="interaction-list vd-list"><li v-for="part in interactionSegments" :key="`inter-${part.segment_id}`"><button class="vd-time" @click="seek(part.start_ms)">▶ {{formatStamp(part.start_ms)}}–{{formatStamp(part.end_ms)}}</button> <Tag tone="neutral" size="sm">互动标注</Tag> {{part.text}}</li></ul>
+          </div>
         </section>
         <section v-if="selected.status==='PUBLISHED'" id="vd-side-panel-danmu" class="vd-panel" role="tabpanel" aria-labelledby="vd-side-tab-danmu" :hidden="activeSide!=='danmu'">
           <ul class="danmu-timeline vd-list"><li v-for="item in danmu" :key="item.danmu_id" :data-danmu-text="item.text"><button class="vd-time" @click="seek(item.playback_ms)">▶ {{formatStamp(item.playback_ms)}}</button> {{item.text}} <small>发送 {{formatDateTime(item.sent_at)}}</small></li></ul>
@@ -649,10 +655,16 @@ onMounted(()=>{void act(async()=>{
             <p>抽帧后，如已配置 OCR，画面将发送至识别服务，可能产生费用。重建将替换此前机器提取的画面。</p>
             <button class="btn btn-sm" type="button" :disabled="busy" @click="indexFrames">提取关键帧与可用画面文字</button>
             </template>
-            <ul v-if="segments.length" class="narration-units">
-              <li v-for="part in segments" :key="part.segment_id"><span class="origin-tag" :data-origin="part.origin">{{originLabel(part)}}</span> {{formatStamp(part.start_ms)}}–{{formatStamp(part.end_ms)}} · {{part.text}}</li>
+            <ul v-if="draftCaptionSegments.length" class="narration-units">
+              <li v-for="part in draftCaptionSegments" :key="part.segment_id"><span class="origin-tag" :data-origin="part.origin">{{originLabel(part)}}</span> {{formatStamp(part.start_ms)}}–{{formatStamp(part.end_ms)}} · {{part.text}}</li>
             </ul>
-            <p v-if="segments.length" class="muted">发布前请对照原片复核。</p>
+            <div v-if="interactionSegments.length" class="vd-interaction-segments" data-draft-interaction-segments>
+              <p class="muted">互动标注（不进入可引用字幕，共 {{interactionSegments.length}} 条）</p>
+              <ul class="interaction-list">
+                <li v-for="part in interactionSegments" :key="`draft-inter-${part.segment_id}`"><Tag tone="neutral" size="sm">互动标注</Tag> {{formatStamp(part.start_ms)}}–{{formatStamp(part.end_ms)}} · {{part.text}}</li>
+              </ul>
+            </div>
+            <p v-if="draftCaptionSegments.length" class="muted">发布前请对照原片复核。</p>
           </section>
           </details>
           <section v-if="selected.status==='PUBLISHED'&&feedback" class="feedback" aria-label="作者只读反馈">
@@ -673,7 +685,7 @@ onMounted(()=>{void act(async()=>{
          was withdrawn: the viewer's own notes must never disappear with the
          public object. Creation needs a selected published video; the list and
          SOURCE_STALE state do not. -->
-    <LearningCards ref="cardsPanel" :token="props.token" :video="selected" :segments="segments" :initial-due-only="props.initialDueOnly" @seek="cardSeek" @open-course="openCardCourse" @open-interview="emit('open-interview', $event)" />
+    <LearningCards ref="cardsPanel" :token="props.token" :video="selected" :segments="quotableSegments" :initial-due-only="props.initialDueOnly" @seek="cardSeek" @open-course="openCardCourse" @open-interview="emit('open-interview', $event)" />
 
     <!-- PF-UI-06 P2: the section tabs and sort stay pinned while the grid scrolls. -->
     <div class="video-toolbar">

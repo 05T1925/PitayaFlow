@@ -108,7 +108,7 @@ class AttemptTraceServiceTest {
             Mockito.verify(studio).recordMetrics(captor.capture());
             assertEquals("att-sync", captor.getValue().attemptId());
             assertEquals(7L, captor.getValue().ownerId());
-            assertEquals("REVIEW", captor.getValue().scenario());
+            assertEquals("INTERVIEW_REVIEW", captor.getValue().scenario());
             assertNull(captor.getValue().ttftMs(), "model duration cannot stand in for the first token");
             assertEquals(350L, captor.getValue().totalMs());
             assertEquals("UNREPORTED", captor.getValue().usageStatus());

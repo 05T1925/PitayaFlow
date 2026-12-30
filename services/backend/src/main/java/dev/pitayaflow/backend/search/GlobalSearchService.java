@@ -1,6 +1,7 @@
 package dev.pitayaflow.backend.search;
 
 import dev.pitayaflow.backend.ApiError;
+import dev.pitayaflow.backend.VideoSegmentOrigin;
 import dev.pitayaflow.backend.community.CommunityReadCache;
 import dev.pitayaflow.backend.observability.PitayaMetrics;
 import dev.pitayaflow.backend.retrieval.LexicalTokenizer;
@@ -360,12 +361,11 @@ public final class GlobalSearchService {
             try {
                 List<Map<String, Object>> ftRows = db.queryForList(
                         "SELECT s.id AS segment_id, v.id AS video_id, v.title AS video_title, v.source_version, v.media_kind, v.duration_ms, "
-                                + "s.start_ms, s.end_ms, s.source_type, s.text_content AS snippet, "
+                                + "s.start_ms, s.end_ms, s.source_type, s.origin, s.time_precision, s.text_content AS snippet, "
                                 + "MATCH(s.text_content) AGAINST(? IN BOOLEAN MODE) AS score "
                                 + "FROM pf_video_segment s JOIN pf_public_video v "
                                 + "ON v.id = s.video_id AND v.source_version = s.source_version "
-                                + "WHERE v.status = 'PUBLISHED' AND s.source_type IN ('NARRATION','VISUAL') "
-                                + "AND COALESCE(s.origin, '') NOT IN ('KEYFRAME','OCR_FAILED') "
+                                + "WHERE v.status = 'PUBLISHED' AND " + VideoSegmentOrigin.QUOTABLE_SQL + " "
                                 + "AND MATCH(s.text_content) AGAINST(? IN BOOLEAN MODE) "
                                 + "ORDER BY score DESC, s.start_ms ASC LIMIT ?",
                         booleanQuery, booleanQuery, limit);
@@ -376,11 +376,10 @@ public final class GlobalSearchService {
         }
         List<Map<String, Object>> likeRows = db.queryForList(
                 "SELECT s.id AS segment_id, v.id AS video_id, v.title AS video_title, v.source_version, v.media_kind, v.duration_ms, "
-                        + "s.start_ms, s.end_ms, s.source_type, s.text_content AS snippet, 1.0 AS score "
+                        + "s.start_ms, s.end_ms, s.source_type, s.origin, s.time_precision, s.text_content AS snippet, 1.0 AS score "
                         + "FROM pf_video_segment s JOIN pf_public_video v "
                         + "ON v.id = s.video_id AND v.source_version = s.source_version "
-                        + "WHERE v.status = 'PUBLISHED' AND s.source_type IN ('NARRATION','VISUAL') "
-                                + "AND COALESCE(s.origin, '') NOT IN ('KEYFRAME','OCR_FAILED') "
+                        + "WHERE v.status = 'PUBLISHED' AND " + VideoSegmentOrigin.QUOTABLE_SQL + " "
                         + "AND s.text_content LIKE ? ESCAPE '\\\\' "
                         + "ORDER BY s.start_ms ASC LIMIT ?",
                 likePattern, limit);
@@ -469,6 +468,10 @@ public final class GlobalSearchService {
             if (raw != null) {
                 copy.put("snippet", clipAround(String.valueOf(raw), query));
             }
+            String rawOrigin = copy.get("origin") == null ? null : String.valueOf(copy.get("origin"));
+            String rawPrecision = copy.get("time_precision") == null ? null : String.valueOf(copy.get("time_precision"));
+            copy.put("origin", VideoSegmentOrigin.wire(rawOrigin));
+            copy.put("time_precision", VideoSegmentOrigin.resolveTimePrecision(rawOrigin, rawPrecision));
             out.add(copy);
         }
         return out;
