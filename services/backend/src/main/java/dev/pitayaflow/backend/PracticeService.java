@@ -27,6 +27,45 @@ final class PracticeService {
         return snapshot(owner,mediaId,((Number)rows.getFirst().get("current_revision")).longValue(),
                 ((Number)rows.getFirst().get("outline_revision")).longValue());
     }
+
+    /**
+     * Read-only revision history for a single question's private practice answer,
+     * owner-verified via both {@code pf_media} and {@code pf_practice_answer}, capped at 10 rows.
+     */
+    List<Map<String, Object>> listRevisions(long ownerId, String mediaId, String questionId, int limit) {
+        if (ownerId <= 0) {
+            throw ApiError.unauthorized();
+        }
+        if (mediaId == null || mediaId.isBlank() || mediaId.trim().length() > 64) {
+            throw ApiError.missing();
+        }
+        if (questionId == null || !questionId.matches("[A-Za-z0-9_-]{1,64}")) {
+            throw ApiError.bad("PRACTICE_INPUT_INVALID");
+        }
+        String cleanMediaId = mediaId.trim();
+        var media = db.queryForList(
+                "SELECT id FROM pf_media WHERE id=? AND owner_id=? AND status='ACTIVE'",
+                cleanMediaId, ownerId);
+        if (media.size() != 1) {
+            throw ApiError.missing();
+        }
+        int cappedLimit = Math.max(1, Math.min(limit <= 0 ? 10 : limit, 10));
+        return db.query(
+                "SELECT r.revision, r.text_content, r.text_sha256, r.created_at "
+                        + "FROM pf_practice_answer_revision r "
+                        + "JOIN pf_practice_answer p ON p.media_id = r.media_id AND p.question_id = r.question_id "
+                        + "WHERE r.media_id = ? AND r.question_id = ? AND p.owner_id = ? "
+                        + "ORDER BY r.revision DESC LIMIT ?",
+                (rs, n) -> {
+                    Map<String, Object> item = new java.util.LinkedHashMap<>();
+                    item.put("revision", rs.getLong("revision"));
+                    item.put("text", rs.getString("text_content"));
+                    item.put("sha256", rs.getString("text_sha256"));
+                    item.put("created_at", UtcTimestamps.format(rs.getTimestamp("created_at")));
+                    return item;
+                },
+                cleanMediaId, questionId, ownerId, cappedLimit);
+    }
     Map<String,Object> save(long owner,String mediaId,String taskId,String questionId,long expected,String text){
         if(questionId==null||!questionId.matches("[A-Za-z0-9_-]{1,64}")||text==null||text.isBlank()||text.length()>10_000) {
             throw ApiError.bad("PRACTICE_INPUT_INVALID");

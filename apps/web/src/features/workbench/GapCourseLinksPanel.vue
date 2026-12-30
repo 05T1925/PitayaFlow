@@ -3,11 +3,13 @@ import {computed, ref, watch} from 'vue';
 import Icon from '../../Icon.vue';
 import {apiJson} from '../shared/apiClient.js';
 import {formatStamp} from '../../lib/format.js';
+import {addDemoGapCard} from './workbenchSource.js';
 
 const props = defineProps({
   mediaId: {type: String, required: true}, questionId: {type: String, default: ''},
   questionText: {type: String, default: ''}, gaps: {type: Array, default: () => []},
   token: {type: String, default: ''}, demoMode: {type: Boolean, default: false}, isReal: {type: Boolean, default: false},
+  allowDemoSave: {type: Boolean, default: false},
 });
 const emit = defineEmits(['open-course', 'card-created']);
 const expanded = ref(false), loading = ref(false), saving = ref(''), errorText = ref(''), noticeText = ref('');
@@ -15,9 +17,14 @@ const items = ref([]), loaded = ref(false);
 const gapText = computed(() => props.gaps.filter(Boolean).join('；').slice(0, 500));
 
 async function demoLinks() {
-  const {DEMO_VIDEOS} = await import('../demo/demoData.js');
+  const {DEMO_LONG_VIDEOS, DEMO_VIDEOS} = await import('../demo/demoData.js');
+  const replacedLegacy = new Set((DEMO_LONG_VIDEOS || []).map(v => v.legacy_demo_id).filter(Boolean));
+  const pool = [
+    ...(DEMO_LONG_VIDEOS || []),
+    ...(DEMO_VIDEOS || []).filter(v => !replacedLegacy.has(v.video_id)),
+  ];
   const terms = (props.questionText + ' ' + gapText.value).toLocaleLowerCase();
-  return DEMO_VIDEOS.flatMap(video => (video.chapters || []).map(chapter => ({
+  return pool.flatMap(video => (video.chapters || []).map(chapter => ({
     video_id: video.video_id, video_title: video.title, source_version: video.source_version,
     segment_id: chapter.id, start_ms: chapter.start_ms, end_ms: chapter.end_ms, source_type: 'NARRATION',
     snippet: chapter.title + '：' + chapter.summary,
@@ -42,10 +49,34 @@ async function loadLinks(force = false) {
 }
 
 async function saveCard(item) {
-  if (saving.value || props.demoMode || !props.isReal || !props.token) {
-    if (props.demoMode) noticeText.value = '体验模式仅展示匹配结果，不会写入真实学习卡。';
+  if (saving.value) return;
+  if (props.demoMode) {
+    if (!props.allowDemoSave) {
+      noticeText.value = '体验模式仅展示匹配结果，不会写入真实学习卡。';
+      return;
+    }
+    const saved = addDemoGapCard({
+      video_id: item.video_id,
+      video_title: item.video_title || item.video_id,
+      source_version: Number(item.source_version) || 1,
+      segment_id: item.segment_id,
+      start_ms: Number(item.start_ms) || 0,
+      end_ms: Number(item.end_ms) || 0,
+      snippet: item.snippet || '',
+      matched_terms: Array.isArray(item.matched_terms) ? item.matched_terms : [],
+      source_kind: 'INTERVIEW_GAP',
+      source_status: 'AVAILABLE',
+      question: props.questionText || '面试缺口复习',
+      note: '面试缺口：' + (gapText.value || '待补充') + '\n课程摘录：' + (item.snippet || ''),
+      interview_media_id: props.mediaId,
+      interview_question_id: props.questionId || '',
+      interview_gap_text: gapText.value || '',
+    });
+    noticeText.value = '已存入本页签演示复习卡（零网络写入），可直接用于本题再练核验。';
+    emit('card-created', saved || item);
     return;
   }
+  if (!props.isReal || !props.token) return;
   saving.value = item.segment_id; errorText.value = ''; noticeText.value = '';
   try {
     await apiJson('/learning-cards', {token: props.token, method: 'POST', body: {
@@ -59,7 +90,16 @@ async function saveCard(item) {
   } catch (err) { errorText.value = String(err?.message || err); }
   finally { saving.value = ''; }
 }
-function openCourse(item) { emit('open-course', item); }
+function openCourse(item) {
+  emit('open-course', {
+    ...item,
+    interviewContext: {
+      mediaId: props.mediaId,
+      questionId: props.questionId || '',
+      gapText: gapText.value,
+    },
+  });
+}
 watch(() => [props.mediaId, props.questionId], () => { loaded.value = false; items.value = []; expanded.value = false; errorText.value = ''; noticeText.value = ''; });
 </script>
 
@@ -76,7 +116,7 @@ watch(() => [props.mediaId, props.questionId], () => { loaded.value = false; ite
       <article v-for="item in items" :key="item.video_id + '-' + item.segment_id" class="gap-course-links__item">
         <header><strong>{{ item.video_title }}</strong><small>{{ formatStamp(item.start_ms) }}–{{ formatStamp(item.end_ms) }} · v{{ item.source_version }}</small></header>
         <p>{{ item.snippet }}</p><div class="gap-course-links__terms"><span v-for="term in item.matched_terms || []" :key="term" class="pf-badge pf-badge--accent">{{ term }}</span></div>
-        <div class="pf-inline-actions"><button type="button" class="btn btn-sm btn-primary" :disabled="Boolean(saving) || demoMode" @click="saveCard(item)">{{ saving === item.segment_id ? '保存中…' : '+ 存为复习卡' }}</button><button type="button" class="btn btn-sm" @click="openCourse(item)">去精读该课</button></div>
+        <div class="pf-inline-actions"><button type="button" class="btn btn-sm btn-primary" :disabled="Boolean(saving) || (demoMode && !allowDemoSave)" :data-save-gap-card="item.segment_id" @click="saveCard(item)">{{ saving === item.segment_id ? '保存中…' : '+ 存为复习卡' }}</button><button type="button" class="btn btn-sm" :data-open-gap-course="item.video_id" @click="openCourse(item)">去精读该课</button></div>
       </article>
     </div>
   </section>

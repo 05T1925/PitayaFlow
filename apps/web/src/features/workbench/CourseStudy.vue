@@ -33,6 +33,58 @@ const contextLoading = ref(false);
 const contextError = ref('');
 const contextItems = ref([]);
 const contextCoverage = ref({ asr: true, keyframe: false, ocr: false });
+const demoImpactOpen = ref(false);
+const demoOverwriteManual = ref(false);
+const demoRecomputeSummary = ref('');
+const demoRecomputedNos = ref([]);
+
+const demoImpactChapters = computed(() => {
+  const raw = Array.isArray(props.source.chapters) ? props.source.chapters : [];
+  const base = raw.length >= 3
+    ? raw.slice(0, 6).map((ch, idx) => ({
+        chapter_no: idx + 1,
+        title: ch.title || `第 ${idx + 1} 章`,
+      }))
+    : [
+        { chapter_no: 1, title: raw[0]?.title || '第 1 章 · 核心概念与问题背景' },
+        { chapter_no: 2, title: raw[1]?.title || '第 2 章 · 关键参数与人工修订要点' },
+        { chapter_no: 3, title: raw[2]?.title || '第 3 章 · 工程实践与边界收敛' },
+      ];
+  return base.map(ch => {
+    if (ch.chapter_no === 1) {
+      return { ...ch, impact_type: 'TEXT_CHANGED', impact_label: '正文变化', manual_protected: false, rev: demoRecomputedNos.value.includes(1) ? 2 : 1 };
+    }
+    if (ch.chapter_no === 2) {
+      return { ...ch, impact_type: 'BOUNDARY_DRIFT', impact_label: '边界漂移', manual_protected: true, rev: demoRecomputedNos.value.includes(2) ? 3 : 2 };
+    }
+    return { ...ch, impact_type: 'REUSABLE', impact_label: '可复用重绑', manual_protected: false, rev: 1 };
+  });
+});
+
+const demoImpactSummary = computed(() => {
+  const list = demoImpactChapters.value;
+  const total = list.length;
+  const reusable = list.filter(c => c.impact_type === 'REUSABLE').length;
+  const protectedManual = list.filter(c => c.manual_protected && !demoOverwriteManual.value).length;
+  const recompute = list.filter(c => c.impact_type !== 'REUSABLE' && (!c.manual_protected || demoOverwriteManual.value)).length;
+  return {
+    total,
+    reusable,
+    reusablePct: total > 0 ? Math.round((reusable / total) * 100) : 0,
+    recompute,
+    review: 0,
+    protectedManual,
+  };
+});
+
+function runDemoRecomputeAffected() {
+  const affected = demoImpactChapters.value
+    .filter(c => c.impact_type !== 'REUSABLE' && (!c.manual_protected || demoOverwriteManual.value))
+    .map(c => c.chapter_no);
+  demoRecomputedNos.value = affected;
+  const s = demoImpactSummary.value;
+  demoRecomputeSummary.value = `演示态局部重算完成：复用 ${s.reusable} 章 / 重算 ${affected.length} 章 / 保留人工修订 ${s.protectedManual} 章（零网络请求）。`;
+}
 
 const activeTrack = computed(() =>
   (props.captionTracks || []).find(t => t.lang === props.captionLanguage) || props.captionTracks?.[0] || null,
@@ -226,6 +278,10 @@ async function loadContext(signal) {
 watch(() => [props.source.id, props.source.source_version, props.source.isReal, props.token], (_, __, cleanup) => {
   studyView.value = 'transcript';
   showAllChapters.value = false;
+  demoImpactOpen.value = false;
+  demoOverwriteManual.value = false;
+  demoRecomputeSummary.value = '';
+  demoRecomputedNos.value = [];
   query.value = '';
   page.value = 0;
   const controller = new AbortController();
@@ -329,10 +385,67 @@ function jumpToSection(element) {
               <h4>内容解析与片段划分</h4>
               <p class="muted">{{ source.description || '按原片真实时间轴切分章节并对齐逐字稿要点，点击任意片段直达对应秒数。' }}</p>
             </div>
-            <span class="pf-badge pf-badge--neutral pf-tabular">
-              {{ source.chapters?.length || 0 }} 个片段 · {{ activeSegments.length }} 条逐字稿
-            </span>
+            <div class="pf-inline-actions">
+              <span class="pf-badge pf-badge--neutral pf-tabular">
+                {{ source.chapters?.length || 0 }} 个片段 · {{ activeSegments.length }} 条逐字稿
+              </span>
+              <button
+                type="button"
+                class="btn btn-sm"
+                :aria-expanded="demoImpactOpen ? 'true' : 'false'"
+                data-toggle-demo-notes-impact
+                @click="demoImpactOpen = !demoImpactOpen"
+              >
+                {{ demoImpactOpen ? '收起字幕修订影响预览' : '字幕修订影响预览（演示）' }}
+              </button>
+            </div>
           </div>
+
+          <section v-if="demoImpactOpen" class="pf-demo-impact-panel" data-demo-notes-impact aria-label="字幕修订影响预览演示">
+            <header class="pf-subcard__head">
+              <div>
+                <strong>模拟字幕变更：第 1 章正文修订后的局部影响预览</strong>
+                <p class="muted">纯前端确定性演示（零网络请求）：展示受影响重算、人工修订保护与其余章节无损复用重绑。</p>
+              </div>
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                data-demo-recompute-affected
+                @click="runDemoRecomputeAffected"
+              >
+                局部重算受影响章节（保留人工修订）
+              </button>
+            </header>
+            <div class="pf-demo-impact-summary pf-tabular" data-demo-impact-summary>
+              <span class="pf-badge pf-badge--neutral">总章数 {{ demoImpactSummary.total }}</span>
+              <span class="pf-badge pf-badge--ok">可复用重绑 {{ demoImpactSummary.reusable }} 章（{{ demoImpactSummary.reusablePct }}%）</span>
+              <span class="pf-badge pf-badge--warn">需重算 {{ demoImpactSummary.recompute }} 章</span>
+              <span class="pf-badge pf-badge--accent">受保护人工修订 {{ demoImpactSummary.protectedManual }} 章</span>
+            </div>
+            <ul class="pf-demo-impact-list">
+              <li v-for="ch in demoImpactChapters" :key="`demo-imp-${ch.chapter_no}`" class="pf-impact-row" :data-demo-impact-chapter="ch.chapter_no">
+                <div class="pf-impact-row__main">
+                  <strong>第 {{ ch.chapter_no }} 章 · {{ ch.title }}</strong>
+                  <span class="pf-badge" :class="ch.impact_type === 'REUSABLE' ? 'pf-badge--ok' : 'pf-badge--warn'">
+                    {{ ch.impact_label }}
+                  </span>
+                  <span v-if="ch.manual_protected" class="pf-badge pf-badge--accent">🔒 人工修订受保护</span>
+                  <small class="muted pf-tabular">r{{ ch.rev }}</small>
+                </div>
+                <label v-if="ch.manual_protected" class="pf-toggle-inline">
+                  <input
+                    v-model="demoOverwriteManual"
+                    type="checkbox"
+                    :data-demo-overwrite-manual="ch.chapter_no"
+                  />
+                  <span>允许覆盖人工修订</span>
+                </label>
+              </li>
+            </ul>
+            <p v-if="demoRecomputeSummary" class="message alert-success" role="status" data-demo-recompute-summary>
+              {{ demoRecomputeSummary }}
+            </p>
+          </section>
 
           <div v-if="extractedKeywords.length && activeSegments.length" class="pf-demo-notes__tags">
             <span class="muted">核心词快搜：</span>

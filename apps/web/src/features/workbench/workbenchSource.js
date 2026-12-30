@@ -1,4 +1,39 @@
+import {ref} from 'vue';
 import {apiJson} from '../shared/apiClient.js';
+
+const demoGapCards = ref([]);
+
+export function listDemoGapCards({ mediaId = '', questionId = '' } = {}) {
+  return demoGapCards.value.filter(card =>
+    (!mediaId || card.interview_media_id === mediaId)
+    && (!questionId || card.interview_question_id === questionId),
+  );
+}
+
+export function addDemoGapCard(card) {
+  if (!card) return null;
+  const key = [card.interview_media_id, card.interview_question_id, card.video_id, card.segment_id].join('::');
+  const existing = demoGapCards.value.find(item => item._key === key);
+  if (existing) return existing;
+  const entry = {
+    card_id: card.card_id || `demo-gap-card-${demoGapCards.value.length + 1}`,
+    source_kind: 'INTERVIEW_GAP',
+    source_status: card.source_status || 'AVAILABLE',
+    ...card,
+    _key: key,
+  };
+  demoGapCards.value = [entry, ...demoGapCards.value];
+  return entry;
+}
+
+export function clearDemoGapCards() {
+  demoGapCards.value = [];
+}
+
+export function isReportSourceUsable(item) {
+  if (!item || item.source_stale === true) return false;
+  return item.source_stale === false || item.practice_editable === true || item.stale === false;
+}
 
 function segment(raw, index) {
   return {
@@ -12,12 +47,15 @@ function segment(raw, index) {
 }
 
 function reviewQuestion(q, index) {
-  const question = q.question_refs?.[0];
-  const answer = q.answer_refs?.[0];
+  const questionRefs = Array.isArray(q.question_refs) ? q.question_refs : [];
+  const answerRefs = Array.isArray(q.answer_refs) ? q.answer_refs : [];
+  const question = questionRefs[0];
+  const answer = answerRefs[0];
   const lead = answer || question;
+  const originalAnswer = answerRefs.map(ref => String(ref?.text || '').trim()).filter(Boolean).join('\n');
   const practice = q.practice_suggestion;
   const card = practice?.available === false ? null : practice?.card || q.practice_card;
-  const answerById = new Map((q.answer_refs || []).map(ref => [ref.segment_id, ref]));
+  const answerById = new Map(answerRefs.map(ref => [ref.segment_id, ref]));
   const coveredPoints = (q.covered_points || []).map(point => {
     if (typeof point === 'string') return { summary: point, segment_id: null, start_ms: null };
     const matched = point?.segment_id ? answerById.get(point.segment_id) : null;
@@ -35,6 +73,9 @@ function reviewQuestion(q, index) {
     end_ms: lead?.end_ms ?? null,
     quote_text: lead?.text || '',
     quote_kind: answer ? '回答片段' : '提问片段',
+    original_answer: originalAnswer,
+    question_refs: questionRefs,
+    answer_refs: answerRefs,
     covered_points: coveredPoints,
     quality_diagnosis: q.quality_diagnosis?.ai_label === 'AI_SUGGESTION' ? q.quality_diagnosis : null,
     gaps: q.gaps || [],
@@ -66,17 +107,18 @@ export async function readWorkbenchSource(source, token, signal) {
   const list = await read(`/media/${id}/review`);
   const successful = list.filter(item => item.status === 'SUCCEEDED');
   const latest = successful.find(item =>
-    item.stale === false && item.source_revision === snapshot.revision && item.task_id);
+    isReportSourceUsable(item) && item.source_revision === snapshot.revision && item.task_id);
   if (!latest) return { ...snapshot, stale: successful.length > 0 };
 
   const detail = await read(`/media/${id}/review/${encodeURIComponent(latest.task_id)}`);
-  if (detail.stale !== false || detail.status !== 'SUCCEEDED' || detail.task_id !== latest.task_id ||
+  if (!isReportSourceUsable(detail) || detail.status !== 'SUCCEEDED' || detail.task_id !== latest.task_id ||
       (detail.report?.source_revision !== undefined && detail.report.source_revision !== snapshot.revision)) {
     return { ...snapshot, stale: true };
   }
   return {
     ...snapshot,
     reviewTaskId: latest.task_id,
+    allowPracticeStale: Boolean(latest.source_stale === false || detail.source_stale === false || detail.practice_editable === true),
     questions: detail.report.questions.map(reviewQuestion),
   };
 }

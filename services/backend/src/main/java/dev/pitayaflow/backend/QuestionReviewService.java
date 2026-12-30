@@ -1198,24 +1198,24 @@ final class QuestionReviewService implements ReviewIncrementalReuseService.Plann
                         mapper.readValue(item.practiceJson(),new TypeReference<List<PracticeService.Answer>>(){}),
                         item.ruleVersion(),item.modelVersion(),item.toolVersion());
             }catch(Exception error){throw new IllegalStateException("stored review snapshot invalid",error);}
-            boolean revisionsMatch=item.sourceRevision()==revision&&item.outlineRevision()==outline;
-            boolean inputsStale=false;
-            if(revisionsMatch){
-                String matKey=item.selectionRevision()+"|"+item.materialsJson();
-                boolean matMatches=materialMatchCache.computeIfAbsent(matKey,k->
-                        currentSelection.revision()==snapshot.selection().revision()
-                                &&currentSelection.materials().equals(snapshot.selection().materials())
-                                &&materials.matches(owner,mediaId,snapshot.selection()));
-                if(!matMatches){
-                    inputsStale=true;
-                }else{
-                    String pracKey=item.sourceRevision()+"|"+item.outlineRevision();
-                    List<PracticeService.Answer> currentAnswers=practiceCache.computeIfAbsent(pracKey,
-                            k->practice.snapshot(owner,mediaId,item.sourceRevision(),item.outlineRevision(),false));
-                    inputsStale=!currentAnswers.equals(snapshot.answers());
-                }
+            boolean revisionsMatch = item.sourceRevision() == revision && item.outlineRevision() == outline;
+            boolean matMatches = true;
+            if (revisionsMatch) {
+                String matKey = item.selectionRevision() + "|" + item.materialsJson();
+                matMatches = materialMatchCache.computeIfAbsent(matKey, k ->
+                        currentSelection.revision() == snapshot.selection().revision()
+                                && currentSelection.materials().equals(snapshot.selection().materials())
+                                && materials.matches(owner, mediaId, snapshot.selection()));
             }
-            result.put("stale",stale(item.sourceRevision(),item.outlineRevision(),revision,outline,inputsStale));
+            boolean sourceStale = stale(item.sourceRevision(), item.outlineRevision(), revision, outline, !matMatches);
+            String pracKey = item.sourceRevision() + "|" + item.outlineRevision();
+            List<PracticeService.Answer> currentAnswers = practiceCache.computeIfAbsent(pracKey,
+                    k -> practice.snapshot(owner, mediaId, item.sourceRevision(), item.outlineRevision(), false));
+            boolean practiceStale = !currentAnswers.equals(snapshot.answers());
+            result.put("stale", sourceStale || practiceStale);
+            result.put("source_stale", sourceStale);
+            result.put("practice_stale", practiceStale);
+            result.put("practice_editable", "SUCCEEDED".equals(item.status()) && !sourceStale);
             // PF-PROVENANCE-01 C: a protocol change is a label, never a red mark.
             result.put("generated_by",generatedBy(snapshot));result.put("created_at",resultCreatedAt(item.resultCreatedAt()));
             out.add(result);
@@ -1232,6 +1232,8 @@ final class QuestionReviewService implements ReviewIncrementalReuseService.Plann
                 !materials.matches(snapshot.owner(),snapshot.mediaId(),snapshot.selection()));
         boolean practiceStale=!practice.matches(snapshot.owner(),snapshot.mediaId(),snapshot.revision(),snapshot.outlineRevision(),snapshot.answers(),false);
         result.put("stale",sourceStale||practiceStale);
+        result.put("source_stale",sourceStale);
+        result.put("practice_stale",practiceStale);
         result.put("practice_editable","SUCCEEDED".equals(row.get("status"))&&!sourceStale);
         result.put("generated_by",generatedBy(snapshot));
         result.put("created_at",resultCreatedAt(row.get("result_created_at")));

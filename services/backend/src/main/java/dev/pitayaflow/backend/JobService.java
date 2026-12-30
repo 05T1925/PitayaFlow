@@ -2,6 +2,7 @@ package dev.pitayaflow.backend;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.pitayaflow.backend.resilience.QueueAdmissionService;
+import dev.pitayaflow.backend.retrieval.VideoIndexRepairService;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -41,21 +42,29 @@ final class JobService {
     private final PublicVideoNarration narrations;
     /** PF-LV-13: VIDEO_QA jobs (subject_kind PUBLIC_VIDEO, a PUBLISHED video); null only in tests that never run one. */
     private final VideoQaService videoQa;
+    @Nullable
+    private final VideoIndexRepairService videoIndexRepair;
     private final boolean mqEnabled;
     @Autowired(required = false)
     @Nullable
     private QueueAdmissionService queueAdmission;
     JobService(JdbcTemplate db, TransactionTemplate transaction, MediaService media, ObjectStore objects, Probe probe, ObjectMapper mapper, ProbeTempFiles tempFiles, JobLease leases, AgentService agents, TranscriptService transcripts, QuestionReviewService reviews, PolicySnapshots policies) {
-        this(db,transaction,media,objects,probe,mapper,tempFiles,leases,agents,transcripts,reviews,policies,null,null,false);
+        this(db,transaction,media,objects,probe,mapper,tempFiles,leases,agents,transcripts,reviews,policies,null,null,false,null);
     }
     JobService(JdbcTemplate db, TransactionTemplate transaction, MediaService media, ObjectStore objects, Probe probe, ObjectMapper mapper, ProbeTempFiles tempFiles, JobLease leases, AgentService agents, TranscriptService transcripts, QuestionReviewService reviews, PolicySnapshots policies, PublicVideoNarration narrations) {
-        this(db,transaction,media,objects,probe,mapper,tempFiles,leases,agents,transcripts,reviews,policies,narrations,null,false);
+        this(db,transaction,media,objects,probe,mapper,tempFiles,leases,agents,transcripts,reviews,policies,narrations,null,false,null);
     }
     JobService(JdbcTemplate db, TransactionTemplate transaction, MediaService media, ObjectStore objects, Probe probe, ObjectMapper mapper, ProbeTempFiles tempFiles, JobLease leases, AgentService agents, TranscriptService transcripts, QuestionReviewService reviews, PolicySnapshots policies, PublicVideoNarration narrations, VideoQaService videoQa) {
-        this(db,transaction,media,objects,probe,mapper,tempFiles,leases,agents,transcripts,reviews,policies,narrations,videoQa,false);
+        this(db,transaction,media,objects,probe,mapper,tempFiles,leases,agents,transcripts,reviews,policies,narrations,videoQa,false,null);
     }
-    @Autowired JobService(JdbcTemplate db, TransactionTemplate transaction, MediaService media, ObjectStore objects, Probe probe, ObjectMapper mapper, ProbeTempFiles tempFiles, JobLease leases, AgentService agents, TranscriptService transcripts, QuestionReviewService reviews, PolicySnapshots policies, PublicVideoNarration narrations, VideoQaService videoQa, @Value("${pf.mq.enabled:false}") boolean mqEnabled) {
-        this.db=db; this.transaction=transaction; this.media=media; this.objects=objects; this.probe=probe; this.mapper=mapper; this.tempFiles=tempFiles; this.leases=leases; this.agents=agents;this.transcripts=transcripts;this.reviews=reviews;this.policies=policies;this.narrations=narrations;this.videoQa=videoQa;this.mqEnabled=mqEnabled;
+    JobService(JdbcTemplate db, TransactionTemplate transaction, MediaService media, ObjectStore objects, Probe probe, ObjectMapper mapper, ProbeTempFiles tempFiles, JobLease leases, AgentService agents, TranscriptService transcripts, QuestionReviewService reviews, PolicySnapshots policies, PublicVideoNarration narrations, VideoQaService videoQa, boolean mqEnabled) {
+        this(db,transaction,media,objects,probe,mapper,tempFiles,leases,agents,transcripts,reviews,policies,narrations,videoQa,mqEnabled,null);
+    }
+    @Autowired JobService(JdbcTemplate db, TransactionTemplate transaction, MediaService media, ObjectStore objects, Probe probe, ObjectMapper mapper, ProbeTempFiles tempFiles, JobLease leases, AgentService agents, TranscriptService transcripts, QuestionReviewService reviews, PolicySnapshots policies, PublicVideoNarration narrations, VideoQaService videoQa, @Value("${pf.mq.enabled:false}") boolean mqEnabled, @Nullable VideoIndexRepairService videoIndexRepair) {
+        this.db=db; this.transaction=transaction; this.media=media; this.objects=objects; this.probe=probe; this.mapper=mapper; this.tempFiles=tempFiles; this.leases=leases; this.agents=agents;this.transcripts=transcripts;this.reviews=reviews;this.policies=policies;this.narrations=narrations;this.videoQa=videoQa;this.mqEnabled=mqEnabled;this.videoIndexRepair=videoIndexRepair;
+        if (videoIndexRepair != null && policies != null) {
+            videoIndexRepair.bindPolicyRecorder(policies::record);
+        }
     }
     Map<String,Object> accept(long owner, String mediaId, String idem) {
         if (idem == null || !idem.matches("[A-Za-z0-9_-]{8,100}")) throw ApiError.bad("invalid idempotency key");
@@ -177,12 +186,16 @@ final class JobService {
     void run(String id) {
         var operations=db.queryForList("SELECT operation FROM pf_job WHERE id=?",String.class,id);
         if(operations.size()!=1) return;
-        if("AGENT".equals(operations.getFirst())) { agents.run(id); return; }
-        if("TRANSCRIBE".equals(operations.getFirst())) { transcripts.run(id); return; }
-        if("REVIEW".equals(operations.getFirst())) { reviews.run(id); return; }
-        if(PublicVideoNarration.OPERATION.equals(operations.getFirst())) { if(narrations!=null) narrations.run(id); return; }
-        if(VideoQaService.OPERATION.equals(operations.getFirst())) { if(videoQa!=null) videoQa.run(id); return; }
-        if(!"PROBE".equals(operations.getFirst())) return;
+        switch (operations.getFirst()) {
+            case "AGENT" -> { agents.run(id); return; }
+            case "TRANSCRIBE" -> { transcripts.run(id); return; }
+            case "REVIEW" -> { reviews.run(id); return; }
+            case PublicVideoNarration.OPERATION -> { if(narrations!=null) narrations.run(id); return; }
+            case VideoQaService.OPERATION -> { if(videoQa!=null) videoQa.run(id); return; }
+            case VideoIndexRepairService.OPERATION -> { runVideoIndex(id); return; }
+            case "PROBE" -> { /* continue below */ }
+            default -> { return; }
+        }
         JobLease.Claim claim=leases.claim(id);
         if (claim==null) return;
         Path temp=null;
@@ -206,5 +219,57 @@ final class JobService {
                     e instanceof ApiError ? ((ApiError)e).getReason() : "internal");
             leases.fail(claim);
         } finally { tempFiles.cleanup(temp,null); }
+    }
+
+    private void runVideoIndex(String id) {
+        if (videoIndexRepair == null || leases == null) {
+            return;
+        }
+        JobLease.Claim claim = leases.claim(id, JobLease.Subject.VIDEO_INDEX);
+        if (claim == null) {
+            return;
+        }
+        try {
+            var rows = db.queryForList(
+                    "SELECT j.media_id, j.owner_id, j.idempotency_key, v.evidence_revision "
+                            + "FROM pf_job j JOIN pf_public_video v ON v.id=j.media_id "
+                            + "WHERE j.id=? AND j.operation='VIDEO_INDEX' AND j.subject_kind='PUBLIC_VIDEO'",
+                    id);
+            if (rows.size() != 1) {
+                leases.fail(claim, "VIDEO_VERSION_CHANGED", JobLease.Subject.VIDEO_INDEX);
+                return;
+            }
+            Map<String, Object> row = rows.getFirst();
+            String videoId = String.valueOf(row.get("media_id"));
+            long ownerId = ((Number) row.get("owner_id")).longValue();
+            long currentEvidenceRev = ((Number) row.getOrDefault("evidence_revision", 1L)).longValue();
+            long expectedEvidenceRev = videoIndexRepair.extractExpectedEvidenceRevision(
+                    row.get("idempotency_key") == null ? null : String.valueOf(row.get("idempotency_key")),
+                    currentEvidenceRev);
+            Runnable heartbeat = () -> {
+                if (!leases.renew(claim, JobLease.Subject.VIDEO_INDEX)) {
+                    throw new IllegalStateException("video index lease lost");
+                }
+            };
+            Map<String, Object> result = videoIndexRepair.executeRepairJob(
+                    id,
+                    videoId,
+                    claim.mediaVersion(),
+                    expectedEvidenceRev,
+                    ownerId,
+                    heartbeat,
+                    () -> leases.renew(claim, JobLease.Subject.VIDEO_INDEX));
+            if ("STALE_ABORTED".equals(result.get("status"))) {
+                leases.fail(claim, "VIDEO_VERSION_CHANGED", JobLease.Subject.VIDEO_INDEX);
+                return;
+            }
+            String json = mapper.writeValueAsString(result);
+            if (!leases.publish(claim, json, JobLease.Subject.VIDEO_INDEX)) {
+                leases.fail(claim, "VIDEO_VERSION_CHANGED", JobLease.Subject.VIDEO_INDEX);
+            }
+        } catch (Exception e) {
+            log.warn("video_index_failed task_id={} exception_type={}", id, e.getClass().getSimpleName());
+            leases.fail(claim, "VIDEO_INDEX_FAILED", JobLease.Subject.VIDEO_INDEX);
+        }
     }
 }

@@ -1,0 +1,79 @@
+{
+  "batch": "S29",
+  "decision": "PF-054",
+  "generated_at": "2026-12-30",
+  "live_paid_llm_asr_called": false,
+  "dataset_type": "synthetic_controlled_offline",
+  "scope": "12 over-budget creator feedback focus cases + 20 interview repractice questions (40 keyword-only vs condition-grounded drafts) + 10 multi-chapter courses (30 subtitle edit/boundary-drift/re-import cases)",
+  "feedback_focus": {
+    "version": "feedback-focus-12-v1",
+    "total_cases": 12,
+    "over_budget_cases": 12,
+    "expected_comments_total": 25,
+    "baseline_recalled_comments": 0,
+    "focused_recalled_comments": 25,
+    "baseline_recall": 0.0,
+    "focused_recall": 1.0,
+    "recall_gain": 1.0,
+    "root_completeness_rate": 1.0,
+    "danmu_recall": 1.0,
+    "duplicate_ratio": 0.0,
+    "count_conservation_pass_rate": 1.0,
+    "unanchored_split_pass_rate": 1.0,
+    "watch_metadata_pass_rate": 1.0,
+    "author_leak_count": 0,
+    "forbidden_comment_leak_count": 0,
+    "forbidden_segment_leak_count": 0,
+    "budget_overflow_count": 0,
+    "failures": [],
+    "offline_elapsed_ms": 16.191
+  },
+  "interview_repractice": {
+    "dataset": {
+      "path": "repractice-20.json",
+      "cases": 20,
+      "drafts": 40
+    },
+    "scoring_enabled": false,
+    "metrics": {
+      "keyword_only_detection_rate": 1.0,
+      "condition_grounded_pass_rate": 1.0,
+      "confusion_rate": 0.0,
+      "keyword_only_detected": 20,
+      "condition_grounded_passed": 20,
+      "total_confused": 0
+    },
+    "failures": []
+  },
+  "notes_chapter_impact": {
+    "dataset": "chapter-impact-10.json",
+    "total_courses": 10,
+    "total_cases": 30,
+    "matched_cases": 30,
+    "all_cases_matched": true,
+    "missed_affected_chapters": 0,
+    "manual_revisions_overwritten": 0,
+    "affected_chapter_recall": 1.0,
+    "full_reimport_reusable_ratio": 1.0,
+    "by_change_type": {
+      "SINGLE_CHAPTER_TEXT_EDIT": {
+        "cases": 10,
+        "matched": 10,
+        "missed_affected": 0,
+        "manual_overwritten": 0
+      },
+      "CHAPTER_BOUNDARY_DRIFT": {
+        "cases": 10,
+        "matched": 10,
+        "missed_affected": 0,
+        "manual_overwritten": 0
+      },
+      "FULL_REIMPORT_SAME_CONTENT": {
+        "cases": 10,
+        "matched": 10,
+        "missed_affected": 0,
+        "manual_overwritten": 0
+      }
+    }
+  }
+}

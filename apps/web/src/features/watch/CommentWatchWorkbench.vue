@@ -323,6 +323,26 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
+        <div
+          v-if="Array.isArray(watchState.focusFilterItemIds.value)"
+          class="pf-focus-queue-bar"
+          role="status"
+          data-focus-queue-filter
+        >
+          <span>
+            已按聚焦问题「<strong>{{ watchState.focusFilterQuery.value }}</strong>」筛选左侧值守队列（当前匹配
+            <strong class="pf-tabular">{{ watchState.filteredItems.value.length }}</strong> 条）
+          </span>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm"
+            data-clear-focus-filter
+            @click="watchState.clearFocusQueueFilter()"
+          >
+            清除聚焦筛选
+          </button>
+        </div>
+
         <p v-if="watchState.items.value.length >= 200" class="muted">本页显示最近 200 条，优先列出待处理评论。处理后会补入更早的评论。</p>
         <div class="pf-batch-bar">
           <label class="pf-toggle-inline">
@@ -494,15 +514,132 @@ onBeforeUnmount(() => {
             <h3>创作者观众反馈报告</h3>
             <p class="muted">排除作者本人和已删除的内容。发言超出预算时，按主题选取代表样本。</p>
           </div>
-          <button
-            type="button"
-            class="btn btn-sm"
-            :disabled="watchState.busy.value"
-            @click="watchState.generateFeedbackReport()"
-          >
-            <Icon name="refresh" :size="14" />生成最新报告
-          </button>
+          <div class="pf-inline-actions">
+            <button
+              v-if="watchState.feedbackReport.value || demoMode"
+              type="button"
+              class="btn btn-ghost btn-sm"
+              :disabled="watchState.busy.value"
+              data-export-feedback-html
+              @click="watchState.exportFeedbackReportHtml()"
+            >
+              <Icon name="download" :size="14" />导出 HTML
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm"
+              :disabled="watchState.busy.value"
+              @click="watchState.generateFeedbackReport()"
+            >
+              <Icon name="refresh" :size="14" />生成最新报告
+            </button>
+          </div>
         </div>
+
+        <!-- 能力 5：按问题聚焦观众反馈 -->
+        <section class="pf-focus-panel" aria-label="按问题聚焦观众反馈" data-feedback-focus-panel>
+          <form class="pf-focus-form" @submit.prevent="watchState.runFeedbackFocus()">
+            <input
+              v-model="watchState.focusQuery.value"
+              type="search"
+              maxlength="120"
+              placeholder="按问题关键词聚焦原评与弹幕（如：延迟 / 索引 / 脑裂）…"
+              aria-label="按问题聚焦观众反馈"
+              data-feedback-focus-input
+            />
+            <button
+              type="submit"
+              class="btn btn-primary btn-sm"
+              :disabled="watchState.focusLoading.value || !watchState.focusQuery.value.trim()"
+              data-feedback-focus-submit
+            >
+              {{ watchState.focusLoading.value ? '聚焦中…' : '聚焦追问' }}
+            </button>
+            <button
+              v-if="watchState.focusQuery.value || watchState.focusResult.value"
+              type="button"
+              class="btn btn-ghost btn-sm"
+              data-feedback-focus-clear
+              @click="watchState.clearFeedbackFocus()"
+            >
+              清空聚焦
+            </button>
+          </form>
+          <p v-if="watchState.focusError.value" class="message alert-error" role="alert">{{ watchState.focusError.value }}</p>
+
+          <div v-if="watchState.focusResult.value" class="pf-focus-result" data-feedback-focus-result>
+            <div class="pf-focus-result__head">
+              <div class="pf-focus-counts pf-tabular" data-focus-counts>
+                <span class="pf-badge pf-badge--neutral">原始 {{ watchState.focusResult.value.counts.raw }}</span>
+                <span class="pf-badge pf-badge--neutral">合格 {{ watchState.focusResult.value.counts.eligible }}</span>
+                <span class="pf-badge pf-badge--brand">入选 {{ watchState.focusResult.value.counts.selected }}</span>
+                <span class="pf-badge pf-badge--warn">缺时间码 {{ watchState.focusResult.value.counts.missing_timecode }}</span>
+              </div>
+              <small class="muted">观众观点不构成课程事实</small>
+            </div>
+
+            <div class="pf-inline-actions">
+              <button
+                type="button"
+                class="btn btn-sm"
+                :disabled="!watchState.focusResult.value.matched_watch_item_ids.length"
+                data-focus-filter-queue
+                @click="watchState.applyFocusToQueue()"
+              >
+                在左侧值守审稿 ({{ watchState.focusResult.value.matched_watch_item_ids.length }})
+              </button>
+            </div>
+
+            <div v-if="watchState.focusResult.value.threads.length" class="pf-focus-threads">
+              <article
+                v-for="thread in watchState.focusResult.value.threads"
+                :key="thread.thread_id"
+                class="pf-focus-thread"
+                :data-focus-thread="thread.comment_id"
+              >
+                <header class="pf-focus-thread__head">
+                  <strong>{{ thread.author_name }}</strong>
+                  <span v-if="thread.timestamp_label" class="pf-time-pill pf-tabular">{{ thread.timestamp_label }}</span>
+                  <span v-else class="pf-badge pf-badge--warn">缺时间码</span>
+                  <span
+                    class="pf-badge"
+                    :class="thread.alignment_mode === 'TIMECODE_ALIGNED' ? 'pf-badge--ok' : 'pf-badge--warn'"
+                    :data-focus-alignment="thread.alignment_mode"
+                  >
+                    {{ thread.alignment_mode === 'TIMECODE_ALIGNED' ? '时间轴对齐' : '关键词候选 · 需确认' }}
+                  </span>
+                </header>
+                <p class="pf-focus-thread__body">{{ thread.body }}</p>
+                <div v-if="thread.matched_terms.length" class="pf-focus-terms">
+                  <span v-for="term in thread.matched_terms" :key="term" class="pf-badge pf-badge--accent">命中：{{ term }}</span>
+                </div>
+                <ul v-if="thread.replies.length" class="pf-focus-replies">
+                  <li v-for="rep in thread.replies" :key="rep.comment_id">
+                    <strong>{{ rep.author_name }}</strong>
+                    <code v-if="rep.timestamp_label" class="pf-tabular">[{{ rep.timestamp_label }}]</code>
+                    <span>{{ rep.body }}</span>
+                  </li>
+                </ul>
+                <div v-if="thread.authoritative_segment" class="pf-focus-segment" data-focus-auth-segment>
+                  <small class="muted">
+                    关联权威课程片段（{{ thread.alignment_mode === 'TIMECODE_ALIGNED' ? '时间轴对齐' : '关键词候选 · 需确认' }}）
+                  </small>
+                  <p>{{ thread.authoritative_segment.text }}</p>
+                </div>
+              </article>
+            </div>
+            <p v-else-if="!watchState.focusResult.value.danmu_hits.length" class="muted">
+              当前作品下未检出匹配「{{ watchState.focusResult.value.focus_query }}」的观众评论或弹幕。
+            </p>
+
+            <ul v-if="watchState.focusResult.value.danmu_hits.length" class="pf-plain-list pf-focus-danmu-list" data-focus-danmu-hits>
+              <li v-for="dm in watchState.focusResult.value.danmu_hits.slice(0, 6)" :key="dm.danmu_id">
+                <code class="pf-tabular">[{{ dm.timestamp_label }}]</code>
+                <span>{{ dm.text }}</span>
+              </li>
+            </ul>
+          </div>
+        </section>
 
         <div class="pf-opinion-disclaimer" role="note" data-opinion-disclaimer>
           <Icon name="alert" :size="16" />

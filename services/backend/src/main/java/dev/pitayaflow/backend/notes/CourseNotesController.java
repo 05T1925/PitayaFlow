@@ -4,7 +4,9 @@ import com.fasterxml.jackson.annotation.JsonAlias;
 import dev.pitayaflow.backend.ApiError;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.lang.Nullable;
@@ -31,10 +33,23 @@ public final class CourseNotesController {
         public ReviseChapterRequest(@Nullable String instruction) { this(instruction, null); }
     }
 
+    public record RecomputeAffectedRequest(
+            @JsonAlias({"preserve_manual_revisions", "preserveManualRevisions"}) @Nullable Boolean preserveManualRevisions,
+            @JsonAlias({"overwrite_chapter_nos", "overwriteChapterNos"}) @Nullable List<Integer> overwriteChapterNos,
+            @JsonAlias({"generation_mode", "generationMode"}) @Nullable String generationMode) {}
+
     private final CourseNotesService notes;
+    @Nullable
+    private final CourseNotesImpactService impact;
 
     public CourseNotesController(CourseNotesService notes) {
+        this(notes, null);
+    }
+
+    @Autowired
+    public CourseNotesController(CourseNotesService notes, @Nullable CourseNotesImpactService impact) {
         this.notes = notes;
+        this.impact = impact;
     }
 
     private static long owner(HttpServletRequest req) {
@@ -81,5 +96,28 @@ public final class CourseNotesController {
             HttpServletRequest req) {
         return notes.reviseChapter(owner(req), notesId, chapterNo, input == null ? null : input.instruction(),
                 input == null ? null : input.generationMode());
+    }
+
+    @GetMapping("/course-notes/{notesId}/impact-preview")
+    public Map<String, Object> impactPreview(@PathVariable String notesId, HttpServletRequest req) {
+        if (impact == null) {
+            throw ApiError.serviceUnavailable("SERVICE_UNAVAILABLE");
+        }
+        return impact.previewImpact(owner(req), notesId);
+    }
+
+    @PostMapping("/course-notes/{notesId}/recompute-affected")
+    public Map<String, Object> recomputeAffected(
+            @PathVariable String notesId,
+            @RequestBody(required = false) @Nullable RecomputeAffectedRequest input,
+            HttpServletRequest req) {
+        if (impact == null) {
+            throw ApiError.serviceUnavailable("SERVICE_UNAVAILABLE");
+        }
+        boolean preserveManual = input == null || input.preserveManualRevisions() == null
+                || input.preserveManualRevisions();
+        List<Integer> overwrite = input == null ? List.of() : input.overwriteChapterNos();
+        String mode = input == null ? null : input.generationMode();
+        return impact.recomputeAffected(owner(req), notesId, preserveManual, overwrite, mode);
     }
 }

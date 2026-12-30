@@ -281,7 +281,7 @@ const steps = {
         if (assistant160.status !== 0) return assistant160
       }
     }
-    for (const directory of ['evals/evidence', 'evals/experiments', 'evals/retrieval', 'evals/assistant']) {
+    for (const directory of ['evals/evidence', 'evals/experiments', 'evals/retrieval', 'evals/assistant', 'evals/watch', 'evals/interview', 'evals/notes']) {
       if (!existsSync(path.join(root, directory))) continue
       const tests = readdirSync(path.join(root, directory)).filter(name => name.startsWith('test_') && name.endsWith('.py'))
       if (!tests.length) return {error: new Error('no test_*.py under ' + directory)}
@@ -300,7 +300,7 @@ const steps = {
   integration: async () => {
     const reason = await integrationSkipReason()
     if (reason) return skip(reason)
-    const result = run(maven, ['-q', 'test', '-Dtest=PolicySnapshotStorageTest,PublicVideoMediaTest,PublicVideoReapTest,S3VideoStorageTest,DanmuReadModelStorageTest,DanmuWriteStorageTest,S1R2StorageTest,MediaPageStorageTest,S102StorageTest,LearningCardStorageTest,LearningFlywheelStorageTest,AttemptTraceStorageTest,VideoNarrationStorageTest,JobSubjectStorageTest,VideoSearchStorageTest,VideoQaStorageTest,CommunitySourceStorageTest,QueueAdmissionStorageTest,S5ClosureStorageTest,ByokAndVectorLoopStorageTest,CourseNotesAndCardsStorageTest,DurableLedgerStorageTest,ReviewIncrementalReuseStorageTest,OutboxFaultAndFairnessStorageTest,ReviewPublishSeamTest,ReviewStageClockTest,RedisSecurityAndQuotaStorageTest,MultiUserAuthAndGatewayStorageTest,S9RealStackStorageTest,S10RealStackStorageTest,S11RealStackStorageTest,S12RealStackStorageTest,S13RealStackStorageTest,S14RealStackStorageTest,S15RealStackStorageTest,S16RealStackStorageTest,S17RealStackStorageTest,S18RealStackStorageTest,S19PublishingStorageTest,S19PlaybackStorageTest,S20LongCourseStorageTest,S21LongCaptionRealStackTest,S22RealStackJourneyTest,S27EvidenceOriginMatrixStorageTest,S28ResilienceAndTraceStorageTest,S28LearningInteractionStorageTest', '-DfailIfNoTests=false'], {
+    const result = run(maven, ['-q', 'test', '-Dtest=PolicySnapshotStorageTest,PublicVideoMediaTest,PublicVideoReapTest,S3VideoStorageTest,DanmuReadModelStorageTest,DanmuWriteStorageTest,S1R2StorageTest,MediaPageStorageTest,S102StorageTest,LearningCardStorageTest,LearningFlywheelStorageTest,AttemptTraceStorageTest,VideoNarrationStorageTest,JobSubjectStorageTest,VideoSearchStorageTest,VideoQaStorageTest,CommunitySourceStorageTest,QueueAdmissionStorageTest,S5ClosureStorageTest,ByokAndVectorLoopStorageTest,CourseNotesAndCardsStorageTest,DurableLedgerStorageTest,ReviewIncrementalReuseStorageTest,OutboxFaultAndFairnessStorageTest,ReviewPublishSeamTest,ReviewStageClockTest,RedisSecurityAndQuotaStorageTest,MultiUserAuthAndGatewayStorageTest,S9RealStackStorageTest,S10RealStackStorageTest,S11RealStackStorageTest,S12RealStackStorageTest,S13RealStackStorageTest,S14RealStackStorageTest,S15RealStackStorageTest,S16RealStackStorageTest,S17RealStackStorageTest,S18RealStackStorageTest,S19PublishingStorageTest,S19PlaybackStorageTest,S20LongCourseStorageTest,S21LongCaptionRealStackTest,S22RealStackJourneyTest,S27EvidenceOriginMatrixStorageTest,S28ResilienceAndTraceStorageTest,S28LearningInteractionStorageTest,S29UserLoopsStorageTest,S29IndexAndNotesStorageTest', '-DfailIfNoTests=false'], {
       cwd: javaRoot,
       env: {...process.env, PF_S3_INTEGRATION: '1', PF_S1_R2_INTEGRATION: '1', PF_S5_INTEGRATION: '1', PF_MEDIA_INTEGRATION: '1', PF_TRACE_INTEGRATION: '1'}
     })

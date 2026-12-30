@@ -7,7 +7,16 @@ import java.util.Map;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
 /** PF-S5-01: viewer-private handwritten learning cards. All handlers take the
  * owner from the server-injected identity attribute, never from the request body. */
@@ -38,8 +47,20 @@ final class LearningCardController {
                 input.interviewQuestionId(), input.interviewGapText());
     }
 
-    @GetMapping List<Map<String,Object>> list(HttpServletRequest request, @RequestParam(defaultValue="false") boolean dueOnly){
-        return cards.list(owner(request), dueOnly);
+    @GetMapping
+    List<Map<String, Object>> list(
+            HttpServletRequest request,
+            @RequestParam(defaultValue = "false") boolean dueOnly,
+            @RequestParam(required = false) String interviewMediaId,
+            @RequestParam(required = false) String interviewQuestionId,
+            @RequestParam(name = "interview_media_id", required = false) String interviewMediaIdSnake,
+            @RequestParam(name = "interview_question_id", required = false) String interviewQuestionIdSnake) {
+        String mediaId = interviewMediaId != null ? interviewMediaId : interviewMediaIdSnake;
+        String questionId = interviewQuestionId != null ? interviewQuestionId : interviewQuestionIdSnake;
+        if (mediaId == null && questionId == null) {
+            return cards.list(owner(request), dueOnly);
+        }
+        return cards.list(owner(request), dueOnly, mediaId, questionId);
     }
 
     @GetMapping("/{id}") Map<String,Object> detail(@PathVariable String id,HttpServletRequest request){

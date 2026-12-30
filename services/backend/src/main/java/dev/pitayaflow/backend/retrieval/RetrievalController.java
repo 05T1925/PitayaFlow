@@ -13,8 +13,11 @@ import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.lang.Nullable;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -57,17 +60,29 @@ public final class RetrievalController {
         }
     }
 
+    public record IndexRepairRequest(@JsonAlias("async") @Nullable Boolean async) {}
+
     private final RetrievalPort retrieval;
     private final HybridEvidenceVerifier evidenceVerification;
+    @Nullable
+    private final VideoIndexRepairService indexRepair;
 
     public RetrievalController(RetrievalPort retrieval, EvidenceVerificationService evidenceVerification) {
-        this(retrieval, new HybridEvidenceVerifier(evidenceVerification));
+        this(retrieval, new HybridEvidenceVerifier(evidenceVerification), null);
+    }
+
+    public RetrievalController(RetrievalPort retrieval, HybridEvidenceVerifier evidenceVerification) {
+        this(retrieval, evidenceVerification, null);
     }
 
     @Autowired
-    public RetrievalController(RetrievalPort retrieval, HybridEvidenceVerifier evidenceVerification) {
+    public RetrievalController(
+            RetrievalPort retrieval,
+            HybridEvidenceVerifier evidenceVerification,
+            @Nullable VideoIndexRepairService indexRepair) {
         this.retrieval = retrieval;
         this.evidenceVerification = evidenceVerification;
+        this.indexRepair = indexRepair;
     }
 
     public RetrievalController(RetrievalPort retrieval) {
@@ -76,10 +91,18 @@ public final class RetrievalController {
 
     private static long owner(HttpServletRequest req) {
         Object value = req.getAttribute("pf_user_id");
-        if (!(value instanceof Long id)) {
+        if (!(value instanceof Number id) || id.longValue() <= 0) {
             throw ApiError.unauthorized();
         }
-        return id;
+        return id.longValue();
+    }
+
+    private boolean isAdmin(HttpServletRequest req, long callerId) {
+        Object role = req.getAttribute("pf_user_role");
+        if (role != null && "ADMIN".equalsIgnoreCase(String.valueOf(role))) {
+            return true;
+        }
+        return indexRepair != null && indexRepair.isAdminUser(callerId);
     }
 
     @PostMapping("/hybrid")
@@ -176,6 +199,33 @@ public final class RetrievalController {
         response.put("authoritative_units", units);
         response.putAll(result.response());
         return response;
+    }
+
+    @GetMapping("/videos/{videoId}/index-gap")
+    public Map<String, Object> indexGap(@PathVariable String videoId, HttpServletRequest req) {
+        long callerId = owner(req);
+        if (indexRepair == null) {
+            throw ApiError.serviceUnavailable("SERVICE_UNAVAILABLE");
+        }
+        return indexRepair.diagnose(callerId, isAdmin(req, callerId), videoId);
+    }
+
+    @PostMapping("/videos/{videoId}/index-repair")
+    public Map<String, Object> indexRepair(
+            @PathVariable String videoId,
+            @RequestBody(required = false) @Nullable IndexRepairRequest input,
+            @RequestHeader(value = "Idempotency-Key", required = false) @Nullable String idempotencyKey,
+            HttpServletRequest req) {
+        long callerId = owner(req);
+        if (indexRepair == null) {
+            throw ApiError.serviceUnavailable("SERVICE_UNAVAILABLE");
+        }
+        boolean admin = isAdmin(req, callerId);
+        boolean async = input != null && Boolean.TRUE.equals(input.async());
+        if (async) {
+            return indexRepair.enqueueRepairJob(callerId, admin, videoId, idempotencyKey);
+        }
+        return indexRepair.repairNow(callerId, admin, videoId);
     }
 
     private static Map<String, Object> memoryView(PersonalMemoryService.RecalledMemory mem) {

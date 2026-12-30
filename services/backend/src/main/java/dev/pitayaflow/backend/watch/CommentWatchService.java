@@ -52,6 +52,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 public final class CommentWatchService implements CommentWatchIntake {
     public static final int UNDO_WINDOW_SECONDS = 10;
     public static final int MAX_INTAKE_RETRY_ATTEMPTS = 5;
+    static final int DEFAULT_DIRECT_READ_BUDGET_CHARS = FeedbackBudgetSelector.DEFAULT_DIRECT_READ_BUDGET_CHARS;
+    static final int DEFAULT_FOCUS_BUDGET_DIVISOR = 4;
     private static final int RETRY_BATCH_LIMIT = 20;
     private static final int RETRY_BASE_BACKOFF_SECONDS = 15;
     private static final int RETRY_MAX_BACKOFF_SECONDS = 1800;

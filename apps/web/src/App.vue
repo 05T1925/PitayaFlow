@@ -264,6 +264,7 @@ const stopUnauthorized=onUnauthorized(()=>{
 });
 provide(canSaveProgress, ownerToken=>Boolean(token.value)&&ownerToken===token.value);
 const reviewTarget=ref(null);
+const interviewRepracticeContext=ref(null);
 const username=ref(''),password=ref(''),displayName=ref(''),inviteCode=ref(''),authMode=ref('login');
 const authConfig=ref({registration_mode:'ADMIN_ONLY',invite_required:false,has_admin:false});
 const media=ref([]),selected=ref(null),task=ref(null),transcript=ref(null),draft=ref([]);
@@ -420,6 +421,7 @@ async function openMedia(item,target=null){
   try{await selectMedia(resolved);}catch(failure){handleFailure(failure);}
 }
 function openCourseFromGap(item){
+  interviewRepracticeContext.value=item?.interviewContext?.mediaId?{...item.interviewContext}:null;
   if(!item?.video_id){goView('community');return;}
   if(token.value && (!item.media_kind || !Number(item.duration_ms))){
     // Gap recommendations may only carry a segment. Resolve the published source and its current medium.
@@ -434,6 +436,18 @@ function openCourseFromGap(item){
     status:'PUBLISHED',
     resume_ms:Number(item.start_ms)||0,
   });
+}
+function returnToInterviewFromCourse(ctx){
+  const target=ctx||interviewRepracticeContext.value;
+  interviewRepracticeContext.value=null;
+  if(!target?.mediaId)return;
+  if(demoMode.value||!token.value){
+    workbenchVideo.value={media_id:target.mediaId,focus_question_id:target.questionId||''};
+    workbenchMode.value='dual';
+    void go({name:'workbench'});
+    return;
+  }
+  void openMedia(target.mediaId,{mediaId:target.mediaId,questionId:target.questionId||null,allowPracticeStale:true});
 }
 function openInterviewFromLearningCard(card){
   const mediaId=card?.interview_media_id;
@@ -883,6 +897,7 @@ watch([demoMode,sessionToken],()=>{
   loadingMedia.value=false;busy.value=false;
   stopTaskPoll();stopStream();
   reviewTarget.value=null;
+  interviewRepracticeContext.value=null;
   workbenchVideo.value=null;
   workbenchContext.value={title:'',videoId:'',sourceVersion:1};
   playedMs.value=0;
@@ -1338,10 +1353,12 @@ onBeforeUnmount(()=>{
         :selected-media="demoMode||!token?null:selected"
         :selected-video="workbenchVideo"
         :transcript="demoMode?null:transcript"
+        :interview-context="interviewRepracticeContext"
         @time-change="playedMs=$event"
         @active-context="onWorkbenchContext"
         @open-session="openMedia"
         @open-course="openCourseFromGap"
+        @return-interview="returnToInterviewFromCourse"
         @open-library="workbenchVideo=null;workbenchMode='library'"
         @open-community="goHome"
         @open-space="openSpace"
@@ -1430,7 +1447,7 @@ onBeforeUnmount(()=>{
           </section>
 
           <section class="col col-questions" aria-label="题目">
-            <ReviewPanel v-if="transcript&&selected" ref="reviewRef" :key="selected.media_id" :initial-target="reviewTarget" @target-consumed="reviewTarget=null" :token="token" :media-id="selected.media_id" :media-name="selected.filename" :transcript="transcript" :transcript-dirty="transcriptDirty" @seek="seek" @trace="openTrace" @review-active="reviewActive=$event" @outline-binding="outlineBinding=$event" @transcript-updated="run(()=>loadTranscript())" />
+            <ReviewPanel v-if="transcript&&selected" ref="reviewRef" :key="selected.media_id" :initial-target="reviewTarget" @target-consumed="reviewTarget=null" :token="token" :media-id="selected.media_id" :media-name="selected.filename" :transcript="transcript" :transcript-dirty="transcriptDirty" @seek="seek" @trace="openTrace" @review-active="reviewActive=$event" @outline-binding="outlineBinding=$event" @transcript-updated="run(()=>loadTranscript())" @open-course="openCourseFromGap" />
             <p class="hint keyboard-hint"><Icon name="info" />快捷键：Space 播放/暂停 · Alt+↑/↓ 上一题/下一题 · Ctrl/Cmd+S 保存修订 · 引用按钮可 Tab 聚焦后 Enter 跳播</p>
           </section>
         </div>
