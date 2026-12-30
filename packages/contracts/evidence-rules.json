@@ -1,7 +1,7 @@
 {
   "version": "evidence-rules-3",
-  "allowed_source_types": ["ASR", "OCR", "ASR+OCR", "MATERIAL"],
-  "forbidden_source_types": ["DANMU", "COMMENT"],
+  "allowed_source_types": ["ASR", "OCR", "ASR+OCR", "MATERIAL", "PUBLISHER_ASR", "COMMUNITY_SUB", "AUTHOR_FILE", "LOCAL_ASR", "MANUAL", "SYNTHETIC_SCRIPT"],
+  "forbidden_source_types": ["DANMU", "COMMENT", "KEYFRAME", "OCR_FAILED", "OCR_EMPTY", "UNKNOWN"],
   "en_negations": [
     "never", "not", "no", "without", "neither", "nor", "cannot",
     "can't", "don't", "doesn't", "didn't", "won't", "wouldn't",
@@ -33,6 +33,17 @@
     "计划把", "计划将", "计划在", "计划从", "计划引入", "计划采用", "计划提升",
     "计划迁移", "打算把", "打算将", "拟于", "未来将", "当未来"
   ],
+  "premise_patterns": [
+    "(?:开启|启用)([^，,。；;.!！？?\\r\\n]{1,40}?)后",
+    "(?:仅在|只在)([^，,。；;.!！？?\\r\\n]{1,40}?)(?:下|时)",
+    "在([^，,。；;.!！？?\\r\\n]{1,40}?)(?:的)?(?:前提|条件)下",
+    "当([^，,。；;.!！？?\\r\\n]{1,40}?)(?:开启|启用)时",
+    "\\b(?:when|with)\\s+([^,.;!?\\r\\n]{1,60}?)\\s+(?:is\\s+)?enabled\\b",
+    "\\bunder\\s+([^,.;!?\\r\\n]{1,60}?)\\s+mode\\b",
+    "\\b(?:only\\s+when|after\\s+enabling)\\s+(?:the\\s+)?([\\w+-]+(?:[ \\t]+[\\w+-]+){0,2})"
+  ],
+  "unconditional_markers_zh": ["默认", "始终", "总是", "直接", "总会"],
+  "unconditional_markers_en": ["always", "by default", "directly"],
   "antonym_pairs": [
     {
       "name": "sync_async",

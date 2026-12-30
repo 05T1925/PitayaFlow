@@ -306,6 +306,9 @@ public final class AttemptTraceService {
         meta.put("attempt_id", attemptId);
         meta.put("job_id", row.get("job_id"));
         meta.put("schema", fileMeta == null ? 1 : fileMeta.path("schema").asInt(1));
+        if (fileMeta != null && "VIDEO_ASR".equals(fileMeta.path("scenario").asText())) {
+            meta.put("scenario", "VIDEO_ASR");
+        }
         meta.put("span_count", ((Number) row.get("span_count")).intValue());
         meta.put("tool_count", ((Number) row.get("tool_count")).intValue());
         int plannedTools = 0;

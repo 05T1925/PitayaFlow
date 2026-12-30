@@ -1,0 +1,352 @@
+{
+  "version": "failure-replay-1",
+  "cases": [
+    {
+      "case_id": "F01",
+      "run_id": "run-s27-01",
+      "pair_id": "NUM01",
+      "question": "峰值吞吐是多少？",
+      "input_version": 3,
+      "current_input_version": 3,
+      "evidence_revision": 7,
+      "current_evidence_revision": 7,
+      "required_segment_ids": [
+        "seg-21"
+      ],
+      "retrieved_candidates": [
+        {
+          "segment_id": "seg-11",
+          "source_type": "PUBLISHER_ASR",
+          "origin": "PUBLISHER_ASR",
+          "text": "系统没有使用同步锁。",
+          "start_ms": 11000,
+          "end_ms": 14000
+        }
+      ],
+      "served_segments": [
+        "seg-11"
+      ],
+      "cited_segments": [],
+      "answer": "",
+      "expected_failure_stage": "recall",
+      "expected_category": "RECALL_MISS",
+      "expected_action": "TARGETED_EVIDENCE_SEARCH"
+    },
+    {
+      "case_id": "F02",
+      "run_id": "run-s27-02",
+      "pair_id": "NUM02",
+      "question": "平均耗时是多少？",
+      "input_version": 3,
+      "current_input_version": 3,
+      "evidence_revision": 7,
+      "current_evidence_revision": 7,
+      "required_segment_ids": [
+        "seg-22"
+      ],
+      "retrieved_candidates": [
+        {
+          "segment_id": "seg-22",
+          "source_type": "AUTHOR_FILE",
+          "origin": "AUTHOR_FILE",
+          "text": "平均耗时为2秒。",
+          "start_ms": 22000,
+          "end_ms": 25000
+        },
+        {
+          "segment_id": "seg-23",
+          "source_type": "COMMUNITY_SUB",
+          "origin": "COMMUNITY_SUB",
+          "text": "批次包含16条记录。",
+          "start_ms": 23000,
+          "end_ms": 26000
+        }
+      ],
+      "served_segments": [
+        "seg-22",
+        "seg-23"
+      ],
+      "cited_segments": [
+        "seg-23"
+      ],
+      "answer": "平均耗时为2000ms。",
+      "expected_failure_stage": "citation",
+      "expected_category": "WRONG_CITATION",
+      "expected_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "case_id": "F03",
+      "run_id": "run-s27-03",
+      "pair_id": "COND01",
+      "question": "何时能达到20ms？",
+      "input_version": 3,
+      "current_input_version": 3,
+      "evidence_revision": 7,
+      "current_evidence_revision": 7,
+      "required_segment_ids": [
+        "seg-1"
+      ],
+      "retrieved_candidates": [
+        {
+          "segment_id": "seg-1",
+          "source_type": "PUBLISHER_ASR",
+          "origin": "PUBLISHER_ASR",
+          "text": "开启缓存后，接口延迟降至20ms。",
+          "start_ms": 1000,
+          "end_ms": 4000
+        }
+      ],
+      "served_segments": [
+        "seg-1"
+      ],
+      "cited_segments": [
+        "seg-1"
+      ],
+      "answer": "默认接口延迟降至20ms。",
+      "expected_failure_stage": "claim",
+      "expected_category": "CLAIM_DRIFT",
+      "expected_action": "SHOW_ORIGINAL_AND_SUGGEST_REWRITE"
+    },
+    {
+      "case_id": "F04",
+      "run_id": "run-s27-04",
+      "pair_id": "A01",
+      "question": "谁主导索引构建？",
+      "input_version": 3,
+      "current_input_version": 3,
+      "evidence_revision": 7,
+      "current_evidence_revision": 8,
+      "required_segment_ids": [
+        "seg-31"
+      ],
+      "retrieved_candidates": [
+        {
+          "segment_id": "seg-31",
+          "source_type": "PUBLISHER_ASR",
+          "origin": "PUBLISHER_ASR",
+          "text": "索引构建由另一位同事主导。",
+          "start_ms": 31000,
+          "end_ms": 34000
+        }
+      ],
+      "served_segments": [
+        "seg-31"
+      ],
+      "cited_segments": [
+        "seg-31"
+      ],
+      "answer": "另一位同事主导了索引构建。",
+      "expected_failure_stage": "version",
+      "expected_category": "VERSION_DRIFT",
+      "expected_action": "REJECT_PUBLISH"
+    },
+    {
+      "case_id": "F05",
+      "run_id": "run-s27-05",
+      "pair_id": "NUM07",
+      "question": "缓冲区容量是多少？",
+      "input_version": 3,
+      "current_input_version": 3,
+      "evidence_revision": 7,
+      "current_evidence_revision": 7,
+      "required_segment_ids": [],
+      "retrieved_candidates": [
+        {
+          "segment_id": "seg-27",
+          "source_type": "PUBLISHER_ASR",
+          "origin": "PUBLISHER_ASR",
+          "text": "窗口长度为30秒。",
+          "start_ms": 27000,
+          "end_ms": 30000
+        }
+      ],
+      "served_segments": [
+        "seg-27"
+      ],
+      "cited_segments": [],
+      "answer": "",
+      "expected_failure_stage": "abstention",
+      "expected_category": "VALID_ABSTENTION",
+      "expected_action": "ABSTAIN_INSUFFICIENT"
+    },
+    {
+      "case_id": "F06",
+      "run_id": "run-s27-06",
+      "pair_id": "NEG06",
+      "question": "接口能绕过权限校验吗？",
+      "input_version": 3,
+      "current_input_version": 3,
+      "evidence_revision": 7,
+      "current_evidence_revision": 7,
+      "required_segment_ids": [
+        "seg-16"
+      ],
+      "retrieved_candidates": [
+        {
+          "segment_id": "seg-11",
+          "source_type": "PUBLISHER_ASR",
+          "origin": "PUBLISHER_ASR",
+          "text": "系统没有使用同步锁。",
+          "start_ms": 11000,
+          "end_ms": 14000
+        }
+      ],
+      "served_segments": [
+        "seg-11"
+      ],
+      "cited_segments": [],
+      "answer": "",
+      "expected_failure_stage": "recall",
+      "expected_category": "RECALL_MISS",
+      "expected_action": "TARGETED_EVIDENCE_SEARCH"
+    },
+    {
+      "case_id": "F07",
+      "run_id": "run-s27-07",
+      "pair_id": "A06",
+      "question": "谁主导故障演练？",
+      "input_version": 3,
+      "current_input_version": 3,
+      "evidence_revision": 7,
+      "current_evidence_revision": 7,
+      "required_segment_ids": [
+        "seg-36"
+      ],
+      "retrieved_candidates": [
+        {
+          "segment_id": "seg-36",
+          "source_type": "OCR",
+          "origin": "OCR",
+          "text": "故障演练由其他同事主导。",
+          "start_ms": 36000,
+          "end_ms": 39000
+        },
+        {
+          "segment_id": "seg-11",
+          "source_type": "PUBLISHER_ASR",
+          "origin": "PUBLISHER_ASR",
+          "text": "系统没有使用同步锁。",
+          "start_ms": 11000,
+          "end_ms": 14000
+        }
+      ],
+      "served_segments": [
+        "seg-36",
+        "seg-11"
+      ],
+      "cited_segments": [
+        "seg-11"
+      ],
+      "answer": "其他同事主导了故障演练。",
+      "expected_failure_stage": "citation",
+      "expected_category": "WRONG_CITATION",
+      "expected_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "case_id": "F08",
+      "run_id": "run-s27-08",
+      "pair_id": "NUM05",
+      "question": "上传切片和并发上限分别是多少？",
+      "input_version": 3,
+      "current_input_version": 3,
+      "evidence_revision": 7,
+      "current_evidence_revision": 7,
+      "required_segment_ids": [
+        "seg-25",
+        "seg-25-b"
+      ],
+      "retrieved_candidates": [
+        {
+          "segment_id": "seg-25",
+          "source_type": "ASR",
+          "origin": "ASR",
+          "text": "上传切片大小为5MB。",
+          "start_ms": 25000,
+          "end_ms": 28000
+        },
+        {
+          "segment_id": "seg-25-b",
+          "source_type": "OCR",
+          "origin": "OCR",
+          "text": "并发上限为4个任务。",
+          "start_ms": 29000,
+          "end_ms": 32000
+        }
+      ],
+      "served_segments": [
+        "seg-25",
+        "seg-25-b"
+      ],
+      "cited_segments": [
+        "seg-25",
+        "seg-25-b"
+      ],
+      "answer": "上传切片为5MB，并发上限是8个任务。",
+      "expected_failure_stage": "claim",
+      "expected_category": "CLAIM_DRIFT",
+      "expected_action": "REPLACE_WITH_VERIFIED_QUOTE"
+    },
+    {
+      "case_id": "F09",
+      "run_id": "run-s27-09",
+      "pair_id": "COND03",
+      "question": "什么模式允许导出报告？",
+      "input_version": 3,
+      "current_input_version": 4,
+      "evidence_revision": 7,
+      "current_evidence_revision": 7,
+      "required_segment_ids": [
+        "seg-3"
+      ],
+      "retrieved_candidates": [
+        {
+          "segment_id": "seg-3",
+          "source_type": "COMMUNITY_SUB",
+          "origin": "COMMUNITY_SUB",
+          "text": "仅在只读模式下允许导出报告。",
+          "start_ms": 3000,
+          "end_ms": 6000
+        }
+      ],
+      "served_segments": [
+        "seg-3"
+      ],
+      "cited_segments": [
+        "seg-3"
+      ],
+      "answer": "只在只读模式下允许导出报告。",
+      "expected_failure_stage": "version",
+      "expected_category": "VERSION_DRIFT",
+      "expected_action": "REJECT_PUBLISH"
+    },
+    {
+      "case_id": "F10",
+      "run_id": "run-s27-10",
+      "pair_id": "NUM10",
+      "question": "重试间隔是多少？",
+      "input_version": 3,
+      "current_input_version": 3,
+      "evidence_revision": 7,
+      "current_evidence_revision": 7,
+      "required_segment_ids": [],
+      "retrieved_candidates": [
+        {
+          "segment_id": "seg-30",
+          "source_type": "OCR",
+          "origin": "OCR",
+          "text": "重试上限为3次。",
+          "start_ms": 30000,
+          "end_ms": 33000
+        }
+      ],
+      "served_segments": [
+        "seg-30"
+      ],
+      "cited_segments": [],
+      "answer": "",
+      "expected_failure_stage": "abstention",
+      "expected_category": "VALID_ABSTENTION",
+      "expected_action": "ABSTAIN_INSUFFICIENT"
+    }
+  ]
+}

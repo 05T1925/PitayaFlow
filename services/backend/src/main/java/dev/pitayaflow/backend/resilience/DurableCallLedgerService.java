@@ -3,10 +3,12 @@ package dev.pitayaflow.backend.resilience;
 import dev.pitayaflow.backend.ApiError;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.lang.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -72,6 +74,26 @@ public final class DurableCallLedgerService {
                 """, (rs, n) -> new Call(rs.getString(1), rs.getString(2), rs.getString(3), rs.getLong(4),
                 rs.getLong(5), rs.getString(6), rs.getObject(7, Long.class), rs.getObject(8, Long.class),
                 rs.getObject(9, Long.class)), ownerId);
+    }
+
+    private static final String CALL_COLUMNS = "SELECT call_id, job_id, attempt_id, state, usage_status, "
+            + "reserved_units, settled_units, input_tokens, output_tokens, total_tokens, failure_code, created_at, "
+            + "duration_ms, request_sha256 FROM pf_agent_call_ledger WHERE owner_id=? AND ";
+    private static final String CALL_ORDER = " ORDER BY created_at ASC, call_id ASC";
+
+    public List<Map<String, Object>> callsByJob(long ownerId, String jobId) {
+        return callsByJob(db, ownerId, jobId, null);
+    }
+
+    /** A trace may also include unbound legacy calls made with its own attempt id. */
+    public static List<Map<String, Object>> callsByJob(JdbcTemplate db, long ownerId, @Nullable String jobId,
+            @Nullable String attemptId) {
+        if (jobId == null || jobId.isBlank()) {
+            if (attemptId == null) return List.of();
+            return db.queryForList(CALL_COLUMNS + "attempt_id=?" + CALL_ORDER, ownerId, attemptId);
+        }
+        if (attemptId == null) return db.queryForList(CALL_COLUMNS + "job_id=?" + CALL_ORDER, ownerId, jobId);
+        return db.queryForList(CALL_COLUMNS + "(attempt_id=? OR job_id=?)" + CALL_ORDER, ownerId, attemptId, jobId);
     }
 
     public String prepareCall(long ownerId, String scope, String jobId, String attemptId, long workFence,

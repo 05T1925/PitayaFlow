@@ -71,8 +71,7 @@ final class VideoQaService {
     private static final Logger log=LoggerFactory.getLogger(VideoQaService.class);
     static final String OPERATION="VIDEO_QA",RULE="video-qa-2",TOOL="read-video-units-2";
     private static final String TEXT_UNITS = " WHERE video_id=? AND source_version=? AND TRIM(text_content)<>'' "
-            + "AND ((source_type='NARRATION' AND origin IN ('ASR','MANUAL','SYNTHETIC','SYNTHETIC_SCRIPT','PUBLISHER_ASR','COMMUNITY_SUB','AUTHOR_FILE','LOCAL_ASR')) "
-            + "OR (source_type='VISUAL' AND origin='OCR'))";
+            + "AND " + VideoSegmentOrigin.QUOTABLE_SQL + " AND (source_type='NARRATION' OR origin='OCR')";
     // Include an earlier segment if it is still active, and instantaneous OCR at the left edge.
     private static final String OVERLAP = " AND start_ms<? AND ((source_type='NARRATION' AND end_ms>?) OR start_ms>=?) ";
     private static final String FOCUS_FIELDS = ",h.focus_start_ms,h.focus_end_ms";
@@ -382,9 +381,11 @@ final class VideoQaService {
             if(!"RUNNING".equals(j.get("status"))||number(j.get("epoch"))!=claim.epoch()||!claim.token().equals(j.get("claim_token"))||
                     !yes(j.get("live"))||!yes(j.get("deadline_live"))||yes(j.get("cancel_requested"))||!"READY".equals(j.get("state"))||!yes(j.get("grant_live")))return false;
             if(PolicySnapshots.remainingMillis(effectiveDeadline,Instant.now())<=0)throw new IllegalStateException("EXECUTION_DEADLINE");
-            VideoQaDraft.Gated gated=draft.gate(modelDraft,input.videoId(),input.version(),served,resolver(input.focus(),served,modelDraft));
+            VideoQaDraft.Gated gated = gateDraft(db, draft, modelDraft, input.videoId(), input.version(), input.focus(), served);
             ObjectNode answer=mapper.createObjectNode();
-            answer.put("status",gated.status());answer.set("sentences",gated.sentences());answer.put("uncited_sentence_dropped",gated.dropped());
+            answer.put("status",gated.status());
+            answer.set("sentences", gated.sentences());
+            answer.put("uncited_sentence_dropped",gated.dropped());
             answer.put("video_id",input.videoId());answer.put("source_version",input.version());answer.put("thread_id",input.threadId());
             answer.put("evidence_revision",input.evidenceRevision());
             answer.put("turn_no",input.turnNo());answer.put("rule_version",RULE);answer.put("tool_version",TOOL);
@@ -402,11 +403,27 @@ final class VideoQaService {
         log.info("video_qa_published task_id={} status={} sentences={} uncited_sentence_dropped={} served={}",claim.taskId(),status[0],counts[0],counts[1],served.size());
     }
     /** Citations are resolved against stored rows only; the model's text never decides what a unit is. */
-    private VideoQaDraft.Resolver resolver(@Nullable VideoQaFocus focus,Set<String> served, JsonNode modelDraft) {
-        return resolveReferences(db, focus, served, modelDraft);
+    static VideoQaDraft.Gated gateDraft(JdbcTemplate db, VideoQaDraft draft, JsonNode modelDraft,
+            String videoId, long version, @Nullable VideoQaFocus focus, Set<String> served) {
+        Map<String, String> precision = new LinkedHashMap<>();
+        var resolver = resolveReferences(db, focus, served, modelDraft, precision);
+        var gated = draft.gate(modelDraft, videoId, version, served, resolver);
+        for (JsonNode sentence : gated.sentences()) {
+            for (JsonNode citation : sentence.path("citations")) {
+                String unitId = citation.path("unit_id").asText();
+                ((ObjectNode) citation).put("time_precision", precision.get(unitId));
+            }
+        }
+        return gated;
     }
 
-    static VideoQaDraft.Resolver resolveReferences(JdbcTemplate db, @Nullable VideoQaFocus focus, Set<String> served, JsonNode modelDraft) {
+    static VideoQaDraft.Resolver resolveReferences(JdbcTemplate db, @Nullable VideoQaFocus focus,
+            Set<String> served, JsonNode modelDraft) {
+        return resolveReferences(db, focus, served, modelDraft, new LinkedHashMap<>());
+    }
+
+    private static VideoQaDraft.Resolver resolveReferences(JdbcTemplate db, @Nullable VideoQaFocus focus,
+            Set<String> served, JsonNode modelDraft, Map<String, String> precision) {
         Set<Long> unitIds = new java.util.LinkedHashSet<>();
         Set<Long> danmuIds = new java.util.LinkedHashSet<>();
         modelDraft.path("sentences").forEach(sentence -> sentence.path("cites").forEach(cite -> {
@@ -418,7 +435,7 @@ final class VideoQaService {
         if (!unitIds.isEmpty()) {
             String marks = String.join(",", java.util.Collections.nCopies(unitIds.size(), "?"));
             List<Object> args = new ArrayList<>(unitIds);
-            for (Map<String,Object> row : db.queryForList("SELECT id,video_id,source_version,source_type,start_ms,end_ms,origin,text_content FROM pf_video_segment WHERE id IN (" + marks + ")", args.toArray())) {
+            for (Map<String,Object> row : db.queryForList("SELECT id,video_id,source_version,source_type,start_ms,end_ms,origin,time_precision,text_content FROM pf_video_segment WHERE id IN (" + marks + ")", args.toArray())) {
                 unitRows.put(((Number) row.get("id")).longValue(), row);
             }
             if (!unitRows.keySet().containsAll(unitIds)) throw new VideoQaDraft.ForeignCitation("missing_unit");
@@ -446,8 +463,10 @@ final class VideoQaService {
                 if(focus!=null && served.contains(unitId) && !focus.overlaps((String)row.get("source_type"),number(row.get("start_ms")),number(row.get("end_ms")))) {
                     throw new IllegalStateException("VIDEO_VERSION_CHANGED");
                 }
+                String origin = VideoSegmentOrigin.wire((String) row.get("origin"));
+                precision.put(unitId, VideoSegmentOrigin.resolveTimePrecision(origin, (String) row.get("time_precision")));
                 return Optional.of(new VideoQaDraft.Unit(unitId,(String)row.get("video_id"),number(row.get("source_version")),(String)row.get("source_type"),
-                        number(row.get("start_ms")),number(row.get("end_ms")),(String)row.get("origin"),(String)row.get("text_content")));
+                        number(row.get("start_ms")),number(row.get("end_ms")),origin,(String)row.get("text_content")));
             }
             @Override public boolean danmu(long danmuId) {
                 return existingDanmu.contains(danmuId);
@@ -521,12 +540,12 @@ final class VideoQaService {
             String query=words==null?input.question():words;
             Window selected;
             if(input.focus()!=null) {
-                if(focusedUnits==null)focusedUnits=textUnits(input.videoId(),input.version(),input.focus());
+                if(focusedUnits==null)focusedUnits=textUnits(db,input.videoId(),input.version(),input.focus());
                 selected=VideoQaFocus.window(focusedUnits,query,words==null,topHits,neighbours);
             } else {
                 List<Long> ranked=rankSegments(input.owner(),input.videoId(),input.version(),query);
                 selected=ranked.isEmpty()?new Window(List.of(),List.of()):
-                        window(textUnits(input.videoId(),input.version(),null),ranked,topHits,neighbours);
+                        window(textUnits(db,input.videoId(),input.version(),null),ranked,topHits,neighbours);
             }
             return new Pages(selected,pageStarts(selected.units()));
         }
@@ -553,7 +572,8 @@ final class VideoQaService {
         for(var unit:page.segments()) {
             var out=new LinkedHashMap<String,Object>();
             out.put("unit_id",unit.get("id"));out.put("start_ms",unit.get("start_ms"));out.put("end_ms",unit.get("end_ms"));
-            out.put("source_type",unit.get("source_type"));out.put("origin",unit.get("origin"));out.put("text",unit.get("text"));
+            out.put("source_type",unit.get("source_type"));out.put("origin",unit.get("origin"));
+            out.put("time_precision",unit.get("time_precision"));out.put("text",unit.get("text"));
             units.add(out);
         }
         int pageNumber=cursor==null?1:Math.max(1,starts.indexOf(cursor)+1);
@@ -627,10 +647,10 @@ final class VideoQaService {
     }
 
     /** Narration and OCR units of one version in time order, shaped for {@link TranscriptWindow}. */
-    private List<Map<String,Object>> textUnits(String videoId,long version,@Nullable VideoQaFocus focus) {
+    static List<Map<String,Object>> textUnits(JdbcTemplate db,String videoId,long version,@Nullable VideoQaFocus focus) {
         var args=new ArrayList<Object>(List.of(videoId,version));
         if(focus!=null)args.addAll(List.of(focus.endMs(),focus.startMs(),focus.startMs()));
-        String sql="SELECT id,start_ms,end_ms,source_type,origin,text_content FROM pf_video_segment FORCE INDEX (idx_video_segment_source) "
+        String sql="SELECT id,start_ms,end_ms,source_type,origin,time_precision,text_content FROM pf_video_segment FORCE INDEX (idx_video_segment_source) "
                 +TEXT_UNITS+(focus==null?"":OVERLAP)+" ORDER BY start_ms,id"
                 +(focus==null?"":" LIMIT "+(VideoQaFocus.MAX_UNITS+1));
         List<Map<String,Object>> rows=db.query(sql,(rs,n)->{
@@ -639,6 +659,7 @@ final class VideoQaService {
             unit.put("source_type",rs.getString("source_type"));
             String orig = rs.getString("origin");
             unit.put("origin",VideoSegmentOrigin.wire(orig));
+            unit.put("time_precision",VideoSegmentOrigin.resolveTimePrecision(orig,rs.getString("time_precision")));
             unit.put("text",rs.getString("text_content"));
             return unit;
         },args.toArray());

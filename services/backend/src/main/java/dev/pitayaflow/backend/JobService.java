@@ -114,9 +114,9 @@ final class JobService {
         out.put("status",row.get("status")); out.put("cancel_requested",row.get("cancel_requested")); out.put("epoch",row.get("epoch"));
         if (row.get("result_json")!=null) try { out.put("result",mapper.readTree((String)row.get("result_json"))); } catch (Exception e) { throw new IllegalStateException(e); }
         if (row.get("failure_code")!=null) out.put("failure_code",row.get("failure_code"));
-        if (narrations != null && PublicVideoNarration.OPERATION.equals(row.get("operation"))
-                && row.get("current_duration") instanceof Number duration) {
-            narrations.addProgress(out, id, duration.longValue());
+        if (narrations != null && PublicVideoNarration.OPERATION.equals(row.get("operation"))) {
+            Long duration = row.get("current_duration") instanceof Number number ? number.longValue() : null;
+            narrations.enrichTaskView(out, id, owner, duration);
         }
         if (VideoQaService.OPERATION.equals(row.get("operation"))) {
             // PF-LV-13: where the answer lives; the turn rows go away with a withdrawn video.

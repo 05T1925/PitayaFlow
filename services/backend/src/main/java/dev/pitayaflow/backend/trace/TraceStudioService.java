@@ -5,6 +5,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.pitayaflow.backend.ApiError;
 import dev.pitayaflow.backend.AttemptTraceService;
 import dev.pitayaflow.backend.UtcTimestamps;
+import dev.pitayaflow.backend.resilience.DurableCallLedgerService;
+import dev.pitayaflow.backend.narration.PipelineCheckpointStore;
+import dev.pitayaflow.backend.narration.PipelineCheckpointStore.NarrationSnapshot;
+import dev.pitayaflow.backend.narration.PipelineCheckpointStore.WindowStage;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -82,24 +86,28 @@ public final class TraceStudioService {
     private final AttemptTraceService attemptTraces;
     @Nullable
     private final org.springframework.data.redis.core.StringRedisTemplate redis;
+    private final PipelineCheckpointStore checkpoints;
+    private final boolean segmentedCourseEnabled;
 
     @org.springframework.beans.factory.annotation.Autowired
-    public TraceStudioService(
-            JdbcTemplate db,
-            ObjectMapper mapper,
-            @Nullable AttemptTraceService attemptTraces,
-            @Nullable org.springframework.data.redis.core.StringRedisTemplate redis) {
+    public TraceStudioService(JdbcTemplate db, ObjectMapper mapper, @Nullable AttemptTraceService attemptTraces,
+            @Nullable org.springframework.data.redis.core.StringRedisTemplate redis, PipelineCheckpointStore checkpoints,
+            @org.springframework.beans.factory.annotation.Value("${pf.asr.segmented-course-enabled:true}") boolean segmentedCourseEnabled) {
         this.db = db;
         this.mapper = mapper;
         this.attemptTraces = attemptTraces;
         this.redis = redis;
+        this.checkpoints = checkpoints;
+        this.segmentedCourseEnabled = segmentedCourseEnabled;
     }
 
-    public TraceStudioService(
-            JdbcTemplate db,
-            ObjectMapper mapper,
-            @Nullable AttemptTraceService attemptTraces) {
+    public TraceStudioService(JdbcTemplate db, ObjectMapper mapper, @Nullable AttemptTraceService attemptTraces) {
         this(db, mapper, attemptTraces, null);
+    }
+
+    public TraceStudioService(JdbcTemplate db, ObjectMapper mapper, @Nullable AttemptTraceService attemptTraces,
+            @Nullable org.springframework.data.redis.core.StringRedisTemplate redis) {
+        this(db, mapper, attemptTraces, redis, new PipelineCheckpointStore(db), true);
     }
 
     /** Persist sanitized numeric metrics for an attempt (zero raw text). */
@@ -377,8 +385,8 @@ public final class TraceStudioService {
                         + "j.status AS job_status, j.created_at AS job_created_at, j.updated_at AS job_updated_at, "
                         + "o.created_at AS outbox_created_at, o.delivered_at AS outbox_delivered_at "
                         + "FROM pf_attempt_metrics m "
-                        + "LEFT JOIN pf_attempt_trace t ON t.attempt_id = m.attempt_id "
-                        + "LEFT JOIN pf_job j ON j.id = t.job_id "
+                        + "LEFT JOIN pf_attempt_trace t ON t.attempt_id = m.attempt_id AND t.owner_id=m.owner_id "
+                        + "LEFT JOIN pf_job j ON j.id = t.job_id AND j.owner_id=m.owner_id "
                         + "LEFT JOIN pf_outbox o ON o.job_id = j.id "
                         + "WHERE m.attempt_id=? LIMIT 1",
                 cleanAttemptId);
@@ -406,17 +414,30 @@ public final class TraceStudioService {
                     && metricsRow.containsKey("trace_object_key")
                     && metricsRow.get("trace_object_key") == null
                     && metricsRow.get("trace_created_at") == null;
-            tracePayload = skipTraceLookup ? null : readSpansIfAvailable(cleanAttemptId, ownerId, metricsRow != null);
+            tracePayload = skipTraceLookup ? null : readSpansIfAvailable(cleanAttemptId, ownerId);
             if (tracePayload != null) {
                 immutableTraceCache.put(cacheKey, tracePayload);
             }
         }
-        if (metricsRow == null && tracePayload == null) {
-            throw ApiError.missing();
-        }
-
         List<JsonNode> spans = extractSpans(tracePayload);
         Map<String, Object> traceMeta = extractMeta(tracePayload);
+        String scenario = String.valueOf(metricsRow == null ? traceMeta.getOrDefault("scenario", "UNKNOWN")
+                : metricsRow.get("scenario"));
+        // The task id is already visible during admission, before the first span can be persisted.
+        Map<String, Object> narrationJob = null;
+        if (metricsRow == null && tracePayload == null) {
+            narrationJob = loadNarrationJob(cleanAttemptId, ownerId);
+            scenario = "VIDEO_ASR";
+        }
+        Object linkedJob = metricsRow == null ? null : metricsRow.get("trace_job_id");
+        if (linkedJob == null) linkedJob = traceMeta.get("job_id");
+        if (linkedJob == null && "VIDEO_ASR".equals(scenario)) linkedJob = cleanAttemptId;
+        String resolvedJobId = linkedJob == null ? null : linkedJob.toString();
+        List<Map<String, Object>> ledgerRawRows = DurableCallLedgerService.callsByJob(db, ownerId, resolvedJobId, cleanAttemptId);
+        if (resolvedJobId == null && !ledgerRawRows.isEmpty() && ledgerRawRows.getFirst().get("job_id") != null) {
+            resolvedJobId = String.valueOf(ledgerRawRows.getFirst().get("job_id"));
+            ledgerRawRows = DurableCallLedgerService.callsByJob(db, ownerId, resolvedJobId, cleanAttemptId);
+        }
 
         Long ttftMs = metricsRow == null ? null : nullableLong(metricsRow.get("ttft_ms"));
         long totalMs = metricsRow != null
@@ -435,10 +456,27 @@ public final class TraceStudioService {
         Integer totalTokens = inputTokens != null && outputTokens != null ? inputTokens + outputTokens : null;
         Double prefixHitRatio = metricsRow == null ? null : cacheHitRatio(metricsRow);
 
+        NarrationSnapshot narration = null;
+        Object jobStatus = metricsRow == null ? null : metricsRow.get("job_status");
+        if ("VIDEO_ASR".equals(scenario) && resolvedJobId != null) {
+            var job = narrationJob == null ? loadNarrationJob(resolvedJobId, ownerId) : narrationJob;
+            jobStatus = job.get("status");
+            Long duration = nullableLong(job.get("current_duration"));
+            JsonNode result = job.get("result_json") == null ? null : mapper.readTree((String) job.get("result_json"));
+            String taskId = resolvedJobId;
+            var calls = ledgerRawRows.stream().filter(row -> taskId.equals(row.get("job_id"))).toList();
+            narration = PipelineCheckpointStore.readNarration(mapper, checkpoints, taskId, String.valueOf(jobStatus),
+                    result, PipelineCheckpointStore.windows(duration, segmentedCourseEnabled), longOrZero(job.get("epoch")), calls);
+            // Inline snapshots are mutable across workers. Project the current DAG even on an older cache hit.
+            if (!narration.stages().isEmpty()) {
+                spans = narrationSpans(narration.stages(), narration.published(), totalMs, (String) job.get("failure_code"))
+                        .stream().map(mapper::<JsonNode>valueToTree).toList();
+            }
+        }
         Map<String, Object> dag = buildExecutionDag(spans);
         int errorCount = intOrZero(dag.get("error_count"));
         int blockedCount = intOrZero(dag.get("blocked_count"));
-        String status = deriveStatus(metricsRow == null ? null : metricsRow.get("job_status"), errorCount, blockedCount);
+        String status = deriveStatus(jobStatus, errorCount, blockedCount);
 
         Long modelDurationMs = sumModelSpanMs(spans);
         Long modelDecodeMs = (modelDurationMs != null && ttftMs != null && modelDurationMs >= ttftMs)
@@ -478,14 +516,14 @@ public final class TraceStudioService {
 
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("attempt_id", cleanAttemptId);
-        if (traceMeta.get("job_id") != null) detail.put("job_id", traceMeta.get("job_id"));
-        detail.put("scenario", metricsRow == null ? "UNKNOWN" : metricsRow.get("scenario"));
+        if (resolvedJobId != null) detail.put("job_id", resolvedJobId);
+        detail.put("scenario", scenario);
         detail.put("model_slot", modelSlot);
         detail.put("reasoning_effort", reasoningEffort);
         detail.put("fitted_output_cap", fittedOutputCap);
         detail.put("cap_reduced", capReduced);
         detail.put("status", status);
-        detail.put("spans_available", tracePayload != null);
+        detail.put("spans_available", tracePayload != null || !spans.isEmpty());
         if (metricsRow != null && metricsRow.get("created_at") != null) {
             detail.put("created_at", UtcTimestamps.format(metricsRow.get("created_at")));
         } else if (traceMeta.get("created_at") != null) {
@@ -499,14 +537,70 @@ public final class TraceStudioService {
         detail.put("planned_tool_calls", dag.get("planned_tool_calls"));
         detail.put("executed_tool_calls", dag.get("executed_tool_calls"));
         detail.put("not_executed_tool_calls", dag.get("not_executed_tool_calls"));
-        List<Map<String, Object>> ledgerRawRows = db.queryForList(
-                "SELECT call_id, job_id, state, usage_status, reserved_units, settled_units, "
-                        + "input_tokens, output_tokens, total_tokens, created_at "
-                        + "FROM pf_agent_call_ledger WHERE owner_id=? AND attempt_id=? ORDER BY created_at ASC, call_id ASC",
-                ownerId, cleanAttemptId);
         detail.put("stage_breakdown", stageBreakdown(ownerId, cleanAttemptId, metricsRow, tracePayload, spans, ledgerRawRows));
         detail.put("call_ledger", toCallLedgerViews(ledgerRawRows));
+        if (narration != null) narration.addTo(detail, resolvedJobId);
         return detail;
+    }
+
+    private Map<String, Object> loadNarrationJob(String jobId, long ownerId) {
+        var jobs = db.queryForList("SELECT j.status,j.epoch,j.result_json,j.failure_code, "
+                + "CASE WHEN v.source_version=j.media_version AND v.status='DRAFT' AND v.owner_id=j.owner_id "
+                + "THEN v.duration_ms END AS current_duration FROM pf_job j JOIN pf_public_video v ON v.id=j.media_id "
+                + "WHERE j.id=? AND j.owner_id=? AND j.operation='VIDEO_ASR' AND j.subject_kind='PUBLIC_VIDEO'",
+                jobId, ownerId);
+        if (jobs.size() != 1) throw ApiError.missing();
+        return jobs.getFirst();
+    }
+
+    public static List<Map<String, Object>> narrationSpans(List<WindowStage> stages, boolean published,
+            long totalMs, @Nullable String failureCode) {
+        List<Map<String, Object>> spans = new ArrayList<>(stages.size() + 1);
+        int failedSeq = 0;
+        for (var stage : stages) {
+            int seq = spans.size() + 1;
+            Map<String, Object> span = new LinkedHashMap<>();
+            span.put("seq", seq);
+            span.put("type", "tool");
+            span.put("name", "window_" + stage.window().index());
+            span.put("at_ms", stage.atMs());
+            span.put("duration_ms", stage.durationMs());
+            switch (stage.status()) {
+                case "COMPLETED" -> {
+                    span.put("status", "ok");
+                    if (stage.reused()) span.put("cache_state", "HIT");
+                }
+                case "FAILED", "UNKNOWN" -> {
+                    span.put("status", "error");
+                    span.put("error_code", "UNKNOWN".equals(stage.status())
+                            ? "PROVIDER_OUTCOME_UNKNOWN" : WindowStage.safeCode(stage.failureCode()));
+                    if (failedSeq == 0) failedSeq = seq;
+                }
+                case "RUNNING" -> span.put("status", "running");
+                default -> notExecuted(span, failedSeq, "NOT_EXECUTED");
+            }
+            spans.add(span);
+        }
+        Map<String, Object> publish = new LinkedHashMap<>();
+        publish.put("seq", spans.size() + 1);
+        publish.put("type", "gate");
+        publish.put("name", "publish_captions");
+        publish.put("at_ms", totalMs);
+        publish.put("duration_ms", 0L);
+        if (published) {
+            publish.put("status", "ok");
+        } else {
+            boolean cancelled = "CANCELLED".equals(failureCode) || "ASR_CANCELLED".equals(failureCode);
+            notExecuted(publish, failedSeq, cancelled ? "USER_CANCELLED" : "NOT_EXECUTED");
+        }
+        spans.add(publish);
+        return spans;
+    }
+
+    private static void notExecuted(Map<String, Object> span, int failedSeq, String reason) {
+        span.put("status", "not_executed");
+        span.put("reason_code", reason);
+        if (failedSeq > 0) span.put("blocked_by", "span-" + failedSeq);
     }
 
     /**
@@ -646,8 +740,10 @@ public final class TraceStudioService {
         for (Map<String, Object> row : rows) {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("call_id", row.get("call_id"));
+            item.put("attempt_id", row.get("attempt_id"));
             item.put("state", row.get("state"));
             item.put("usage_status", row.get("usage_status"));
+            item.put("failure_code", row.get("failure_code"));
             item.put("reserved_units", longOrZero(row.get("reserved_units")));
             item.put("settled_units", longOrZero(row.get("settled_units")));
             item.put("input_tokens", nullableLong(row.get("input_tokens")));
@@ -722,7 +818,7 @@ public final class TraceStudioService {
     }
 
     @Nullable
-    private Map<String, Object> readSpansIfAvailable(String attemptId, long ownerId, boolean hasMetricsRow)
+    private Map<String, Object> readSpansIfAvailable(String attemptId, long ownerId)
             throws Exception {
         if (attemptTraces == null) {
             return null;
@@ -731,11 +827,8 @@ public final class TraceStudioService {
             return attemptTraces.read(attemptId, ownerId);
         } catch (ApiError error) {
             if (error.getStatusCode() == HttpStatus.NOT_FOUND) {
-                if (hasMetricsRow) {
-                    log.debug("trace_spans_not_recorded attempt_id={}", attemptId);
-                    return null;
-                }
-                throw ApiError.missing();
+                log.debug("trace_spans_not_recorded attempt_id={}", attemptId);
+                return null;
             }
             throw error;
         }

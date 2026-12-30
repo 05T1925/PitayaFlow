@@ -70,8 +70,7 @@ final class VideoSearchService {
      */
     private static final String SOURCE=" FROM pf_video_segment FORCE INDEX (idx_video_segment_source)"
             + " WHERE video_id=? AND source_version=? AND source_type<>'INTERACTION' AND "
-            + "((origin='ASR' AND source_type='NARRATION') OR (origin='OCR' AND source_type='VISUAL') "
-            + "OR origin IN ('SYNTHETIC','SYNTHETIC_SCRIPT','MANUAL','PUBLISHER_ASR','COMMUNITY_SUB','AUTHOR_FILE','LOCAL_ASR'))";
+            + VideoSegmentOrigin.QUOTABLE_SQL;
     private static final String LIKE="text_content LIKE ? ESCAPE '\\\\'";
 
     private final JdbcTemplate db;
@@ -95,13 +94,15 @@ final class VideoSearchService {
             rejected("mode",scope);
             throw ApiError.bad("mode must be QUESTION or KEYWORD");
         }
-        checkVisible(videoId,sourceVersion,viewer);
+        long revision = visibleRevision(videoId, sourceVersion, viewer);
         Plan plan=plan(videoId,sourceVersion,query,mode);
         List<Map<String,Object>> items=plan==null?List.of()
                 :db.query(plan.sql(),(rs,row)->item(rs,row+1,plan.anchors()),plan.args().toArray());
         afterQuery.run();
         // Recheck after the read: an older request cannot hand out units of a withdrawn or replaced version.
-        checkVisible(videoId,sourceVersion,viewer);
+        if (visibleRevision(videoId, sourceVersion, viewer) != revision) {
+            throw ApiError.conflict("SOURCE_REVISION_CHANGED");
+        }
         var out=new LinkedHashMap<String,Object>();
         out.put("video_id",videoId);
         out.put("source_version",sourceVersion);
@@ -121,7 +122,7 @@ final class VideoSearchService {
         return db.query(plan.sql(),(rs,row)->rs.getLong("id"),plan.args().toArray());
     }
 
-    private void checkVisible(String videoId,long version,Viewer viewer) {
+    private long visibleRevision(String videoId,long version,Viewer viewer) {
         if(viewer.ownerScope()) {
             var video=videos.owned(videoId,viewer.userId());
             if(video.version()!=version||"WITHDRAWN".equals(video.status()))throw ApiError.missing();
@@ -129,6 +130,11 @@ final class VideoSearchService {
             var video=videos.visible(videoId);
             if(video.version()!=version)throw ApiError.missing();
         }
+        // 字幕可在视频版本不变时替换，检索前后必须读取同一证据修订。
+        var revisions = db.queryForList("SELECT evidence_revision FROM pf_public_video WHERE id=? AND source_version=?",
+                Long.class, videoId, version);
+        if (revisions.size() != 1) throw ApiError.missing();
+        return revisions.getFirst();
     }
 
     /** Counted through the structured log line, like the other *_rejected events; the query text is never logged. */
@@ -142,8 +148,9 @@ final class VideoSearchService {
         item.put("start_ms",rs.getLong("start_ms"));
         item.put("end_ms",rs.getLong("end_ms"));
         item.put("source_type",rs.getString("source_type"));
-        item.put("origin",VideoSegmentOrigin.wire(rs.getString("origin")));
-        item.put("time_precision",rs.getString("time_precision"));
+        String origin = VideoSegmentOrigin.wire(rs.getString("origin"));
+        item.put("origin",origin);
+        item.put("time_precision",VideoSegmentOrigin.resolveTimePrecision(origin,rs.getString("time_precision")));
         item.put("snippet",snippet(rs.getString("text_content"),anchors));
         item.put("rank",rank);
         return item;

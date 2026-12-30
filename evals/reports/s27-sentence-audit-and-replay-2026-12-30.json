@@ -1,0 +1,129 @@
+{
+  "batch": "S27",
+  "decision": "PF-052",
+  "generated_at": "2026-12-30",
+  "live_paid_llm_asr_called": false,
+  "dataset_type": "synthetic_controlled_offline",
+  "scope": "40 same-citation paraphrase pairs (80 samples across condition/negation/numeric/attribution) + 10 failure replay cases across 5 attribution categories",
+  "fixed_denominators_unchanged": {
+    "evidence_boundary": "92/92 (100%)",
+    "evidence_semantic_v1": "70/72 (97.22%)",
+    "evidence_semantic_v2": "118/120 (98.33%)",
+    "assistant_160": "160/160 (100%)",
+    "long_retrieval_78": "78-case frozen baseline"
+  },
+  "sentence_audit": {
+    "dataset": {
+      "path": "sentence-audit-pairs-40.json",
+      "pairs": 40,
+      "samples": 80
+    },
+    "matched": 80,
+    "arms": {
+      "legacy_binding_only": {
+        "total": 80,
+        "false_accept_rate": 1.0,
+        "false_reject_rate": 0.0,
+        "abstain_rate": 0.0,
+        "targeted_hit_rate": 0.0,
+        "avg_requests": 0.0,
+        "p95_ms": 0.000792
+      },
+      "sentence_audit_only": {
+        "total": 80,
+        "false_accept_rate": 0.0,
+        "false_reject_rate": 0.0,
+        "abstain_rate": 0.025,
+        "targeted_hit_rate": 0.0,
+        "avg_requests": 0.0,
+        "p95_ms": 0.335125
+      },
+      "sentence_audit_plus_targeted_search": {
+        "total": 80,
+        "false_accept_rate": 0.0,
+        "false_reject_rate": 0.0,
+        "abstain_rate": 0.0125,
+        "targeted_hit_rate": 0.5,
+        "avg_requests": 0.025,
+        "p95_ms": 0.302167
+      }
+    }
+  },
+  "failure_replay": {
+    "total": 10,
+    "precise": 10,
+    "cases": [
+      {
+        "case_id": "F01",
+        "actual_failure_stage": "recall",
+        "actual_category": "RECALL_MISS",
+        "actual_action": "TARGETED_EVIDENCE_SEARCH",
+        "precise": true
+      },
+      {
+        "case_id": "F02",
+        "actual_failure_stage": "citation",
+        "actual_category": "WRONG_CITATION",
+        "actual_action": "REPLACE_WITH_VERIFIED_QUOTE",
+        "precise": true
+      },
+      {
+        "case_id": "F03",
+        "actual_failure_stage": "claim",
+        "actual_category": "CLAIM_DRIFT",
+        "actual_action": "SHOW_ORIGINAL_AND_SUGGEST_REWRITE",
+        "precise": true
+      },
+      {
+        "case_id": "F04",
+        "actual_failure_stage": "version",
+        "actual_category": "VERSION_DRIFT",
+        "actual_action": "REJECT_PUBLISH",
+        "precise": true
+      },
+      {
+        "case_id": "F05",
+        "actual_failure_stage": "abstention",
+        "actual_category": "VALID_ABSTENTION",
+        "actual_action": "ABSTAIN_INSUFFICIENT",
+        "precise": true
+      },
+      {
+        "case_id": "F06",
+        "actual_failure_stage": "recall",
+        "actual_category": "RECALL_MISS",
+        "actual_action": "TARGETED_EVIDENCE_SEARCH",
+        "precise": true
+      },
+      {
+        "case_id": "F07",
+        "actual_failure_stage": "citation",
+        "actual_category": "WRONG_CITATION",
+        "actual_action": "REPLACE_WITH_VERIFIED_QUOTE",
+        "precise": true
+      },
+      {
+        "case_id": "F08",
+        "actual_failure_stage": "claim",
+        "actual_category": "CLAIM_DRIFT",
+        "actual_action": "REPLACE_WITH_VERIFIED_QUOTE",
+        "precise": true
+      },
+      {
+        "case_id": "F09",
+        "actual_failure_stage": "version",
+        "actual_category": "VERSION_DRIFT",
+        "actual_action": "REJECT_PUBLISH",
+        "precise": true
+      },
+      {
+        "case_id": "F10",
+        "actual_failure_stage": "abstention",
+        "actual_category": "VALID_ABSTENTION",
+        "actual_action": "ABSTAIN_INSUFFICIENT",
+        "precise": true
+      }
+    ],
+    "all_precise": true
+  }
+}

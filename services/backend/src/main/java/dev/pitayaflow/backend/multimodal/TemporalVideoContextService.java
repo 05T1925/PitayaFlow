@@ -1,6 +1,7 @@
 package dev.pitayaflow.backend.multimodal;
 
 import dev.pitayaflow.backend.ApiError;
+import dev.pitayaflow.backend.VideoSegmentOrigin;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -81,36 +82,43 @@ public final class TemporalVideoContextService {
             long start = Math.max(0L, number(row.get("start_ms")));
             long end = Math.max(start, number(row.get("end_ms")));
             String sourceType = String.valueOf(row.getOrDefault("source_type", ""));
-            String origin = String.valueOf(row.getOrDefault("origin", ""));
+            String origin = VideoSegmentOrigin.wire(row.get("origin") == null ? null : String.valueOf(row.get("origin")));
+            String timePrecision = VideoSegmentOrigin.resolveTimePrecision(origin,
+                    row.get("time_precision") == null ? null : String.valueOf(row.get("time_precision")));
             // Older pipelines persisted reused stills with a negative frame index, e.g. ocr--1-30000.
             if ("VISUAL".equals(sourceType) && String.valueOf(row.get("unit_key")).startsWith("ocr--")) continue;
             // The visual pipeline writes one row per sampled frame. A failed or textless
             // OCR result is a sample, but cannot serve as evidence of a textual claim.
             if ("VISUAL".equals(sourceType)) {
-                if ("KEYFRAME".equals(origin) || ("KEYFRAME".equals(row.get("time_precision"))
+                if ("KEYFRAME".equals(origin) || ("KEYFRAME".equals(timePrecision)
                         && Set.of("OCR", "OCR_FAILED", "OCR_EMPTY").contains(origin))) {
                     frameTimes.add(start);
                 }
                 if ("OCR_FAILED".equals(origin)) failed++;
                 if ("OCR_EMPTY".equals(origin)) empty++;
             }
-            String kind = kind(sourceType, origin);
+            String kind = VideoSegmentOrigin.temporalKind(sourceType, origin);
             if ("UNKNOWN".equals(kind)) {
                 continue;
             }
             String text = row.get("text_content") == null ? "" : String.valueOf(row.get("text_content"));
-            if (!"VISUAL_KEYFRAME".equals(kind) && text.isBlank()) continue;
-            if (layout == Layout.SEPARATE_TEXT && "MANUAL_NARRATION".equals(kind) && !"MANUAL".equals(origin)) {
-                kind = "SYNTHETIC_SCRIPT";
+            if ("VISUAL_KEYFRAME".equals(kind)) {
+                text = "";
+            } else if (text.isBlank()) {
+                continue;
             }
+            if (layout == Layout.SEPARATE_TEXT && "SYNTHETIC_SCRIPT".equals(origin)) kind = origin;
             String thumbnail = row.get("thumbnail_object_key") == null ? null : String.valueOf(row.get("thumbnail_object_key"));
-            raw.add(new RawUnit(String.valueOf(row.get("id")), start, end, kind, text, thumbnail));
+            raw.add(new RawUnit(String.valueOf(row.get("id")), start, end, kind, text, thumbnail,
+                    origin, timePrecision));
         }
         raw.sort(Comparator.comparingLong(RawUnit::startMs).thenComparing(RawUnit::unitId));
         List<TemporalVideoContext.Unit> units = layout == Layout.TIMELINE ? mergeOverlaps(raw) : raw.stream()
-                .filter(unit -> !"VISUAL_KEYFRAME".equals(unit.kind()))
+                .filter(unit -> !"VISUAL_KEYFRAME".equals(unit.kind()) && !"MACHINE".equals(unit.origin()))
                 .map(unit -> new TemporalVideoContext.Unit(unit.unitId(), unit.startMs(), unit.endMs(),
-                        unit.kind(), unit.text(), null, "OCR".equals(unit.kind()) ? unit.text() : ""))
+                        unit.kind(), unit.text(), null, "OCR".equals(unit.kind()) ? unit.text() : "",
+                        "ASR".equals(unit.kind()) ? unit.unitId() : null,
+                        "OCR".equals(unit.kind()) ? unit.unitId() : null, unit.origin(), unit.timePrecision()))
                 .toList();
         Map<String, Object> coverage = coverage(videoId.strip(), frozenSourceVersion,
                 frozenEvidenceRevision,
@@ -148,9 +156,13 @@ public final class TemporalVideoContextService {
         VisualGapSummary visualGaps = visualGaps(sampling.timestamps(), durationMs);
         int keyframes = sampling.timestamps().size();
         int asr = (int) raw.stream().filter(unit -> "ASR".equals(unit.kind())).count();
+        int imported = (int) raw.stream().filter(unit -> VideoSegmentOrigin.isImportedCaption(unit.origin())).count();
         int manual = (int) raw.stream().filter(unit -> "MANUAL_NARRATION".equals(unit.kind())).count();
         int ocr = (int) raw.stream().filter(unit -> "OCR".equals(unit.kind())).count();
         // pf_video_unit is optional for legacy importers. Current frame rows are authoritative.
+        if (imported > 0 && "MISSING".equals(asrStatus)) {
+            asrStatus = "IMPORTED";
+        }
         if (sampling.failures() > 0) {
             ocrStatus = ocr + sampling.empty() > 0 ? "PARTIAL" : "FAILED";
         } else if (ocr > 0) {
@@ -164,10 +176,11 @@ public final class TemporalVideoContextService {
         out.put("asr_status", asrStatus);
         out.put("ocr_status", ocrStatus);
         out.put("keyframe_count", keyframes);
-        out.put("narration_count", asr);
+        out.put("narration_count", asr + imported);
         out.put("asr_segment_count", asr);
+        out.put("imported_caption_count", imported);
         out.put("manual_narration_count", manual);
-        out.put("synthetic_script_count", raw.stream().filter(unit -> "SYNTHETIC_SCRIPT".equals(unit.kind())).count());
+        out.put("synthetic_script_count", raw.stream().filter(unit -> "SYNTHETIC_SCRIPT".equals(unit.origin())).count());
         out.put("visual_keyframe_count", keyframes);
         out.put("visual_sampling_status", keyframes == 0 ? "MISSING" : "SAMPLED");
         out.put("ocr_unit_count", ocr);
@@ -207,14 +220,15 @@ public final class TemporalVideoContextService {
                     consumed.add(overlap.unitId());
                     out.add(new TemporalVideoContext.Unit(current.unitId(), Math.min(current.startMs(), overlap.startMs()),
                             Math.max(current.endMs(), overlap.endMs()), "ASR+OCR", current.text(), overlap.thumbnail(),
-                            overlap.text(), current.unitId(), overlap.unitId()));
+                            overlap.text(), current.unitId(), overlap.unitId(), current.origin(), current.timePrecision()));
                     continue;
                 }
             }
             out.add(new TemporalVideoContext.Unit(current.unitId(), current.startMs(), current.endMs(), current.kind(),
                     current.text(), current.thumbnail(), "OCR".equals(current.kind()) ? current.text() : "",
                     "ASR".equals(current.kind()) ? current.unitId() : null,
-                    "OCR".equals(current.kind()) ? current.unitId() : null));
+                    "OCR".equals(current.kind()) ? current.unitId() : null,
+                    current.origin(), current.timePrecision()));
         }
         out.sort(Comparator.comparingLong(TemporalVideoContext.Unit::startMs).thenComparing(TemporalVideoContext.Unit::unitId));
         return out;
@@ -246,21 +260,12 @@ public final class TemporalVideoContextService {
         return new VisualGapSummary(maxGap, List.copyOf(gaps));
     }
 
-    private static String kind(String sourceType, String origin) {
-        if ("NARRATION".equals(sourceType)) {
-            if ("ASR".equalsIgnoreCase(origin) || "MACHINE".equalsIgnoreCase(origin)) return "ASR";
-            if (Set.of("MANUAL", "SYNTHETIC", "SYNTHETIC_SCRIPT").contains(origin)) return "MANUAL_NARRATION";
-        }
-        if ("VISUAL".equals(sourceType) && "OCR".equals(origin)) return "OCR";
-        if ("VISUAL".equals(sourceType) && "KEYFRAME".equals(origin)) return "VISUAL_KEYFRAME";
-        return "UNKNOWN";
-    }
-
     private static long number(Object value) {
         return value instanceof Number number ? number.longValue() : 0L;
     }
 
-    private record RawUnit(String unitId, long startMs, long endMs, String kind, String text, String thumbnail) {}
+    private record RawUnit(String unitId, long startMs, long endMs, String kind, String text, String thumbnail,
+            String origin, String timePrecision) {}
 
     private record VisualGapSummary(long actualMaxGapMs, List<Map<String, Object>> unsampledGaps) {}
 }
