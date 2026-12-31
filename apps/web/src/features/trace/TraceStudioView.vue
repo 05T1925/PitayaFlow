@@ -530,12 +530,44 @@ const stageRows = computed(() => {
 function healthCount(group, key) {
   return Number(health.value?.call_ledger?.[group]?.[key] || 0);
 }
-function healthValue(key) {
-  return Number(health.value?.outbox?.[key] || 0);
-}
 function healthBudgetTotal(key) {
   return (health.value?.budgets || []).reduce((total, row) => total + Number(row?.[key] || 0), 0);
 }
+const outboxDeliverySummary = computed(() => {
+  const outbox = health.value?.outbox || {};
+  const deliveryMode = String(outbox.delivery_mode || '').trim().toUpperCase();
+  return {
+    isLocalPolling: deliveryMode === 'LOCAL_POLLING',
+    consumed: Number(outbox.local_consumed_count || 0),
+    pending: Number((deliveryMode === 'LOCAL_POLLING'
+      ? outbox.local_queued_count ?? outbox.pending_count
+      : outbox.pending_count) || 0),
+    retrying: Number(outbox.retrying_count || 0),
+    deadLettered: Number(outbox.dead_lettered_count || 0),
+    brokerAcked: Number(outbox.broker_acked_count || 0),
+  };
+});
+const selectedDetail = detail;
+const lifecycleEnvelopeSummary = computed(() => {
+  const envelope = selectedDetail.value?.lifecycle_envelope;
+  if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) return null;
+  const code = (value, fallback) => String(value ?? fallback).trim().toUpperCase() || fallback;
+  const prepared = envelope.prepared || {};
+  const evidence = envelope.evidence_completion || envelope.evidence || {};
+  const usage = envelope.usage || {};
+  const rawPublish = envelope.publish_eligibility ?? envelope.release_eligibility ?? envelope.publish_status
+    ?? envelope.publish_eligible ?? evidence.publish_eligible;
+  const responseModelRecorded = envelope.response_model_recorded ?? usage.response_model_recorded;
+  const publishCode = typeof rawPublish === 'boolean' ? (rawPublish ? 'ELIGIBLE' : 'BLOCKED') : code(rawPublish, 'UNVERIFIED');
+  return {
+    deliveryPath: code(envelope.delivery_path ?? envelope.deliveryPath ?? envelope.path ?? prepared.delivery_path, 'UNVERIFIED'),
+    evidence: code(envelope.evidence_completeness ?? envelope.evidence_status ?? evidence.status, 'UNVERIFIED'),
+    publish: publishCode,
+    publishLabel: {ELIGIBLE: '可发布', QUALIFIED: '可发布', PUBLISHABLE: '可发布', BLOCKED: '已阻断', INELIGIBLE: '不可发布', UNVERIFIED: '待核验'}[publishCode] || '状态待确认',
+    usage: code(envelope.usage_status ?? envelope.usage_state ?? usage.status, 'UNREPORTED'),
+    responseModelRecorded: responseModelRecorded === true || String(responseModelRecorded).toLowerCase() === 'true',
+  };
+});
 function formatSlot(slot) {
   return MODEL_SLOT_LABELS[slot] || slot || '';
 }
@@ -875,7 +907,8 @@ onBeforeUnmount(() => {
           <span>已用 {{ healthBudgetTotal('used_units') }} · 未知 {{ healthBudgetTotal('unknown_charged_units') }}</span>
           <span>调用 COMMITTED {{ healthCount('by_state', 'COMMITTED') }} · UNKNOWN {{ healthCount('by_state', 'UNKNOWN') }}</span>
           <span>用量上报 {{ healthCount('by_usage_status', 'REPORTED') }} · 估算 {{ healthCount('by_usage_status', 'ESTIMATED') }} · 未知 {{ healthCount('by_usage_status', 'UNKNOWN') }}</span>
-          <span>Outbox 待投递 {{ healthValue('pending_count') }} · 重试 {{ healthValue('retrying_count') }} · 死信 {{ healthValue('dead_lettered_count') }}</span>
+          <span v-if="outboxDeliverySummary.isLocalPolling">本地轮询 · 已消费 {{ outboxDeliverySummary.consumed }} · 待拉起 {{ outboxDeliverySummary.pending }} · 死信 {{ outboxDeliverySummary.deadLettered }}</span>
+          <span v-else>Broker Outbox · 待投递 {{ outboxDeliverySummary.pending }} · 重试 {{ outboxDeliverySummary.retrying }} · 死信 {{ outboxDeliverySummary.deadLettered }}<template v-if="outboxDeliverySummary.brokerAcked > 0"> · 已确认 {{ outboxDeliverySummary.brokerAcked }}</template><template v-if="outboxDeliverySummary.consumed > 0"> · 本地已消费 {{ outboxDeliverySummary.consumed }}</template></span>
         </div>
       </template>
     </details>
@@ -1323,6 +1356,16 @@ onBeforeUnmount(() => {
             <button type="button" class="btn btn-ghost btn-sm" @click="selectRun(selectedAttemptId, {source: selectedSource})">重新加载</button>
           </template>
         </article>
+        <article v-if="lifecycleEnvelopeSummary" class="panel panel-compact pf-trace-lifecycle-envelope" data-trace-lifecycle-envelope>
+          <div class="pf-subcard__head"><h4>生命周期摘要</h4><span class="pf-badge pf-badge--neutral">只读</span></div>
+          <div class="pf-trace-lifecycle-envelope__badges">
+            <span class="pf-badge pf-badge--neutral">投递路径 · {{ lifecycleEnvelopeSummary.deliveryPath }}</span>
+            <span class="pf-badge pf-badge--neutral">证据完成度 · {{ lifecycleEnvelopeSummary.evidence }}</span>
+            <span class="pf-badge" :class="lifecycleEnvelopeSummary.publish === 'ELIGIBLE' || lifecycleEnvelopeSummary.publish === 'QUALIFIED' || lifecycleEnvelopeSummary.publish === 'PUBLISHABLE' ? 'pf-badge--ok' : 'pf-badge--warn'">发布资格 · {{ lifecycleEnvelopeSummary.publishLabel }} ({{ lifecycleEnvelopeSummary.publish }})</span>
+            <span class="pf-badge pf-badge--neutral">用量 · {{ lifecycleEnvelopeSummary.usage }}</span>
+            <span class="pf-badge" :class="lifecycleEnvelopeSummary.responseModelRecorded ? 'pf-badge--ok' : 'pf-badge--warn'">{{ lifecycleEnvelopeSummary.responseModelRecorded ? '响应模型已记录' : '响应模型未上报' }}</span>
+          </div>
+        </article>
         <article v-if="selectedNode" class="panel panel-compact pf-span-hero-card" data-span-inspector>
           <div class="pf-subcard__head">
             <h4>{{ selectedNode.name }}</h4>
@@ -1439,3 +1482,11 @@ onBeforeUnmount(() => {
     </div>
   </section>
 </template>
+
+<style scoped>
+.pf-trace-lifecycle-envelope__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+</style>

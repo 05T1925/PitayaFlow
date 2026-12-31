@@ -70,9 +70,17 @@ function stripDemoMediaForProdPlugin() {
       const catalog = JSON.parse(readFileSync(resolve(outputDir, 'demo-media/catalog.json'), 'utf8'));
       const rawHtml = readFileSync(resolve(outputDir, 'index.html'), 'utf8');
       const html = staticWatchHtml(bundle, base, rawHtml);
+      const staticRouteDirs = ['creator', 'assistant', 'traces', 'workbench', 'community', 'videos'];
+      for (const route of staticRouteDirs) {
+        const dir = resolve(outputDir, route);
+        mkdirSync(dir, {recursive: true});
+        writeFileSync(resolve(dir, 'index.html'), rawHtml);
+      }
       const longPath = resolve(outputDir, 'demo-media-long/index.json');
       const longItems = existsSync(longPath) ? JSON.parse(readFileSync(longPath, 'utf8')).items.map(item => ({video_id: item.id})) : [];
-      for (const {video_id: id} of [...catalog.videos, ...longItems]) {
+      const fixedWatchIds = ['lc-otel-zero-code', 'lc-f1-postmortem', 'lc-vllm-tool-use', 'lc-java-jfr-ebpf', 'lc-zgc-onramp', 'lc-postgres-20y'];
+      const staticWatchIds = [...new Set([...catalog.videos.map(item => item.video_id), ...longItems.map(item => item.video_id), ...fixedWatchIds])];
+      for (const id of staticWatchIds) {
         if (!/^(demo-video|lc)-[a-z0-9-]+$/.test(id)) throw new Error('Invalid demo route');
         const dir = resolve(outputDir, 'watch', id);
         mkdirSync(dir, {recursive: true});
@@ -80,7 +88,6 @@ function stripDemoMediaForProdPlugin() {
       }
       const tracesRootDir = resolve(outputDir, 'traces');
       mkdirSync(tracesRootDir, {recursive: true});
-      writeFileSync(resolve(tracesRootDir, 'index.html'), rawHtml);
       const traceSource = readFileSync(resolve(configRoot, 'src/features/trace/liveDemoTraces.js'), 'utf8');
       const demoTraceIds = [...new Set([...traceSource.matchAll(/attempt_id:\s*'(demo-trace-[a-z0-9-]+)'/g)].map(match => match[1]))];
       if (demoTraceIds.length !== 9) {

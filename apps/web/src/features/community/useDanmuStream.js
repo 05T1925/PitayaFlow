@@ -97,9 +97,10 @@ export function createDanmuStreamController(options = {}) {
 
   const items = ref([]);
   const liveQueue = ref([]);
-  const status = ref('idle'); // 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'demo' | 'error'
+  const status = ref('idle'); // 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'demo' | 'error' | 'WITHDRAWN'
   const subscribers = ref(0);
   const lastError = ref('');
+  const withdrawn = ref(false);
 
   let activeController = null;
   let activeGeneration = 0;
@@ -176,8 +177,22 @@ export function createDanmuStreamController(options = {}) {
       activeController.abort();
       activeController = null;
     }
+    withdrawn.value = false;
     status.value = 'idle';
     subscribers.value = 0;
+  }
+
+  function markWithdrawn() {
+    withdrawn.value = true;
+    activeGeneration += 1;
+    activeConfig = null;
+    lifecycle.stop();
+    stopDemoTimer();
+    activeController?.abort?.();
+    activeController = null;
+    subscribers.value = 0;
+    status.value = 'WITHDRAWN';
+    lastError.value = '该视频已撤回，已停止弹幕连接';
   }
 
   function appendItems(rawList, { live = false } = {}) {
@@ -223,6 +238,11 @@ export function createDanmuStreamController(options = {}) {
   }
 
   function handleSseEvent(evt, videoId) {
+    const reason = String(evt.data?.reason || '').trim().toUpperCase();
+    if (evt.event === 'video_withdrawn' || (evt.event === 'version_changed' && reason === 'VIDEO_WITHDRAWN')) {
+      markWithdrawn();
+      return;
+    }
     if (evt.event === 'connected' && evt.data && typeof evt.data === 'object') {
       status.value = 'connected';
       subscribers.value = Math.max(1, Number(evt.data.subscribers) || 1);
@@ -364,6 +384,7 @@ export function createDanmuStreamController(options = {}) {
     liveQueue.value = [];
     lastError.value = '';
     historyError.value = '';
+    withdrawn.value = false;
     if (!videoId) return;
     const hasSeedItems = Array.isArray(seedItems) && seedItems.length > 0;
     activeConfig = {videoId, sourceVersion, token, demoMode, isReal, getPlaybackMs, hasSeedItems};
@@ -385,6 +406,7 @@ export function createDanmuStreamController(options = {}) {
     status,
     subscribers,
     lastError,
+    withdrawn,
     historyError,
     cover,
     connect,

@@ -1,6 +1,7 @@
 package dev.pitayaflow.backend;
 
 import dev.pitayaflow.backend.community.CommunityReadCache;
+import dev.pitayaflow.backend.community.DanmuRoomBroadcaster;
 import dev.pitayaflow.backend.resilience.ArtifactCleanupService;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -25,6 +26,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -82,6 +85,8 @@ public final class PublicVideoService {
     @Nullable
     private final CommunityReadCache readCache;
     @Nullable
+    private DanmuRoomBroadcaster danmuBroadcaster;
+    @Nullable
     private MediaProcessGuard mediaProcessGuard;
     private final ScheduledExecutorService heartbeats=Executors.newScheduledThreadPool(1,task->{
         Thread thread=new Thread(task,"pf-public-video-upload-lease");thread.setDaemon(true);return thread;
@@ -134,6 +139,12 @@ public final class PublicVideoService {
     void setMediaProcessGuard(MediaProcessGuard mediaProcessGuard) {
         this.mediaProcessGuard = mediaProcessGuard;
     }
+
+    @Autowired(required = false)
+    void setDanmuBroadcaster(@Nullable DanmuRoomBroadcaster danmuBroadcaster) {
+        this.danmuBroadcaster = danmuBroadcaster;
+    }
+
     private Video row(java.sql.ResultSet rs) throws java.sql.SQLException {
         return new Video(rs.getString("id"),rs.getLong("owner_id"),rs.getString("object_key"),rs.getString("title"),
                 rs.getString("content_sha256"),rs.getLong("size_bytes"),rs.getLong("duration_ms"),
@@ -559,6 +570,23 @@ public final class PublicVideoService {
                 }
             }
         });
+        // 加入外层事务时，必须等外层提交后才能断开订阅并清理缓存。
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    onWithdrawCommitted(id, owner, version);
+                }
+            });
+            return;
+        }
+        onWithdrawCommitted(id, owner, version);
+    }
+
+    private void onWithdrawCommitted(String id, long owner, long version) {
+        if (danmuBroadcaster != null) {
+            danmuBroadcaster.closeRoomOnWithdraw(id, version);
+        }
         if (readCache != null) {
             readCache.evictPublicSearch();
             readCache.evictFeedAndTrending();

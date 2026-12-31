@@ -39,6 +39,32 @@ function stripBasePrefix(pathname) {
   return clean;
 }
 
+function normalizeBasePrefix(prefix = BASE_PREFIX) {
+  const value = String(prefix || '').trim();
+  if (!value || value === '/') return '';
+  return '/' + value.replace(/^\/+|\/+$/g, '');
+}
+
+function splitTarget(target) {
+  if (typeof target !== 'string') return {path: routePath(target), search: '', hash: ''};
+  const raw = target || '/';
+  const hashIndex = raw.indexOf('#');
+  const withoutHash = hashIndex >= 0 ? raw.slice(0, hashIndex) : raw;
+  const queryIndex = withoutHash.indexOf('?');
+  const path = queryIndex >= 0 ? withoutHash.slice(0, queryIndex) : withoutHash;
+  return {
+    path: path || '/',
+    search: queryIndex >= 0 ? withoutHash.slice(queryIndex + 1) : '',
+    hash: hashIndex >= 0 ? raw.slice(hashIndex) : '',
+  };
+}
+
+function joinBasePath(path, prefix = BASE_PREFIX) {
+  const base = normalizeBasePrefix(prefix);
+  const clean = String(path || '/').startsWith('/') ? String(path || '/') : '/' + path;
+  return base + clean;
+}
+
 /** 判断 URL 查询串是否开启免登录交互体验（?demo / ?demo=1 / ?demo=true，或静态演示构建默认开启）。 */
 export function isDemoSearch(search) {
   const raw = typeof search === 'string' ? search : String(globalThis.location?.search || '');
@@ -108,20 +134,29 @@ export function routePath(route) {
   return '/';
 }
 
+function buildAppUrl(target, options = {}) {
+  const {path, search, hash} = splitTarget(target);
+  const params = new URLSearchParams(search);
+  const query = options.query ?? (typeof target === 'object' ? target?.query : undefined);
+  for (const [key, value] of Object.entries(query || {})) {
+    if (value !== undefined && value !== null && String(value) !== '') params.set(key, String(value));
+  }
+  if (options.demo === true && !STATIC_DEMO_BUILD) params.set('demo', '1');
+  else if (options.demo === false) params.delete('demo');
+  const encodedQuery = params.toString();
+  return joinBasePath(path, options.basePrefix) + (encodedQuery ? '?' + encodedQuery : '') + hash;
+}
+
+/** 构造可直接用于原生 href 的部署前缀 URL。 */
+export function appHref(target, options = {}) {
+  return buildAppUrl(target, options);
+}
+
 export function parseQuery(search = '') {
   const raw = String(search || '').replace(/^\?/, '');
   const result = {};
   for (const [key, value] of new URLSearchParams(raw)) result[key] = value;
   return result;
-}
-
-function serializeQuery(query) {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query || {})) {
-    if (value !== undefined && value !== null && String(value) !== '') params.set(key, String(value));
-  }
-  const text = params.toString();
-  return text ? `?${text}` : '';
 }
 
 export function createRouter(initial) {
@@ -148,10 +183,7 @@ export function createRouter(initial) {
     const nextQuery = { ...(options.query ?? target.query ?? inheritedQuery) };
     const nextDemo = typeof options.demo === 'boolean' ? options.demo : demo.value;
     demo.value = nextDemo;
-    const basePath = `${BASE_PREFIX}${routePath(next)}`;
-    if (nextDemo && !STATIC_DEMO_BUILD) nextQuery.demo = '1';
-    else if (!nextDemo) delete nextQuery.demo;
-    const fullUrl = basePath + serializeQuery(nextQuery);
+    const fullUrl = buildAppUrl(next, {query: nextQuery, demo: nextDemo});
     const currentUrl = `${globalThis.location?.pathname || ''}${globalThis.location?.search || ''}`;
     if (currentUrl !== fullUrl) {
       if (options.replace) globalThis.history?.replaceState({ route: next.name }, '', fullUrl);

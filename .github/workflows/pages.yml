@@ -36,7 +36,7 @@ jobs:
         run: |
           VITE_STATIC_DEMO=1 npx vite build --config apps/web/vite.config.js --base=/PitayaFlow/
           cp dist/web/index.html dist/web/404.html
-          for route in creator assistant traces workbench community \
+          for route in creator assistant traces workbench community videos \
             watch/lc-otel-zero-code watch/lc-f1-postmortem watch/lc-vllm-tool-use \
             watch/lc-java-jfr-ebpf watch/lc-zgc-onramp watch/lc-postgres-20y \
             traces/demo-trace-review-01 traces/demo-trace-audit-02 \

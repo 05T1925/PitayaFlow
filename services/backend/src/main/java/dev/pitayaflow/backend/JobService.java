@@ -113,6 +113,7 @@ final class JobService {
     /** PF-LV-10: a PUBLIC_VIDEO job, shaped for the video page; the interview shape above is unchanged. */
     private Map<String,Object> videoView(String id,long owner) {
         var rows=db.queryForList("SELECT j.id,j.media_id,j.media_version,j.operation,j.status,j.cancel_requested,j.epoch,j.result_json,j.failure_code, "
+                + "v.status AS video_status, v.source_version AS current_source_version, v.evidence_revision AS current_evidence_revision, "
                 + "CASE WHEN v.source_version=j.media_version AND v.status='DRAFT' AND v.owner_id=j.owner_id "
                 + "THEN v.duration_ms END AS current_duration FROM pf_job j JOIN pf_public_video v ON v.id=j.media_id WHERE j.id=? AND j.owner_id=? AND j.subject_kind='PUBLIC_VIDEO'",id,owner);
         if (rows.size()!=1) throw ApiError.missing();
@@ -121,6 +122,23 @@ final class JobService {
         out.put("task_id",row.get("id")); out.put("subject_kind","PUBLIC_VIDEO"); out.put("operation",row.get("operation"));
         out.put("video_id",row.get("media_id")); out.put("source_version",row.get("media_version"));
         out.put("status",row.get("status")); out.put("cancel_requested",row.get("cancel_requested")); out.put("epoch",row.get("epoch"));
+        String videoStatus = (String) row.get("video_status");
+        if ("WITHDRAWN".equals(videoStatus)) {
+            if (row.get("failure_code") != null) {
+                out.put("failure_code", row.get("failure_code"));
+            }
+            out.put("video_status", videoStatus);
+            out.put("result_withheld", true);
+            out.put("content_unavailable_reason", "VIDEO_WITHDRAWN");
+            if (PublicVideoNarration.OPERATION.equals(row.get("operation"))) {
+                out.put("captions_published", false);
+            }
+            return out;
+        }
+        if ("PUBLISHED".equals(videoStatus) && row.get("media_version") instanceof Number source
+                && row.get("current_source_version") instanceof Number current && source.longValue() < current.longValue()) {
+            out.put("source_version_stale", true);
+        }
         if (row.get("result_json")!=null) try { out.put("result",mapper.readTree((String)row.get("result_json"))); } catch (Exception e) { throw new IllegalStateException(e); }
         if (row.get("failure_code")!=null) out.put("failure_code",row.get("failure_code"));
         if (narrations != null && PublicVideoNarration.OPERATION.equals(row.get("operation"))) {
