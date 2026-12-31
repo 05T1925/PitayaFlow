@@ -572,7 +572,7 @@ async function submitDanmu() {
 
       <!-- 多轨道防重叠全程飞行弹幕 + 顶部/底部固定弹幕画面层 -->
       <div
-        v-if="enabled"
+        v-if="enabled && (activeScroll.length || activePinned.length)"
         class="pf-danmu-overlay"
         :class="{ 'is-paused': paused }"
         :style="{ '--danmu-opacity': (opacity / 100).toFixed(2), '--danmu-font-size': `${fontMeta.px}px` }"
@@ -625,10 +625,10 @@ async function submitDanmu() {
           >{{ entry.text }}</span>
         </div>
 
-        <span class="pf-danmu-disclaimer-pill" data-danmu-disclaimer>
-          <span v-if="demoMode || items.some(i => i.origin === 'PRE_AUTHORED_DEMO')" data-prewritten-badge>预写演示互动 · </span><Icon name="info" :size="11" />弹幕为观众观点，不写入原片事实
-        </span>
       </div>
+      <span v-if="enabled" class="pf-danmu-disclaimer-pill" data-danmu-disclaimer :style="{opacity: opacity / 100}">
+        <span v-if="demoMode || items.some(i => i.origin === 'PRE_AUTHORED_DEMO')" data-prewritten-badge>预写演示互动 · </span><Icon name="info" :size="11" />弹幕为观众观点，不写入原片事实
+      </span>
     </div>
 
     <!-- 无缝黑底播放控制条插槽 -->

@@ -1,2 +1,8 @@
 # Keep frozen JSON test fixture out of CRLF conversion on Windows checkouts.
 services/backend/src/test/resources/review-bridge-frames.json -text
+
+# S22 report audits the raw evaluator, questions, index and each caption against its recorded SHA-256.
+evals/retrieval/evaluate_long_retrieval.py text eol=lf
+evals/retrieval/long-cases-78.json text eol=lf
+apps/web/public/demo-media-long/index.json text eol=lf
+apps/web/public/demo-media-long/captions/*.vtt text eol=lf

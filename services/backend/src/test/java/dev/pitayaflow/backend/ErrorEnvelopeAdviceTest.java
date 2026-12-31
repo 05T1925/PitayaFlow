@@ -104,6 +104,16 @@ class ErrorEnvelopeAdviceTest {
         assertEquals("audio/mpeg", response.getContentType());
     }
 
+    @Test void localizedIoFailureOnACommittedEventStreamPreservesTheDeliveredEvent() throws Exception {
+        var response = new MockHttpServletResponse();
+        response.setContentType("text/event-stream;charset=UTF-8");
+        response.getWriter().write("data: connected\n\n");
+        response.flushBuffer();
+        assertNull(new ErrorEnvelopeAdvice(CODES).internal(new IOException("连接已中止"), response));
+        assertEquals("data: connected\n\n", response.getContentAsString());
+        assertEquals(200, response.getStatus());
+    }
+
     @Test void openResponseStillGetsAJsonErrorOnStorageFailure() {
         var failure = new IOException("storage read failed");
         var response = new ErrorEnvelopeAdvice(CODES).internal(failure, new MockHttpServletResponse());

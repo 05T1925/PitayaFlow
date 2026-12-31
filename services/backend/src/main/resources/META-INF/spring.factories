@@ -1,0 +1,1 @@
+org.springframework.boot.autoconfigure.AutoConfigurationImportFilter=dev.pitayaflow.backend.MessagingImportFilter

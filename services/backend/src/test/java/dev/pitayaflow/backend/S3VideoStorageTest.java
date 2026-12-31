@@ -163,6 +163,7 @@ class S3VideoStorageTest {
                 db.queryForObject("SELECT object_key FROM pf_public_video WHERE id=?",String.class,id)));
         assertEquals("DRAFT",created.get("status"));
         assertThrows(ApiError.class,()->videos.visible(id));
+        assertThrows(ApiError.class, () -> videos.publishedDetail(id));
         assertThrows(ApiError.class,()->videos.owned(id,viewer));
         assertThrows(ApiError.class,()->learning.addSegment(id,viewer,1,0,1000,"NARRATION","合成工作原理",true));
         assertThrows(ApiError.class,()->learning.addSegment(id,author,1,-1,1000,"NARRATION","合成工作原理",true));
@@ -178,6 +179,7 @@ class S3VideoStorageTest {
         assertThrows(ApiError.class,()->learning.sendDanmu(id,viewer,1,500,"太快了",UUID.randomUUID().toString()));
         assertThrows(ApiError.class,()->learning.sendDanmu(id,author,1,5000,"越界",UUID.randomUUID().toString()));
         assertEquals(1,learning.danmu(id,1).size());
+        assertEquals(videos.viewFor(videos.visible(id)), videos.publishedDetail(id));
         var answer=learning.ask(id,1,"工作原理");
         assertEquals("SUPPORTED",answer.get("status"));
         @SuppressWarnings("unchecked") var evidence=(Map<String,Object>)answer.get("evidence");
@@ -194,6 +196,7 @@ class S3VideoStorageTest {
         assertEquals("DRAFT",replaced.get("status"));
         assertThrows(ApiError.class,()->learning.danmu(id,1));
         assertThrows(ApiError.class,()->videos.visible(id));
+        assertThrows(ApiError.class, () -> videos.publishedDetail(id));
         learning.addSegment(id,author,2,0,1000,"VISUAL","新版合成画面说明",true);
         videos.publish(id,author,2);
         assertEquals("PUBLISHED",videos.visible(id).status());
@@ -212,6 +215,7 @@ class S3VideoStorageTest {
         assertThrows(ApiError.class,()->learning.authorFeedback(id,other,2));
         videos.withdraw(id,author,2);
         assertThrows(ApiError.class,()->videos.visible(id));
+        assertThrows(ApiError.class, () -> videos.publishedDetail(id));
         assertThrows(ApiError.class,()->learning.danmu(id,2));
         assertThrows(ApiError.class,()->learning.ask(id,2,"新版合成画面"));
         assertThrows(ApiError.class,()->learning.authorFeedback(id,author,2));

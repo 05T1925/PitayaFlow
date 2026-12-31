@@ -41,6 +41,10 @@ flowchart TB
 4. **最小环境白名单子进程、四分类熔断 + `NOT_EXECUTED` 批次追踪、三档按需历史与 Trace Studio 2.0（V41–V51）**：
    - 全部子进程（Node 受控运行时与 FFmpeg 9.1 / FFprobe 媒体工具）均经 `MediaProcessGuard` 并发信号量守卫、清空父进程环境并仅注入最小系统白名单；Node 运行时主循环真实接入 `model-budget.mjs` 动态输出裁剪、`context-policy.mjs` 上下文压缩、`createPrefixTracker()` 稳定前缀跟踪、`ToolBatchTracker` 同批次未启动工具 **`NOT_EXECUTED`** 机器契约及 V50 工具故障四分类（`PARAM_CORRECTION` / `EXECUTION_FAILURE` / `POLICY_DENIAL` / `CANCELLED`）单调 CAS 与损坏快照 fail-closed；`bridge.mjs` 在 `allowed=false` 拒付帧中强制置 `draft: null` 杜绝未过审正文越界。
    - Flyway **V41** 解除未上报指标列伪零（保持真实 SQL `NULL`），**V46–V51** 统一承接个人助手内联追踪、覆盖索引、三档按需历史（`NONE/TOPIC/EXACT_TURNS`）、`next_turn_seq` 锁行成对序号与缺号止损滚动摘要、Java 21 虚拟线程三路并行前置识别（Mood 独立超时降级）、Cancel-Before-Commit 取消守卫与 `StablePrefix` / `DynamicTail` 拆分；`AttemptTraceService` 热写缓存配合 7→2 SQL 合并实现首访 `5.13ms` / P50 `4.56ms`，支持 `/api/v1/traces/compare` A/B 对比（`15.9ms`）与 `/api/v1/traces/analytics` 30 天 P50/P95 聚合；MinIO 仅落盘 8 字段脱敏结构化 Span，原话、提示词与密钥零落盘。
+5. **长课播放分流、语音流式解析与跨语言分句核验（S31–S33）**：
+   - **长课播放与冷启动资源边界**：`PlaybackStreams` 在授权与 Range 校验后按实际响应长度分流（`<= 1 MiB` 走短请求池默认 8 线程，更大区间走长流池默认 16 线程，均可通过 `pf.playback.seek-workers` / `pf.playback.stream-workers` 在 `1..256` 间调整），两池均不排队、耗尽时在打开对象前返回 `503 SERVICE_UNAVAILABLE` + `Retry-After: 1`；公开播放 `play` / `playback` 路径支持可选身份 `HEAD` 且仍核验发布状态与版本；`PlaybackWarmup` 在 `ApplicationReadyEvent` 后仅对本机回环对象存储执行一次可关闭（`PF_MINIO_WARM_PLAYBACK=false`）的异步只读查桶；当 `pf.mq.enabled=false` 时，`MessagingImportFilter`（经 `META-INF/spring.factories` 注册）在 Spring 导入阶段跳过 RocketMQ 生产者自动配置；前端访客直达单来源公开视频时并行预取详情与工作台组件、延后至首次登录再注册私有媒体 Service Worker，并在时长校正时复用同一来源的字幕轨。
+   - **语音传输与流式回包边界**：公开视频转写在受限下载时单遍计算摘要并按节流检查租约；固定地址上传经 `ReplayableFileBody` 复用单块缓冲并检查取消与长度，放弃等待时由网关/调用方分别回收未交付或未接管的响应流；`DeepgramAsr` 语音回包由单个虚拟线程任务限量读取（长度头仅作初始容量提示、上限 1 MiB 预分配，按实收字节执行原上限），流式提取话语字段并生成五位 ASCII 段号，保留原始回执、计费与重试语义。
+   - **课程问答受限快照与分句级跨语言核验**：`VideoQaService` + `VideoQaRanker` 在单轮执行中使用版本与范围绑定的短期证据快照（全片可引用片段超 32,768 条或 4 MiB 时提示缩小范围），按术语稀有度与邻近字幕排序；`VideoQaVocabulary` 提供有界中英技术术语与产品别名双向扩展且不把扩展词当作原文；写入回答前由 `VideoQaGrounding` 与 `VideoQaRelations` 在原始引文同一分句内核对主体、动作、对象、极性与数量（分别计量 `uncited_sentence_dropped` 与 `unsupported_sentence_dropped`，冲突或超 32 个搭配保守拒绝）。
 
 ## 3. 受控运行时与开源工程参考
 
@@ -50,10 +54,10 @@ flowchart TB
 
 ## 4. 代码目录结构
 
-- `apps/web/`：Vue 3.5 + Vite 7 前端（26 部 12.21 小时完整长片流式演示 + 26 条短片/键盘录音原声样例、原生 `<track>` WebVTT 字幕、可搜索逐字稿、Storyboard 预览、普通生产构建自动剥离 `demo-media/` 与 `demo-media-long/`、首屏 `160.30 kB` / gzip `52.64 kB`、**90 文件 / 560 用例 PASS**）
-- `apps/extension/`：零打包依赖 Chrome MV3 三标签侧边栏扩展（最小权限、`Alt+Shift+P` 快捷打点、`allFrames` 穿透、按 `serverOrigin + userId` 隔离离线学习卡与音频打点回跳、流生命周期协调，**17/17 PASS**）
-- `services/backend/`：Java 21 Spring Boot 3.5.9 业务服务、Flyway **V1–V58** 迁移、18+ 项 Prometheus 指标、MDC 慢请求日志、ArchUnit 9 条规则与 **153 类 743 项测试（42 类 212 项真库集成 0 跳过，Checkstyle 0 违规）**
-- `services/agent-runtime/`：Node 受控运行时、隔离桥接（拒付帧 `draft: null` 零正文泄漏）、**9 模型槽位（含 `companion`）**、主循环预算/压缩/前缀跟踪、四分类跨 Attempt 熔断恢复、`ToolBatchTracker` `NOT_EXECUTED` 终态与真实 `NULL` 语义 Trace 采集
+- `apps/web/`：Vue 3.5 + Vite 7 前端（30 部 13.9 小时完整长片演示配 26 组雪碧图与 26 张 `960×540` 独立海报 + 8 部特色短片、原生 `<track>` WebVTT 字幕、可搜索逐字稿、Storyboard 预览、普通生产构建自动剥离 `demo-media/` 与 `demo-media-long/`、生产入口 **`175.87 kB`**、**103 文件 / 681 用例 PASS**）
+- `apps/extension/`：零打包依赖 Chrome MV3 三标签侧边栏扩展（最小权限、`Alt+Shift+P` 快捷打点、`allFrames` 穿透、按 `serverOrigin + userId` 隔离离线学习卡与音频打点回跳、会话级默认 Token 存储、流生命周期协调，**18/18 PASS**）
+- `services/backend/`：Java 21 Spring Boot 3.5.9 业务服务、Flyway **V1–V58** 迁移、18+ 项 Prometheus 指标、MDC 慢请求日志、ArchUnit 边界规则与 **49 类 255 项真栈集成全通过（Surefire 187 类 926 项：908 执行通过、18 条件跳过、0 失败；固定内核 7 项另跑通过；Checkstyle 0 违规）**
+- `services/agent-runtime/`：Node 受控运行时（**136 项通过**）、隔离桥接（拒付帧 `draft: null` 零正文泄漏）、**9 模型槽位（含 `companion`）**、主循环预算/压缩/前缀跟踪、四分类跨 Attempt 熔断恢复、`ToolBatchTracker` `NOT_EXECUTED` 终态与真实 `NULL` 语义 Trace 采集
 - `packages/contracts/`：Java / JS / Python 跨语言共享 JSON 契约、错误码、协议版本锁（`question-review-18`）与证据规则单一真源（**`evidence-rules-3`**）
-- `evals/`：L1（**`98.33%`** v2 / **`97.22%`** v1 / `92/92` 边界）/ L2 证据评测、**160 题个人助手双语言确定性评测（Python 160/160 + Java 100/100）**、50 查询三路检索基准、24 用例 E2 架构对照、双轨复盘配对评测、S10–S18 真实栈压测与 k6 压测套件
+- `evals/`：L1（**`98.33%`** v2 / **`97.22%`** v1 / `92/92` 边界）/ L2 证据评测、**160 题个人助手双语言确定性评测（Python 160/160 + Java 100/100）**、78 题长片检索基准、24 用例 E2 架构对照、双轨复盘配对评测、聚焦反馈/补课再练/笔记影响评测与 k6 压测套件
 - `deploy/` & 根目录 `Dockerfile` / `docker-compose.yml`：跨平台容器编排、Nginx SSE 反代模板与备份恢复脚本

@@ -111,15 +111,9 @@ final class VideoSearchService {
         return out;
     }
 
-    /**
-     * PF-LV-13: segment ids of a QUESTION-mode search in rank order (score, start, id), at most
-     * {@link #LIMIT}. No visibility check here: the video-qa tool endpoint has already bound the grant,
-     * the job and a PUBLISHED video at this version, and it never returns the score.
-     */
-    List<Long> rankedSegmentIds(String videoId,long version,String query) {
-        Plan plan=plan(videoId,version,query,Mode.QUESTION);
-        if(plan==null)return List.of();
-        return db.query(plan.sql(),(rs,row)->rs.getLong("id"),plan.args().toArray());
+    /** The QA tool owns this already authorized snapshot. Never look outside it for a rewrite. */
+    List<Long> rankedSegmentIds(List<Map<String, Object>> units, String query) {
+        return VideoQaRanker.rank(units, query, LIMIT);
     }
 
     private long visibleRevision(String videoId,long version,Viewer viewer) {

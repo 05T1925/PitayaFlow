@@ -98,8 +98,10 @@ async function send(followUp){
     await readThread(accepted.thread_id,current);
     if(current())void follow(accepted.job_id,accepted.thread_id,current);
   } catch(failure) {
-    if(current())error.value=focus&&failure.code==='QA_NO_TEXT_EVIDENCE'
-      ?'这一段没有讲解或画面文字，请调整时段或改问全片。':qaRefusalText(failure.status,failure.code);
+    if(!current())return;
+    if(!focus&&failure.code==='QA_FOCUS_TOO_DENSE')error.value='全片文字过多，请改用“指定时段”提问。';
+    else if(focus&&failure.code==='QA_NO_TEXT_EVIDENCE')error.value='这一段没有讲解或画面文字，请调整时段或改问全片。';
+    else error.value=qaRefusalText(failure.status,failure.code);
   } finally {
     if(current())sending.value=false;
   }
@@ -172,11 +174,13 @@ function citeLabel(cite){return `跳到 ${formatStamp(cite.start_ms)}（${origin
             </li>
           </ul>
           <div v-else-if="turn.status==='NO_EVIDENCE'" class="message">
-            <p>无法回答／待核查：讲解与画面文字里没有找到能支撑回答的内容。</p>
+            <p v-if="turn.answer?.unsupported_sentence_dropped">无法回答／待核查。检索到的引用无法支撑本轮回答，请回看原文或调整提问范围。</p>
+            <p v-else>无法回答／待核查。讲解与画面文字里没有找到能支撑回答的内容。</p>
             <button type="button" class="btn btn-ghost btn-sm" @click="emit('search',turn.question)">到视频内搜索</button>
           </div>
           <p v-else-if="turn.status==='FAILED'" class="message bad">没有答出：{{qaFailureText(turn.failure_code)}}</p>
           <p v-if="turn.answer?.uncited_sentence_dropped" class="muted">另有 {{turn.answer.uncited_sentence_dropped}} 句没有合法引用，已删去。</p>
+          <p v-if="turn.answer?.unsupported_sentence_dropped" class="muted">已删去 {{turn.answer.unsupported_sentence_dropped}} 句与引用不符或缺少数字、实体依据的内容。</p>
           <div v-if="turn.status==='ANSWERED'||turn.status==='NO_EVIDENCE'" class="vd-qa__verdicts" role="group" aria-label="这条回答怎么样">
             <button v-for="item in VERDICTS" :key="item.value" type="button" class="btn btn-ghost btn-sm vd-qa__verdict" :aria-pressed="turn.feedback===item.value?'true':'false'" :disabled="thread.read_only||saving===turn.turn_id" @click="rate(turn,item.value)">{{item.label}}</button>
           </div>

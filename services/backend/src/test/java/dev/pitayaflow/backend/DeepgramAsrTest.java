@@ -1,7 +1,22 @@
 package dev.pitayaflow.backend;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.pitayaflow.backend.credentials.OutboundHttpGateway;
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.net.http.HttpHeaders;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import org.junit.jupiter.api.io.TempDir;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
@@ -108,5 +123,156 @@ class DeepgramAsrTest {
             assertEquals("ASR_TIMEOUT",assertThrows(DeepgramAsr.Failure.class,()->asr.transcribe(file,Duration.ofMillis(400),()->false,3000)).code);
             assertTrue(entered.await(2,TimeUnit.SECONDS));
         } finally {release.countDown();server.stop(0);Files.deleteIfExists(file);}
+    }
+    @Test void onlyTimedRowsDriveSegmentsAndRawAndReceiptRemainIntact() throws Exception {
+        String raw = """
+                {"results":{"channels":[{"alternatives":[{"words":[{"speaker":99,"word":"ignored"}]}]}],
+                 "utterances":[{"words":[{"transcript":"ignored"}],"channel":2,"start":0.125,
+                    "end":1.5,"transcript":"example","confidence":0.91,"speaker":4}]},
+                 "metadata":{"models":[{"duration":38}],"duration":1.56,"request_id":"fixture-31"}}
+                """;
+        var result = adapter().parse(raw, 2_000L, true, 3);
+        assertEquals(raw, result.raw());
+        assertEquals(3, result.httpAttempts());
+        assertEquals(1_560L, result.providerDurationMs());
+        assertEquals("fixture-31", result.providerRequestId());
+        assertEquals(java.util.List.of(new DeepgramAsr.Segment(
+                "seg-00001", 125L, 1_500L, "example", "speaker-4", 2, 0.91)), result.segments());
+    }
+
+    @Test void projectionCannotHideMalformedRowsOrConfuseSilenceWithUntimedContent() throws Exception {
+        var asr = adapter();
+        String silent = "{\"results\":{\"utterances\":[]}}";
+        assertTrue(asr.parse(silent, 3_000L, true).segments().isEmpty());
+        assertEquals("ASR_UNTIMED", assertThrows(DeepgramAsr.Failure.class,
+                () -> asr.parse(silent, 3_000L, false)).code);
+        assertEquals("ASR_UNTIMED", assertThrows(DeepgramAsr.Failure.class,
+                () -> asr.parse("{\"results\":{\"channels\":[{\"utterances\":[]}]}}", 3_000L, true)).code);
+        for (String malformed : java.util.List.of(silent + "{}", "{\"results\":{\"utterances\":[null]}}",
+                "{\"results\":{\"utterances\":[],\"utterances\":[]}}", RESPONSE.replace("\"end\":1.5", "\"end\":1,\"end\":1.5"),
+                RESPONSE.replace("\"end\":1.5", "\"end\":{}"), RESPONSE.replace("\"end\":1.5", "\"end\":1.5,\"words\":[}"))) {
+            var error = assertThrows(DeepgramAsr.Failure.class, () -> asr.parse(malformed, 3_000L, true, 2));
+            assertEquals("ASR_MALFORMED", error.code);
+            assertEquals(2, error.httpAttempts());
+        }
+        assertEquals("ASR_SPEAKER_INVALID", assertThrows(DeepgramAsr.Failure.class,
+                () -> asr.parse(RESPONSE.replace("\"speaker\":1", "\"speaker\":[]"), 3_000L, true)).code);
+    }
+
+    @Test void oversizedArrayIsRejectedAtTheFirstExcessRowWithAttemptCount() {
+        String row = "{\"start\":0,\"end\":1,\"transcript\":\"x\"}";
+        String raw = "{\"results\":{\"utterances\":[" + (row + ",").repeat(20_000) + row + "]}}";
+        var asr = adapter();
+        var error = assertThrows(DeepgramAsr.Failure.class, () -> asr.parse(raw, 3_000L, true, 2));
+        assertEquals("ASR_RESPONSE_SIZE", error.code);
+        assertEquals(2, error.httpAttempts());
+    }
+
+    @Test void boundedResponseCountsActualUtf8BytesEvenWithBadLengthHints(@TempDir Path dir) throws Exception {
+        Path file = Files.write(dir.resolve("fixture.wav"), new byte[]{1});
+        String sample = RESPONSE.replace("hello", "语音");
+        byte[] text = sample.getBytes(StandardCharsets.UTF_8);
+        byte[] bytes = Arrays.copyOf(text, 8_000_000);
+        Arrays.fill(bytes, text.length, bytes.length, (byte) ' ');
+        var exact = viaGateway(file, bytes, Map.of("Content-Length", List.of("1")));
+        assertEquals("语音", exact.segments().getFirst().text());
+        assertEquals(8_000_000, exact.raw().getBytes(StandardCharsets.UTF_8).length);
+        var over = Arrays.copyOf(bytes, bytes.length + 1);
+        over[bytes.length] = ' ';
+        var failure = assertThrows(DeepgramAsr.Failure.class, () -> viaGateway(file, over, Map.of()));
+        assertEquals("ASR_RESPONSE_SIZE", failure.code);
+        assertEquals(1, failure.httpAttempts());
+    }
+
+    @Test void responseMustReachEofAndRejectTrailingValues(@TempDir Path dir) throws Exception {
+        Path file = Files.write(dir.resolve("fixture.wav"), new byte[]{1});
+        byte[] tail = (RESPONSE + " ".repeat(10_000) + "{}").getBytes(StandardCharsets.UTF_8);
+        var failure = assertThrows(DeepgramAsr.Failure.class,
+                () -> viaGateway(file, tail, Map.of("Content-Length", List.of("" + RESPONSE.length()))));
+        assertEquals("ASR_MALFORMED", failure.code);
+        assertEquals(1, failure.httpAttempts());
+        assertEquals(RESPONSE, viaGateway(file, RESPONSE.getBytes(StandardCharsets.UTF_8),
+                Map.of("Content-Length", List.of("99999999999999999999999999"))).raw());
+    }
+
+    private static DeepgramAsr.Result viaGateway(Path file, byte[] bytes, Map<String, List<String>> headers)
+            throws Exception {
+        return viaStream(file, new ByteArrayInputStream(bytes), headers, () -> false);
+    }
+
+    @Test void closeFailureAfterReadingIsNotTreatedAsSuccess(@TempDir Path dir) throws Exception {
+        Path file = Files.write(dir.resolve("fixture.wav"), new byte[]{1});
+        var closes = new AtomicInteger();
+        var body = new ByteArrayInputStream(RESPONSE.getBytes(StandardCharsets.UTF_8)) {
+            @Override public void close() throws java.io.IOException {
+                closes.incrementAndGet();
+                throw new java.io.IOException("fixture close failure");
+            }
+        };
+        assertThrows(java.io.IOException.class, () -> viaStream(file, body, Map.of(), () -> false));
+        assertEquals(1, closes.get());
+    }
+
+    @Test void lostClaimAfterHeadersClosesABlockedReader(@TempDir Path dir) throws Exception {
+        var started = new CountDownLatch(1);
+        var closed = new CountDownLatch(1);
+        var stream = new InputStream() {
+            @Override public int read() throws java.io.IOException {
+                started.countDown();
+                try {
+                    if (!closed.await(3, TimeUnit.SECONDS)) throw new java.io.IOException("fixture read timeout");
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new java.io.IOException(interrupted);
+                }
+                return -1;
+            }
+            @Override public void close() { closed.countDown(); }
+        };
+        Path file = Files.write(dir.resolve("fixture.wav"), new byte[]{1});
+        var failure = assertThrows(DeepgramAsr.Failure.class, () -> viaStream(file, stream, Map.of(),
+                () -> started.getCount() == 0L));
+        assertEquals("ASR_CANCELLED", failure.code);
+        assertEquals(1, failure.httpAttempts());
+        assertEquals(0, closed.getCount());
+    }
+
+    private static DeepgramAsr.Result viaStream(Path file, InputStream stream, Map<String, List<String>> headers,
+            java.util.function.BooleanSupplier cancelled) throws Exception {
+        var gateway = mock(OutboundHttpGateway.class);
+        HttpResponse<InputStream> response = mock();
+        when(response.statusCode()).thenReturn(200);
+        when(response.headers()).thenReturn(HttpHeaders.of(headers, (name, value) -> true));
+        when(response.body()).thenReturn(stream);
+        when(gateway.<InputStream>sendAsync(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(response));
+        var asr = new DeepgramAsr(new ObjectMapper(), "http://127.0.0.1:1/v1/listen", "fixture", "nova-3",
+                true, "multi", "zh,en", false, gateway);
+        return asr.transcribe(file, Duration.ofSeconds(5), cancelled, 3_000L, true);
+    }
+
+    @Test void tokenProjectionPreservesNullsBoundsAndStrictIntegers() throws Exception {
+        var asr = adapter();
+        String raw = RESPONSE.replace("\"speaker\":0,\"channel\":0,\"confidence\":0.9",
+                "\"speaker\":999,\"channel\":31,\"confidence\":1e300")
+                .replace("\"speaker\":1,\"channel\":1", "\"speaker\":null,\"channel\":null");
+        var segments = asr.parse(raw, 3_000L).segments();
+        assertEquals("speaker-999", segments.getFirst().speakerId());
+        assertEquals(31, segments.getFirst().track());
+        assertNull(segments.getFirst().confidence());
+        assertEquals("unknown", segments.get(1).speakerId());
+        assertEquals(0, segments.get(1).track());
+        for (String field : List.of("speaker", "channel", "confidence", "start", "end", "transcript")) {
+            String key = "\"" + field + "\":";
+            var error = assertThrows(DeepgramAsr.Failure.class,
+                    () -> asr.parse(RESPONSE.replace(key, key + "null," + key), 3_000L, true, 2));
+            assertEquals("ASR_MALFORMED", error.code);
+            assertEquals(2, error.httpAttempts());
+        }
+        for (String value : List.of("1.0", "-1", "1000", "\"1\"", "false")) {
+            assertEquals("ASR_SPEAKER_INVALID", assertThrows(DeepgramAsr.Failure.class,
+                    () -> asr.parse(raw.replace("\"speaker\":999", "\"speaker\":" + value), 3_000L)).code);
+            assertEquals("ASR_CHANNEL_INVALID", assertThrows(DeepgramAsr.Failure.class,
+                    () -> asr.parse(raw.replace("\"channel\":31", "\"channel\":" + value), 3_000L)).code);
+        }
     }
 }

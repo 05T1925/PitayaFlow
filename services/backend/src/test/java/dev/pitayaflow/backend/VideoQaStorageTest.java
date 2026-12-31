@@ -278,6 +278,269 @@ class VideoQaStorageTest {
         assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM pf_job WHERE media_id=?",Integer.class,video));
     }
 
+    @Test void contradictionsAndUngroundedNumbersCannotBorrowUnrelatedCitations() {
+        String id = video("PUBLISHED", 1);
+        long segment = unit(id, 1, 1_000, "NARRATION", "请求超时为 250 毫秒。");
+        unit(id, 1, 2_000, "NARRATION", "旁边另一个示例是 Redis，超时为 700 毫秒。");
+        for (boolean valid : List.of(true, false)) {
+            var qa = service(tools -> {
+                assertEquals(2, units(tools.read()).size());
+                return draft("ANSWERED", "请求超时为 700 毫秒。", cites(segment),
+                        "请求超时使用 Redis 配置。", cites(segment),
+                        valid ? "请求超时为 0.25 秒。" : "请求超时为 800 毫秒。", cites(segment));
+            });
+            String job = (String) ask(qa, asker, id, 1, "请求超时", null).get("job_id");
+            qa.run(job);
+            String expected = valid ? "ANSWERED" : "NO_EVIDENCE";
+            assertEquals("SUCCEEDED", job(job).get("status"));
+            assertEquals(expected, turn(job).get("status"));
+            JsonNode answer = tree(turn(job).get("answer_json"));
+            assertEquals(expected, answer.path("status").asText());
+            assertEquals(valid ? 1 : 0, answer.path("sentences").size());
+            assertEquals(valid ? 2 : 3, answer.path("unsupported_sentence_dropped").asInt(-1));
+            assertEquals(0, answer.path("uncited_sentence_dropped").asInt(-1));
+            assertEquals(answer, tree(job(job).get("result_json")));
+        }
+    }
+
+    @Test void overviewReadsTimeDistributedContextWithoutReportingKeywordHits() {
+        var course = course();
+        var qa = service(tools -> {
+            var initial = part(tools.read(), "reference_context").path("payload");
+            assertTrue(initial.path("hits").isEmpty());
+            var selected = initial.path("units");
+            assertEquals("u" + course.narration().getFirst(), selected.get(0).path("unit_id").asText());
+            assertEquals("u" + course.narration().getLast(), selected.get(selected.size() - 1).path("unit_id").asText());
+            assertTrue(units(tools.read(null, "本课没有的技术名词")).isEmpty());
+            return draft("NO_EVIDENCE");
+        });
+        String job = (String) ask(qa, asker, course.id(), 2, "请总结这门课", null).get("job_id");
+        qa.run(job);
+        assertEquals("NO_EVIDENCE", turn(job).get("status"));
+    }
+
+    @Test void overBudgetCourseRejectsBeforeEnqueueButAllowsAThinTimeSlice() {
+        String id = video("PUBLISHED", 1);
+        unit(id, 1, 0, "NARRATION", "限流策略");
+        // 2,400 × 600 Han characters exceed four MiB of UTF-8.
+        db.update("""
+                INSERT INTO pf_video_segment(video_id,source_version,start_ms,end_ms,source_type,text_content)
+                WITH RECURSIVE numbers(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM numbers WHERE n < 599)
+                SELECT ?, 1, 10000 + n * 4 + seq, 10001 + n * 4 + seq, 'NARRATION', REPEAT('测', 600)
+                FROM numbers CROSS JOIN (SELECT 0 seq UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3) x
+                """, id);
+        var qa = service(tools -> {
+            assertEquals(1, units(tools.read()).size());
+            return draft("NO_EVIDENCE");
+        });
+        assertEquals("QA_FOCUS_TOO_DENSE", reason(() -> ask(qa, asker, id, 1, "限流", null)));
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM pf_job WHERE media_id=?", Integer.class, id));
+        String job = (String) qa.accept(asker, id, 1, "限流", null, key(), new VideoQaFocus(0, 2_000)).get("job_id");
+        qa.run(job);
+        assertEquals("NO_EVIDENCE", turn(job).get("status"));
+    }
+
+    @Test void translationSampleAloneCannotSupportAnAnswerEvenWhenTheCitationExists() {
+        String id = video("PUBLISHED", 1);
+        long segment = unit(id, 1, 1_000, "NARRATION", "Garbage collection and Java.");
+        var qa = service(tools -> {
+            var initial = part(tools.read(), "reference_context").path("payload");
+            assertTrue(initial.path("hits").isEmpty());
+            assertEquals(1, initial.path("units").size());
+            return draft("ANSWERED", "夏天在海边可以看到海浪和沙滩上的海鸟飞翔。", cites(segment));
+        });
+        String job = (String) ask(qa, asker, id, 1, "Kafka 怎么配置？", null).get("job_id");
+        qa.run(job);
+        assertEquals("NO_EVIDENCE", turn(job).get("status"));
+        JsonNode answer = tree(turn(job).get("answer_json"));
+        assertEquals(1, answer.path("unsupported_sentence_dropped").asInt());
+        assertEquals("u" + segment, answer.at("/served_units/0").asText());
+    }
+
+    @Test void crossScriptQuestionCanReformulateWithoutInventingAnInitialMatch() {
+        String id = video("PUBLISHED", 1);
+        long segment = unit(id, 1, 1_000, "NARRATION", "The clock uses a monotonic time source.");
+        var qa = service(tools -> {
+            var initial = part(tools.read(), "reference_context").path("payload");
+            assertTrue(initial.path("hits").isEmpty());
+            assertEquals(1, initial.path("units").size());
+            assertTrue(units(tools.read(null, "时钟")).isEmpty());
+            var retry = part(tools.read(null, "clock"), "reference_context").path("payload");
+            assertEquals("u" + segment, retry.at("/hits/0").asText());
+            return draft("ANSWERED", "时钟使用单调时间源。", cites(segment));
+        });
+        String job = (String) ask(qa, asker, id, 1, "时钟用什么时间源？", null).get("job_id");
+        qa.run(job);
+        assertEquals("ANSWERED", turn(job).get("status"));
+    }
+
+    @Test void focusedBilingualHitUsesTheRealCueAndCannotReadOutsideTheWindow() {
+        String id = video("PUBLISHED", 1);
+        long earlier = unit(id, 1, 0, "NARRATION", "Outside: a message queue.");
+        long actual = unit(id, 1, 7_000, "NARRATION", "A message queue buffers incoming work.");
+        var qa = service(tools -> {
+            var page = part(tools.read(), "reference_context").path("payload");
+            assertEquals(List.of("u" + actual), MAPPER.convertValue(page.path("hits"), List.class));
+            assertEquals(1, page.path("units").size());
+            assertEquals("A message queue buffers incoming work.", page.at("/units/0/text").asText());
+            assertTrue(units(tools.read(null, "Outside")).isEmpty());
+            return draft("ANSWERED", "消息队列缓冲接入的工作。", cites(actual), "更早的讲解。", cites(earlier));
+        });
+        String job = (String) qa.accept(asker, id, 1, "消息队列如何起作用？", null, key(),
+                new VideoQaFocus(6_900, 8_000)).get("job_id");
+        qa.run(job);
+        JsonNode answer = tree(turn(job).get("answer_json"));
+        assertEquals("ANSWERED", turn(job).get("status"));
+        assertEquals(1, answer.path("sentences").size());
+        assertEquals(7_000, answer.at("/sentences/0/citations/0/start_ms").asLong());
+    }
+
+    @Test void reformulationAndFocusDoNotLegitimizeAnUnrelatedNamedProduct() {
+        String id = video("PUBLISHED", 1);
+        long segment = unit(id, 1, 2_000, "NARRATION", "Redis handles retries.");
+        for (boolean focused : List.of(true, false)) {
+            var qa = service(tools -> {
+                var first = part(tools.read(), "reference_context").path("payload");
+                assertTrue(first.path("hits").isEmpty());
+                assertEquals("u" + segment, first.at("/units/0/unit_id").asText());
+                if (!focused) assertEquals(List.of("u" + segment), units(tools.read(null, "retries")));
+                return draft("ANSWERED", "Redis handles retries.", cites(segment));
+            });
+            String job = (String) qa.accept(asker, id, 1, "Kafka 如何重试？", null, key(),
+                    focused ? new VideoQaFocus(1_800, 2_900) : null).get("job_id");
+            qa.run(job);
+            assertEquals("NO_EVIDENCE", turn(job).get("status"));
+            assertEquals(1, tree(turn(job).get("answer_json")).path("unsupported_sentence_dropped").asInt());
+        }
+    }
+
+    @Test void initialHitCannotLendItsSubjectToAnotherCitationOrRewrite() {
+        String id = video("PUBLISHED", 1);
+        long broker = unit(id, 1, 1_000, "NARRATION", "Kafka is a broker.");
+        long other = unit(id, 1, 2_000, "NARRATION", "Redis handles retries.");
+        for (boolean rewrite : List.of(true, false)) {
+            var qa = service(tools -> {
+                var page = tools.read();
+                assertFalse(part(page, "reference_context").at("/payload/hits").isEmpty());
+                assertTrue(units(page).contains("u" + broker));
+                if (rewrite) page = tools.read(null, "retries");
+                assertTrue(units(page).contains("u" + other));
+                return draft("ANSWERED", "Redis handles retries.", cites(other));
+            });
+            String job = (String) qa.accept(asker, id, 1, rewrite ? "Kafka 如何重试？" : "kafka 如何重试？", null,
+                    key(), rewrite ? null : new VideoQaFocus(900, 3_000)).get("job_id");
+            qa.run(job);
+            var answer = tree(turn(job).get("answer_json"));
+            assertEquals("NO_EVIDENCE", turn(job).get("status"));
+            assertEquals("NO_EVIDENCE", answer.path("status").asText());
+            assertEquals(1, answer.path("unsupported_sentence_dropped").asInt());
+            assertEquals(0, answer.path("uncited_sentence_dropped").asInt());
+        }
+    }
+
+    @Test void aNamedQuestionCanUseTwoRealCuesAndComparisonsCanCiteTheirSidesSeparately() {
+        String id = video("PUBLISHED", 1);
+        long broker = unit(id, 1, 1_000, "NARRATION", "Kafka is a broker.");
+        long detail = unit(id, 1, 2_000, "NARRATION", "It handles retries.");
+        long other = unit(id, 1, 3_000, "NARRATION", "Redis is a cache.");
+        for (boolean comparison : List.of(true, false)) {
+            var qa = service(tools -> {
+                assertEquals(3, units(tools.read()).size());
+                return draft("ANSWERED", "Kafka handles retries.", cites(broker, detail),
+                        "Redis is a cache.", cites(other));
+            });
+            String question = comparison ? "对比 Kafka 和 Redis" : "Kafka 如何重试？";
+            String job = (String) ask(qa, asker, id, 1, question, null).get("job_id");
+            qa.run(job);
+            var answer = tree(turn(job).get("answer_json"));
+            assertEquals("ANSWERED", turn(job).get("status"));
+            assertEquals(comparison ? 2 : 1, answer.path("sentences").size());
+            assertEquals(2, answer.at("/sentences/0/citations").size());
+            assertEquals(comparison ? 0 : 1, answer.path("unsupported_sentence_dropped").asInt());
+        }
+    }
+
+    @Test void directPronounQuoteCanUseOnlyTheImmediatelyPrecedingReadSubject() {
+        String id = video("PUBLISHED", 1);
+        long prior = unit(id, 1, 1_000, "NARRATION", "这里介绍 Kafka。");
+        String quote = "它的重试间隔是 30 秒。";
+        long hit = unit(id, 1, 2_000, "NARRATION", quote);
+        for (boolean inScope : List.of(true, false)) {
+            var qa = service(tools -> {
+                var page = tools.read();
+                assertEquals(inScope, units(page).contains("u" + prior));
+                assertTrue(units(page).contains("u" + hit));
+                if (inScope) {
+                    assertTrue(MAPPER.convertValue(part(page, "reference_context").at("/payload/hits"),
+                            List.class).contains("u" + hit));
+                }
+                return draft("ANSWERED", quote, cites(hit), "它的重试间隔是 60 秒。", cites(hit),
+                        "它的重试间隔超过 20 秒。", cites(hit));
+            });
+            String job = (String) qa.accept(asker, id, 1, "Kafka 的重试间隔是多少？", null, key(),
+                    new VideoQaFocus(inScope ? 900 : 2_000, 3_000)).get("job_id");
+            qa.run(job);
+            var answer = tree(turn(job).get("answer_json"));
+            assertEquals(inScope ? "ANSWERED" : "NO_EVIDENCE", turn(job).get("status"));
+            assertEquals(inScope ? 1 : 0, answer.path("sentences").size());
+            assertEquals(inScope ? 2 : 3, answer.path("unsupported_sentence_dropped").asInt());
+            if (inScope) assertEquals("u" + hit, answer.at("/sentences/0/citations/0/unit_id").asText());
+        }
+    }
+
+    @Test void translatedNounsCannotBorrowFromAnUncitedNeighbour() {
+        String id = video("PUBLISHED", 1);
+        long memory = unit(id, 1, 1_000, "NARRATION", "This example uses memory.");
+        long database = unit(id, 1, 2_000, "NARRATION", "It also uses a database.");
+        var qa = service(tools -> {
+            assertEquals(List.of("u" + memory, "u" + database), units(tools.read()));
+            String claim = "这个示例使用内存和数据库。";
+            return draft("ANSWERED", claim, cites(memory), claim, cites(memory, database));
+        });
+        String job = (String) ask(qa, asker, id, 1, "示例如何使用内存和数据库？", null).get("job_id");
+        qa.run(job);
+        var answer = tree(turn(job).get("answer_json"));
+        assertEquals("ANSWERED", turn(job).get("status"));
+        assertEquals(1, answer.path("sentences").size());
+        assertEquals(2, answer.at("/sentences/0/citations").size());
+        assertEquals(1, answer.path("unsupported_sentence_dropped").asInt());
+    }
+
+    @Test void translationRequiresTheRightActorAndActionEvenWithTwoCitableCues() {
+        String id = video("PUBLISHED", 1);
+        long owner = unit(id, 1, 1_000, "NARRATION", "Atlas schedules workloads.");
+        long other = unit(id, 1, 2_000, "NARRATION", "Orion deletes workloads.");
+        for (boolean valid : List.of(true, false)) {
+            var qa = service(tools -> {
+                assertEquals(List.of("u" + owner, "u" + other), units(tools.read()));
+                return draft("ANSWERED", "Atlas 删除工作负载。", cites(owner, other),
+                        valid ? "Atlas 分配工作负载。" : "Atlas 执行工作负载。", cites(owner));
+            });
+            String job = (String) ask(qa, asker, id, 1, "Atlas 如何管理工作负载？", null).get("job_id");
+            qa.run(job);
+            var answer = tree(turn(job).get("answer_json"));
+            assertEquals(valid ? "ANSWERED" : "NO_EVIDENCE", turn(job).get("status"));
+            assertEquals(valid ? 1 : 2, answer.path("unsupported_sentence_dropped").asInt());
+            if (valid) {
+                assertEquals("u" + owner, answer.at("/sentences/0/citations/0/unit_id").asText());
+                assertEquals("Atlas schedules workloads.", answer.at("/sentences/0/citations/0/text").asText());
+            }
+        }
+    }
+
+    @Test void focusedSummaryStillAllowsASpecificExcerptAcrossLanguages() {
+        String id = video("PUBLISHED", 1);
+        long segment = unit(id, 1, 2_000, "NARRATION", "Redis handles retries.");
+        var qa = service(tools -> {
+            assertEquals(List.of("u" + segment), units(tools.read()));
+            return draft("ANSWERED", "Redis 处理重试。", cites(segment));
+        });
+        String job = (String) qa.accept(asker, id, 1, "概括这里", null, key(),
+                new VideoQaFocus(1_800, 2_900)).get("job_id");
+        qa.run(job);
+        assertEquals("ANSWERED", turn(job).get("status"));
+    }
+
     @Test void cachedPagesStillChargeEveryCallAndRecheckTheEvidenceRevision() {
         var course=course();
         var ranker=spy(search);
@@ -297,8 +560,10 @@ class VideoQaStorageTest {
         service.run(job);
         assertEquals("FAILED",job(job).get("status"));
         assertNull(turn(job).get("answer_json"));
-        verify(ranker,times(1)).rankedSegmentIds(course.id(),2,"分片上传");
-        verify(ranker,times(1)).rankedSegmentIds(course.id(),2,"限流");
+        var snapshot = org.mockito.ArgumentCaptor.<List<Map<String, Object>>>captor();
+        verify(ranker,times(1)).rankedSegmentIds(snapshot.capture(),eq("分片上传"));
+        verify(ranker,times(1)).rankedSegmentIds(same(snapshot.getValue()),eq("限流"));
+        assertEquals(course.narration().size(), snapshot.getValue().size());
         verifyNoMoreInteractions(ranker);
     }
 
@@ -314,7 +579,7 @@ class VideoQaStorageTest {
         List<Map<String,Object>> all=db.query("SELECT id,start_ms,end_ms,text_content FROM pf_video_segment WHERE video_id=? ORDER BY start_ms,id",
                 (rs,n)->Map.of("id","u"+rs.getLong("id"),"start_ms",rs.getLong("start_ms"),
                         "end_ms",rs.getLong("end_ms"),"text",rs.getString("text_content")),video);
-        List<Long> ranked=search.rankedSegmentIds(video,1,"缓存失效");
+        List<Long> ranked=search.rankedSegmentIds(all,"缓存失效");
         var global=VideoQaService.window(all,ranked,5,3);
         int baseline=0,focused=0;
         var globalIds=global.units().stream().map(unit->unit.get("id")).toList();

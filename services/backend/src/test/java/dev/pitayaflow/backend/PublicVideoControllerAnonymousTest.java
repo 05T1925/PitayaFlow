@@ -19,15 +19,11 @@ class PublicVideoControllerAnonymousTest {
     void bothPublicVideoPrefixesReadPublishedVideosWithoutAUserAttribute() throws Exception {
         PublicVideoService videos = mock(PublicVideoService.class);
         VideoLearningService learning = mock(VideoLearningService.class);
-        PublicVideoService.Video published = new PublicVideoService.Video(
-                "published", 11L, "public-video/published/1", "Published", "a".repeat(64),
-                100L, 1_000L, 1L, "PUBLISHED", null, null);
         when(videos.publishedPage(null, null)).thenReturn(new PublicVideoService.Page(
                 List.of(Map.of("video_id", "published")), false, Instant.EPOCH, ""));
-        when(videos.visible("published")).thenReturn(published);
-        when(videos.viewFor(published)).thenReturn(Map.of("video_id", "published", "status", "PUBLISHED"));
-        when(videos.visible("draft")).thenThrow(ApiError.missing());
-        when(videos.visible("private")).thenThrow(ApiError.missing());
+        when(videos.publishedDetail("published")).thenReturn(Map.of("video_id", "published", "status", "PUBLISHED"));
+        when(videos.publishedDetail("draft")).thenThrow(ApiError.missing());
+        when(videos.publishedDetail("private")).thenThrow(ApiError.missing());
         MockMvc mvc = MockMvcBuilders.standaloneSetup(new PublicVideoController(videos, learning)).build();
 
         for (String prefix : List.of("/api/v1/videos", "/api/v1/public/videos")) {
@@ -38,6 +34,6 @@ class PublicVideoControllerAnonymousTest {
             mvc.perform(get(prefix + "/private")).andExpect(status().isNotFound());
         }
         verify(videos, org.mockito.Mockito.times(2)).publishedPage(null, null);
-        verify(videos, org.mockito.Mockito.times(2)).visible("published");
+        verify(videos, org.mockito.Mockito.times(2)).publishedDetail("published");
     }
 }

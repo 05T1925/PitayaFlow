@@ -45,7 +45,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p>The job is an ordinary pf_job (operation VIDEO_ASR, subject_kind PUBLIC_VIDEO, media_id = video id,
  * media_version = source_version) and reuses the interview chain's lease, policy snapshot, outbox,
  * {@link AudioExtract} and {@link DeepgramAsr}. The object is streamed to a temp file with
- * {@link ObjectStore#copyTo} and its sha256 is streamed from that file; {@code ObjectStore.get} is never used.
+ * {@link ObjectStore#copyToAndHash}, checking the lease and hashing in the same bounded pass.
  *
  * <p>Results land in one transaction that locks the video row, then the job row, and re-checks the claim
  * (status, epoch, token, cancel flag, lease, deadline) and the subject (DRAFT at the claimed version).
@@ -294,8 +294,12 @@ final class PublicVideoNarration {
                 throw new DeepgramAsr.Failure("ASR_CONFIG_CHANGED");
             }
             source = temps.create();
-            objects.copyTo(claim.objectKey(), source, MediaService.MAX_CHUNKED_UPLOAD_BYTES);
-            if (!TranscriptService.hash(source).equals(claim.contentHash())) throw new DeepgramAsr.Failure("MEDIA_HASH_CHANGED");
+            BooleanSupplier leaseLost = throttledLeaseLost(claim, null);
+            String sourceHash = objects.copyToAndHash(claim.objectKey(), source, MediaService.MAX_CHUNKED_UPLOAD_BYTES,
+                    () -> {
+                        if (leaseLost.getAsBoolean()) throw new ClaimLost();
+                    });
+            if (!claim.contentHash().equals(sourceHash)) throw new DeepgramAsr.Failure("MEDIA_HASH_CHANGED");
             var details = probe.inspect(source, Duration.ofSeconds(12), () -> !leases.renew(claim, SUBJECT));
             if (((Number) details.get("audio_stream_count")).intValue() != 1) {
                 throw new DeepgramAsr.Failure("ASR_MULTI_TRACK_UNSUPPORTED");

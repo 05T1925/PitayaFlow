@@ -1,5 +1,7 @@
 package dev.pitayaflow.backend;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
@@ -8,21 +10,22 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.io.InputStream;
-import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.net.http.HttpHeaders;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.ExecutionException;
 import java.util.function.BooleanSupplier;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.lang.Nullable;
@@ -33,8 +36,9 @@ import dev.pitayaflow.backend.credentials.OutboundUrlGuard;
 /** Administrator configured prerecorded Deepgram v1 adapter; no user supplied URL or paid default. */
 @Component
 final class DeepgramAsr {
-    private static final Logger log=LoggerFactory.getLogger(DeepgramAsr.class);
     static final long MAX_ASR_MILLIS=2_400_000;
+    private static final int MAX_RESPONSE_BYTES = 8_000_000;
+    private static final int MAX_INITIAL_BYTES = 1_048_576;
     record Segment(String id,long startMs,long endMs,String text,String speakerId,int track,Double confidence) {}
     record Result(
             List<Segment> segments,
@@ -146,21 +150,15 @@ final class DeepgramAsr {
             if(left<=0) throw new Failure("ASR_TIMEOUT", httpAttempts);
             HttpRequest request=HttpRequest.newBuilder(url).timeout(Duration.ofNanos(left))
                 .header("Authorization","Token "+key).header("Content-Type","audio/wav")
-                .POST(HttpRequest.BodyPublishers.ofFile(wav)).build();
+                .POST(OutboundHttpGateway.fileBody(wav)).build();
             httpAttempts++;
             var future=outbound.sendAsync(request,HttpResponse.BodyHandlers.ofInputStream(),Duration.ofNanos(left));
             HttpResponse<InputStream> response;
             try {
                 while(true) {
-                    if(cancelled.getAsBoolean()) {
-                        future.cancel(true);
-                        throw new Failure("ASR_CANCELLED", httpAttempts);
-                    }
+                    if (cancelled.getAsBoolean()) throw new Failure("ASR_CANCELLED", httpAttempts);
                     left=until-System.nanoTime();
-                    if(left<=0) {
-                        future.cancel(true);
-                        throw new Failure("ASR_TIMEOUT", httpAttempts);
-                    }
+                    if (left <= 0) throw new Failure("ASR_TIMEOUT", httpAttempts);
                     try {
                         response=future.get(Math.min(250,Math.max(1,TimeUnit.NANOSECONDS.toMillis(left))),TimeUnit.MILLISECONDS);
                         break;
@@ -169,7 +167,7 @@ final class DeepgramAsr {
                     }
                 }
             } catch(Exception error) {
-                future.cancel(true);
+                OutboundHttpGateway.abandonStream(future);
                 if(error instanceof Failure failure) throw failure;
                 if(error instanceof ExecutionException execution
                         && execution.getCause() instanceof java.net.http.HttpTimeoutException) {
@@ -195,88 +193,106 @@ final class DeepgramAsr {
                 response.body().close();
                 throw new Failure("ASR_HTTP_"+status, httpAttempts);
             }
-            return parse(readBounded(response.body(),until,cancelled,httpAttempts),mediaDurationMs,allowNoSpeech,httpAttempts);
+            return parse(readBounded(response.body(), response.headers(), until, cancelled, httpAttempts),
+                    mediaDurationMs, allowNoSpeech, httpAttempts);
         }
         throw new Failure("ASR_RETRY_EXHAUSTED", httpAttempts);
     }
-    private static String readBounded(InputStream input,long until,BooleanSupplier cancelled,int httpAttempts) throws Exception {
-        var reader=Executors.newVirtualThreadPerTaskExecutor();
-        var work=reader.submit(()->readLimited(input,until,cancelled,httpAttempts));
-        try{
-            while(true){
-                if(cancelled.getAsBoolean()) throw new Failure("ASR_CANCELLED", httpAttempts);
-                long left=until-System.nanoTime();
-                if(left<=0) throw new Failure("ASR_TIMEOUT", httpAttempts);
-                try{return work.get(Math.min(250,Math.max(1,TimeUnit.NANOSECONDS.toMillis(left))),TimeUnit.MILLISECONDS);}
-                catch(TimeoutException waiting){/* Poll the claim and deadline during response streaming. */}
-                catch(ExecutionException error){
-                    if(error.getCause() instanceof Exception cause) throw cause;
-                    throw new Failure("ASR_NETWORK", httpAttempts);
-                }
+
+    private static String readBounded(InputStream input, HttpHeaders headers, long until,
+            BooleanSupplier cancelled, int httpAttempts) throws Exception {
+        var work = new FutureTask<>(() -> readLimited(input, headers, until, cancelled, httpAttempts));
+        try (input) {
+            Thread.startVirtualThread(work);
+            try {
+                return awaitBody(work, until, cancelled, httpAttempts);
+            } finally {
+                work.cancel(true);
             }
-        }finally{
-            try{input.close();}
-            catch(Exception closeError){log.debug("asr_input_close_skipped type={}",closeError.getClass().getSimpleName());}
-            work.cancel(true);reader.shutdownNow();
         }
     }
-    private static String readLimited(InputStream input,long until,BooleanSupplier cancelled,int httpAttempts) throws Exception {
-        try(input;var output=new ByteArrayOutputStream()){
-            byte[] buffer=new byte[8192];int total=0;
-            long lastCancelCheck=System.nanoTime();
-            final long cancelIntervalNanos=250_000_000L;
-            for(int count;(count=input.read(buffer))!=-1;){
-                long now=System.nanoTime();
-                if(now-lastCancelCheck>=cancelIntervalNanos){
-                    lastCancelCheck=now;
-                    if(cancelled.getAsBoolean()) throw new Failure("ASR_CANCELLED", httpAttempts);
-                }
-                if(now>until) throw new Failure("ASR_TIMEOUT", httpAttempts);
-                total+=count;
-                if(total>8_000_000) throw new Failure("ASR_RESPONSE_SIZE", httpAttempts);
-                output.write(buffer,0,count);
+
+    private static String awaitBody(FutureTask<String> work, long until, BooleanSupplier cancelled,
+            int httpAttempts) throws Exception {
+        while (true) {
+            if (cancelled.getAsBoolean()) throw new Failure("ASR_CANCELLED", httpAttempts);
+            long left = until - System.nanoTime();
+            if (left <= 0) throw new Failure("ASR_TIMEOUT", httpAttempts);
+            try {
+                return work.get(Math.min(TimeUnit.MILLISECONDS.toNanos(250), left), TimeUnit.NANOSECONDS);
+            } catch (TimeoutException waiting) {
+                // Poll the claim even when the server stops sending bytes after the headers.
+            } catch (ExecutionException error) {
+                if (error.getCause() instanceof Exception cause) throw cause;
+                throw new Failure("ASR_NETWORK", httpAttempts);
             }
-            return output.toString(StandardCharsets.UTF_8);
         }
+    }
+
+    /** Content-Length guides the first allocation only. Unknown and understated lengths remain bounded. */
+    private static int initialBytes(HttpHeaders headers) {
+        try {
+            return Math.clamp(headers.firstValueAsLong("Content-Length").orElse(0), 8192, MAX_INITIAL_BYTES);
+        } catch (NumberFormatException invalidLength) {
+            return 8192;
+        }
+    }
+
+    private static String readLimited(InputStream input, HttpHeaders headers, long until,
+            BooleanSupplier cancelled, int httpAttempts) throws Exception {
+        // Keep one extra byte for the EOF check. Never truncate a JSON suffix at the declared length.
+        byte[] bytes = new byte[initialBytes(headers) + 1];
+        int total = 0;
+        long lastCheck = System.nanoTime();
+        while (true) {
+            int read = input.read(bytes, total, bytes.length - total);
+            long now = System.nanoTime();
+            if (now - lastCheck >= TimeUnit.MILLISECONDS.toNanos(250)) {
+                lastCheck = now;
+                if (cancelled.getAsBoolean()) throw new Failure("ASR_CANCELLED", httpAttempts);
+            }
+            if (now > until) throw new Failure("ASR_TIMEOUT", httpAttempts);
+            if (read < 0) break;
+            total += read;
+            if (total > MAX_RESPONSE_BYTES) throw new Failure("ASR_RESPONSE_SIZE", httpAttempts);
+            if (total == bytes.length) bytes = Arrays.copyOf(bytes, Math.min(MAX_RESPONSE_BYTES + 1, total * 2));
+        }
+        return new String(bytes, 0, total, StandardCharsets.UTF_8);
     }
     Result parse(String raw,long mediaDurationMs) throws Failure {return parse(raw,mediaDurationMs,false,1);}
     Result parse(String raw,long mediaDurationMs,boolean allowNoSpeech) throws Failure {return parse(raw,mediaDurationMs,allowNoSpeech,1);}
     Result parse(String raw,long mediaDurationMs,boolean allowNoSpeech,int httpAttempts) throws Failure {
-        if(raw==null || raw.length()>8_000_000) throw new Failure("ASR_RESPONSE_SIZE", httpAttempts);
-        JsonNode root;
-        try{root=mapper.readTree(raw);}catch(Exception error){throw new Failure("ASR_MALFORMED", httpAttempts);}
-        JsonNode utterances=root.path("results").path("utterances");
-        if(!utterances.isArray() || (utterances.isEmpty() && !allowNoSpeech)) throw new Failure("ASR_UNTIMED", httpAttempts);
-        if(utterances.size()>20_000) throw new Failure("ASR_RESPONSE_SIZE", httpAttempts);
-        List<Segment> segments=new ArrayList<>();int index=0;
-        for(JsonNode item:utterances) {
-            JsonNode start=item.path("start"),end=item.path("end"),text=item.path("transcript");
-            if(!start.isNumber() || !end.isNumber() || !text.isTextual()) throw new Failure("ASR_MALFORMED", httpAttempts);
-            double a=start.doubleValue(),b=end.doubleValue();
-            if(!Double.isFinite(a)||!Double.isFinite(b)||a<0||b<=a||b*1000>mediaDurationMs+250) throw new Failure("ASR_TIME_INVALID", httpAttempts);
-            String value=text.textValue();
-            if(value.isBlank()||value.length()>10_000) throw new Failure("ASR_TEXT_INVALID", httpAttempts);
-            JsonNode speaker=item.path("speaker");
-            String speakerId="unknown";
-            if(!speaker.isMissingNode()&&!speaker.isNull()){
-                if(!speaker.isIntegralNumber()||!speaker.canConvertToLong()||speaker.longValue()<0||speaker.longValue()>=1000) {
-                    throw new Failure("ASR_SPEAKER_INVALID", httpAttempts);
+        if(raw==null || raw.length()>MAX_RESPONSE_BYTES) throw new Failure("ASR_RESPONSE_SIZE", httpAttempts);
+        List<Segment> segments = null;
+        JsonNode metadata = null;
+        try (JsonParser parser = mapper.createParser(raw)) {
+            if (parser.nextToken() != JsonToken.START_OBJECT) throw new Failure("ASR_MALFORMED", httpAttempts);
+            while (parser.nextToken() == JsonToken.FIELD_NAME) {
+                String name = parser.currentName();
+                JsonToken value = parser.nextToken();
+                if ("results".equals(name)) {
+                    if (segments != null) throw new Failure("ASR_MALFORMED", httpAttempts);
+                    if (value != JsonToken.START_OBJECT) throw new Failure("ASR_UNTIMED", httpAttempts);
+                    segments = readSegments(parser, mediaDurationMs, httpAttempts);
+                } else if ("metadata".equals(name)) {
+                    if (metadata != null) throw new Failure("ASR_MALFORMED", httpAttempts);
+                    if (value == JsonToken.START_OBJECT) {
+                        metadata = readReceipt(parser, httpAttempts);
+                    } else {
+                        parser.skipChildren();
+                        metadata = mapper.createObjectNode();
+                    }
+                } else {
+                    parser.skipChildren();
                 }
-                speakerId="speaker-"+speaker.longValue();
             }
-            JsonNode channel=item.path("channel");int track=0;
-            if(!channel.isMissingNode()&&!channel.isNull()){
-                if(!channel.isIntegralNumber()||!channel.canConvertToLong()||channel.longValue()<0||channel.longValue()>=32) {
-                    throw new Failure("ASR_CHANNEL_INVALID", httpAttempts);
-                }
-                track=(int)channel.longValue();
-            }
-            JsonNode confidence=item.path("confidence");Double score=confidence.isNumber() && Double.isFinite(confidence.doubleValue()) && confidence.doubleValue()>=0 && confidence.doubleValue()<=1 ? confidence.doubleValue() : null;
-            segments.add(new Segment("seg-"+String.format("%05d",++index),Math.round(a*1000),Math.round(b*1000),value,speakerId,track,score));
+            if (parser.nextToken() != null) throw new Failure("ASR_MALFORMED", httpAttempts);
+        } catch (IOException malformed) {
+            throw new Failure("ASR_MALFORMED", httpAttempts);
         }
-        JsonNode metadata=root.path("metadata");
-        Long providerDurationMs=parseProviderDurationMs(metadata.path("duration"));
-        String providerRequestId=parseProviderRequestId(metadata.path("request_id"));
+        if (segments == null || (segments.isEmpty() && !allowNoSpeech)) throw new Failure("ASR_UNTIMED", httpAttempts);
+        Long providerDurationMs = metadata == null ? null : parseProviderDurationMs(metadata.path("duration"));
+        String providerRequestId = metadata == null ? null : parseProviderRequestId(metadata.path("request_id"));
         String provider=localFixture && (endpoint.startsWith("http://127.0.0.1:") || endpoint.startsWith("http://localhost:")) ? "deepgram-fixture" : "deepgram";
         String parameters;
         try{parameters=mapper.writeValueAsString(java.util.Map.of("utterances",true,"diarize_model","latest","punctuate",true,
@@ -284,6 +300,110 @@ final class DeepgramAsr {
         catch(Exception error){throw new Failure("ASR_CONFIG_INVALID", httpAttempts);}
         return new Result(List.copyOf(segments),raw,provider,model,parameters,
                 Math.max(1, httpAttempts),providerDurationMs,providerRequestId);
+    }
+
+    private static final Set<String> RECEIPT_FIELDS = Set.of("duration", "request_id");
+
+    /** Keep the original response for the existing evidence contract, but never build trees of duplicate word arrays. */
+    private List<Segment> readSegments(JsonParser parser, long mediaDurationMs, int httpAttempts)
+            throws IOException, Failure {
+        List<Segment> segments = new ArrayList<>();
+        boolean found = false;
+        while (parser.nextToken() == JsonToken.FIELD_NAME) {
+            String name = parser.currentName();
+            JsonToken value = parser.nextToken();
+            if (!"utterances".equals(name)) {
+                parser.skipChildren();
+                continue;
+            }
+            if (value != JsonToken.START_ARRAY) throw new Failure("ASR_UNTIMED", httpAttempts);
+            if (found) throw new Failure("ASR_MALFORMED", httpAttempts);
+            found = true;
+            while (parser.nextToken() != JsonToken.END_ARRAY) {
+                if (segments.size() >= 20_000) throw new Failure("ASR_RESPONSE_SIZE", httpAttempts);
+                if (parser.currentToken() != JsonToken.START_OBJECT) throw new Failure("ASR_MALFORMED", httpAttempts);
+                segments.add(readSegment(parser, segments.size() + 1, mediaDurationMs, httpAttempts));
+            }
+        }
+        if (!found) throw new Failure("ASR_UNTIMED", httpAttempts);
+        return segments;
+    }
+
+    private JsonNode readReceipt(JsonParser parser, int httpAttempts) throws IOException, Failure {
+        var selected = mapper.createObjectNode();
+        while (parser.nextToken() == JsonToken.FIELD_NAME) {
+            String name = parser.currentName();
+            JsonToken value = parser.nextToken();
+            if (RECEIPT_FIELDS.contains(name)) {
+                if (selected.has(name)) throw new Failure("ASR_MALFORMED", httpAttempts);
+                if (value.isScalarValue()) selected.set(name, mapper.readTree(parser));
+                else selected.putObject(name); // Preserve the type mismatch instead of treating it as missing.
+            }
+            parser.skipChildren();
+        }
+        return selected;
+    }
+
+    private static final int START = 1, END = 2, TEXT = 4, SPEAKER = 8, CHANNEL = 16, CONFIDENCE = 32;
+
+    /** Consume each scalar once, retaining duplicate checks even for explicit nulls. */
+    private static Segment readSegment(JsonParser parser, int index, long mediaDurationMs, int httpAttempts)
+            throws IOException, Failure {
+        int seen = 0, times = 0;
+        double from = 0, to = 0;
+        String text = null;
+        int speaker = -1, track = 0;
+        Double score = null;
+        while (parser.nextToken() == JsonToken.FIELD_NAME) {
+            int field = switch (parser.currentName()) {
+                case "start" -> START;
+                case "end" -> END;
+                case "transcript" -> TEXT;
+                case "speaker" -> SPEAKER;
+                case "channel" -> CHANNEL;
+                case "confidence" -> CONFIDENCE;
+                default -> 0;
+            };
+            JsonToken token = parser.nextToken();
+            if ((seen & field) != 0) throw new Failure("ASR_MALFORMED", httpAttempts);
+            seen |= field;
+            if (field == START && token.isNumeric()) {
+                from = parser.getDoubleValue();
+                times++;
+            } else if (field == END && token.isNumeric()) {
+                to = parser.getDoubleValue();
+                times++;
+            } else if (field == TEXT && token == JsonToken.VALUE_STRING) {
+                text = parser.getText();
+            } else if (field == SPEAKER && token != JsonToken.VALUE_NULL) {
+                speaker = smallUnsignedInt(parser, token, 1000);
+            } else if (field == CHANNEL && token != JsonToken.VALUE_NULL) {
+                track = smallUnsignedInt(parser, token, 32);
+            } else if (field == CONFIDENCE && token.isNumeric()) {
+                double value = parser.getDoubleValue();
+                if (value >= 0 && value <= 1) score = value;
+            }
+            parser.skipChildren();
+        }
+        if (times != 2 || text == null) throw new Failure("ASR_MALFORMED", httpAttempts);
+        if (!Double.isFinite(from) || !Double.isFinite(to) || from < 0 || to <= from || to * 1000 > mediaDurationMs + 250) {
+            throw new Failure("ASR_TIME_INVALID", httpAttempts);
+        }
+        if (text.isBlank() || text.length() > 10_000) throw new Failure("ASR_TEXT_INVALID", httpAttempts);
+        if (speaker >= 1000) throw new Failure("ASR_SPEAKER_INVALID", httpAttempts);
+        if (track >= 32) throw new Failure("ASR_CHANNEL_INVALID", httpAttempts);
+        String ordinal = Integer.toString(index); // 1..20,000, always five ASCII digits on the wire
+        return new Segment("seg-" + "0".repeat(5 - ordinal.length()) + ordinal, Math.round(from * 1000),
+                Math.round(to * 1000), text, speaker < 0 ? "unknown" : "speaker-" + speaker, track, score);
+    }
+
+    /** Out-of-range sentinel defers failures until after structural and required-field validation. */
+    private static int smallUnsignedInt(JsonParser parser, JsonToken token, int exclusiveLimit) throws IOException {
+        if (token != JsonToken.VALUE_NUMBER_INT || parser.getNumberType() != JsonParser.NumberType.INT) {
+            return exclusiveLimit;
+        }
+        int value = parser.getIntValue();
+        return value >= 0 && value < exclusiveLimit ? value : exclusiveLimit;
     }
 
     @Nullable

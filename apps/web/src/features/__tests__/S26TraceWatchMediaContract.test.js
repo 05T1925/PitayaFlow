@@ -282,7 +282,8 @@ test.each([200, 404])('anonymous watch refresh uses public detail and handles re
   } else {
     await vi.waitFor(() => expect(text(root, '[data-watch-status]')).toContain('视频加载失败'));
     root.querySelector('[data-watch-status] button').click();
-    await vi.waitFor(() => expect(root.querySelector('video')?.getAttribute('src')).toContain('/api/v1/videos/public-talk/play?sourceVersion=2'));
+    // Like AppWatchStartup, allow Vitest to transform the lazy player on a cold worker.
+    await vi.waitFor(() => expect(root.querySelector('video')?.getAttribute('src')).toContain('/api/v1/videos/public-talk/play?sourceVersion=2'), {timeout: 4000});
     expect(root.querySelector('[data-workbench-play]').disabled).toBe(false);
     await vi.waitFor(() => expect(root.textContent).toContain('公开字幕'));
     expect(fetch.mock.calls.some(([url]) => url.includes('/danmu/stream'))).toBe(true);

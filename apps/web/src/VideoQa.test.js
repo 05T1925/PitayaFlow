@@ -276,9 +276,31 @@ test('NO_EVIDENCE reads 无法回答／待核查 and offers the in-video search 
   mount();await settle();await open();
   await ask('视频讲了限流吗');jobs['job-n']='SUCCEEDED';
   await until(()=>qaText().includes('无法回答／待核查'),'no evidence');
+  expect(qaText()).not.toContain('与引用不符');
   qaButton('到视频内搜索').click();
   await until(()=>!document.getElementById('vd-side-panel-search').hidden&&document.querySelectorAll('.search-results li').length===1,'search results');
   expect(document.querySelector('.search-field input').value).toBe('视频讲了限流吗');
+});
+
+test.each(['ANSWERED','NO_EVIDENCE'])('shows citation conflicts separately from missing citations for %s',async status=>{
+  question('filtered','限流阈值？',text=>{
+    const result=turn('turn-filtered',1,text,status,status==='ANSWERED'?[sentence('取决于负载。')]:[]);
+    Object.assign(result.answer,{uncited_sentence_dropped:1,unsupported_sentence_dropped:2});
+    return result;
+  });
+  mount();await settle();await open();
+  await ask('限流阈值？');jobs['job-filtered']='SUCCEEDED';
+  await until(()=>qaText().includes('已删去 2 句与引用不符'),'filtered answer');
+  expect(qaText()).toContain('1 句没有合法引用');
+  if(status==='NO_EVIDENCE'){
+    expect(qaText()).toContain('检索到的引用无法支撑本轮回答');
+    expect(qaButton('到视频内搜索')).toBeDefined();
+    expect(qa().querySelector('.vd-time')).toBeNull();
+  }else{
+    expect(qaText()).toContain('取决于负载。');
+    expect(qa().querySelector('.vd-time')).not.toBeNull();
+    expect(qaText()).not.toContain('无法回答');
+  }
 });
 
 test('follow-up waits for the previous turn, says why, and carries the thread id',async()=>{
@@ -297,6 +319,22 @@ test('follow-up waits for the previous turn, says why, and carries the thread id
   expect(body).toMatchObject({sourceVersion:3,question:'接着问',threadId:'thread-f'});
   expect(body.idempotencyKey).toMatch(/^[A-Za-z0-9_-]{8,100}$/);
   expect(document.querySelector('.vd-qa [role="alert"]').textContent).toContain('上一轮还在回答');
+});
+
+test('an oversized transcript preserves the question and offers a smaller time range',async()=>{
+  mount();await settle();await open();
+  let body;
+  routes[`POST /api/v1/videos/${A}/qa`]=options=>{
+    body=JSON.parse(options.body);
+    return response({status:409,code:'QA_FOCUS_TOO_DENSE'},409);
+  };
+  await ask('分片上传怎么做？');
+  expect(qaText()).toContain('全片文字过多，请改用“指定时段”提问');
+  expect(qa().querySelector('input').value).toBe('分片上传怎么做？');
+  qaButton('指定时段').click();await settle();
+  qaButton('提问').click();await settle();
+  expect(body.focus).toEqual({startMs:0,endMs:60000});
+  expect(qaText()).toContain('请缩短范围后再试');
 });
 
 test('QA_BUSY, a full thread and a stale thread each have a visible explanation',async()=>{

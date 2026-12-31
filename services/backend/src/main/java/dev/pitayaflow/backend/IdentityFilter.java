@@ -21,6 +21,7 @@ final class IdentityFilter extends OncePerRequestFilter {
     private static final Set<String> SPA_EXACT_ROUTES = Set.of(
             "/login", "/videos", "/community", "/workbench", "/creator", "/assistant", "/traces", "/cards", "/favorites", "/history");
     private static final Pattern SPA_DEEP_ROUTE = Pattern.compile("^/(workbench|watch|space|runs|traces)/[^./]+$");
+    private static final Pattern PUBLIC_PLAYBACK = Pattern.compile("^/api/v1/(?:public/)?videos/[^/]+/(?:play|playback)$");
     private static final Pattern PUBLIC_COMMUNITY_GET = Pattern.compile(
             "^/api/v1/(?:search(?:/(?:suggest|trending))?"
             + "|community/(?:channels|feed|trending|series(?:/[^/]+)?|users/[^/]+/space"
@@ -140,7 +141,9 @@ final class IdentityFilter extends OncePerRequestFilter {
     }
 
     static boolean isOptionalAuthCommunityRead(String method, String path) {
-        return "GET".equalsIgnoreCase(method) && path != null && PUBLIC_COMMUNITY_GET.matcher(path).matches();
+        if (path == null) return false;
+        if ("HEAD".equalsIgnoreCase(method)) return PUBLIC_PLAYBACK.matcher(path).matches();
+        return "GET".equalsIgnoreCase(method) && PUBLIC_COMMUNITY_GET.matcher(path).matches();
     }
 
     static boolean isSpaHistoryPath(String path) {

@@ -34,10 +34,18 @@ final class PublicVideoController {
     private final DanmuMicroBatchService microBatch;
     @Nullable
     private final PitayaMetrics metrics;
+    @Nullable
+    private final PlaybackStreams playback;
+
     @Autowired
-    PublicVideoController(PublicVideoService videos,VideoLearningService learning,@Nullable PitayaMetrics metrics,
-            @Nullable DanmuMicroBatchService microBatch){
+    PublicVideoController(PublicVideoService videos, VideoLearningService learning, @Nullable PitayaMetrics metrics,
+            @Nullable DanmuMicroBatchService microBatch, PlaybackStreams playback) {
         this.videos=videos;this.learning=learning;this.metrics=metrics;this.microBatch=microBatch;
+        this.playback = playback;
+    }
+    PublicVideoController(PublicVideoService videos, VideoLearningService learning, @Nullable PitayaMetrics metrics,
+            @Nullable DanmuMicroBatchService microBatch) {
+        this(videos, learning, metrics, microBatch, null);
     }
     PublicVideoController(PublicVideoService videos,VideoLearningService learning,@Nullable PitayaMetrics metrics){
         this(videos,learning,metrics,null);
@@ -85,7 +93,7 @@ final class PublicVideoController {
             @RequestParam boolean rightsConfirmed,@RequestParam long expectedVersion,HttpServletRequest request) throws Exception {
         return videos.replace(id,user(request),expectedVersion,title,rightsConfirmed,file);
     }
-    @GetMapping("/{id}") Map<String,Object> get(@PathVariable String id){return videos.viewFor(videos.visible(id));}
+    @GetMapping("/{id}") Map<String,Object> get(@PathVariable String id){return videos.publishedDetail(id);}
     @PostMapping("/{id}/publish") Map<String,Object> publish(@PathVariable String id,@RequestBody Version input,HttpServletRequest request){
         videos.publish(id,user(request),input.sourceVersion());return videos.viewFor(videos.owned(id,user(request)));
     }
@@ -270,6 +278,8 @@ final class PublicVideoController {
                 .contentType(MediaType.parseMediaType(video.mediaKind().contentType()))
                 .contentLength(length);
         if(partial)response.header(HttpHeaders.CONTENT_RANGE,"bytes "+start+"-"+end+"/"+size);
+        if (request != null && "HEAD".equals(request.getMethod())) return response.build();
+        if (playback != null && request != null) playback.bind(request, length);
         return response.body(body);
     }
     /** Test seam: same streaming contract without an HTTP request (play counting stays off). */

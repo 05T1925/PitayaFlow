@@ -98,6 +98,11 @@ describe('S12 Cinema UI synthesis, visual Trace DAG & dedicated Assistant worksp
     expect(root.querySelector('[data-watch-up-card]')).not.toBeNull();
     expect(root.querySelector('[data-docked-assistant]')).not.toBeNull();
     expect(root.querySelector('[data-danmu-drawer]')).not.toBeNull();
+    // jsdom never decodes video. Exercise the media-ready path instead of racing the one-second fallback.
+    const player = root.querySelector('video.pf-stage-video');
+    expect(player).not.toBeNull();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/related?'))).toBe(false);
+    player.dispatchEvent(new Event('loadeddata'));
     await vi.waitFor(() => {
       expect(root.querySelector('[data-related-courses]')?.textContent).toContain('关联实战课程：Redis 集群故障演练');
     });

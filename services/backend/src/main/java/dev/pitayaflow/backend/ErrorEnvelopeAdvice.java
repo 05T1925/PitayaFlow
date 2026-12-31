@@ -54,8 +54,40 @@ final class ErrorEnvelopeAdvice {
         return body;
     }
 
+    @ExceptionHandler(PlaybackStreams.Busy.class)
+    ResponseEntity<Map<String,Object>> playbackBusy(PlaybackStreams.Busy error, HttpServletResponse response) {
+        clearPlaybackHeaders(response);
+        var headers = new HttpHeaders();
+        headers.setCacheControl("private, no-store");
+        headers.set(HttpHeaders.RETRY_AFTER, "1");
+        headers.set("X-Content-Type-Options", "nosniff");
+        return envelope(503, "SERVICE_UNAVAILABLE", headers, error);
+    }
+
+    private static void clearPlaybackHeaders(HttpServletResponse response) {
+        if (!"bytes".equalsIgnoreCase(response.getHeader(HttpHeaders.ACCEPT_RANGES))
+                && !response.containsHeader(HttpHeaders.CONTENT_RANGE)) return;
+        // MVC may have copied the 206 headers before scheduling the body. Keep CORS, cookies and
+        // security headers, but never describe the JSON refusal as a byte range of the media.
+        var retained = new HttpHeaders();
+        for (String name : response.getHeaderNames()) {
+            if (!HttpHeaders.CONTENT_LENGTH.equalsIgnoreCase(name)
+                    && !HttpHeaders.CONTENT_TYPE.equalsIgnoreCase(name)
+                    && !HttpHeaders.CONTENT_RANGE.equalsIgnoreCase(name)
+                    && !HttpHeaders.CONTENT_DISPOSITION.equalsIgnoreCase(name)
+                    && !HttpHeaders.ACCEPT_RANGES.equalsIgnoreCase(name)) {
+                response.getHeaders(name).forEach(value -> retained.add(name, value));
+            }
+        }
+        response.reset();
+        retained.forEach((name, values) -> values.forEach(value -> response.addHeader(name, value)));
+    }
+
     @ExceptionHandler(ResponseStatusException.class)
-    ResponseEntity<Map<String,Object>> refused(ResponseStatusException error) {
+    @org.springframework.lang.Nullable
+    ResponseEntity<Map<String,Object>> refused(ResponseStatusException error, HttpServletResponse response) {
+        if (response.isCommitted()) return null;
+        clearPlaybackHeaders(response);
         return envelope(error.getStatusCode().value(),error.getReason(),error.getHeaders(),error);
     }
 
@@ -95,6 +127,14 @@ final class ErrorEnvelopeAdvice {
             log.debug("response_stream_disconnected type={}", error.getClass().getSimpleName());
             return null;
         }
+        // On an established SSE connection the container may report a peer reset as a
+        // plain, localized IOException. Keep a transport signal without logging its text.
+        if (response.isCommitted() && error instanceof java.io.IOException
+                && response.getContentType() != null
+                && MediaType.TEXT_EVENT_STREAM_VALUE.equalsIgnoreCase(response.getContentType().split(";", 2)[0].trim())) {
+            log.warn("sse_stream_io_failure type={}", error.getClass().getSimpleName());
+            return null;
+        }
         String topFrame = java.util.Arrays.stream(error.getStackTrace())
                 .filter(f -> f.getClassName().startsWith("dev.pitayaflow."))
                 .findFirst()
@@ -103,6 +143,7 @@ final class ErrorEnvelopeAdvice {
         log.error("unhandled_request_exception type={} at={} summary={}",
                 error.getClass().getSimpleName(), topFrame, LogRedactor.redact(error.getMessage(), 160));
         if (response.isCommitted()) return null;
+        clearPlaybackHeaders(response);
         return envelope(HttpStatus.INTERNAL_SERVER_ERROR.value(), "INTERNAL_ERROR", HttpHeaders.EMPTY, error);
     }
 

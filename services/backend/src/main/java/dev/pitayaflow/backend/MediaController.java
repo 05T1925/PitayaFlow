@@ -14,7 +14,16 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 @RequestMapping("/api/v1/media")
 final class MediaController {
     private final MediaService service;
-    MediaController(MediaService service) { this.service = service; }
+    @org.springframework.lang.Nullable
+    private final PlaybackStreams playback;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    MediaController(MediaService service, PlaybackStreams playback) {
+        this.service = service;
+        this.playback = playback;
+    }
+
+    MediaController(MediaService service) { this(service, null); }
     private long user(HttpServletRequest req) { return (long) req.getAttribute("pf_user_id"); }
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE) @ResponseStatus(HttpStatus.CREATED)
     Map<String,Object> upload(@RequestPart("file") MultipartFile file, HttpServletRequest req) throws Exception { return service.upload(user(req), file); }
@@ -49,6 +58,8 @@ final class MediaController {
                 .contentType(mediaTypeFor(media.kind()))
                 .contentLength(length);
         if(partial)response.header(HttpHeaders.CONTENT_RANGE,"bytes "+start+"-"+end+"/"+size);
+        if ("HEAD".equals(req.getMethod())) return response.build();
+        if (playback != null) playback.bind(req, length);
         return response.body(body);
     }
     private static MediaType mediaTypeFor(String kind) {

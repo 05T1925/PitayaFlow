@@ -469,8 +469,8 @@ class S30ReliabilityHardeningUnitTest {
         when(asr.multichannel()).thenReturn(false);
         doAnswer(inv -> {
             Files.write((Path) inv.getArgument(1), dummySource);
-            return null;
-        }).when(objects).copyTo(eq("public-video/v/1"), any(Path.class), anyLong());
+            return TranscriptService.hash((Path) inv.getArgument(1));
+        }).when(objects).copyToAndHash(eq("public-video/v/1"), any(Path.class), anyLong(), any(Runnable.class));
         when(probe.inspect(any(Path.class), any(Duration.class), any(BooleanSupplier.class)))
                 .thenReturn(Map.of("kind", "MP3", "audio_stream_count", 1, "audio_start_ms", 0L));
         when(leases.renew(eq(claim), eq(JobLease.Subject.PUBLIC_VIDEO))).thenReturn(true);
@@ -572,8 +572,8 @@ class S30ReliabilityHardeningUnitTest {
         when(asr.configVersion()).thenReturn(configVersion);
         doAnswer(inv -> {
             Files.write((Path) inv.getArgument(1), dummySource);
-            return null;
-        }).when(objects).copyTo(eq("public-video/v/live"), any(Path.class), anyLong());
+            return TranscriptService.hash((Path) inv.getArgument(1));
+        }).when(objects).copyToAndHash(eq("public-video/v/live"), any(Path.class), anyLong(), any(Runnable.class));
         when(probe.inspect(any(Path.class), any(Duration.class), any(BooleanSupplier.class)))
                 .thenReturn(Map.of("kind", "MP3", "audio_stream_count", 1, "audio_start_ms", 0L));
         when(leases.renew(eq(claim), eq(JobLease.Subject.PUBLIC_VIDEO))).thenReturn(true);
@@ -627,8 +627,8 @@ class S30ReliabilityHardeningUnitTest {
         when(asr.configVersion()).thenReturn(configVersion);
         doAnswer(inv -> {
             Files.write((Path) inv.getArgument(1), dummySource);
-            return null;
-        }).when(objects).copyTo(eq("public-video/v/429"), any(Path.class), anyLong());
+            return TranscriptService.hash((Path) inv.getArgument(1));
+        }).when(objects).copyToAndHash(eq("public-video/v/429"), any(Path.class), anyLong(), any(Runnable.class));
         when(probe.inspect(any(Path.class), any(Duration.class), any(BooleanSupplier.class)))
                 .thenReturn(Map.of("kind", "MP3", "audio_stream_count", 1, "audio_start_ms", 0L));
         when(leases.renew(eq(claim), eq(JobLease.Subject.PUBLIC_VIDEO))).thenReturn(true);
@@ -694,8 +694,8 @@ class S30ReliabilityHardeningUnitTest {
         when(asr.configVersion()).thenReturn(configVersion);
         doAnswer(inv -> {
             Files.write((Path) inv.getArgument(1), dummySource);
-            return null;
-        }).when(objects).copyTo(eq("public-video/v/long"), any(Path.class), anyLong());
+            return TranscriptService.hash((Path) inv.getArgument(1));
+        }).when(objects).copyToAndHash(eq("public-video/v/long"), any(Path.class), anyLong(), any(Runnable.class));
         when(probe.inspect(any(Path.class), any(Duration.class), any(BooleanSupplier.class)))
                 .thenReturn(Map.of("kind", "MP3", "audio_stream_count", 1, "audio_start_ms", 0L));
 
@@ -1052,6 +1052,17 @@ class S30ReliabilityHardeningUnitTest {
     // ------------------------------------------------------------------ Helpers
 
     private static Path createFakeFfmpegScript(Path script) throws IOException {
+        if (java.io.File.separatorChar == '\\') {
+            return Files.writeString(script.resolveSibling(script.getFileName() + ".cmd"), """
+                    @echo off
+                    :args
+                    if "%~2"=="" goto output
+                    shift
+                    goto args
+                    :output
+                    > "%~1" echo RIFF....WAVEfmt
+                    """);
+        }
         Files.writeString(script, """
                 #!/bin/sh
                 for arg in "$@"; do

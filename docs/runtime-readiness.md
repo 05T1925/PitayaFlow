@@ -8,6 +8,8 @@
 
 ### 轻量模式（默认，无需 RocketMQ）
 
+> 当 `PF_MQ_ENABLED=false` 时，后端通过 `MessagingImportFilter` 自动跳过 RocketMQ 生产者自动配置，不会启动空闲客户端；回环对象存储默认启用一次可关闭的只读预热探测（`PF_MINIO_WARM_PLAYBACK=false` 可禁用）；HTTP 播放短/长并发池可通过 `pf.playback.seek-workers`（默认 8）与 `pf.playback.stream-workers`（默认 16）在 `1..256` 间按实例调整。
+
 ```bash
 cp .env.example .env
 docker compose up -d --build
@@ -73,7 +75,7 @@ cd services/backend && ./mvnw test
 
 ## 3. 完整真库集成测试（MySQL 8.4.13 V1–V58 + Redis 7.4 + MinIO）
 
-> 注意：设置 `PF_VERIFY_REQUIRE=integration` 时会强制探测 MySQL、MinIO 与 Redis，任一不可达直接 `FAIL` 而非静默 `SKIP`；共覆盖 **43 类 / 213 项**真实基础设施集成测试（Java 21 全部 **155 类 747 项**测试含真实 Java 100 题助手评测、ArchUnit 9 条与 Checkstyle 0 违规；另可通过环境变量 `PF_CACHE_READ_THROUGH_ENABLED=false` 秒级降级版本化 Redis 读穿缓存直读数据库）。
+> 注意：设置 `PF_VERIFY_REQUIRE=integration` 时会强制探测 MySQL、MinIO 与 Redis，任一不可达直接 `FAIL` 而非静默 `SKIP`；共覆盖 **49 类 / 255 项**真实基础设施集成测试（Surefire 汇总 **187 类 926 项**：908 执行通过、18 条件跳过、0 失败；固定内核 7 项另跑通过；ArchUnit 与 Checkstyle 0 违规；另可通过环境变量 `PF_CACHE_READ_THROUGH_ENABLED=false` 秒级降级版本化 Redis 读穿缓存直读数据库）。
 
 使用根目录 `docker-compose.yml`（或 `deploy/s1-01/compose.yml`）启动隔离基础设施，随后执行强制集成校验：
 

@@ -4,6 +4,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.pitayaflow.backend.evidence.EvidenceVerificationService;
+import dev.pitayaflow.backend.evidence.SentenceClaimAuditService;
+import dev.pitayaflow.backend.evidence.SentenceClaimAuditService.CitedSegment;
+import dev.pitayaflow.backend.evidence.VideoQaGrounding;
+import dev.pitayaflow.backend.evidence.VideoQaVocabulary;
+import dev.pitayaflow.backend.evidence.VideoQaVocabulary.SubjectRequirement;
 import dev.pitayaflow.backend.resilience.QueueAdmissionService;
 import dev.pitayaflow.backend.resilience.QuotaGuardService;
 import dev.pitayaflow.backend.resilience.DurableCallLedgerService;
@@ -72,6 +78,9 @@ final class VideoQaService {
     static final String OPERATION="VIDEO_QA",RULE="video-qa-2",TOOL="read-video-units-2";
     private static final String TEXT_UNITS = " WHERE video_id=? AND source_version=? AND TRIM(text_content)<>'' "
             + "AND " + VideoSegmentOrigin.QUOTABLE_SQL + " AND (source_type='NARRATION' OR origin='OCR')";
+    // Covers a full 20,000-cue VTT plus observations; do not silently discard the end of a course.
+    private static final int MAX_COURSE_UNITS = 32_768;
+    private static final int MAX_COURSE_TEXT_BYTES = 4 * 1024 * 1024;
     // Include an earlier segment if it is still active, and instantaneous OCR at the left edge.
     private static final String OVERLAP = " AND start_ms<? AND ((source_type='NARRATION' AND end_ms>?) OR start_ms>=?) ";
     private static final String FOCUS_FIELDS = ",h.focus_start_ms,h.focus_end_ms";
@@ -87,6 +96,7 @@ final class VideoQaService {
 
     private final JdbcTemplate db;private final TransactionTemplate tx;private final ObjectMapper mapper;
     private final JobLease leases;private final AgentService bridge;private final PolicySnapshots policies;
+    private final SentenceClaimAuditService sentenceAudit;
     private final VideoSearchService search;private final VideoQaDraft draft;
     private final String dshSource,mode,scenario;private final boolean scriptedEnabled;private final int deadlineSeconds,charBudget,topHits,neighbours;
     @Nullable private final QueueAdmissionService queueAdmission;@Nullable private final QuotaGuardService quotaGuard;
@@ -115,7 +125,8 @@ final class VideoQaService {
             @Nullable QueueAdmissionService queueAdmission,@Nullable QuotaGuardService quotaGuard,
             @Nullable HybridRetrievalService hybridRetrieval,
             @Value("${pf.video-qa.hybrid-retrieval-enabled:false}") boolean hybridRetrievalEnabled,
-            @Nullable DurableCallLedgerService ledger) {
+            @Nullable DurableCallLedgerService ledger, SentenceClaimAuditService sentenceAudit) {
+        this.sentenceAudit = sentenceAudit;
         this.db=db;this.tx=tx;this.mapper=mapper;this.leases=leases;this.bridge=bridge;this.policies=policies;this.search=search;this.draft=draft;
         if(!OPERATION.equals(policies.operationForMode(mode)))throw new IllegalArgumentException("pf.video-qa.mode must name a VIDEO_QA scenario mode");
         if(deadlineSeconds<60||deadlineSeconds>900)throw new IllegalArgumentException("pf.video-qa.deadline-seconds must be between 60 and 900");
@@ -126,6 +137,18 @@ final class VideoQaService {
         this.queueAdmission=queueAdmission;this.quotaGuard=quotaGuard;
         this.hybridRetrieval=hybridRetrieval;this.hybridRetrievalEnabled=hybridRetrievalEnabled;
         this.ledger=ledger;
+    }
+    /** Non-Spring integration harnesses use the same evidence rule file. */
+    VideoQaService(JdbcTemplate db,TransactionTemplate tx,ObjectMapper mapper,JobLease leases,AgentService bridge,PolicySnapshots policies,
+            VideoSearchService search,VideoQaDraft draft,String dshSource,String mode,String scenario,boolean scriptedEnabled,
+            int deadlineSeconds,int charBudget,int topHits,int neighbours,
+            @Nullable QueueAdmissionService queueAdmission,@Nullable QuotaGuardService quotaGuard,
+            @Nullable HybridRetrievalService hybridRetrieval, boolean hybridRetrievalEnabled,
+            @Nullable DurableCallLedgerService ledger) {
+        this(db, tx, mapper, leases, bridge, policies, search, draft, dshSource, mode, scenario, scriptedEnabled,
+                deadlineSeconds, charBudget, topHits, neighbours, queueAdmission, quotaGuard, hybridRetrieval,
+                hybridRetrievalEnabled, ledger, new SentenceClaimAuditService(new EvidenceVerificationService(
+                        mapper, System.getenv().getOrDefault("PF_CONTRACTS_DIR", "../../packages/contracts"))));
     }
     VideoQaService(JdbcTemplate db,TransactionTemplate tx,ObjectMapper mapper,JobLease leases,AgentService bridge,PolicySnapshots policies,
             VideoSearchService search,VideoQaDraft draft,String dshSource,String mode,String scenario,boolean scriptedEnabled,
@@ -250,13 +273,24 @@ final class VideoQaService {
         finally {if(!createdNew&&quotaGuard!=null)quotaGuard.refund(reservation);}
     }
     private void requireEvidence(String videoId,long version,@Nullable VideoQaFocus focus) {
-        String sql="SELECT id FROM pf_video_segment"+TEXT_UNITS;
-        var ids=focus==null
-                ?db.queryForList(sql+" LIMIT 1",Long.class,videoId,version)
-                :db.queryForList(sql+OVERLAP+" LIMIT ?",Long.class,videoId,version,
-                        focus.endMs(),focus.startMs(),focus.startMs(),VideoQaFocus.MAX_UNITS+1);
+        if (focus == null) {
+            var size = db.queryForMap("SELECT COUNT(*) AS n, COALESCE(SUM(segment_bytes), 0) AS bytes FROM "
+                    + "(SELECT OCTET_LENGTH(text_content) AS segment_bytes FROM pf_video_segment"
+                    + TEXT_UNITS + " LIMIT ?) AS bounded", videoId, version, MAX_COURSE_UNITS + 1);
+            requireCourseBudget(number(size.get("n")), number(size.get("bytes")));
+            return;
+        }
+        var ids = db.queryForList("SELECT id FROM pf_video_segment" + TEXT_UNITS + OVERLAP + " LIMIT ?",
+                Long.class, videoId, version, focus.endMs(), focus.startMs(), focus.startMs(), VideoQaFocus.MAX_UNITS + 1);
         if(ids.isEmpty())throw ApiError.conflict("QA_NO_TEXT_EVIDENCE");
         if(ids.size()>VideoQaFocus.MAX_UNITS)throw ApiError.conflict("QA_FOCUS_TOO_DENSE");
+    }
+
+    static void requireCourseBudget(long units, long bytes) {
+        if (units == 0) throw ApiError.conflict("QA_NO_TEXT_EVIDENCE");
+        if (units > MAX_COURSE_UNITS || bytes > MAX_COURSE_TEXT_BYTES) {
+            throw ApiError.conflict("QA_FOCUS_TOO_DENSE");
+        }
     }
 
     private static Map<String,Object> admitted(String job,String thread,String turn,int turnNo,String status) {
@@ -411,8 +445,13 @@ final class VideoQaService {
     }
 
     private void publish(JobLease.Claim claim,Input input,String attempt,JsonNode modelDraft,Instant effectiveDeadline) {
-        Set<String> served=Set.copyOf(attempts.get(attempt).served);
-        String[] status=new String[1];int[] counts=new int[2];
+        ReadAttempt readAttempt = attempts.get(attempt);
+        Set<String> served = Set.copyOf(readAttempt.served);
+        Set<String> citable = Set.copyOf(readAttempt.citable);
+        var subject = VideoQaVocabulary.subjectRequirement(input.question());
+        boolean checkSubject = !VideoQaRanker.overview(input.question()) && subject.required();
+        Set<String> continuations = checkSubject ? readAttempt.continuations(subject, citable) : Set.of();
+        String[] status=new String[1];int[] counts=new int[3];
         Boolean saved=tx.execute(state->{
             // Lock order: video row (shared), turn row, job row. Never the statistics row (S3-03 R3).
             var video=db.queryForList("SELECT status,source_version,evidence_revision FROM pf_public_video WHERE id=? FOR SHARE",input.videoId());
@@ -430,8 +469,17 @@ final class VideoQaService {
             if(PolicySnapshots.remainingMillis(effectiveDeadline,Instant.now())<=0)throw new IllegalStateException("EXECUTION_DEADLINE");
             VideoQaDraft.Gated gated = gateDraft(db, draft, modelDraft, input.videoId(), input.version(), input.focus(), served);
             ObjectNode answer=mapper.createObjectNode();
-            answer.put("status",gated.status());
-            answer.set("sentences", gated.sentences());
+            ArrayNode supported = mapper.createArrayNode();
+            for (JsonNode sentence : gated.sentences()) {
+                if (citationsEligible(sentence, citable) && consistent(sentenceAudit, sentence)
+                        && (!checkSubject || subject.test(citedText(sentence)) || quotedContinuation(sentence, continuations))) {
+                    supported.add(sentence);
+                }
+            }
+            counts[2] = gated.sentences().size() - supported.size();
+            answer.put("status", supported.isEmpty() ? "NO_EVIDENCE" : "ANSWERED");
+            answer.set("sentences", supported);
+            answer.put("unsupported_sentence_dropped", counts[2]);
             answer.put("uncited_sentence_dropped",gated.dropped());
             answer.put("video_id",input.videoId());answer.put("source_version",input.version());answer.put("thread_id",input.threadId());
             answer.put("evidence_revision",input.evidenceRevision());
@@ -439,16 +487,53 @@ final class VideoQaService {
             ArrayNode servedUnits=answer.putArray("served_units");
             for(String id:new TreeSet<>(served))servedUnits.add(id);
             String json;try{json=mapper.writeValueAsString(answer);}catch(Exception error){throw new IllegalStateException(error);}
-            db.update("UPDATE pf_video_qa_turn SET status=?,answer_json=? WHERE job_id=? AND status='PENDING'",gated.status(),json,claim.taskId());
+            db.update("UPDATE pf_video_qa_turn SET status=?,answer_json=? WHERE job_id=? AND status='PENDING'",answer.path("status").asText(),json,claim.taskId());
             if(db.update("UPDATE pf_job SET status='SUCCEEDED',result_json=?,claim_token=NULL,lease_until=NULL,updated_at=NOW(3) WHERE id=? AND status='RUNNING' AND claim_token=?",
                     json,claim.taskId(),claim.token())!=1)throw new IllegalStateException("video qa terminal update failed");
             db.update("UPDATE pf_agent_grant SET state='CLOSED' WHERE attempt_id=?",attempt);
-            status[0]=gated.status();counts[0]=gated.sentences().size();counts[1]=gated.dropped();
+            status[0]=answer.path("status").asText();counts[0]=supported.size();counts[1]=gated.dropped();
             return true;
         });
         if(!Boolean.TRUE.equals(saved))throw new IllegalStateException("video qa publication qualification lost");
-        log.info("video_qa_published task_id={} status={} sentences={} uncited_sentence_dropped={} served={}",claim.taskId(),status[0],counts[0],counts[1],served.size());
+        log.info("video_qa_published task_id={} status={} sentences={} uncited_sentence_dropped={} unsupported_sentence_dropped={} served={}",claim.taskId(),status[0],counts[0],counts[1],counts[2],served.size());
     }
+    /**
+     * Check each surviving claim against its own database citations, never the whole window.
+     * Inline strings cannot rebind references. Low lexical overlap alone is inconclusive for
+     * cross-language answers, but contradictions and unsupported quantities/entities are blocked.
+     */
+    private static boolean citationsEligible(JsonNode sentence, Set<String> citable) {
+        for (JsonNode citation : sentence.path("citations")) {
+            if (!citable.contains(citation.path("unit_id").asText())) return false;
+        }
+        return true;
+    }
+
+    // The previous cue identifies the pronoun only. It cannot support a paraphrase, number or
+    // any other assertion. The only eligible claim here is the exact quote of the actual hit.
+    private static boolean quotedContinuation(JsonNode sentence, Set<String> continuations) {
+        JsonNode citations = sentence.path("citations");
+        return citations.size() == 1 && continuations.contains(citations.get(0).path("unit_id").asText())
+                && sentence.path("text").asText().equals(citations.get(0).path("text").asText().strip());
+    }
+
+    private static String citedText(JsonNode sentence) {
+        var quoted = new StringBuilder();
+        for (JsonNode citation : sentence.path("citations")) {
+            quoted.append(citation.path("text").asText()).append('\n');
+        }
+        return VideoSearchService.normalize(quoted.toString());
+    }
+
+    static boolean consistent(SentenceClaimAuditService audit, JsonNode sentence) {
+        List<CitedSegment> sources = new ArrayList<>();
+        for (JsonNode citation : sentence.path("citations")) {
+            sources.add(new CitedSegment(citation.path("unit_id").asText(), citation.path("origin").asText(),
+                    citation.path("text").asText(), citation.path("start_ms").asLong(), citation.path("end_ms").asLong()));
+        }
+        return VideoQaGrounding.consistent(audit, sentence.path("text").asText(), sources);
+    }
+
     /** Citations are resolved against stored rows only; the model's text never decides what a unit is. */
     static VideoQaDraft.Gated gateDraft(JdbcTemplate db, VideoQaDraft draft, JsonNode modelDraft,
             String videoId, long version, @Nullable VideoQaFocus focus, Set<String> served) {
@@ -550,7 +635,7 @@ final class VideoQaService {
         return state;
     }
 
-    private record Pages(Window window,List<String> starts) {}
+    private record Pages(Window window, List<String> starts, boolean contextOnly) {}
     private record Read(Pages pages,int limit,int remainingQueries) {}
 
     /** The execution policy and source are fixed by the worker. A cache hit still consumes a call. */
@@ -558,8 +643,9 @@ final class VideoQaService {
         private final Input input;
         private final int maxQueries;
         private final Set<String> served=ConcurrentHashMap.newKeySet();
+        private final Set<String> citable = ConcurrentHashMap.newKeySet();
         private final Map<String,Pages> windows=new LinkedHashMap<>();
-        private List<Map<String,Object>> focusedUnits;
+        private List<Map<String,Object>> evidence;
         private int calls,queries,toolCallLimit;
 
         private ReadAttempt(Input input,int maxQueries) {
@@ -583,18 +669,57 @@ final class VideoQaService {
             return new Read(requested,toolCallLimit,Math.max(0,maxQueries-queries));
         }
 
+        /** Adjacency is checked on the full authorized snapshot, never on a collapsed top-k list. */
+        synchronized Set<String> continuations(SubjectRequirement subject, Set<String> eligible) {
+            Pages initial = windows.get(null);
+            if (initial == null || initial.window().hits().isEmpty()) return Set.of();
+            var hits = Set.copyOf(initial.window().hits());
+            var allowed = new TreeSet<String>();
+            for (int i = 1; i < evidence.size(); i++) {
+                var current = evidence.get(i);
+                String id = (String) current.get("id");
+                if (!hits.contains(id) || !eligible.contains(id)) continue;
+                var previous = evidence.get(i - 1);
+                if (!eligible.contains(previous.get("id")) || !"NARRATION".equals(previous.get("source_type"))
+                        || !"NARRATION".equals(current.get("source_type"))
+                        || !Objects.equals(previous.get("origin"), current.get("origin"))) {
+                    continue;
+                }
+                long gap = number(current.get("start_ms")) - number(previous.get("end_ms"));
+                if (gap >= 0 && gap <= 2_000 && subject.continuesSubject(
+                        VideoSearchService.normalize((String) previous.get("text")),
+                        VideoSearchService.normalize((String) current.get("text")))) {
+                    allowed.add(id);
+                }
+            }
+            return Set.copyOf(allowed);
+        }
+
         private Pages load(@Nullable String words) {
             String query=words==null?input.question():words;
+            if (evidence == null) evidence = textUnits(db, input.videoId(), input.version(), input.focus());
             Window selected;
-            if(input.focus()!=null) {
-                if(focusedUnits==null)focusedUnits=textUnits(db,input.videoId(),input.version(),input.focus());
-                selected=VideoQaFocus.window(focusedUnits,query,words==null,topHits,neighbours);
+            boolean contextOnly = false;
+            if (input.focus() != null) {
+                selected = VideoQaFocus.window(evidence, query, words == null, topHits, neighbours);
+                contextOnly = selected.hits().isEmpty() && !VideoQaRanker.overview(query)
+                        && VideoQaRanker.crossScript(query, evidence);
+            } else if (words == null && VideoQaRanker.overview(query)) {
+                // A summary needs coverage, not false keyword hits on "video" or "course".
+                selected = VideoQaFocus.sample(evidence, topHits, neighbours);
             } else {
-                List<Long> ranked=rankSegments(input.owner(),input.videoId(),input.version(),query);
-                selected=ranked.isEmpty()?new Window(List.of(),List.of()):
-                        window(textUnits(db,input.videoId(),input.version(),null),ranked,topHits,neighbours);
+                List<Long> ranked = rankSegments(input.owner(), input.videoId(), input.version(), query, evidence);
+                if (!ranked.isEmpty()) {
+                    selected = window(evidence, ranked, topHits, neighbours);
+                } else if (words == null && VideoQaRanker.crossScript(query, evidence)) {
+                    // A linguistic sample can guide a rewrite but cannot on its own justify an answer.
+                    contextOnly = true;
+                    selected = VideoQaFocus.sample(evidence, topHits, neighbours);
+                } else {
+                    selected = new Window(List.of(), List.of());
+                }
             }
-            return new Pages(selected,pageStarts(selected.units()));
+            return new Pages(selected, pageStarts(selected.units()), contextOnly);
         }
     }
 
@@ -648,7 +773,11 @@ final class VideoQaService {
         JsonNode result=mapper.valueToTree(content);
         // Any ranking, page hit, or history read may outlive the authorization.
         requireGrant(attempt,token,videoId,ownerId);
-        for(var unit:page.segments())state.served.add((String)unit.get("id"));
+        for (var unit : page.segments()) {
+            String id = (String) unit.get("id");
+            state.served.add(id);
+            if (!read.pages().contextOnly()) state.citable.add(id);
+        }
         return result;
     }
     private static Map<String,Object> part(String slot,String revision,Object payload) {
@@ -666,9 +795,10 @@ final class VideoQaService {
      * S2 optional hybrid RRF recall: when enabled, fuses lexical and vector hits through
      * {@link HybridRetrievalService} while falling back cleanly to lexical ranking on empty or error.
      */
-    private List<Long> rankSegments(long ownerId,String videoId,long version,String queryText) {
+    private List<Long> rankSegments(long ownerId, String videoId, long version, String queryText,
+                                    List<Map<String, Object>> evidence) {
         if(!hybridRetrievalEnabled||hybridRetrieval==null) {
-            return search.rankedSegmentIds(videoId,version,queryText);
+            return search.rankedSegmentIds(evidence,queryText);
         }
         try {
             var request=new RetrievalPort.HybridSearchRequest(
@@ -683,7 +813,7 @@ final class VideoQaService {
         } catch(RuntimeException hybridFailure) {
             log.warn("video_qa_hybrid_retrieval_fallback video_id={} type={}",videoId,hybridFailure.getClass().getSimpleName());
         }
-        return search.rankedSegmentIds(videoId,version,queryText);
+        return search.rankedSegmentIds(evidence,queryText);
     }
     private static Long parseSegmentId(String rawId) {
         if(rawId==null||rawId.isBlank())return null;
@@ -699,7 +829,7 @@ final class VideoQaService {
         if(focus!=null)args.addAll(List.of(focus.endMs(),focus.startMs(),focus.startMs()));
         String sql="SELECT id,start_ms,end_ms,source_type,origin,time_precision,text_content FROM pf_video_segment FORCE INDEX (idx_video_segment_source) "
                 +TEXT_UNITS+(focus==null?"":OVERLAP)+" ORDER BY start_ms,id"
-                +(focus==null?"":" LIMIT "+(VideoQaFocus.MAX_UNITS+1));
+                +" LIMIT "+((focus==null ? MAX_COURSE_UNITS : VideoQaFocus.MAX_UNITS) + 1);
         List<Map<String,Object>> rows=db.query(sql,(rs,n)->{
             Map<String,Object> unit=new LinkedHashMap<>();
             unit.put("id",VideoQaDraft.unitId(rs.getLong("id")));unit.put("start_ms",rs.getLong("start_ms"));unit.put("end_ms",rs.getLong("end_ms"));
@@ -711,6 +841,15 @@ final class VideoQaService {
             return unit;
         },args.toArray());
         if(focus!=null && rows.size()>VideoQaFocus.MAX_UNITS)throw ApiError.conflict("QA_FOCUS_TOO_DENSE");
+        // An old queued job might predate the admission check.
+        if (focus == null) {
+            long bytes = 0;
+            for (var row : rows) {
+                bytes += ((String) row.get("text")).getBytes(StandardCharsets.UTF_8).length;
+                if (bytes > MAX_COURSE_TEXT_BYTES) throw new IllegalStateException("TOOL_EVIDENCE_TOO_LARGE");
+            }
+            if (rows.size() > MAX_COURSE_UNITS) throw new IllegalStateException("TOOL_EVIDENCE_TOO_LARGE");
+        }
         return rows;
     }
     /**
