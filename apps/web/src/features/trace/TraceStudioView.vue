@@ -538,7 +538,9 @@ const outboxDeliverySummary = computed(() => {
   const deliveryMode = String(outbox.delivery_mode || '').trim().toUpperCase();
   return {
     isLocalPolling: deliveryMode === 'LOCAL_POLLING',
+    isRocketMqOutbox: deliveryMode === 'ROCKETMQ_OUTBOX',
     consumed: Number(outbox.local_consumed_count || 0),
+    recoveryConsumed: Number(outbox.recovery_consumed_count || 0),
     pending: Number((deliveryMode === 'LOCAL_POLLING'
       ? outbox.local_queued_count ?? outbox.pending_count
       : outbox.pending_count) || 0),
@@ -555,16 +557,27 @@ const lifecycleEnvelopeSummary = computed(() => {
   const prepared = envelope.prepared || {};
   const evidence = envelope.evidence_completion || envelope.evidence || {};
   const usage = envelope.usage || {};
-  const rawPublish = envelope.publish_eligibility ?? envelope.release_eligibility ?? envelope.publish_status
-    ?? envelope.publish_eligible ?? evidence.publish_eligible;
-  const responseModelRecorded = envelope.response_model_recorded ?? usage.response_model_recorded;
+  const rawPublish = evidence.publish_eligible ?? envelope.publish_eligibility ?? envelope.release_eligibility
+    ?? envelope.publish_status ?? envelope.publish_eligible;
+  const responseModelRecorded = usage.response_model_recorded ?? envelope.response_model_recorded;
   const publishCode = typeof rawPublish === 'boolean' ? (rawPublish ? 'ELIGIBLE' : 'BLOCKED') : code(rawPublish, 'UNVERIFIED');
+  const deliveryPath = code(prepared.delivery_path ?? envelope.delivery_path ?? envelope.deliveryPath ?? envelope.path, 'UNVERIFIED');
+  const deliveryPathLabel = {
+    LOCAL_CONSUMED: '本地轮询消费',
+    RECOVERY_CONSUMED: '恢复调度消费',
+    BROKER_ACK: '队列已确认',
+    BROKER_PENDING: '队列待投递',
+    LOCAL_QUEUED: '本地待消费',
+    DEAD_LETTERED: '已入死信',
+    DIRECT: '同步直达',
+  }[deliveryPath] || '状态待确认';
   return {
-    deliveryPath: code(envelope.delivery_path ?? envelope.deliveryPath ?? envelope.path ?? prepared.delivery_path, 'UNVERIFIED'),
-    evidence: code(envelope.evidence_completeness ?? envelope.evidence_status ?? evidence.status, 'UNVERIFIED'),
+    deliveryPath,
+    deliveryPathLabel,
+    evidence: code(evidence.status ?? envelope.evidence_completeness ?? envelope.evidence_status, 'UNVERIFIED'),
     publish: publishCode,
     publishLabel: {ELIGIBLE: '可发布', QUALIFIED: '可发布', PUBLISHABLE: '可发布', BLOCKED: '已阻断', INELIGIBLE: '不可发布', UNVERIFIED: '待核验'}[publishCode] || '状态待确认',
-    usage: code(envelope.usage_status ?? envelope.usage_state ?? usage.status, 'UNREPORTED'),
+    usage: code(usage.status ?? envelope.usage_status ?? envelope.usage_state, 'UNREPORTED'),
     responseModelRecorded: responseModelRecorded === true || String(responseModelRecorded).toLowerCase() === 'true',
   };
 });
@@ -908,7 +921,7 @@ onBeforeUnmount(() => {
           <span>调用 COMMITTED {{ healthCount('by_state', 'COMMITTED') }} · UNKNOWN {{ healthCount('by_state', 'UNKNOWN') }}</span>
           <span>用量上报 {{ healthCount('by_usage_status', 'REPORTED') }} · 估算 {{ healthCount('by_usage_status', 'ESTIMATED') }} · 未知 {{ healthCount('by_usage_status', 'UNKNOWN') }}</span>
           <span v-if="outboxDeliverySummary.isLocalPolling">本地轮询 · 已消费 {{ outboxDeliverySummary.consumed }} · 待拉起 {{ outboxDeliverySummary.pending }} · 死信 {{ outboxDeliverySummary.deadLettered }}</span>
-          <span v-else>Broker Outbox · 待投递 {{ outboxDeliverySummary.pending }} · 重试 {{ outboxDeliverySummary.retrying }} · 死信 {{ outboxDeliverySummary.deadLettered }}<template v-if="outboxDeliverySummary.brokerAcked > 0"> · 已确认 {{ outboxDeliverySummary.brokerAcked }}</template><template v-if="outboxDeliverySummary.consumed > 0"> · 本地已消费 {{ outboxDeliverySummary.consumed }}</template></span>
+          <span v-else>Broker Outbox · 待投递 {{ outboxDeliverySummary.pending }} · 重试 {{ outboxDeliverySummary.retrying }} · 死信 {{ outboxDeliverySummary.deadLettered }}<template v-if="outboxDeliverySummary.brokerAcked > 0"> · 已确认 {{ outboxDeliverySummary.brokerAcked }}</template><template v-if="outboxDeliverySummary.consumed > 0"> · 本地已消费 {{ outboxDeliverySummary.consumed }}</template><template v-if="outboxDeliverySummary.isRocketMqOutbox && outboxDeliverySummary.recoveryConsumed > 0"> · 恢复兜底消费 {{ outboxDeliverySummary.recoveryConsumed }}</template></span>
         </div>
       </template>
     </details>
@@ -1359,7 +1372,7 @@ onBeforeUnmount(() => {
         <article v-if="lifecycleEnvelopeSummary" class="panel panel-compact pf-trace-lifecycle-envelope" data-trace-lifecycle-envelope>
           <div class="pf-subcard__head"><h4>生命周期摘要</h4><span class="pf-badge pf-badge--neutral">只读</span></div>
           <div class="pf-trace-lifecycle-envelope__badges">
-            <span class="pf-badge pf-badge--neutral">投递路径 · {{ lifecycleEnvelopeSummary.deliveryPath }}</span>
+            <span class="pf-badge pf-badge--neutral">投递路径 · {{ lifecycleEnvelopeSummary.deliveryPath }}（{{ lifecycleEnvelopeSummary.deliveryPathLabel }}）</span>
             <span class="pf-badge pf-badge--neutral">证据完成度 · {{ lifecycleEnvelopeSummary.evidence }}</span>
             <span class="pf-badge" :class="lifecycleEnvelopeSummary.publish === 'ELIGIBLE' || lifecycleEnvelopeSummary.publish === 'QUALIFIED' || lifecycleEnvelopeSummary.publish === 'PUBLISHABLE' ? 'pf-badge--ok' : 'pf-badge--warn'">发布资格 · {{ lifecycleEnvelopeSummary.publishLabel }} ({{ lifecycleEnvelopeSummary.publish }})</span>
             <span class="pf-badge pf-badge--neutral">用量 · {{ lifecycleEnvelopeSummary.usage }}</span>

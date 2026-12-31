@@ -209,6 +209,8 @@ class HybridRetrievalAndDeferralTest {
                 .thenReturn(List.of(dupOutbox, freeOutbox));
         when(db.update(contains("SET delivery_seq = delivery_seq + 1"), eq(45), eq(10L), eq(0L))).thenReturn(1);
         when(db.update(contains("SET delivery_seq = delivery_seq + 1"), eq(45), eq(11L), eq(0L))).thenReturn(1);
+        when(db.queryForList(contains("SELECT status FROM pf_job"), eq(String.class), anyString()))
+                .thenReturn(List.of("QUEUED"));
 
         when(db.queryForList(contains("AS content_sha256"), eq("job-dup")))
                 .thenReturn(List.of(Map.of("operation", "TRANSCRIBE", "content_sha256", sharedHash)));

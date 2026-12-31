@@ -524,6 +524,7 @@ public final class TraceStudioService {
                         + "t.job_id AS trace_job_id, t.created_at AS trace_created_at, t.object_key AS trace_object_key, "
                         + "j.id AS job_id, j.status AS job_status, j.failure_code AS job_failure_code, "
                         + "j.created_at AS job_created_at, j.updated_at AS job_updated_at, "
+                        + "o.id AS outbox_id, "
                         + "o.created_at AS outbox_created_at, o.delivered_at AS outbox_delivered_at, "
                         + "o.dead_lettered_at AS outbox_dead_lettered_at "
                         + "FROM pf_attempt_metrics m "
@@ -687,12 +688,13 @@ public final class TraceStudioService {
     private String resolveDeliveryPath(long ownerId, @Nullable String jobId,
             @Nullable Map<String, Object> metricsRow, @Nullable Object jobStatus) {
         Map<String, Object> delivery = metricsRow;
-        boolean deliveryTimestampsMissing = delivery == null
-                || (delivery.get("outbox_delivered_at") == null
-                        && delivery.get("outbox_dead_lettered_at") == null);
-        if (deliveryTimestampsMissing && jobId != null && !jobId.isBlank()) {
+        boolean outboxColumnsMissing = delivery == null
+                || (!delivery.containsKey("outbox_id") && !delivery.containsKey("outbox_created_at"));
+        if (outboxColumnsMissing && jobId != null && !jobId.isBlank()) {
             List<Map<String, Object>> rows = db.queryForList("""
-                    SELECT j.status AS job_status, o.delivered_at AS outbox_delivered_at,
+                    SELECT j.status AS job_status, o.id AS outbox_id,
+                           o.created_at AS outbox_created_at,
+                           o.delivered_at AS outbox_delivered_at,
                            o.dead_lettered_at AS outbox_dead_lettered_at
                     FROM pf_job j LEFT JOIN pf_outbox o ON o.job_id=j.id
                     WHERE j.id=? AND j.owner_id=? LIMIT 1
@@ -702,15 +704,20 @@ public final class TraceStudioService {
                 if (jobStatus == null) jobStatus = delivery.get("job_status");
             }
         }
-        if (delivery != null && delivery.get("outbox_dead_lettered_at") != null) {
-            return "DEAD_LETTERED";
-        }
         if (delivery != null && delivery.get("outbox_delivered_at") != null) {
             return "BROKER_ACK";
         }
+        if (delivery != null && delivery.get("outbox_dead_lettered_at") != null) {
+            return "DEAD_LETTERED";
+        }
+        boolean outboxPresent = delivery != null
+                && (delivery.get("outbox_id") != null || delivery.get("outbox_created_at") != null);
+        if (!outboxPresent || jobId == null || jobId.isBlank()) {
+            return "DIRECT";
+        }
         String status = jobStatus == null ? null : String.valueOf(jobStatus);
         if (status != null && Set.of("RUNNING", "SUCCEEDED", "FAILED", "CANCELLED").contains(status)) {
-            return "LOCAL_CONSUMED";
+            return mqEnabled ? "RECOVERY_CONSUMED" : "LOCAL_CONSUMED";
         }
         if ("QUEUED".equals(status)) {
             return mqEnabled ? "BROKER_PENDING" : "LOCAL_QUEUED";
@@ -1164,6 +1171,8 @@ public final class TraceStudioService {
                   SUM(CASE WHEN o.delivered_at IS NOT NULL THEN 1 ELSE 0 END) AS broker_acked_count,
                   SUM(CASE WHEN o.delivered_at IS NULL AND o.dead_lettered_at IS NULL
                            AND j.status IN ('RUNNING','SUCCEEDED','FAILED','CANCELLED') THEN 1 ELSE 0 END) AS local_consumed_count,
+                  SUM(CASE WHEN o.delivered_at IS NULL AND o.dead_lettered_at IS NULL
+                           AND j.status IN ('RUNNING','SUCCEEDED','FAILED','CANCELLED') THEN 1 ELSE 0 END) AS recovery_consumed_count,
                   SUM(CASE WHEN j.status = 'QUEUED' AND o.delivered_at IS NULL AND o.dead_lettered_at IS NULL
                            AND o.attempts=0 THEN 1 ELSE 0 END) AS local_queued_count
                 FROM pf_outbox o JOIN pf_job j ON j.id = o.job_id WHERE j.owner_id = ?
@@ -1180,6 +1189,7 @@ public final class TraceStudioService {
         outbox.put("broker_acked_count", longOrZero(outboxRow.get("broker_acked_count")));
         outbox.put("local_consumed_count", longOrZero(outboxRow.get("local_consumed_count")));
         outbox.put("local_queued_count", mqEnabled ? 0L : longOrZero(outboxRow.get("local_queued_count")));
+        outbox.put("recovery_consumed_count", mqEnabled ? longOrZero(outboxRow.get("recovery_consumed_count")) : 0L);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("budgets", budgets);

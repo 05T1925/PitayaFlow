@@ -145,3 +145,60 @@ test('Trace Studio distinguishes local polling counts and renders lifecycle enve
   expect(envelope).toContain('响应模型未上报');
 });
 
+test('Trace Studio prioritizes nested lifecycle fields and labels recovery or broker delivery', async () => {
+  for (const deliveryPath of ['RECOVERY_CONSUMED', 'BROKER_PENDING']) {
+    const attemptId = 's34-' + deliveryPath.toLowerCase();
+    const detail = {
+      attempt_id: attemptId,
+      scenario: 'VIDEO_QA',
+      status: 'SUCCEEDED',
+      latency: {total_ms: 120},
+      lifecycle_envelope: {
+        prepared: {delivery_path: deliveryPath, model_slot: 'PRIMARY', job_id: attemptId, policy_bound: true},
+        delivery_path: 'BROKER_ACK',
+        execution: {status: 'SUCCEEDED', total_ms: 120, ttft_ms: 20, unit_count: 1, completed_units: 1, failed_units: 0, unknown_units: 0},
+        evidence_completion: {status: 'NESTED_VERIFIED', publish_eligible: false, blocked_reason: 'nested'},
+        evidence_status: 'FLAT_VERIFIED',
+        publish_eligible: true,
+        usage: {status: 'NESTED_PARTIAL', response_model_recorded: false, ledger_unknown_calls: 0},
+        usage_status: 'FLAT_REPORTED',
+        response_model_recorded: true,
+      },
+      dag: {
+        span_count: 1,
+        model_count: 1,
+        tool_count: 0,
+        error_count: 0,
+        nodes: [{node_id: attemptId + '-node', seq: 1, type: 'model', name: 'qa.answer', at_ms: 0, duration_ms: 120, status: 'ok'}],
+        edges: [],
+      },
+    };
+    vi.stubGlobal('fetch', vi.fn(async url => {
+      const path = String(url);
+      if (path.endsWith('/api/v1/traces')) return new Response(JSON.stringify({items: [{attempt_id: attemptId, scenario: 'VIDEO_QA', status: 'SUCCEEDED', total_ms: 120}]}));
+      if (path.endsWith('/api/v1/traces/health')) return new Response(JSON.stringify({
+        budgets: [],
+        call_ledger: {by_state: {}, by_usage_status: {}},
+        outbox: {delivery_mode: 'ROCKETMQ_OUTBOX', pending_count: 2, retrying_count: 1, dead_lettered_count: 0, broker_acked_count: 3, recovery_consumed_count: 4},
+      }));
+      if (path.endsWith('/api/v1/traces/analytics')) return new Response(JSON.stringify({points: []}));
+      if (path.endsWith('/api/v1/traces/' + attemptId)) return new Response(JSON.stringify(detail));
+      throw new Error('unexpected ' + path);
+    }));
+    mount(TraceStudioView, {token: 's34-token'});
+    await vi.waitFor(() => expect(document.querySelector('[data-trace-lifecycle-envelope]')).not.toBeNull());
+
+    const envelope = document.querySelector('[data-trace-lifecycle-envelope]').textContent;
+    expect(envelope).toContain('投递路径 · ' + deliveryPath);
+    expect(envelope).toContain(deliveryPath === 'RECOVERY_CONSUMED' ? '恢复调度消费' : '队列待投递');
+    expect(envelope).toContain('证据完成度 · NESTED_VERIFIED');
+    expect(envelope).toContain('发布资格 · 已阻断 (BLOCKED)');
+    expect(envelope).toContain('用量 · NESTED_PARTIAL');
+    expect(envelope).toContain('响应模型未上报');
+    expect(document.querySelector('[data-trace-health]').textContent).toContain('恢复兜底消费 4');
+    app?.unmount();
+    app = null;
+    document.body.replaceChildren();
+  }
+});
+

@@ -20,42 +20,55 @@ import org.springframework.stereotype.Component;
 @Component
 final class CoverFrames {
     private static final Logger log = LoggerFactory.getLogger(CoverFrames.class);
+    private static final int DEFAULT_MAX_WIDTH = 1280;
     private final String executable;
     private final int timeoutSeconds;
+    private final int maxWidth;
     private final boolean disabled;
 
     @Autowired
     CoverFrames(@Value("${pf.cover.ffmpeg:${pf.asr.ffmpeg:ffmpeg}}") String executable,
-                @Value("${pf.cover.timeout-seconds:15}") int timeoutSeconds) {
-        this(executable, timeoutSeconds, false);
+                @Value("${pf.cover.timeout-seconds:15}") int timeoutSeconds,
+                @Value("${pf.cover.max-width:1280}") int maxWidth) {
+        this(executable, timeoutSeconds, maxWidth, false);
     }
 
-    private CoverFrames(String executable, int timeoutSeconds, boolean disabled) {
+    CoverFrames(String executable, int timeoutSeconds) {
+        this(executable, timeoutSeconds, DEFAULT_MAX_WIDTH);
+    }
+
+    private CoverFrames(String executable, int timeoutSeconds, int maxWidth, boolean disabled) {
         this.executable = executable;
         this.timeoutSeconds = Math.max(1, timeoutSeconds);
+        this.maxWidth = Math.clamp(maxWidth, 320, 1920);
         this.disabled = disabled;
     }
 
     /** Test seam: a disabled extractor that always reports failure without spawning a process. */
     static CoverFrames disabled() {
-        return new CoverFrames("", 1, true);
+        return new CoverFrames("", 1, DEFAULT_MAX_WIDTH, true);
     }
 
     boolean enabled() {
         return !disabled;
     }
 
-    /**
-     * Writes one JPEG frame at {@code atMs} into {@code target}.
-     * Width is bounded to 640px so a card cover stays small.
-     */
-    boolean render(Path video, Path target, long atMs) {
-        if (disabled) return false;
+    int maxWidth() {
+        return maxWidth;
+    }
+
+    List<String> command(Path video, Path target, long atMs) {
         double seconds = Math.max(0d, atMs / 1000d);
-        List<String> command = List.of(executable, "-nostdin", "-v", "error",
+        return List.of(executable, "-nostdin", "-v", "error",
                 "-ss", String.format(java.util.Locale.ROOT, "%.3f", seconds),
                 "-i", video.toString(), "-frames:v", "1",
-                "-vf", "scale='min(640,iw)':-2", "-q:v", "4", "-y", target.toString());
+                "-vf", "scale='min(" + maxWidth + ",iw)':-2", "-q:v", "3", "-y", target.toString());
+    }
+
+    /** Writes one JPEG frame at {@code atMs} without upscaling the source. */
+    boolean render(Path video, Path target, long atMs) {
+        if (disabled) return false;
+        List<String> command = command(video, target, atMs);
         Process process = null;
         try {
             process = MediaProcessEnv.applyMinimal(new ProcessBuilder(command).redirectErrorStream(true)).start();

@@ -356,6 +356,8 @@ class ResilienceServicesTest {
                 .thenReturn(List.of(poison, healthy));
         when(db.update(contains("SET delivery_seq = delivery_seq + 1"), eq(45), eq(1L), eq(9L))).thenReturn(1);
         when(db.update(contains("SET delivery_seq = delivery_seq + 1"), eq(45), eq(2L), eq(0L))).thenReturn(1);
+        when(db.queryForList(contains("SELECT status FROM pf_job"), eq(String.class), anyString()))
+                .thenReturn(List.of("QUEUED"));
         when(db.update(contains("dead_lettered_at = NOW(3)"), eq(10), anyString(), eq(1L), eq(10L))).thenReturn(1);
         when(db.update(contains("OUTBOX_DEAD_LETTERED"), eq("job-poison"))).thenReturn(1);
         when(mq.syncSend("pf-s1-probe", "job-poison", 3000))
@@ -382,6 +384,8 @@ class ResilienceServicesTest {
         Map<String, Object> poison = Map.of("id", 3L, "job_id", "job-terminal", "delivery_seq", 9L, "attempts", 9);
         when(db.queryForList(contains("dead_lettered_at IS NULL"), eq(8))).thenReturn(List.of(poison));
         when(db.update(contains("SET delivery_seq = delivery_seq + 1"), eq(45), eq(3L), eq(9L))).thenReturn(1);
+        when(db.queryForList(contains("SELECT status FROM pf_job"), eq(String.class), eq("job-terminal")))
+                .thenReturn(List.of("QUEUED"));
         when(db.update(contains("dead_lettered_at = NOW(3)"), eq(10), anyString(), eq(3L), eq(10L))).thenReturn(1);
         when(db.update(contains("OUTBOX_DEAD_LETTERED"), eq("job-terminal"))).thenReturn(0);
         when(mq.syncSend("pf-s1-probe", "job-terminal", 3000))

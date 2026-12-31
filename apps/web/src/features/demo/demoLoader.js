@@ -2,6 +2,9 @@ let loadedModule = null;
 let pendingPromise = null;
 let loadedManifest = null;
 let pendingManifestPromise = null;
+let loadedDemoFeedManifest = null;
+const preloadedLightManifestPromise = import('./demoManifest.js');
+let pendingDemoFeedManifestPromise = null;
 let loadedSyntheticMediaEngine = null;
 let pendingSyntheticMediaEngine = null;
 
@@ -33,6 +36,22 @@ export async function loadDemoManifest() {
     return mod;
   });
   return pendingManifestPromise;
+}
+
+export function getLoadedDemoFeedManifest() {
+  return loadedDemoFeedManifest;
+}
+
+export function loadDemoFeedManifest() {
+  if (loadedDemoFeedManifest) return loadedDemoFeedManifest;
+  pendingDemoFeedManifestPromise ||= preloadedLightManifestPromise.then(mod => {
+    loadedDemoFeedManifest = {
+      ...mod.buildLightDemoFeed(),
+      history: mod.buildLightDemoHistory(),
+    };
+    return loadedDemoFeedManifest;
+  });
+  return pendingDemoFeedManifestPromise;
 }
 
 export function getLoadedSyntheticMediaEngine() {

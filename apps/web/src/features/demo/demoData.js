@@ -7,6 +7,7 @@ import {mapLongVideo} from './longDemo.js';
 import {registerDemoModule} from './demoLoader.js';
 import {
   AUDIENCE_OPINION_DISCLAIMER,
+  DEMO_ACTIVE_TASKS,
   DEMO_CHANNELS,
   DEMO_CHANNEL_NAMES,
   DEMO_HOT_SEARCHES,
@@ -18,6 +19,7 @@ import {DEMO_BASELINE_TRACES} from '../trace/liveDemoTraces.js';
 
 export {
   AUDIENCE_OPINION_DISCLAIMER,
+  DEMO_ACTIVE_TASKS,
   DEMO_CHANNELS,
   DEMO_HOT_SEARCHES,
   buildDemoManifest,
@@ -185,20 +187,6 @@ const reportVideo = DEMO_VIDEOS[0];
 const reportDanmu = reportVideo?.danmaku || [];
 export const DEMO_FEEDBACK_REPORTS = reportVideo ? {[reportVideo.video_id]: {report_id: 'fr-demo-authentic-01', video_id: reportVideo.video_id, source_version: reportVideo.source_version, total_danmu: reportDanmu.length, total_comments: reportVideo.comment_count, disclaimer: AUDIENCE_OPINION_DISCLAIMER, created_at: reportVideo.published_at, question_clusters: reportDanmu.slice(0, 2).map((entry, index) => ({source: 'DANMU', start_ms: entry.playback_ms, end_ms: Math.min(reportVideo.duration_ms, entry.playback_ms + 2500), timestamp_label: String(Math.floor(entry.playback_ms / 60000)).padStart(2, '0') + ':' + String(Math.floor(entry.playback_ms / 1000 % 60)).padStart(2, '0'), question_count: index + 1, participant_count: index + 1, quotes: [{playback_ms: entry.playback_ms, text: entry.text}]}))}} : {};
 export const DEMO_TRACES = DEMO_BASELINE_TRACES;
-export const DEMO_ACTIVE_TASKS = {active_count: 4, recommended_poll_ms: 15000, max_concurrent_sse: 3, tasks: [
-  {task_id: 'task-demo-asr-1', kind: 'JOB', subject_kind: 'MEDIA', target_id: DEMO_INTERVIEW_SESSION.media_id, operation: 'TRANSCRIBE', status: 'RUNNING', title: '高并发分布式缓存二面-转写中', updated_at: '2026-12-28T08:20:00Z'},
-  {task_id: 'task-demo-rev-2', kind: 'JOB', subject_kind: 'MEDIA', target_id: DEMO_INTERVIEW_SESSION.media_id, operation: 'REVIEW', status: 'RUNNING', title: '逐题复盘与证据核验', updated_at: '2026-12-28T08:19:40Z'},
-  {task_id: 'task-demo-vid-3', kind: 'JOB', subject_kind: 'PUBLIC_VIDEO', target_id: DEMO_VIDEOS[0]?.video_id, operation: 'VIDEO_ASR', status: 'QUEUED', detached: true, title: String(DEMO_VIDEOS[0]?.title || '公开作品') + ' · 转写索引', updated_at: '2026-12-28T08:19:10Z',
-    trace_attempt_id: 'demo-trace-longasr-09', captions_published: false,
-    window_stages: [
-      {window_index: 0, start_ms: 0, end_ms: 1_200_000, status: 'COMPLETED', call_id: 'call-longasr-w0', attempt_id: 'demo-trace-longasr-09', ledger_state: 'COMMITTED', reused: true},
-      {window_index: 1, start_ms: 1_200_000, end_ms: 2_400_000, status: 'COMPLETED', call_id: 'call-longasr-w1', attempt_id: 'demo-trace-longasr-09', ledger_state: 'COMMITTED', reused: true},
-      {window_index: 2, start_ms: 2_400_000, end_ms: 3_600_000, status: 'UNKNOWN', call_id: 'call-longasr-w2', attempt_id: 'demo-trace-longasr-09', ledger_state: 'UNKNOWN', failure_code: 'PROVIDER_OUTCOME_UNKNOWN', retryable: true},
-    ],
-    call_ledger_summary: {total_calls: 3, committed_calls: 2, unknown_calls: 1, unknown_charged_calls: 0, reused_windows: 2, usage_status: 'UNREPORTED'},
-  },
-  {task_id: 'task-demo-vid-4', kind: 'JOB', subject_kind: 'PUBLIC_VIDEO', target_id: DEMO_VIDEOS[1]?.video_id, operation: 'KEYFRAME_INDEX', status: 'QUEUED', detached: false, title: String(DEMO_VIDEOS[1]?.title || '公开作品') + ' · 关键帧索引', updated_at: '2026-12-28T08:18:50Z'},
-]};
 export const DEMO_MEMORIES = [
   {id: 'mem-demo-1', category: 'GOAL', fact_key: 'target_role_2026', content: '目标岗位：后端基础架构与分布式存储研发工程师。', source_kind: 'USER_MANUAL', version: 2, status: 'ACTIVE', updated_at: '2026-12-22T09:00:00Z'},
   {id: 'mem-demo-2', category: 'WEAKNESS', fact_key: 'redis_split_brain', content: '薄弱项：Redis 异步复制脑裂参数与 ReadIndex 边界。', source_kind: 'REVIEW_OBSERVATION', version: 1, status: 'ACTIVE', updated_at: '2026-12-23T10:15:00Z'},

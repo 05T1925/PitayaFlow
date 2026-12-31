@@ -123,24 +123,25 @@ final class JobService {
         out.put("video_id",row.get("media_id")); out.put("source_version",row.get("media_version"));
         out.put("status",row.get("status")); out.put("cancel_requested",row.get("cancel_requested")); out.put("epoch",row.get("epoch"));
         String videoStatus = (String) row.get("video_status");
-        if ("WITHDRAWN".equals(videoStatus)) {
-            if (row.get("failure_code") != null) {
-                out.put("failure_code", row.get("failure_code"));
+        boolean stale = "PUBLISHED".equals(videoStatus) && row.get("media_version") instanceof Number source
+                && row.get("current_source_version") instanceof Number current && source.longValue() < current.longValue();
+        if (row.get("failure_code") != null) {
+            out.put("failure_code", row.get("failure_code"));
+        }
+        if (stale || "WITHDRAWN".equals(videoStatus)) {
+            if (stale) {
+                out.put("current_source_version", row.get("current_source_version"));
+                out.put("source_version_stale", true);
             }
             out.put("video_status", videoStatus);
             out.put("result_withheld", true);
-            out.put("content_unavailable_reason", "VIDEO_WITHDRAWN");
+            out.put("content_unavailable_reason", stale ? "VIDEO_VERSION_CHANGED" : "VIDEO_WITHDRAWN");
             if (PublicVideoNarration.OPERATION.equals(row.get("operation"))) {
                 out.put("captions_published", false);
             }
             return out;
         }
-        if ("PUBLISHED".equals(videoStatus) && row.get("media_version") instanceof Number source
-                && row.get("current_source_version") instanceof Number current && source.longValue() < current.longValue()) {
-            out.put("source_version_stale", true);
-        }
         if (row.get("result_json")!=null) try { out.put("result",mapper.readTree((String)row.get("result_json"))); } catch (Exception e) { throw new IllegalStateException(e); }
-        if (row.get("failure_code")!=null) out.put("failure_code",row.get("failure_code"));
         if (narrations != null && PublicVideoNarration.OPERATION.equals(row.get("operation"))) {
             Long duration = row.get("current_duration") instanceof Number number ? number.longValue() : null;
             narrations.enrichTaskView(out, id, owner, duration);

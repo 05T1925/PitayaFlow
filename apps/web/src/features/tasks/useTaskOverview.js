@@ -9,7 +9,7 @@ export const MAX_CONCURRENT_SSE = 3;
 export const DEFAULT_POLL_MS = 15_000;
 let demoTasksPromise;
 async function demoTasks() {
-  demoTasksPromise ||= import('../demo/demoData.js').then(module => module.DEMO_ACTIVE_TASKS);
+  demoTasksPromise ||= import('../demo/demoManifest.js').then(module => module.DEMO_ACTIVE_TASKS);
   return structuredClone(await demoTasksPromise);
 }
 

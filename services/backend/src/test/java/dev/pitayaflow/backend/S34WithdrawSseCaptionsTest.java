@@ -53,7 +53,7 @@ class S34WithdrawSseCaptionsTest {
     private final JdbcTemplate db = mock(JdbcTemplate.class);
 
     @Test
-    void videoJobKeepsPublishedAnswersButWithholdsWithdrawnAnswersAndCaptions() throws Exception {
+    void videoJobKeepsCurrentAnswersButWithholdsReplacedAndWithdrawnContent() throws Exception {
         PublicVideoNarration narrations = mock(PublicVideoNarration.class);
         JobService jobs = new JobService(db, null, null, null, null, MAPPER, null, null, null, null, null, null, narrations);
         String answer = "{\"answer\":\"原回答\",\"citations\":[\"原文\"]}";
@@ -72,9 +72,15 @@ class S34WithdrawSseCaptionsTest {
         assertEquals(1, current.get("turn_no"));
         assertFalse(current.containsKey("source_version_stale"));
         row.put("current_source_version", 4L);
-        var stale = new HashMap<>(current);
-        stale.put("source_version_stale", true);
-        assertEquals(stale, jobs.view("job", 7L));
+        var stale = jobs.view("job", 7L);
+        assertEquals(4L, stale.get("current_source_version"));
+        assertEquals(true, stale.get("source_version_stale"));
+        assertEquals(true, stale.get("result_withheld"));
+        assertEquals("VIDEO_VERSION_CHANGED", stale.get("content_unavailable_reason"));
+        assertFalse(stale.containsKey("result"));
+        assertFalse(stale.containsKey("thread_id"));
+        assertFalse(stale.containsKey("turn_id"));
+        assertFalse(stale.containsKey("turn_no"));
 
         row.put("video_status", "WITHDRAWN");
         row.put("failure_code", "VIDEO_WITHDRAWN");
@@ -247,13 +253,14 @@ class S34WithdrawSseCaptionsTest {
         }
     }
 
-    private static DanmuRoomBroadcaster broadcaster(StringRedisTemplate redis, ExecutorService executor) {
+    static DanmuRoomBroadcaster broadcaster(StringRedisTemplate redis, ExecutorService executor) {
         return new DanmuRoomBroadcaster(8, 8, 60_000L, 10, 50, 4, 2, RecordingEmitter::new, executor, redis, MAPPER);
     }
 
-    private static final class RecordingEmitter extends SseEmitter {
+    static final class RecordingEmitter extends SseEmitter {
         final List<String> events = new ArrayList<>();
         Map<?, ?> lastData;
+        String lastEventId;
 
         RecordingEmitter(long timeout) {
             super(timeout);
@@ -262,8 +269,11 @@ class S34WithdrawSseCaptionsTest {
         @Override
         public void send(SseEventBuilder builder) {
             for (var part : builder.build()) {
-                if (part.getData() instanceof String text && text.startsWith("event:")) {
-                    events.add(text.lines().findFirst().orElseThrow());
+                if (part.getData() instanceof String text) {
+                    for (String line : text.lines().toList()) {
+                        if (line.startsWith("event:")) events.add(line);
+                        if (line.startsWith("id:")) lastEventId = line.substring(3);
+                    }
                 } else if (part.getData() instanceof Map<?, ?> data) {
                     lastData = data;
                 }

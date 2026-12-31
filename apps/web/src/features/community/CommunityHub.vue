@@ -10,7 +10,7 @@ import CommentThread from './CommentThread.vue';
 import {formatCount, formatDuration, formatStamp} from '../../lib/format.js';
 import {apiJson} from '../shared/apiClient.js';
 import {BANNER_DARK, BANNER_LIGHT} from '../demo/demoCovers.js';
-import {getLoadedDemoModule, loadDemoManifest, loadDemoModule} from '../demo/demoLoader.js';
+import {getLoadedDemoModule, loadDemoFeedManifest, loadDemoModule} from '../demo/demoLoader.js';
 
 const props = defineProps({
   viewerId: {type: [Number, String], default: null},
@@ -59,6 +59,7 @@ function readInitialUrlParams() {
 const initParams = readInitialUrlParams();
 const channels = ref([]);
 const hotSearches = ref([]);
+const demoFeedManifest = ref(null);
 const activeChannel = ref(initParams.channel || '');
 const feedScope = ref(props.initialFeedScope === 'following' ? 'following' : 'all'); // 'all' | 'following'
 const sortBy = ref(initParams.sort || 'latest'); // 'latest' | 'hot' | 'plays' | 'danmu'
@@ -264,10 +265,35 @@ function onCoverMouseMove(video, event) {
   }
   const spriteCell = video.storyboard
     ? resolveStoryboardCell(video.storyboard, targetMs)
-    : null;
+    : resolveLightPreviewCell(video, targetMs);
   hoveredPreview.value = {
     ...hoveredPreview.value,
     [video.video_id]: { pct, targetMs, chapter: activeChapter || chapters[0] || null, spriteCell },
+  };
+}
+
+function resolveLightPreviewCell(video, targetMs) {
+  const spriteUrl = video?.preview_sprite_url;
+  const frames = Array.isArray(video?.preview_frames) ? video.preview_frames : [];
+  if (!spriteUrl || !frames.length) return null;
+  const duration = Math.max(1, Number(video.duration_ms) || 1);
+  const target = Math.max(0, Math.min(duration, Number(targetMs) || 0));
+  let selected = frames[0];
+  for (const frame of frames) {
+    const start = Array.isArray(frame) ? Number(frame[0]) : Number(frame?.start_ms);
+    if (Number.isFinite(start) && target >= start) selected = frame;
+  }
+  const index = Array.isArray(selected) ? Number(selected[1]) || 0 : Number(selected?.sprite_index) || 0;
+  const columns = Math.max(1, Number(video.storyboard_cols) || 1);
+  const rows = Math.max(1, Number(video.storyboard_rows) || 1);
+  const frameIndex = Math.max(0, Math.min(columns * rows - 1, index));
+  return {
+    sprite_url: spriteUrl,
+    sprite_cols: columns,
+    sprite_rows: rows,
+    sprite_col: frameIndex % columns,
+    sprite_row: Math.floor(frameIndex / columns),
+    frame_index: frameIndex,
   };
 }
 
@@ -386,20 +412,26 @@ function findDemoVideoInState(demo, videoId) {
     || null;
 }
 
+function selectLightVideo(video) {
+  if (!video) return;
+  ++commentsRequest;
+  resetCommentPages();
+  comments.value = [];
+  totalActiveComments.value = Number(video.comment_count) || 0;
+  selectedVideo.value = video;
+}
+
 const demoCatalogStats = computed(() => {
   void demoModTick.value;
-  const demo = getLoadedDemoModule()?.getSharedDemoState();
-  const all = combinedDemoCatalog(demo);
+  const all = demoFeedManifest.value?.items || combinedDemoCatalog(getLoadedDemoModule()?.getSharedDemoState());
   const longCount = all.filter(v => v.long_demo).length;
   return { total: all.length, longCount, shortCount: all.length - longCount };
 });
 
 const filteredDemoVideos = computed(() => {
   void demoModTick.value;
-  const mod = getLoadedDemoModule();
-  const demo = mod?.getSharedDemoState();
-  if (!demo?.videos) return [];
-  const pool = combinedDemoCatalog(demo);
+  const pool = demoFeedManifest.value?.items || combinedDemoCatalog(getLoadedDemoModule()?.getSharedDemoState());
+  if (!pool.length) return [];
   const q = searchQuery.value.trim().toLowerCase();
   const filtered = pool.filter(v => {
     if (demoFormatFilter.value === 'long' && !v.long_demo) return false;
@@ -454,12 +486,13 @@ function setFeedScope(scope) {
 
 async function loadTrending() {
   if (props.demoMode) {
-    const demo = await loadDemoState();
-    trendingVideos.value = [...combinedDemoCatalog(demo)]
+    const manifest = await loadDemoFeedManifest();
+    demoFeedManifest.value = manifest;
+    trendingVideos.value = [...manifest.items]
       .sort((a, b) => ((Number(b.play_count) || 0) + (Number(b.danmu_count) || 0) * 120)
         - ((Number(a.play_count) || 0) + (Number(a.danmu_count) || 0) * 120))
       .slice(0, 6);
-    hotSearches.value = Array.isArray(demo.hotSearches) ? demo.hotSearches.slice(0, 6) : [];
+    hotSearches.value = Array.isArray(manifest.hotSearches) ? manifest.hotSearches.slice(0, 6) : [];
     return;
   }
   try {
@@ -483,9 +516,10 @@ function applyHotSearch(term) {
 
 async function loadChannels() {
   if (props.demoMode) {
-    const manifest = await loadDemoManifest();
-    channels.value = manifest.DEMO_CHANNELS;
-    if (!hotSearches.value.length) hotSearches.value = manifest.DEMO_HOT_SEARCHES.slice(0, 6);
+    const manifest = await loadDemoFeedManifest();
+    demoFeedManifest.value = manifest;
+    channels.value = manifest.channels;
+    if (!hotSearches.value.length) hotSearches.value = manifest.hotSearches.slice(0, 6);
     return;
   }
   try {
@@ -513,31 +547,19 @@ async function loadFeed(append = false) {
   errorText.value = '';
   try {
     if (props.demoMode) {
-      const demo = await loadDemoState();
-      const catalogPool = combinedDemoCatalog(demo);
-      if (!followedAuthors.value.size) {
-        const nextLiked = new Set(likedIds.value);
-        const nextFav = new Set(favoritedIds.value);
-        const nextFollow = new Set(followedAuthors.value);
-        for (const v of catalogPool) {
-          if (v.liked) nextLiked.add(v.video_id);
-          if (v.favorited) nextFav.add(v.video_id);
-          if (v.following) nextFollow.add(v.owner_id);
-          if (!Number.isFinite(v.comment_count)) v.comment_count = countCommentTree(v.comments);
-        }
-        likedIds.value = nextLiked;
-        favoritedIds.value = nextFav;
-        followedAuthors.value = nextFollow;
-      } else {
-        for (const v of catalogPool) {
-          if (!Number.isFinite(v.comment_count)) v.comment_count = countCommentTree(v.comments);
-        }
-      }
+      const manifest = await loadDemoFeedManifest();
+      if (request !== feedRequest) return;
+      demoFeedManifest.value = manifest;
+      const catalogPool = manifest.items;
+      likedIds.value = new Set(catalogPool.filter(video => video.liked).map(video => video.video_id));
+      favoritedIds.value = new Set(catalogPool.filter(video => video.favorited).map(video => video.video_id));
+      followedAuthors.value = new Set(catalogPool.filter(video => video.following).map(video => video.owner_id));
       videos.value = filteredDemoVideos.value;
       hasMore.value = false;
       nextCursor.value = null;
       if (!selectedVideo.value && videos.value.length) {
-        await openVideo(videos.value[0]);
+        selectedVideo.value = videos.value[0];
+        totalActiveComments.value = Number(selectedVideo.value.comment_count) || 0;
       }
       return;
     }
@@ -612,27 +634,9 @@ async function loadFeed(append = false) {
 
 async function loadHistory() {
   if (props.demoMode) {
-    const demo = await loadDemoState();
-    historyItems.value = demo.history.map(entry => {
-      const matchedLong = (demo.longVideos || []).find(v => v.legacy_demo_id === entry.video_id || v.video_id === entry.video_id);
-      if (matchedLong) {
-        return {
-          ...entry,
-          video_id: matchedLong.video_id,
-          title: matchedLong.title,
-          cover_url: matchedLong.cover_url || entry.cover_url,
-          author_name: matchedLong.author_name,
-          channel_name: matchedLong.channel_name,
-          duration_ms: matchedLong.duration_ms,
-          position_ms: Math.min(matchedLong.duration_ms, Math.round(matchedLong.duration_ms * 0.28)),
-          source_version: matchedLong.source_version,
-        };
-      }
-      return {
-        ...entry,
-        source_version: findDemoVideoInState(demo, entry.video_id)?.source_version,
-      };
-    });
+    const manifest = await loadDemoFeedManifest();
+    demoFeedManifest.value = manifest;
+    historyItems.value = manifest.history;
     return;
   }
   if (!props.token) return;
@@ -681,6 +685,7 @@ async function openVideo(video, explicitSort = null) {
       base.sort((a, b) => Number(Boolean(b.is_pinned)) - Number(Boolean(a.is_pinned)) || (Number(b.like_count) || 0) - (Number(a.like_count) || 0));
     }
     if (request !== commentsRequest) return;
+    if (found?.chapters) video.chapters = found.chapters;
     comments.value = base;
     const total = countCommentTree(comments.value);
     totalActiveComments.value = total;
@@ -717,6 +722,7 @@ async function onToggleCommentLike(comment) {
   if (!comment?.comment_id) return;
   const liked = Boolean(comment.viewer_liked);
   if (props.demoMode) {
+    await loadDemoState();
     comment.viewer_liked = !liked;
     comment.like_count = Math.max(0, (Number(comment.like_count) || 0) + (liked ? -1 : 1));
     return;
@@ -744,13 +750,23 @@ async function toggleReaction(video, kind) {
   triggerPop(`${kind}:${video.video_id}`);
 
   if (props.demoMode) {
+    const demo = await loadDemoState();
+    const fullVideo = findDemoVideoInState(demo, video.video_id);
+    const fullActive = kind === 'LIKE' ? Boolean(fullVideo?.liked) : Boolean(fullVideo?.favorited);
+    const nextActive = !fullActive;
     const next = new Set(setRef.value);
-    if (active) next.delete(video.video_id);
-    else next.add(video.video_id);
+    if (nextActive) next.add(video.video_id);
+    else next.delete(video.video_id);
     setRef.value = next;
-    video[field] = Math.max(0, (Number(video[field]) || 0) + (active ? -1 : 1));
-    if (kind === 'LIKE') video.liked = !active;
-    if (kind === 'FAVORITE') video.favorited = !active;
+    const nextCount = Math.max(0, (Number(video[field]) || 0) + (nextActive ? 1 : -1));
+    video[field] = nextCount;
+    if (kind === 'LIKE') video.liked = nextActive;
+    if (kind === 'FAVORITE') video.favorited = nextActive;
+    if (fullVideo) {
+      fullVideo[field] = nextCount;
+      if (kind === 'LIKE') fullVideo.liked = nextActive;
+      if (kind === 'FAVORITE') fullVideo.favorited = nextActive;
+    }
     return;
   }
   if (!props.token) {
@@ -777,10 +793,18 @@ async function toggleFollow(video) {
   if (!ownerId) return;
   const following = followedAuthors.value.has(ownerId);
   if (props.demoMode) {
+    const demo = await loadDemoState();
+    const related = [...(demo?.videos || []), ...(demo?.longVideos || [])].filter(item => String(item.owner_id) === String(ownerId));
+    const fullFollowing = related.length ? Boolean(related[0].following) : following;
+    const nextFollowing = !fullFollowing;
     const next = new Set(followedAuthors.value);
-    if (following) next.delete(ownerId);
-    else next.add(ownerId);
+    if (nextFollowing) next.add(ownerId);
+    else next.delete(ownerId);
     followedAuthors.value = next;
+    for (const item of related) item.following = nextFollowing;
+    for (const item of demoFeedManifest.value?.items || []) {
+      if (String(item.owner_id) === String(ownerId)) item.following = nextFollowing;
+    }
     return;
   }
   if (!props.token) {
@@ -811,6 +835,13 @@ async function onPostComment({ body, parentId, replyToUserId, replyToUsername, o
   errorText.value = '';
   try {
     if (props.demoMode) {
+      const demo = await loadDemoState();
+      const targetId = selectedVideo.value.video_id;
+      const demoVideo = findDemoVideoInState(demo, targetId);
+      if (!demoVideo || selectedVideo.value.video_id !== targetId) return;
+      if (!comments.value.length && demoVideo.comments?.length) {
+        comments.value = [...demoVideo.comments];
+      }
       const commentId = `cm-demo-${Date.now()}`;
       const created = {
         comment_id: commentId,
@@ -837,9 +868,8 @@ async function onPostComment({ body, parentId, replyToUserId, replyToUsername, o
       } else {
         comments.value = [created, ...comments.value];
       }
-      const demo = await loadDemoState();
-      const demoVideo = findDemoVideoInState(demo, selectedVideo.value.video_id);
-      if (demoVideo) { demoVideo.comments = comments.value; rememberDemoPosts(demoVideo); }
+      demoVideo.comments = comments.value;
+      rememberDemoPosts(demoVideo);
       const total = countCommentTree(comments.value);
       totalActiveComments.value = total;
       selectedVideo.value.comment_count = total;
@@ -874,12 +904,12 @@ async function onTogglePin(comment) {
   }
   try {
     if (props.demoMode) {
+      const demo = await loadDemoState();
       const nextPinned = !comment.is_pinned;
       comments.value = comments.value.map(node => ({
         ...node,
         is_pinned: node.comment_id === comment.comment_id ? nextPinned : false,
       }));
-      const demo = await loadDemoState();
       const demoVideo = findDemoVideoInState(demo, selectedVideo.value.video_id);
       if (demoVideo) { demoVideo.comments = comments.value; rememberDemoPosts(demoVideo); }
       return;
@@ -897,6 +927,7 @@ async function onTogglePin(comment) {
 async function onDeleteComment(commentId) {
   if (!selectedVideo.value) return;
   if (props.demoMode) {
+    const demo = await loadDemoState();
     const nextComments = [];
     for (const node of comments.value) {
       if (node.comment_id === commentId) continue;
@@ -908,7 +939,6 @@ async function onDeleteComment(commentId) {
       });
     }
     comments.value = nextComments;
-    const demo = await loadDemoState();
     const demoVideo = findDemoVideoInState(demo, selectedVideo.value.video_id);
     if (demoVideo) { demoVideo.comments = nextComments; rememberDemoPosts(demoVideo); }
     const total = countCommentTree(nextComments);
@@ -934,6 +964,7 @@ async function onDeleteComment(commentId) {
 async function onEditComment({commentId, body}) {
   if (!selectedVideo.value || !commentId || !String(body || '').trim()) return;
   if (props.demoMode) {
+    const demo = await loadDemoState();
     const updatedAt = new Date().toISOString();
     for (const node of comments.value) {
       if (node.comment_id === commentId) { node.body = body; node.edited_at = updatedAt; }
@@ -941,7 +972,6 @@ async function onEditComment({commentId, body}) {
         if (reply.comment_id === commentId) { reply.body = body; reply.edited_at = updatedAt; }
       }
     }
-    const demo = await loadDemoState();
     const demoVideo = findDemoVideoInState(demo, selectedVideo.value.video_id);
     if (demoVideo) { demoVideo.comments = comments.value; rememberDemoPosts(demoVideo); }
     return;
@@ -987,9 +1017,15 @@ function selectChannel(slug) {
 function setViewMode(mode) {
   viewMode.value = mode;
   syncFilterUrl();
-  if (mode === 'immersive' && immersiveVideo.value && selectedVideo.value?.video_id !== immersiveVideo.value.video_id) {
+  if (mode === 'immersive' && immersiveVideo.value
+    && (props.demoMode || selectedVideo.value?.video_id !== immersiveVideo.value.video_id)) {
     void openVideo(immersiveVideo.value);
   }
+}
+
+function selectHeroVideo(video, index) {
+  heroIndex.value = index;
+  selectLightVideo(video);
 }
 
 function stepImmersive(delta) {
@@ -1377,7 +1413,7 @@ onBeforeUnmount(() => {
                     :aria-selected="heroIndex === idx ? 'true' : 'false'"
                     :aria-label="`切换到第 ${idx + 1} 个精选：${item.title}`"
                     :data-hero-pick="item.video_id"
-                    @click="heroIndex = idx; openVideo(item)"
+                    @click="selectHeroVideo(item, idx)"
                   ></button>
                 </div>
                 <div class="pf-ui-carousel-arrows">

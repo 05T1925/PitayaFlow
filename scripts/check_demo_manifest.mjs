@@ -9,6 +9,7 @@ const SHORT_MAX_FILE_BYTES = 1 * 1024 * 1024;
 const SHORT_MAX_TOTAL_BYTES = 10 * 1024 * 1024;
 const LONG_MAX_FILE_BYTES = 2 * 1024 * 1024;
 const LONG_MAX_TOTAL_BYTES = 8 * 1024 * 1024;
+const LIGHT_FEED_MAX_BYTES = 64 * 1024;
 const EXPECTED_VIDEO_POSTERS = 26;
 const POSTER_MIN_WIDTH = 960;
 const POSTER_MIN_HEIGHT = 540;
@@ -343,11 +344,83 @@ function validateLongCatalog(index, extra) {
   return result;
 }
 
+function validateLightFeedSummary(summary, shortCatalog, longIndex, extraCatalog) {
+  const result = {bytes: 0, items: 0, history: 0};
+  const relativePath = 'apps/web/src/features/demo/demoFeedSummary.json';
+  const size = fileSize(relativePath);
+  if (size === null) return result;
+  result.bytes = size;
+  if (size > LIGHT_FEED_MAX_BYTES) fail(relativePath + ': exceeds ' + LIGHT_FEED_MAX_BYTES + ' bytes');
+  if (!summary || !Array.isArray(summary.items) || !Array.isArray(summary.history)) {
+    fail(relativePath + ': items and history arrays are required');
+    return result;
+  }
+  result.items = summary.items.length;
+  result.history = summary.history.length;
+  const expectedLong = [...(extraCatalog?.items || []), ...(longIndex?.items || [])]
+    .map(item => ({video_id: item?.id, title: item?.title_zh}));
+  const replacedLegacy = new Set(expectedLong.map(item => item.video_id && longIndex?.items?.find(source => source?.id === item.video_id)?.legacy_demo_id).filter(Boolean));
+  const expectedShort = (shortCatalog?.videos || [])
+    .filter(video => !replacedLegacy.has(video?.video_id) && video?.video_id !== 'demo-video-blender-sintel')
+    .map(video => ({video_id: video?.video_id, title: video?.title}));
+  const expected = [...expectedLong, ...expectedShort];
+  if (expected.length !== 38) fail(relativePath + ': source showcase count is ' + expected.length + ', expected 38');
+  if (summary.items.length !== expected.length) fail(relativePath + ': item count is ' + summary.items.length + ', expected ' + expected.length);
+
+  const forbidden = new Set(['segments', 'comments', 'danmu', 'danmaku', 'captions', 'cues', 'transcript', 'assistant']);
+  const visit = (value, label) => {
+    if (!value || typeof value !== 'object') return;
+    for (const [key, child] of Object.entries(value)) {
+      if (forbidden.has(key)) fail(relativePath + ': forbidden heavy field ' + label + '.' + key);
+      visit(child, label + '.' + key);
+    }
+  };
+  visit(summary, 'root');
+
+  for (let index = 0; index < expected.length; index += 1) {
+    const actual = summary.items[index];
+    const source = expected[index];
+    const label = relativePath + ' items[' + index + ']';
+    if (actual?.video_id !== source.video_id) fail(label + ': video_id does not match source order');
+    if (actual?.title !== source.title) fail(label + ': title does not match source list');
+    const cover = String(actual?.cover_url || '');
+    const srcset = String(actual?.cover_srcset || '');
+    if (cover.startsWith('/') || cover.includes('/PitayaFlow/')) fail(label + ': cover_url must be a relative media path');
+    if (srcset.includes('/PitayaFlow/')) fail(label + ': cover_srcset must use a relative media path');
+    if (cover) {
+      const coverFile = 'apps/web/public/' + cover;
+      const coverSize = fileSize(coverFile);
+      if (coverSize === null) continue;
+      let dimensions;
+      try {
+        dimensions = jpegDimensions(readFileSync(path.join(root, coverFile)));
+      } catch {
+        dimensions = null;
+      }
+      if (!dimensions) {
+        fail(label + ': cover_url must point to a readable JPEG');
+      } else {
+        if (actual.cover_width !== dimensions.width || actual.cover_height !== dimensions.height) {
+          fail(label + ': cover dimensions do not match JPEG ' + dimensions.width + 'x' + dimensions.height);
+        }
+        if (srcset !== cover + ' ' + dimensions.width + 'w') {
+          fail(label + ': cover_srcset does not match the real JPEG width');
+        }
+      }
+    } else if (srcset || actual?.cover_width != null || actual?.cover_height != null) {
+      fail(label + ': media without a cover must not declare cover dimensions or srcset');
+    }
+  }
+  return result;
+}
+
 const shortCatalog = readJson('apps/web/public/demo-media/catalog.json');
 const longIndex = readJson('apps/web/public/demo-media-long/index.json');
 const extraCatalog = readJson('apps/web/src/features/demo/longExtraCatalog.json');
+const lightFeedSummary = readJson('apps/web/src/features/demo/demoFeedSummary.json');
 const short = validateShortCatalog(shortCatalog);
 const long = validateLongCatalog(longIndex, extraCatalog);
+const lightFeed = validateLightFeedSummary(lightFeedSummary, shortCatalog, longIndex, extraCatalog);
 const summary = {
   ok: errors.length === 0,
   short,
@@ -360,10 +433,12 @@ const summary = {
     feature_shorts: short.feature_short_works,
     total_showcase_works: long.merged_items + short.feature_short_works,
   },
+  light_feed: lightFeed,
   limits: {
     short_max_file_bytes: SHORT_MAX_FILE_BYTES,
     short_max_total_bytes: SHORT_MAX_TOTAL_BYTES,
     long_max_total_bytes: LONG_MAX_TOTAL_BYTES,
+    light_feed_max_bytes: LIGHT_FEED_MAX_BYTES,
   },
   errors,
 };
