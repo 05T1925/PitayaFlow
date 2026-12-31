@@ -7,6 +7,9 @@ import {formatStamp} from '../../lib/format.js';
 const props = defineProps({
   chapters: { type: Array, default: () => [] },
   currentMs: { type: Number, default: 0 },
+  offset: { type: Number, default: 0 },
+  follow: { type: Boolean, default: true },
+  total: { type: Number, default: 0 },
   durationMs: { type: Number, default: 0 },
 });
 
@@ -16,13 +19,13 @@ const trackEl = ref(null);
 const itemRefs = new Map();
 
 const activeChapterId = computed(() => {
-  if (!props.chapters.length) return null;
+  if (!props.follow || !props.chapters.length) return null;
   const now = Math.max(0, Number(props.currentMs) || 0);
   let matched = props.chapters[0].id;
   for (const ch of props.chapters) {
     const start = Number(ch.start_ms) || 0;
     const end = Number(ch.end_ms) || Number.MAX_SAFE_INTEGER;
-    if (now >= start && now <= end) return ch.id;
+    if (now >= start && now < end) return ch.id;
     if (now >= start) matched = ch.id;
   }
   return matched;
@@ -59,7 +62,8 @@ function progressPercent(ch) {
         <h3>时间轴</h3>
         <p class="muted">选择片段，回到对应的播放位置</p>
       </div>
-      <span class="pf-badge pf-badge--neutral pf-tabular">{{ chapters.length }} 个锚点</span>
+      <slot />
+      <span class="pf-badge pf-badge--neutral pf-tabular">{{ total || chapters.length }} 个锚点</span>
     </header>
 
     <div ref="trackEl" class="pf-timeline__list" role="list">
@@ -76,7 +80,7 @@ function progressPercent(ch) {
         @click="emit('seek', chapter.start_ms)"
       >
         <div class="pf-timeline__rail" aria-hidden="true">
-          <span class="pf-timeline__index pf-tabular">{{ String(index + 1).padStart(2, '0') }}</span>
+          <span class="pf-timeline__index pf-tabular">{{ String(offset + index + 1).padStart(2, '0') }}</span>
           <span class="pf-timeline__line"></span>
         </div>
         <div class="pf-timeline__body">

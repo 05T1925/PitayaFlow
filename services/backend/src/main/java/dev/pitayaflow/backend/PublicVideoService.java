@@ -185,7 +185,7 @@ public final class PublicVideoService {
         List<Object> args=new ArrayList<>();
         if(mine)args.add(owner);
         if(cursor){Timestamp at=Timestamp.from(beforeCreatedAt);args.add(at);args.add(at);args.add(beforeId);}
-        List<Listed> rows=db.query(listSql(mine,cursor),(rs,n)->new Listed(row(rs).view(rs.getLong("plays"),rs.getLong("danmu"),rs.getLong("danmu_revision")),
+        List<Listed> rows=db.query(listSql(mine,cursor),(rs,n)->new Listed(card(rs),
                 rs.getTimestamp("created_at").toInstant(),rs.getString("id")),args.toArray());
         boolean more=rows.size()>LIST_PAGE;
         List<Listed> kept=more?rows.subList(0,LIST_PAGE):rows;
@@ -195,7 +195,19 @@ public final class PublicVideoService {
     /** First page only; kept for callers that predate the cursor. */
     List<Map<String,Object>> published() {return publishedPage(null,null).items();}
     List<Map<String,Object>> mine(long owner) {return minePage(owner,null,null).items();}
-    /** Counters for a single video (detail view / write responses), from the same narrow row. */
+    /** Status, version and counters come from one snapshot, just as for a published card. */
+    Map<String, Object> publishedDetail(String id) {
+        var rows = db.query(LIST_COLUMNS + "WHERE v.id=? AND v.status='PUBLISHED'",
+                (rs, n) -> card(rs), id);
+        if (rows.size() != 1) throw ApiError.missing();
+        return rows.getFirst();
+    }
+
+    private Map<String, Object> card(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return row(rs).view(rs.getLong("plays"), rs.getLong("danmu"), rs.getLong("danmu_revision"));
+    }
+
+    /** Counters for write responses, including owner-only drafts. */
     Map<String,Object> viewFor(Video video) {
         var rows=db.queryForList("SELECT play_total,danmu_count,danmu_revision FROM pf_video_stats WHERE video_id=?",video.id());
         if(rows.isEmpty())return video.view(0,0,0);

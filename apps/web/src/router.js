@@ -15,7 +15,7 @@
  */
 import {ref} from 'vue';
 
-const WATCH_VIDEO_PATTERN = /^\/watch\/([A-Za-z0-9_-]{1,64})$/;
+import {WATCH_VIDEO_PATTERN} from './lib/watch-entry.js';
 const WORKBENCH_MEDIA_PATTERN = /^\/workbench\/([A-Za-z0-9_-]{1,64})$/;
 const SPACE_PATTERN = /^\/space\/([0-9]{1,20})$/;
 const RUN_PATTERN = /^\/runs\/([A-Za-z0-9_-]{1,64})$/;

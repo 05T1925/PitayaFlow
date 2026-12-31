@@ -1121,9 +1121,12 @@ const mediaInfoLabel = computed(() => {
 });
 
 const selectedCaptionTrack = computed(() => currentSource.value?.captionTracks?.find(c => c.lang === captionLanguage.value) || currentSource.value?.captionTracks?.[0]);
+// Media duration changes do not replace the evidence. Keep the native WebVTT
+// track and its sorted cues until the source captions themselves change.
+const sourceCaptions = computed(() => currentSource.value?.captions);
 const captionList = computed(() => {
   const track = selectedCaptionTrack.value;
-  return sortCaptions(track ? track.cues.map((c,i) => ({...c, segment_id: currentSource.value.id + '-cap-' + i, origin: track.origin})) : currentSource.value?.captions || []);
+  return sortCaptions(track ? track.cues.map((c,i) => ({...c, segment_id: currentSource.value.id + '-cap-' + i, origin: track.origin})) : sourceCaptions.value || []);
 });
 // 逐字稿组件在空字幕时回退到 segments。旧版无类型、无出处的片段仅供文本检索和定位。
 const studySource = computed(() => {
@@ -1257,6 +1260,9 @@ const progressPct = computed(() => {
 
 const isCourse = computed(() => currentSource.value?.kind === 'VIDEO');
 const publicAudio = computed(() => isCourse.value && currentSource.value?.mediaKind === 'MP3');
+// Anonymous viewers have exactly one public source. Keep the picker for
+// signed-in users, whose private library may still be loading, and demos.
+const singlePublicSource = computed(() => !props.token && isCourse.value && currentSource.value.isReal && SOURCES.value.length === 1);
 
 const relatedLocalCourses = computed(() => {
   if (!isCourse.value) return [];
@@ -1465,6 +1471,31 @@ const sourceKey = computed(() => {
   const source = currentSource.value;
   return source ? [source.kind, source.id, source.source_version].join(':') : '';
 });
+// Service captions expose one anchor per cue. Bound both lists and the purely
+// decorative ruler, while the transcript retains every original cue and time.
+const chapterPageSize = 48;
+const chapters = computed(() => currentSource.value?.chapters || []);
+const chapterPage = ref(0);
+const pageCount = computed(() => Math.ceil(chapters.value.length / chapterPageSize));
+const pageOffset = computed(() => chapterPage.value * chapterPageSize);
+const visibleChapters = computed(() => chapters.value.slice(pageOffset.value, pageOffset.value + chapterPageSize));
+const rulerChapters = computed(() => {
+  const rows = chapters.value;
+  if (rows.length <= 96) return rows;
+  return Array.from({length: 96}, (_, i) => rows[Math.round(i * (rows.length - 1) / 95)]);
+});
+const playheadPage = computed(() => {
+  if (pageCount.value <= 1) return 0;
+  // The service returns cues ordered by start_ms, id. Search only page boundaries.
+  let lo = 0, hi = pageCount.value;
+  while (lo + 1 < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (chapters.value[mid * chapterPageSize].start_ms <= currentMs.value) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+});
+watch([sourceKey, pageCount, playheadPage], () => { chapterPage.value = playheadPage.value; }, {immediate: true});
 const unifiedPlayer = useUnifiedPlayer({
   media: mediaEl,
   src: () => currentSource.value?.playbackUrl,
@@ -1483,7 +1514,12 @@ const unifiedPlayer = useUnifiedPlayer({
   chapters: () => currentSource.value?.chapters || [],
   keyboard: false,
   onTime: ms => { currentMs.value = ms; },
-  onDuration: ms => { observedDuration.value = {id: currentSource.value?.id, version: currentSource.value?.source_version, ms}; },
+  onDuration: ms => {
+    const source = currentSource.value;
+    if (!source) return;
+    if (source.kind === 'INTERVIEW') snapshot.value.duration = ms;
+    observedDuration.value = {id: source.id, version: source.source_version, ms};
+  },
   onVolume: (next, nextMuted) => { volume.value = next; muted.value = nextMuted; },
   onRate: rate => { playbackRate.value = rate; },
   onSourceChange: () => nextTick(() => mediaEl.value?.load?.()),
@@ -1658,14 +1694,7 @@ function onScrub(event) {
 function onMetadata(event) {
   if (event.target !== mediaEl.value) return;
   unifiedPlayer.onMetadata(event);
-  const duration = Math.round(event.target.duration * 1000);
-  if (duration > 0 && Number.isFinite(duration)) {
-    snapshot.value.duration = duration;
-    if (currentSource.value) observedDuration.value = {id: currentSource.value.id, version: currentSource.value.source_version, ms: duration};
-  }
-  event.target.playbackRate = playbackRate.value;
-  event.target.volume = volume.value;
-  event.target.muted = muted.value;
+  // The shared player already applies rate, volume and mute on metadata.
   if (currentMs.value > 0 && Math.abs((event.target.currentTime || 0) * 1000 - currentMs.value) > 1) unifiedPlayer.seek(currentMs.value);
 }
 
@@ -1758,6 +1787,52 @@ watch(sourceKey, (nextKey, previousKey) => {
   captionEnabled.value = false;
 });
 
+// Leave room for the first native Range request alongside captions, discussion and live danmu.
+// Wait for a presented frame (audio / older browsers use loadeddata). The deadline
+// keeps the rest of the page usable even if the browser requires a gesture.
+function scheduleCourseExtras(source, signal) {
+  nextTick(() => {
+    if (signal.aborted) return;
+    const media = mediaEl.value;
+    if (!media || media.readyState >= 2 || media.error) {
+      loadCourseExtras(source, signal);
+      return;
+    }
+    const deadline = setTimeout(finish, 1000);
+    const frame = media.requestVideoFrameCallback?.(finish);
+    function finish() {
+      clearTimeout(deadline);
+      if (frame !== undefined) media.cancelVideoFrameCallback?.(frame);
+      media.removeEventListener('loadeddata', finish);
+      media.removeEventListener('error', finish);
+      signal.removeEventListener('abort', finish);
+      if (!signal.aborted) loadCourseExtras(source, signal);
+    }
+    if (frame === undefined) media.addEventListener('loadeddata', finish);
+    media.addEventListener('error', finish);
+    signal.addEventListener('abort', finish);
+  });
+}
+
+function loadCourseExtras(source, signal) {
+  const path = '/community/videos/' + encodeURIComponent(source.id);
+  const options = {token: props.token, signal};
+  void apiJson(path + '/danmu/density?buckets=60&sourceVersion=' + source.source_version, options)
+    .then(data => {
+      if (signal.aborted || data?.video_id !== source.id || Number(data.source_version) !== source.source_version) return;
+      if (!Array.isArray(data.buckets) || data.buckets.length !== 60 || data.buckets.some(n => !Number.isInteger(n) || n < 0)) return;
+      remoteDensity.value = data.buckets;
+    }).catch(() => { /* Labelled local estimate remains available. */ });
+  void apiJson(path + '/related?limit=6', options)
+    .then(res => {
+      if (!signal.aborted && Array.isArray(res?.items)) remoteRelatedVideos.value = res.items;
+    }).catch(() => { /* Recommendations are optional. */ });
+  void apiJson(path + '/series', options)
+    .then(res => {
+      if (!signal.aborted && res?.items?.length) remoteSeries.value = res;
+    }).catch(() => { /* Standalone playback works without a series. */ });
+}
+
 watch([sourceKey, () => props.token, () => props.transcript?.revision, refreshTick], async (_current, _previous, onCleanup) => {
   stopPlayback();
   watchAuthPrompt.value = '';
@@ -1825,31 +1900,8 @@ watch([sourceKey, () => props.token, () => props.transcript?.revision, refreshTi
   const controller = new AbortController();
   onCleanup(() => controller.abort());
   const key = sourceKey.value;
-  if (source.kind === 'VIDEO') {
-    void apiJson('/community/videos/' + encodeURIComponent(source.id) + '/danmu/density?buckets=60&sourceVersion=' + source.source_version, {token: props.token, signal: controller.signal})
-      .then(data => {
-        if (controller.signal.aborted || key !== sourceKey.value) return;
-        if (data?.video_id !== source.id || Number(data.source_version) !== source.source_version || !Array.isArray(data.buckets) || data.buckets.length !== 60 || data.buckets.some(n => !Number.isInteger(n) || n < 0)) return;
-        remoteDensity.value = data.buckets;
-      }).catch(() => { /* Labelled local estimate remains available. */ });
-  }
+  if (source.kind === 'VIDEO') scheduleCourseExtras(source, controller.signal);
   snapshot.value = { key, loading: true };
-  if (source.kind === 'VIDEO') {
-    void apiJson(`/community/videos/${encodeURIComponent(source.id)}/related?limit=6`, { token: props.token })
-      .then(res => {
-        if (!controller.signal.aborted && Array.isArray(res?.items)) {
-          remoteRelatedVideos.value = res.items;
-        }
-      })
-      .catch(() => {});
-    void apiJson(`/community/videos/${encodeURIComponent(source.id)}/series`, { token: props.token })
-      .then(res => {
-        if (!controller.signal.aborted && res?.items?.length) {
-          remoteSeries.value = res;
-        }
-      })
-      .catch(() => {});
-  }
   try {
     const data = source.kind === 'VIDEO'
       ? await readCourseSegments(source, controller.signal)
@@ -1876,7 +1928,7 @@ defineExpose({ seekTo });
 <template>
   <section class="pf-dual-shell" :class="{ 'is-lights-out': lightsOut, 'is-video-view': isCourse }" aria-label="双栏联动工作台" data-dual-workbench>
     <div v-if="lightsOut" class="pf-lights-out-backdrop" aria-hidden="true" @click="toggleLightsOut"></div>
-    <header class="pf-page-bar">
+    <header v-if="!singlePublicSource" class="pf-page-bar">
       <div>
         <h1>{{ publicAudio ? '音频播放' : isCourse ? '视频播放' : '面试复盘' }}</h1>
         <p class="muted">{{ publicAudio ? '听原声、发弹幕，记下想再听的时刻。' : isCourse ? '看视频、发弹幕，记下想再看的时刻。' : '从回答里的缺口出发，回听原话，对照新版练习稿再练一次。' }}</p>
@@ -1949,7 +2001,7 @@ defineExpose({ seekTo });
           </div>
         </div>
         <header class="pf-ui-watch-head">
-          <h2 class="pf-ui-watch-title" data-workbench-source-title>{{ currentSource.title }}</h2>
+          <component :is="singlePublicSource ? 'h1' : 'h2'" class="pf-ui-watch-title" data-workbench-source-title>{{ currentSource.title }}</component>
           <small class="pf-media-info-badge" data-media-info>{{ mediaInfoLabel }}</small>
           <div class="pf-ui-watch-stats pf-tabular">
             <span><Icon name="play" :size="13" />{{ formatCount(currentSource.play_count || 0) }} 播放</span>
@@ -1976,7 +2028,8 @@ defineExpose({ seekTo });
             :is-real="currentSource.isReal"
             @sent="onDanmuSent"
           >
-            <div class="pf-stage-visual pf-ui-cinema-stage">
+            <div class="pf-stage-visual pf-ui-cinema-stage"
+              :class="{ 'is-video': currentSource.mediaKind === 'MP4' && currentSource.playbackUrl && mediaMountAllowed }">
               <div v-if="(currentSource.playbackUrl || syntheticStream) && mediaMountAllowed" class="pf-stage-media" :key="sourceKey">
                 <video
                   v-if="currentSource.mediaKind === 'MP4' || syntheticStream"
@@ -2089,9 +2142,9 @@ defineExpose({ seekTo });
                   >
                     <polygon :points="danmuSparklinePoints" />
                   </svg>
-                  <span v-for="ch in currentSource.chapters" :key="'segment-' + ch.id" class="long-chapter-segment" :style="{left:(ch.start_ms / currentSource.duration_ms * 100)+'%',width:((ch.end_ms-ch.start_ms) / currentSource.duration_ms * 100)+'%'}" :title="ch.title"></span>
+                  <span v-for="ch in rulerChapters" :key="'segment-' + ch.id" class="long-chapter-segment" :style="{left:(ch.start_ms / currentSource.duration_ms * 100)+'%',width:((ch.end_ms-ch.start_ms) / currentSource.duration_ms * 100)+'%'}" :title="ch.title"></span>
                   <span
-                    v-for="ch in (currentSource.chapters || [])"
+                    v-for="ch in rulerChapters"
                     :key="`dot-${ch.id || ch.start_ms}`"
                     class="pf-scrubber-chapter-dot"
                     :style="{ left: chapterDotLeft(ch) }"
@@ -2209,11 +2262,19 @@ defineExpose({ seekTo });
           </div>
         </article>
         <TimelineTrack
-          :chapters="currentSource.chapters || []"
+          v-if="chapters.length"
+          :chapters="visibleChapters"
+          :offset="pageOffset"
+          :follow="chapterPage === playheadPage"
+          :total="chapters.length"
           :current-ms="currentMs"
           :duration-ms="currentSource.duration_ms || 0"
           @seek="seekTo"
-        />
+        >
+          <select v-if="pageCount > 1" v-model="chapterPage" aria-label="时间轴片段范围">
+            <option v-for="n in pageCount" :key="n" :value="n-1">第 {{ (n-1)*chapterPageSize+1 }}–{{ Math.min(n*chapterPageSize,chapters.length) }} 段</option>
+          </select>
+        </TimelineTrack>
 
         <!-- 播放器下方深度精读工作区（保留 PitayaFlow 核心优势：原文问答 / 关键帧胶片 / 弹幕互动 / 证据核验 / 上传导入） -->
         <div class="pf-dual-pane pf-dual-pane--right pf-ui-watch-study-deck" aria-label="课程精读与证据工作区">
@@ -2473,8 +2534,11 @@ defineExpose({ seekTo });
               </button>
             </template>
             <template v-else>
+              <select v-if="pageCount > 1" v-model="chapterPage" aria-label="章节大纲片段范围">
+                <option v-for="n in pageCount" :key="n" :value="n-1">第 {{ (n-1)*chapterPageSize+1 }}–{{ Math.min(n*chapterPageSize,chapters.length) }} 段</option>
+              </select>
               <button
-                v-for="ch in currentSource.chapters"
+                v-for="ch in visibleChapters"
                 :key="ch.id"
                 type="button"
                 class="pf-ui-series-row"

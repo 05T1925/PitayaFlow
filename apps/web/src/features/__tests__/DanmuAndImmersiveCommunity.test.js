@@ -250,6 +250,8 @@ describe('useDanmuStream SSE consumer & lifecycle cleanup', () => {
     await settle();
 
     const input = document.querySelector('[data-danmu-input]');
+    expect(document.querySelector('[data-danmu-stage]')).toBeNull();
+    expect(document.querySelector('[data-danmu-disclaimer]').textContent).toContain('弹幕为观众观点');
     input.value = '测试真实幂等弹幕上屏';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     await nextTick();
@@ -262,6 +264,12 @@ describe('useDanmuStream SSE consumer & lifecycle cleanup', () => {
       text: '测试真实幂等弹幕上屏',
     });
     expect(sentBodies[0].clientEventId).toMatch(/^[0-9a-f-]{36}$/i);
-    expect(document.querySelector('[data-danmu-bullet="7001"]')).not.toBeNull();
+    const bullet = document.querySelector('[data-danmu-bullet="7001"]');
+    expect(bullet.closest('[data-danmu-stage]').classList.contains('is-paused')).toBe(true);
+    expect(bullet.classList.contains('is-paused-preview')).toBe(true);
+    bullet.dispatchEvent(new Event('animationend'));
+    await nextTick();
+    expect(document.querySelector('[data-danmu-stage]')).toBeNull();
+    expect(document.querySelector('[data-danmu-disclaimer]')).not.toBeNull();
   });
 });

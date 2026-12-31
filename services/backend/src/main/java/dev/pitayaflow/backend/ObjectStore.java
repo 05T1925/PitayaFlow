@@ -12,21 +12,27 @@ import io.minio.PutObjectArgs;
 import io.minio.RemoveObjectArgs;
 import io.minio.StatObjectArgs;
 import io.minio.messages.Item;
+import jakarta.annotation.PreDestroy;
+import java.io.BufferedOutputStream;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import okhttp3.OkHttpClient;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 
 @Component
 public final class ObjectStore {
+    private final List<OkHttpClient> ownedClients;
     private final MinioClient minio;
     private final MinioClient minioStream;
     private final String bucket;
@@ -40,12 +46,14 @@ public final class ObjectStore {
         OkHttpClient streaming = new OkHttpClient.Builder().connectTimeout(Duration.ofSeconds(5))
                 .readTimeout(Duration.ofSeconds(30)).writeTimeout(Duration.ofSeconds(30))
                 .callTimeout(Duration.ZERO).build();
+        this.ownedClients = List.of(bounded, streaming);
         this.minio = MinioClient.builder().endpoint(endpoint).credentials(access, secret).httpClient(bounded).build();
         this.minioStream = MinioClient.builder().endpoint(endpoint).credentials(access, secret).httpClient(streaming).build();
         this.bucket = bucket;
     }
 
     ObjectStore(MinioClient minio, MinioClient minioStream, String bucket) {
+        this.ownedClients = List.of();
         this.minio = minio;
         this.minioStream = minioStream;
         this.bucket = bucket;
@@ -105,17 +113,37 @@ public final class ObjectStore {
             throw bucketReadFailure(error);
         }
     }
-    public void copyTo(String key,Path destination,long limit) throws Exception {
-        try {
-            try(InputStream input=minioStream.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build())) {
-                try(var output=Files.newOutputStream(destination)) {
-                    byte[] buffer=new byte[256 * 1024];long total=0;
-                    for(int n;(n=input.read(buffer))!=-1;) {total+=n;if(total>limit)throw new IllegalStateException("object too large");output.write(buffer,0,n);}
-                }
+    /** Stream into a caller-owned file. The caller is responsible for deleting partial output on failure. */
+    public void copyTo(String key, Path destination, long limit) throws Exception {
+        copyTo(key, destination, limit, null, () -> {});
+    }
+
+    /** Compute SHA-256 during the bounded download. The caller owns the destination, including on cancellation. */
+    String copyToAndHash(String key, Path destination, long limit, Runnable checkClaim) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        copyTo(key, destination, limit, digest, checkClaim);
+        return HexFormat.of().formatHex(digest.digest());
+    }
+
+    private void copyTo(String key, Path destination, long limit, @Nullable MessageDigest digest,
+            Runnable checkClaim) throws Exception {
+        checkClaim.run();
+        byte[] buffer = new byte[256 * 1024];
+        try (InputStream input = minioStream.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build());
+                var output = new BufferedOutputStream(Files.newOutputStream(destination), buffer.length)) {
+            // The SDK can return partial reads much smaller than the requested size. Coalesce disk writes only.
+            long total = 0;
+            for (int n; (n = input.read(buffer)) != -1;) {
+                checkClaim.run();
+                total += n;
+                if (total > limit) throw new IllegalStateException("object too large");
+                output.write(buffer, 0, n);
+                if (digest != null) digest.update(buffer, 0, n);
             }
         } catch (ErrorResponseException error) {
             throw bucketReadFailure(error);
         }
+        checkClaim.run();
     }
     InputStream openRange(String key,long offset,long length) throws Exception {
         try {
@@ -162,6 +190,21 @@ public final class ObjectStore {
         }
         return result;
     }
+    /** MinIO borrows our custom clients. Release only the dispatchers and pools we created. */
+    @PreDestroy
+    void closeClients() {
+        for (OkHttpClient client : ownedClients) {
+            client.dispatcher().cancelAll();
+            client.dispatcher().executorService().shutdown();
+            client.connectionPool().evictAll();
+        }
+    }
+
+    /** Read-only startup probe. Never infer write readiness or create a bucket from this call. */
+    void probePlaybackStore() throws Exception {
+        minio.bucketExists(BucketExistsArgs.builder().bucket(bucket).build());
+    }
+
     private void ensureBucket() throws Exception {
         if (bucketEnsured.get()) {
             return;

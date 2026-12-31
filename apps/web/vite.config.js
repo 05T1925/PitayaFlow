@@ -2,10 +2,12 @@ import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import {existsSync, writeFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync} from 'node:fs';
 import {isAbsolute, resolve} from 'node:path';
+import process from 'node:process';
+import console from 'node:console';
 
-// A direct watch URL always needs its player and the static catalog. Use
-// Rollup's final filenames so preloads share the browser's module cache.
-function staticWatchHtml(bundle, base, html) {
+// Preload the player for direct visits, adding the catalog only on static demos.
+// Use Rollup's final filenames to share the browser's module cache.
+function watchAssets(bundle, base, includeDemo) {
   const initial = new Set();
   const needed = new Set();
   function collect(fileName, files) {
@@ -17,13 +19,17 @@ function staticWatchHtml(bundle, base, html) {
   for (const chunk of Object.values(bundle)) {
     if (chunk.type !== 'chunk') continue;
     if (chunk.isEntry) collect(chunk.fileName, initial);
-    if (/\/(?:workbench\/DualPaneWorkbench\.vue|demo\/demoData\.js)$/.test(chunk.facadeModuleId)) {
+    if (/\/workbench\/DualPaneWorkbench\.vue$/.test(chunk.facadeModuleId)
+      || (includeDemo && /\/demo\/demoData\.js$/.test(chunk.facadeModuleId))) {
       collect(chunk.fileName, needed);
     }
   }
-  const links = [...needed]
-    .filter(name => !initial.has(name))
-    .map(name => `<link rel="modulepreload" crossorigin href="${base}${name}">`)
+  return [...needed].filter(name => !initial.has(name)).map(name => base + name);
+}
+
+function staticWatchHtml(bundle, base, html) {
+  const links = watchAssets(bundle, base, true)
+    .map(url => `<link rel="modulepreload" crossorigin href="${url}">`)
     .join('\n    ');
   return html.replace('</head>', `  ${links}\n  </head>`);
 }
@@ -49,7 +55,18 @@ function stripDemoMediaForProdPlugin() {
     },
     writeBundle(_options, bundle) {
       strip();
-      if (process.env.VITE_STATIC_DEMO !== '1') return;
+      if (process.env.VITE_STATIC_DEMO !== '1') {
+        // Use the exact module already imported by the app, so a head start cannot
+        // produce a second HTTP read. Never inject this into a static Pages build.
+        const entry = Object.values(bundle).find(chunk => chunk.type === 'chunk' && chunk.name === 'watch-entry');
+        if (!entry || entry.imports.length) throw new Error('The direct watch entry must remain dependency-free');
+        const file = resolve(outputDir, 'index.html');
+        const html = readFileSync(file, 'utf8');
+        const player = watchAssets(bundle, base, false);
+        const script = `<script type="module" async crossorigin src="${base}${entry.fileName}" data-watch-modules="${player.join(' ')}"></script>`;
+        writeFileSync(file, html.replace('</title>', '</title>\n    ' + script));
+        return;
+      }
       const catalog = JSON.parse(readFileSync(resolve(outputDir, 'demo-media/catalog.json'), 'utf8'));
       const rawHtml = readFileSync(resolve(outputDir, 'index.html'), 'utf8');
       const html = staticWatchHtml(bundle, base, rawHtml);
@@ -99,6 +116,7 @@ function stripDemoMediaForProdPlugin() {
 }
 
 function manualChunks(id) {
+  if (process.env.VITE_STATIC_DEMO !== '1' && id.endsWith('/lib/watch-entry.js')) return 'watch-entry';
   if (id.includes('node_modules')) {
     if (id.includes('/vue/') || id.includes('/@vue/')) return 'vendor-vue';
     return 'vendor';

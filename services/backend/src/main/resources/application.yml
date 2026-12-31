@@ -81,6 +81,7 @@ pf:
     access-key: ${PF_MINIO_ACCESS_KEY}
     secret-key: ${PF_MINIO_SECRET_KEY}
     bucket: ${PF_MINIO_BUCKET:pf-s1-private}
+    warm-playback: ${PF_MINIO_WARM_PLAYBACK:true}
   probe:
     executable: ${PF_FFPROBE:ffprobe}
     timeout-seconds: 12

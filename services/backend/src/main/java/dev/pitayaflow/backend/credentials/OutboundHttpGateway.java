@@ -1,6 +1,7 @@
 package dev.pitayaflow.backend.credentials;
 
 import jakarta.annotation.PreDestroy;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -18,6 +19,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.ByteBuffer;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -36,12 +38,15 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SNIHostName;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSession;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -54,6 +59,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public final class OutboundHttpGateway {
+    private static final Logger log = LoggerFactory.getLogger(OutboundHttpGateway.class);
     private static final int CONNECT_TIMEOUT_MS = 5_000;
     private static final long MAX_RESPONSE_BYTES = 32L * 1024 * 1024;
     private static final int MAX_FALLBACK_ADDRESSES = 4;
@@ -90,6 +96,11 @@ public final class OutboundHttpGateway {
         return HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(connectTimeout).build();
     }
 
+    /** For immutable application-owned files that remain available until the request and retries complete. */
+    public static HttpRequest.BodyPublisher fileBody(Path file) throws FileNotFoundException {
+        return new ReplayableFileBody(file);
+    }
+
     public URI validate(URI uri) {
         return guard.validate(uri);
     }
@@ -98,7 +109,7 @@ public final class OutboundHttpGateway {
             throws IOException, InterruptedException {
         CheckedRequest checked = prepare(request, timeout);
         if (ownsClient) {
-            return executePinned(checked.request(), handler, checked.endpoint(), timeout);
+            return executePinned(checked.request(), handler, checked.endpoint(), timeout, () -> false);
         }
         return client.send(checked.request(), handler);
     }
@@ -111,7 +122,9 @@ public final class OutboundHttpGateway {
             pinnedExecutor.execute(() -> {
                 if (future.isCancelled()) return;
                 try {
-                    future.complete(executePinned(checked.request(), handler, checked.endpoint(), timeout));
+                    var response = executePinned(checked.request(), handler, checked.endpoint(), timeout, future::isCancelled);
+                    // Cancellation can win after the last upload block while response headers are in flight.
+                    if (!future.complete(response)) closeUnclaimedStream(response);
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                     future.completeExceptionally(interrupted);
@@ -122,6 +135,24 @@ public final class OutboundHttpGateway {
             return future;
         }
         return client.sendAsync(checked.request(), handler);
+    }
+
+    /**
+     * Called only when abandoning a response before taking ownership of its stream. If completion
+     * wins the race, closing is the caller's responsibility. Otherwise the pinned sender owns it.
+     */
+    public static void abandonStream(CompletableFuture<HttpResponse<InputStream>> future) {
+        if (!future.cancel(true)) future.thenAccept(OutboundHttpGateway::closeUnclaimedStream);
+    }
+
+    private static void closeUnclaimedStream(HttpResponse<?> response) {
+        if (response.body() instanceof InputStream input) {
+            try {
+                input.close();
+            } catch (IOException closeFailure) {
+                log.debug("unclaimed_response_close_failed type={}", closeFailure.getClass().getSimpleName());
+            }
+        }
     }
 
     private record CheckedRequest(HttpRequest request, OutboundUrlGuard.ResolvedEndpoint endpoint) {}
@@ -151,11 +182,12 @@ public final class OutboundHttpGateway {
     }
 
     /** Executes an HTTP/HTTPS request strictly over pre-validated IP addresses (zero second DNS lookup). */
-    <T> HttpResponse<T> executePinned(
+    private <T> HttpResponse<T> executePinned(
             HttpRequest request,
             HttpResponse.BodyHandler<T> handler,
             OutboundUrlGuard.ResolvedEndpoint endpoint,
-            Duration timeout)
+            Duration timeout,
+            BooleanSupplier cancelled)
             throws IOException, InterruptedException {
         if (endpoint == null || endpoint.addresses().isEmpty()) {
             return client.send(request, handler);
@@ -193,7 +225,7 @@ public final class OutboundHttpGateway {
 
         try {
             if (request.bodyPublisher().isPresent()) {
-                streamBody(request.bodyPublisher().get(), conn, deadlineNanos);
+                streamBody(request.bodyPublisher().get(), conn, deadlineNanos, cancelled);
             }
 
             long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
@@ -332,7 +364,8 @@ public final class OutboundHttpGateway {
      * Streams request body chunks directly into {@code conn.getOutputStream()} with demand-driven
      * backpressure instead of buffering multi-hundred-megabyte uploads in JVM heap.
      */
-    private static void streamBody(HttpRequest.BodyPublisher publisher, HttpURLConnection conn, long deadlineNanos)
+    private static void streamBody(HttpRequest.BodyPublisher publisher, HttpURLConnection conn, long deadlineNanos,
+            BooleanSupplier cancelled)
             throws IOException, InterruptedException {
         if (publisher.contentLength() == 0) {
             return;
@@ -341,6 +374,10 @@ public final class OutboundHttpGateway {
             return;
         }
         try (OutputStream out = conn.getOutputStream()) {
+            if (publisher instanceof ReplayableFileBody file) {
+                file.writeTo(out, deadlineNanos, cancelled);
+                return;
+            }
             CountDownLatch latch = new CountDownLatch(1);
             final Throwable[] errorRef = new Throwable[1];
             final Flow.Subscription[] subRef = new Flow.Subscription[1];

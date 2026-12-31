@@ -743,6 +743,7 @@
 
 .pf-timeline__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-2);
@@ -3579,6 +3580,8 @@
 
 .pf-danmu-disclaimer-pill {
   position: absolute;
+  z-index: 4;
+  pointer-events: none;
   right: 10px;
   bottom: 8px;
   display: inline-flex;

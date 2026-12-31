@@ -245,7 +245,7 @@ public final class EvidenceVerificationService {
             int insufficientCount,
             List<ClaimVerdict> verdicts) {}
 
-    private record MeasuredQuantity(double canonicalValue, String dimension, String rawText, int start, int end) {}
+    record MeasuredQuantity(double canonicalValue, String dimension, String rawText, int start, int end) {}
 
     private record SentenceMatch(int quoteStart, int quoteEnd, int sentenceStart, int sentenceEnd) {}
 
@@ -730,7 +730,7 @@ public final class EvidenceVerificationService {
         return true;
     }
 
-    private static Set<String> extractAsciiInitialisms(String text) {
+    static Set<String> extractAsciiInitialisms(String text) {
         List<String> words = new ArrayList<>();
         if (text != null) {
             Matcher m = ASCII_WORD_PATTERN.matcher(text);
@@ -967,7 +967,7 @@ public final class EvidenceVerificationService {
         return result;
     }
 
-    private static List<MeasuredQuantity> extractQuantities(String text) {
+    static List<MeasuredQuantity> extractQuantities(String text) {
         List<MeasuredQuantity> result = new ArrayList<>();
         Matcher matcher = QUANTITY_PATTERN.matcher(text);
         while (matcher.find()) {
@@ -1123,7 +1123,7 @@ public final class EvidenceVerificationService {
         };
     }
 
-    private static boolean approximatelyEqual(double a, double b) {
+    static boolean approximatelyEqual(double a, double b) {
         double scale = Math.max(1.0, Math.max(Math.abs(a), Math.abs(b)));
         return Math.abs(a - b) <= scale * 1e-6;
     }

@@ -5,6 +5,7 @@ import {spawnSync} from 'node:child_process';
 import {resolve} from 'node:path';
 import {createSeekState,densityBuckets,storyboardFrame} from '../../lib/long-media.js';
 import {installMediaSession} from '../../lib/media-session.js';
+import {update as setPrefs} from '../../lib/prefs.js';
 import {mapLongVideo,validateLongIndex} from '../demo/longDemo.js';
 import {createDanmuStreamController} from '../community/useDanmuStream.js';
 import CommentThread from '../community/CommentThread.vue';
@@ -176,6 +177,10 @@ test('service histogram requests 60 buckets and rejects a response from an older
     return {ok:true,status:200,json:async()=>url.includes('/segments')?[]:{},body:null};
   });vi.stubGlobal('fetch',request);
   mount(DualPaneWorkbench,{token:'test',demoMode:false,strictReal:true,playerReady:true,selectedVideo:{video_id:'service-video',source_version:3,title:'课程',duration_ms:2700000}});await settle();
+  expect(request.mock.calls.some(([url])=>url.includes('/danmu/density'))).toBe(false);
+  fire(document.querySelector('video'),'loadedmetadata');await settle();
+  expect(request.mock.calls.some(([url])=>url.includes('/danmu/density'))).toBe(false);
+  fire(document.querySelector('video'),'loadeddata');await settle();
   expect(request.mock.calls.some(([url])=>url.includes('/danmu/density?buckets=60&sourceVersion=3'))).toBe(true);
   expect(document.querySelector('[data-local-density]').textContent).toBe('局部估算');
   resolveDensity();await settle();expect(document.querySelector('[data-local-density]')).toBeNull();
@@ -217,9 +222,113 @@ test.each(['failure','wrong-version'])('service density %s keeps the local estim
     return {ok:true,status:200,json:async()=>url.includes('/segments')?[]:{},body:null};
   }));
   mount(DualPaneWorkbench,{token:'test',strictReal:true,playerReady:true,selectedVideo:{video_id:'service-video',source_version:3,title:'课程',duration_ms:2700000}});await settle();
+  fire(document.querySelector('video'),'loadeddata');await settle();
+  expect(fetch.mock.calls.some(([url])=>url.includes('/danmu/density'))).toBe(true);
   expect(document.querySelector('[data-local-density]').textContent).toBe('局部估算');
 });
 
+test('course extras start once after frame, error or deadline and abort on source changes',async()=>{
+  vi.useFakeTimers();
+  const video=ref({video_id:'a',source_version:1,title:'课程',duration_ms:60000});
+  const extras=id=>fetch.mock.calls.filter(([url])=>url.includes('/videos/'+id+'/') && /\/(?:danmu\/density|related|series)\b/.test(url));
+  mount({render:()=>h(DualPaneWorkbench,{strictReal:true,selectedVideo:video.value})});await settle();
+  const first=document.querySelector('video');
+  expect(extras('a')).toHaveLength(0);
+  expect(fetch.mock.calls.some(([url])=>url.includes('/a/segments'))).toBe(true);
+  video.value={...video.value,video_id:'b'};await settle();
+  fire(first,'loadeddata');
+  fire(document.querySelector('video'),'error');await settle();
+  const second=extras('b');
+  expect(second).toHaveLength(3);
+  expect(second.every(([,opts])=>!opts.signal.aborted)).toBe(true);
+  video.value={...video.value,video_id:'c'};await settle();
+  expect(second.every(([,opts])=>opts.signal.aborted)).toBe(true);
+  await vi.advanceTimersByTimeAsync(1000);
+  fire(document.querySelector('video'),'loadeddata');await settle();
+  expect(extras('a')).toHaveLength(0);
+  expect(extras('b')).toHaveLength(3);
+  expect(extras('c')).toHaveLength(3);
+  expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+});
+
+test('sliced chapter navigation keeps the last cue reachable and restores the initial range',async()=>{
+  const rows=Array.from({length:1200},(_,index)=>({
+    id:'cue-'+index,source_type:'NARRATION',origin:'AUTHOR_FILE',start_ms:index*1000,end_ms:(index+1)*1000,text:'片段 '+index,
+  }));
+  vi.stubGlobal('fetch',vi.fn(async url=>({
+    ok:true,status:200,json:async()=>url.includes('/segments')?rows:{items:[]},body:null,
+  })));
+  mount(DualPaneWorkbench,{strictReal:true,selectedVideo:{
+    video_id:'lesson',source_version:1,title:'长课',duration_ms:1200000,resume_ms:420000,
+  }});await settle();
+  const track=document.querySelector('[aria-label="时间轴片段范围"]');
+  const drawer=document.querySelector('[aria-label="章节大纲片段范围"]');
+  expect(track.selectedIndex).toBe(8);
+  expect(document.querySelectorAll('.pf-timeline__item')).toHaveLength(48);
+  expect(document.querySelectorAll('.pf-scrubber-chapter-dot')).toHaveLength(96);
+  expect(document.querySelector('[data-chapter-id="cue-420"]').getAttribute('aria-current')).toBe('true');
+  track.selectedIndex=24;fire(track,'change');await settle();
+  expect(drawer.selectedIndex).toBe(24);
+  expect(document.querySelector('.pf-timeline__item[aria-current="true"]')).toBeNull();
+  const last=document.querySelector('[data-chapter-id="cue-1199"]');
+  expect(last.querySelector('.pf-timeline__index').textContent).toBe('1200');
+  last.click();await settle();
+  expect(document.querySelector('video').currentTime).toBe(1199);
+  expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+});
+
+test('single public course has one visible heading, no empty timeline and no redundant picker',async()=>{
+  mount(DualPaneWorkbench,{strictReal:true,selectedVideo:{
+    video_id:'lecture',source_version:1,title:'公开技术分享',duration_ms:120000,
+  }});await settle();
+  expect(document.querySelector('h1[data-workbench-source-title]').textContent).toBe('公开技术分享');
+  expect(document.querySelector('[data-workbench-source-select]')).toBeNull();
+  expect(document.querySelector('[data-timeline-track]')).toBeNull();
+  expect(document.querySelector('[data-danmu-composer]')).not.toBeNull();
+  expect(document.querySelector('[data-workbench-play]').disabled).toBe(false);
+  expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+});
+
+test('signed-in course keeps the picker stable when the private library arrives',async()=>{
+  const media=ref([]);
+  const video={video_id:'lecture',source_version:1,title:'公开技术分享',duration_ms:120000};
+  mount({render:()=>h(DualPaneWorkbench,{strictReal:true,token:'signed',selectedVideo:video,mediaList:media.value})});
+  await settle();
+  const selector=document.querySelector('[data-workbench-source-select]');
+  const player=document.querySelector('video');
+  expect(selector.options).toHaveLength(1);
+  media.value=[{media_id:'private',filename:'面试录音',kind:'WAV',duration_ms:12000}];
+  await settle();
+  expect(selector.options).toHaveLength(2);
+  expect(document.querySelector('video')).toBe(player);
+  expect(document.querySelector('audio')).toBeNull();
+  expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+});
+
+test('duration correction preserves the current WebVTT track, preferences and resume position',async()=>{
+  setPrefs({volume:0.35,muted:true,playbackRate:1.5});
+  vi.stubGlobal('fetch',vi.fn(async url=>({
+    ok:true,status:200,json:async()=>url.includes('/segments')?[{
+      id:'cue',source_type:'NARRATION',origin:'AUTHOR_FILE',start_ms:29000,end_ms:31000,text:'原声字幕',
+    }]:{items:[]},body:null,
+  })));
+  mount(DualPaneWorkbench,{strictReal:true,selectedVideo:{
+    video_id:'lecture',source_version:1,title:'公开技术分享',duration_ms:120000,resume_ms:30000,
+  }});await settle();
+  const media=document.querySelector('video');
+  const src=media.querySelector('track').src;
+  expect(src).toMatch(/^blob:/);
+  Object.defineProperty(media,'duration',{value:118,configurable:true});
+  Object.defineProperty(media,'readyState',{value:1,configurable:true});
+  fire(media,'loadedmetadata');await settle();
+  expect(document.querySelector('[data-workbench-scrubber]').max).toBe('118000');
+  expect(media.querySelector('track').src).toBe(src);
+  expect(media.currentTime).toBe(30);
+  expect(media.volume).toBe(0.35);
+  expect(media.muted).toBe(true);
+  expect(media.playbackRate).toBe(1.5);
+  expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+});
 
 test('actual media duration survives reactive source remapping after an estimated index duration',async()=>{
   const video=ref(mapLongVideo(item()));

@@ -7,7 +7,8 @@ import {lazyPanel as lazy} from './features/shared/lazyPanel.js';
 const ReviewPanel=lazy(()=>import('./ReviewPanel.vue'));
 const VideoLearning=lazy(()=>import('./VideoLearning.vue'));
 const RunTrace=lazy(()=>import('./RunTrace.vue'));
-const DualPaneWorkbench=lazy(()=>import('./features/workbench/DualPaneWorkbench.vue'));
+const loadWorkbench=()=>import('./features/workbench/DualPaneWorkbench.vue');
+const DualPaneWorkbench=lazy(loadWorkbench);
 const CommunityHub=lazy(()=>import('./features/community/CommunityHub.vue'));
 const CreatorSpaceView=lazy(()=>import('./features/community/CreatorSpaceView.vue'));
 const CreatorStudioView=lazy(()=>import('./features/creator/CreatorStudioView.vue'));
@@ -33,6 +34,7 @@ import {canSaveProgress} from './lib/playback-keys.js';
 import {CHUNK_SESSION_KEY,URL_IMPORTS_SESSION_KEY,WATCH_UNDO_STORAGE_KEY,PRACTICE_DRAFTS_KEY} from './lib/storage-keys.js';
 import {formatClock,formatStamp} from './lib/format.js';
 import {createRouter,getBasePrefix,isStaticDemoBuild} from './router.js';
+import {takeWatchRead} from './lib/watch-entry.js';
 import {createThemeController} from './lib/theme.js';
 import {applyReduceMotion,listenStorageSync,read as readPrefs,subscribe as subscribePrefs,update as updatePrefs} from './lib/prefs.js';
 import {applySpeakerMap} from './lib/speaker-map.js';
@@ -342,10 +344,18 @@ const filteredMedia=computed(()=>{
 function tellWorker(){navigator.serviceWorker?.controller?.postMessage({type:'PF_TOKEN',token:token.value});}
 function answerWorker(event){if(event.data?.type==='PF_TOKEN_REQUEST')event.ports?.[0]?.postMessage({token:token.value});}
 const playerIssue=ref('');
+let deferredPlayerRegistration=false;
+function connectPlayer(){
+  void setupPlayer().catch(()=>{playerIssue.value='浏览器未能启用受控播放，请在安全连接中重试。';});
+}
 async function setupPlayer(){
   if(isStaticDemoBuild())return;
   if(!('serviceWorker'in navigator)){playerIssue.value='浏览器不支持受控回听';return;}
   navigator.serviceWorker.addEventListener('message',answerWorker);
+  // A fresh public deep link needs no token relay. Keep answering an existing
+  // controller (or one claimed by a different tab), and register on sign-in.
+  deferredPlayerRegistration=isWatchRoute.value&&!token.value&&!navigator.serviceWorker.controller;
+  if(deferredPlayerRegistration)return;
   const base=getBasePrefix();
   await navigator.serviceWorker.register(`${base}/media-auth-sw.js`,{scope:`${base}/`});
   await navigator.serviceWorker.ready;
@@ -357,6 +367,9 @@ async function request(path,options={},signal=workspace.signal){
   if(demoMode.value)throw new Error('体验模式仅使用合成数据');
   const headers=new Headers(options.headers||{});if(token.value)headers.set('Authorization',`Bearer ${token.value}`);
   const response=await fetch(`/api/v1${path}`,{...options,headers,signal,cache:'no-store'});
+  return checked(response,signal);
+}
+async function checked(response,signal){
   signal.throwIfAborted();
   if(!response.ok){
     const failure=await httpError(response);
@@ -388,7 +401,11 @@ function handleFailure(failure){
   if(failure?.name==='AbortError')return true;
   if(failure instanceof HttpError&&(failure.status===401||failure.status===403)){
     denied.value=true;
-    if(failure.status===401){clearAccount();denied.value=true;if(route.value.name==='login')error.value='登录失败，请检查用户名与密码。';}
+    if(failure.status===401){
+      clearAccount();denied.value=true;
+      if(isWatchRoute.value)void go({name:'login'},{replace:true,demo:false});
+      else if(route.value.name==='login')error.value='登录失败，请检查用户名与密码。';
+    }
     return true;
   }
   error.value=String(failure?.message||failure);
@@ -821,7 +838,22 @@ async function onKeydown(event){
 const watchIssue=ref('');
 const watchRetryable=ref(false);
 let routeRead=0;
+let watchController=null;
+function cancelWatchRead(){
+  watchController?.abort();
+  watchController=null;
+}
+async function readWatchDetail(id){
+  const initial=takeWatchRead(token.value?null:id);
+  watchController=initial?.controller||new AbortController();
+  const {signal}=watchController;
+  if(!initial)return api((token.value?'/videos/':'/public/videos/')+encodeURIComponent(id),{signal});
+  const {response,error}=await initial.result;
+  if(error)throw error;
+  return (await checked(response,signal)).json();
+}
 async function syncRoute(target=route.value){
+  cancelWatchRead();
   const generation=++routeRead;
   watchIssue.value='';
   watchRetryable.value=false;
@@ -840,13 +872,12 @@ async function syncRoute(target=route.value){
       workbenchVideo.value=null;
       const current=()=>routeRead===generation&&route.value.params?.videoId===vid;
       try {
-        let loaded;
-        if(demoMode.value){
-          const mod=await import('./features/demo/demoData.js');
-          loaded=await mod.findDemoVideo(vid);
-        }else{
-          loaded=await api((token.value?'/videos/':'/public/videos/')+encodeURIComponent(vid));
-        }
+        const detail=demoMode.value
+          ?import('./features/demo/demoData.js').then(mod=>mod.findDemoVideo(vid))
+          :readWatchDetail(vid);
+        // Warm only the UI chunk. The versioned media URL still requires a successful detail read.
+        void loadWorkbench().catch(()=>{ /* lazyPanel owns the visible error and reload action. */ });
+        const loaded=await detail;
         if(!current())return;
         if(loaded?.video_id===vid){
           workbenchVideo.value={...loaded,resume_ms:resumeMs};
@@ -856,6 +887,7 @@ async function syncRoute(target=route.value){
         }
       }catch(failure){
         if(!current())return;
+        if(failure?.status===401&&token.value){handleFailure(failure);return;}
         watchRetryable.value=failure?.status!==404;
         watchIssue.value=watchRetryable.value?'视频加载失败，请重试。':'找不到这条视频，或作品已停止公开。';
       }
@@ -903,6 +935,7 @@ async function syncRoute(target=route.value){
   }
 }
 watch([demoMode,sessionToken],()=>{
+  cancelWatchRead();
   routeRead++;
   workspace.abort();
   mediaSelection++;transcriptRead++;
@@ -916,6 +949,7 @@ watch([demoMode,sessionToken],()=>{
   playedMs.value=0;
   error.value='';notice.value='';missing.value=false;settingsOpen.value=false;userMenuOpen.value=false;
   taskOverview.reset();
+  if(deferredPlayerRegistration&&token.value)connectPlayer();
   tellWorker();
   if(demoMode.value||token.value)void taskOverview.refresh({silent:true});
 },{flush:'sync'});
@@ -923,12 +957,17 @@ watch(()=>route.value,target=>{void syncRoute(target).catch(handleFailure);});
 onMounted(async()=>{
   window.addEventListener('keydown',onKeydown);
   document.addEventListener('click',onGlobalDocClick);
-  void setupPlayer().catch(()=>{playerIssue.value='浏览器未能启用受控播放，请在安全连接中重试。';});
+  connectPlayer();
   taskOverview.start({immediate:demoMode.value||Boolean(token.value)});
   const {signal}=workspace;
-  if(!token.value)await loadAuthConfig();
+  // Direct watch links do not depend on login form settings or private library data.
+  // syncRoute checks the route generation and account again before publishing the result.
+  if(!isWatchRoute.value||demoMode.value)takeWatchRead(null);
+  const directWatch=isWatchRoute.value?syncRoute().catch(handleFailure):null;
+  if(!token.value&&!directWatch)await loadAuthConfig();
   if(token.value)await run(async()=>{await Promise.all([loadMedia(),loadCurrentUser()]);});
-  if(!signal.aborted)await syncRoute().catch(handleFailure);
+  if(directWatch)await directWatch;
+  else if(!signal.aborted)await syncRoute().catch(handleFailure);
 });
 onErrorCaptured((err)=>{
   if(!demoMode.value&&!error.value){error.value=err?.message?'视图渲染异常：'+String(err.message).slice(0,120):'视图渲染异常，请刷新重试。';}
@@ -936,6 +975,8 @@ onErrorCaptured((err)=>{
 });
 onBeforeUnmount(()=>{
   stopUnauthorized();
+  routeRead++;
+  cancelWatchRead();
   workspace.abort();
   window.removeEventListener('keydown',onKeydown);
   document.removeEventListener('click',onGlobalDocClick);
@@ -949,7 +990,7 @@ onBeforeUnmount(()=>{
 </script>
 
 <template>
-  <main class="shell" :class="{'is-session':isWorkbenchSession}">
+  <main class="shell" :class="{'is-session':isWorkbenchSession, 'is-watch':isWatchRoute}">
     <!-- 双强调影院式三区吸顶导航栏：左(品牌+4主导航) · 中(胶囊全局搜索) · 右(任务+头像菜单+投稿按钮) -->
     <header class="topbar pf-ui-header">
       <div class="pf-ui-header__left">

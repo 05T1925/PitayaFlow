@@ -32,6 +32,19 @@
   box-shadow: var(--shadow-sticky);
 }
 
+/* A sticky blur would resample the moving picture when it scrolls below
+   the toolbar. Keep the same navigation and contrast with an opaque surface. */
+.shell.is-watch .topbar.pf-ui-header {
+  background: var(--surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+.shell.is-watch [data-watch-status],
+.shell.is-watch .pf-ui-watch-main .panel {
+  animation: none;
+}
+
 .topbar.pf-ui-header .pf-ui-search-root {
   max-width: 440px;
   justify-self: center;
@@ -2376,6 +2389,19 @@
   align-items: center;
   gap: 4px;
 }
+.shell.is-watch .pf-ui-watch-head {
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+.shell.is-watch .pf-ui-watch-title {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+.shell.is-watch .pf-media-info-badge {
+  margin: 0;
+  font-size: var(--fs-13);
+}
 .pf-ui-watch-guard {
   color: var(--accent-sky-fg);
   font-weight: 600;
@@ -2404,6 +2430,17 @@
   max-height: 100%;
   object-fit: contain;
   display: block;
+}
+/* The danmu host clips the complete stage once. Keep the video inside its
+   content box instead of pushing a 100%-high image below the bottom edge. */
+.pf-ui-cinema-stage.is-video,
+.pf-ui-cinema-stage.is-video .pf-stage-media {
+  overflow: visible;
+  margin-top: 0;
+}
+.pf-ui-cinema-stage.is-video,
+.pf-ui-cinema-stage.is-video .pf-stage-video {
+  border-radius: 0;
 }
 .pf-ui-cinema-poster {
   position: relative;
