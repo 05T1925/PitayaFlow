@@ -55,6 +55,7 @@ public final class DanmuRoomBroadcaster {
     private static final int MAX_VIDEO_ID_LENGTH = 36;
     private static final int MAX_CLIENT_IP_LENGTH = 64;
     private static final long FANOUT_TIMEOUT_MS = 3_000;
+    private static final String VIDEO_WITHDRAWN = "VIDEO_WITHDRAWN";
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
 
     private final int maxSubscribersPerRoom;
@@ -284,9 +285,8 @@ public final class DanmuRoomBroadcaster {
         Map<String, Object> hello = new LinkedHashMap<>();
         hello.put("video_id", cleanVideoId);
         hello.put("subscribers", countSnapshot[0]);
-        Subscription sub = room.subscribers.get(emitter);
         try {
-            sendEventSafely(emitter, sub, SseEmitter.event().name("connected").data(hello));
+            sendEventSafely(cleanVideoId, room, emitter, SseEmitter.event().name("connected").data(hello));
         } catch (IOException | IllegalStateException failure) {
             unsubscribe(cleanVideoId, room, emitter);
             safeComplete(emitter);
@@ -309,28 +309,58 @@ public final class DanmuRoomBroadcaster {
         String cleanVideoId = videoId.trim();
         Map<String, Object> sanitized = sanitizePayload(danmuPayload);
         boolean localDelivered = publishLocal(cleanVideoId, sanitized);
-        boolean relayed = false;
-        if (redis != null && mapper != null) {
-            try {
-                Map<String, Object> wire = new LinkedHashMap<>();
-                wire.put("origin", instanceId);
-                wire.put("video_id", cleanVideoId);
-                wire.put("payload", sanitized);
-                redis.convertAndSend(REDIS_DANMU_CHANNEL, mapper.writeValueAsString(wire));
-                relayed = true;
-            } catch (Exception ex) {
-                log.debug("danmu_redis_publish_failed video_id={} type={}",
-                        cleanVideoId, ex.getClass().getSimpleName());
-            }
-        }
+        boolean relayed = relay(Map.of("origin", instanceId, "video_id", cleanVideoId, "payload", sanitized));
         if (metrics != null) {
             metrics.recordDanmuPublished(relayed);
         }
         return localDelivered;
     }
 
-    /** Delivers a relayed Redis Pub/Sub danmu message to local subscribers, skipping self-origin echo. */
-    @SuppressWarnings("unchecked")
+    public int closeRoomOnWithdraw(String videoId, long sourceVersion) {
+        String cleanVideoId = validateVideoId(videoId);
+        int closed = closeRoomLocal(cleanVideoId, sourceVersion, VIDEO_WITHDRAWN);
+        relay(Map.of("origin", instanceId, "kind", VIDEO_WITHDRAWN, "video_id", cleanVideoId,
+                "source_version", sourceVersion, "reason", VIDEO_WITHDRAWN));
+        return closed;
+    }
+
+    private int closeRoomLocal(String videoId, long sourceVersion, String reason) {
+        // 先摘除房间，阻止新投递及已出队的异步微批继续写入旧连接。
+        Room room = rooms.remove(videoId);
+        if (room == null) return 0;
+        room.pending.clear();
+        room.pendingCount.set(0);
+        Map<String, Object> data = Map.of("video_id", videoId, "source_version", sourceVersion, "reason", reason);
+        int closed = 0;
+        for (var entry : room.subscribers.entrySet()) {
+            SseEmitter emitter = entry.getKey();
+            synchronized (entry.getValue().sendLock()) {
+                try {
+                    emitter.send(SseEmitter.event().name("video_withdrawn").data(data));
+                } catch (IOException | RuntimeException failure) {
+                    log.debug("danmu_sse_withdraw_send_failed video_id={} type={}", videoId, failure.getClass().getSimpleName());
+                } finally {
+                    unsubscribe(videoId, room, emitter);
+                    safeComplete(emitter);
+                }
+            }
+            closed++;
+        }
+        return closed;
+    }
+
+    private boolean relay(Map<String, Object> wire) {
+        if (redis == null || mapper == null) return false;
+        try {
+            redis.convertAndSend(REDIS_DANMU_CHANNEL, mapper.writeValueAsString(wire));
+            return true;
+        } catch (Exception ex) {
+            log.debug("danmu_redis_publish_failed video_id={} type={}", wire.get("video_id"), ex.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /** 处理其他实例转发的弹幕和撤回事件，忽略自身回送。 */
     public boolean onRedisBroadcastMessage(@Nullable String rawJson) {
         if (rawJson == null || rawJson.isBlank() || mapper == null) {
             return false;
@@ -342,6 +372,11 @@ public final class DanmuRoomBroadcaster {
                 return false;
             }
             String videoId = envelope.get("video_id") == null ? "" : String.valueOf(envelope.get("video_id")).trim();
+            if (VIDEO_WITHDRAWN.equals(envelope.get("kind"))) {
+                if (!(envelope.get("source_version") instanceof Number version) || version.longValue() < 1) return false;
+                closeRoomLocal(validateVideoId(videoId), version.longValue(), VIDEO_WITHDRAWN);
+                return true;
+            }
             Object payloadObj = envelope.get("payload");
             if (videoId.isEmpty() || !(payloadObj instanceof Map<?, ?> rawMap)) {
                 return false;
@@ -402,13 +437,10 @@ public final class DanmuRoomBroadcaster {
             Map<String, Object> payload = Map.of("video_id", videoId, "online_viewers", count);
             for (SseEmitter emitter : List.copyOf(room.subscribers.keySet())) {
                 Runnable task = () -> {
-                    Subscription sub = room.subscribers.get(emitter);
-                    if (sub == null) {
-                        return;
-                    }
                     try {
-                        sendEventSafely(emitter, sub, SseEmitter.event().name("presence").data(payload));
-                        pinged.incrementAndGet();
+                        if (sendEventSafely(videoId, room, emitter, SseEmitter.event().name("presence").data(payload))) {
+                            pinged.incrementAndGet();
+                        }
                     } catch (Exception ex) {
                         unsubscribe(videoId, room, emitter);
                         safeComplete(emitter);
@@ -566,7 +598,7 @@ public final class DanmuRoomBroadcaster {
             if (fanoutExecutor != null && targets.size() > 1) {
                 List<CompletableFuture<Void>> futures = new ArrayList<>(targets.size());
                 for (SseEmitter emitter : targets) {
-                    futures.add(CompletableFuture.runAsync(() -> sendBatchToEmitter(cleanVideoId, emitter, envelope), fanoutExecutor));
+                    futures.add(CompletableFuture.runAsync(() -> sendBatchToEmitter(cleanVideoId, room, emitter, envelope), fanoutExecutor));
                 }
                 try {
                     CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]))
@@ -578,7 +610,7 @@ public final class DanmuRoomBroadcaster {
                 }
             } else {
                 for (SseEmitter emitter : targets) {
-                    sendBatchToEmitter(cleanVideoId, emitter, envelope);
+                    sendBatchToEmitter(cleanVideoId, room, emitter, envelope);
                 }
             }
             pruneIfEmpty(cleanVideoId, room);
@@ -619,12 +651,7 @@ public final class DanmuRoomBroadcaster {
         return totalSubscribers.get();
     }
 
-    private void sendBatchToEmitter(String cleanVideoId, SseEmitter emitter, Map<String, Object> envelope) {
-        sendBatchToEmitter(cleanVideoId, rooms.get(cleanVideoId), emitter, envelope);
-    }
-
-    private void sendBatchToEmitter(String cleanVideoId, @Nullable Room room, SseEmitter emitter, Map<String, Object> envelope) {
-        Subscription sub = room == null ? null : room.subscribers.get(emitter);
+    private void sendBatchToEmitter(String cleanVideoId, Room room, SseEmitter emitter, Map<String, Object> envelope) {
         try {
             String eventId = null;
             Object items = envelope.get("items");
@@ -635,13 +662,9 @@ public final class DanmuRoomBroadcaster {
             if (eventId != null) {
                 event.id(eventId);
             }
-            sendEventSafely(emitter, sub, event);
+            sendEventSafely(cleanVideoId, room, emitter, event);
         } catch (IOException | IllegalStateException broken) {
-            if (room != null) {
-                unsubscribe(cleanVideoId, room, emitter);
-            } else {
-                unsubscribe(cleanVideoId, emitter);
-            }
+            unsubscribe(cleanVideoId, room, emitter);
             safeComplete(emitter);
             log.debug("danmu_sse_subscriber_pruned video_id={} type={}",
                     cleanVideoId, broken.getClass().getSimpleName());
@@ -652,11 +675,10 @@ public final class DanmuRoomBroadcaster {
     public void sendRecovery(String videoId, SseEmitter emitter, List<Map<String, Object>> items) {
         String cleanVideoId = videoId == null ? "" : videoId.trim();
         Room room = rooms.get(cleanVideoId);
-        Subscription sub = room == null ? null : room.subscribers.get(emitter);
         for (Map<String, Object> item : items) {
             try {
-                sendEventSafely(emitter, sub, SseEmitter.event().name("danmu")
-                        .id(eventId(item)).data(item));
+                var event = SseEmitter.event().name("danmu").id(eventId(item)).data(item);
+                if (!sendEventSafely(cleanVideoId, room, emitter, event)) return;
             } catch (IOException | IllegalStateException failure) {
                 unsubscribeIfPresent(cleanVideoId, emitter);
                 safeComplete(emitter);
@@ -671,14 +693,12 @@ public final class DanmuRoomBroadcaster {
 
     public void sendVersionChanged(String videoId, SseEmitter emitter, long previousVersion, long currentVersion) {
         String cleanVideoId = videoId == null ? "" : videoId.trim();
-        Room room = rooms.get(cleanVideoId);
-        Subscription sub = room == null ? null : room.subscribers.get(emitter);
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("previous_version", previousVersion);
         payload.put("current_version", currentVersion);
         payload.put("action", "RELOAD_REQUIRED");
         try {
-            sendEventSafely(emitter, sub, SseEmitter.event().name("version_changed").data(payload));
+            sendEventSafely(cleanVideoId, rooms.get(cleanVideoId), emitter, SseEmitter.event().name("version_changed").data(payload));
         } catch (IOException | IllegalStateException failure) {
             unsubscribeIfPresent(cleanVideoId, emitter);
             safeComplete(emitter);
@@ -710,16 +730,21 @@ public final class DanmuRoomBroadcaster {
         return "v" + String.valueOf(version) + ":" + String.valueOf(playback) + ":" + String.valueOf(danmu);
     }
 
-    private static void sendEventSafely(
+    private boolean sendEventSafely(
+            String videoId,
+            @Nullable Room room,
             SseEmitter emitter,
-            @Nullable Subscription sub,
             SseEmitter.SseEventBuilder event) throws IOException {
-        if (sub == null) {
+        if (videoId.isEmpty()) {
             emitter.send(event);
-            return;
+            return true;
         }
+        Subscription sub = room == null ? null : room.subscribers.get(emitter);
+        if (sub == null) return false;
         synchronized (sub.sendLock()) {
+            if (rooms.get(videoId) != room || room.subscribers.get(emitter) != sub) return false;
             emitter.send(event);
+            return true;
         }
     }
 

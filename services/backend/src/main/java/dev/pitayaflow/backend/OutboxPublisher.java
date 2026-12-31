@@ -67,11 +67,12 @@ final class OutboxPublisher {
     @Scheduled(fixedDelay = 500, initialDelay = 1000)
     void deliver() {
         List<Map<String, Object>> due = db.queryForList(
-                "SELECT id, job_id, delivery_seq, attempts FROM pf_outbox "
-                        + "WHERE delivered_at IS NULL AND dead_lettered_at IS NULL "
-                        + "AND next_send_at <= NOW(3) "
-                        + "AND (claim_until IS NULL OR claim_until < NOW(3)) "
-                        + "ORDER BY id LIMIT ?",
+                "SELECT o.id, o.job_id, o.delivery_seq, o.attempts FROM pf_outbox o "
+                        + "JOIN pf_job j ON j.id = o.job_id WHERE j.status = 'QUEUED' "
+                        + "AND o.delivered_at IS NULL AND o.dead_lettered_at IS NULL "
+                        + "AND o.next_send_at <= NOW(3) "
+                        + "AND (o.claim_until IS NULL OR o.claim_until < NOW(3)) "
+                        + "ORDER BY o.id LIMIT ?",
                 BATCH_LIMIT);
         for (Map<String, Object> row : due) {
             long rowId = ((Number) row.get("id")).longValue();

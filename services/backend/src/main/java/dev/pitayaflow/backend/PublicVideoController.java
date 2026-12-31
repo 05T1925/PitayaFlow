@@ -203,12 +203,20 @@ final class PublicVideoController {
     @GetMapping(value="/{id}/captions.vtt", produces="text/vtt; charset=UTF-8")
     ResponseEntity<StreamingResponseBody> captionsVtt(@PathVariable String id) {
         StreamingResponseBody body = learning.captionsStream(id, true);
-        return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "private, no-store").body(body);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("text/vtt;charset=UTF-8"))
+                .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
+                .header("X-Content-Type-Options", "nosniff")
+                .body(body);
     }
     @GetMapping(value="/{id}/captions.srt", produces="application/x-subrip; charset=UTF-8")
     ResponseEntity<StreamingResponseBody> captionsSrt(@PathVariable String id) {
         StreamingResponseBody body = learning.captionsStream(id, false);
-        return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "private, no-store").body(body);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("application/x-subrip;charset=UTF-8"))
+                .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
+                .header("X-Content-Type-Options", "nosniff")
+                .body(body);
     }
     /**
      * PF-MEDIA-03: version-bound cover from the private bucket. Same controlled path as play;

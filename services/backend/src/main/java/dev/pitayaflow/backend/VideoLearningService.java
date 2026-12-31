@@ -189,8 +189,8 @@ public final class VideoLearningService {
         return output.toString(java.nio.charset.StandardCharsets.UTF_8);
     }
     StreamingResponseBody captionsStream(String id, boolean vtt) {
-        var video = videos.visible(id);
-        long version = video.version();
+        // 在异步响应开始前校验发布状态，撤回或未发布的视频同步返回 404。
+        long version = currentPublishedVersion(id);
         requireCaptionExportLimit(id, version);
         return output -> {
             var current = videos.visible(id);

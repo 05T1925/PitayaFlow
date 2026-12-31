@@ -119,26 +119,35 @@ public final class TraceStudioService {
     private final org.springframework.data.redis.core.StringRedisTemplate redis;
     private final PipelineCheckpointStore checkpoints;
     private final boolean segmentedCourseEnabled;
+    private final boolean mqEnabled;
 
     @org.springframework.beans.factory.annotation.Autowired
     public TraceStudioService(JdbcTemplate db, ObjectMapper mapper, @Nullable AttemptTraceService attemptTraces,
             @Nullable org.springframework.data.redis.core.StringRedisTemplate redis, PipelineCheckpointStore checkpoints,
-            @org.springframework.beans.factory.annotation.Value("${pf.asr.segmented-course-enabled:true}") boolean segmentedCourseEnabled) {
+            @org.springframework.beans.factory.annotation.Value("${pf.asr.segmented-course-enabled:true}") boolean segmentedCourseEnabled,
+            @org.springframework.beans.factory.annotation.Value("${pf.mq.enabled:true}") boolean mqEnabled) {
         this.db = db;
         this.mapper = mapper;
         this.attemptTraces = attemptTraces;
         this.redis = redis;
         this.checkpoints = checkpoints;
         this.segmentedCourseEnabled = segmentedCourseEnabled;
+        this.mqEnabled = mqEnabled;
+    }
+
+    public TraceStudioService(JdbcTemplate db, ObjectMapper mapper, @Nullable AttemptTraceService attemptTraces,
+            @Nullable org.springframework.data.redis.core.StringRedisTemplate redis, PipelineCheckpointStore checkpoints,
+            boolean segmentedCourseEnabled) {
+        this(db, mapper, attemptTraces, redis, checkpoints, segmentedCourseEnabled, true);
     }
 
     public TraceStudioService(JdbcTemplate db, ObjectMapper mapper, @Nullable AttemptTraceService attemptTraces) {
-        this(db, mapper, attemptTraces, null);
+        this(db, mapper, attemptTraces, null, new PipelineCheckpointStore(db), true, true);
     }
 
     public TraceStudioService(JdbcTemplate db, ObjectMapper mapper, @Nullable AttemptTraceService attemptTraces,
             @Nullable org.springframework.data.redis.core.StringRedisTemplate redis) {
-        this(db, mapper, attemptTraces, redis, new PipelineCheckpointStore(db), true);
+        this(db, mapper, attemptTraces, redis, new PipelineCheckpointStore(db), true, true);
     }
 
     private static String scenarioAlias(@Nullable String raw) {
@@ -513,8 +522,10 @@ public final class TraceStudioService {
                         + "m.fitted_output_cap, m.cap_reduced, m.created_at, "
                         + "t.error_count, t.span_count, " + SPAN_STATUS_SQL + " AS span_status, "
                         + "t.job_id AS trace_job_id, t.created_at AS trace_created_at, t.object_key AS trace_object_key, "
-                        + "j.status AS job_status, j.created_at AS job_created_at, j.updated_at AS job_updated_at, "
-                        + "o.created_at AS outbox_created_at, o.delivered_at AS outbox_delivered_at "
+                        + "j.id AS job_id, j.status AS job_status, j.failure_code AS job_failure_code, "
+                        + "j.created_at AS job_created_at, j.updated_at AS job_updated_at, "
+                        + "o.created_at AS outbox_created_at, o.delivered_at AS outbox_delivered_at, "
+                        + "o.dead_lettered_at AS outbox_dead_lettered_at "
                         + "FROM pf_attempt_metrics m "
                         + "LEFT JOIN pf_attempt_trace t ON t.attempt_id = m.attempt_id AND t.owner_id=m.owner_id "
                         + "LEFT JOIN pf_job j ON j.id = t.job_id AND j.owner_id=m.owner_id "
@@ -544,6 +555,7 @@ public final class TraceStudioService {
             scenario = "VIDEO_ASR";
         }
         Object linkedJob = metricsRow == null ? null : metricsRow.get("trace_job_id");
+        if (linkedJob == null && metricsRow != null) linkedJob = metricsRow.get("job_id");
         if (linkedJob == null) linkedJob = traceMeta.get("job_id");
         if (linkedJob == null && "VIDEO_ASR".equals(scenario)) linkedJob = cleanAttemptId;
         String resolvedJobId = linkedJob == null ? null : linkedJob.toString();
@@ -562,7 +574,7 @@ public final class TraceStudioService {
 
         String usageStatus = metricsRow == null || metricsRow.get("usage_status") == null
                 ? "UNREPORTED"
-                : String.valueOf(metricsRow.get("usage_status"));
+                : String.valueOf(metricsRow.get("usage_status")).trim().toUpperCase(Locale.ROOT);
         boolean detailUnreported = "UNREPORTED".equals(usageStatus);
         Integer inputTokens = metricsRow == null || detailUnreported ? null : nullableInt(metricsRow.get("input_tokens"));
         Integer outputTokens = metricsRow == null || detailUnreported ? null : nullableInt(metricsRow.get("output_tokens"));
@@ -593,6 +605,10 @@ public final class TraceStudioService {
                 ? deriveNarrationStatus(narrationProjection)
                 : deriveUnifiedStatus(jobStatus, intOrZero(summary.get("error_count")),
                         summary.get("span_status"), observedStatus(summary, tracePayload, spans), scenario);
+        String deliveryPath = resolveDeliveryPath(ownerId, resolvedJobId, metricsRow, jobStatus);
+        String failureCode = metricsRow == null ? null : nullableText(metricsRow.get("job_failure_code"));
+        if (failureCode == null && metricsRow != null) failureCode = nullableText(metricsRow.get("failure_code"));
+        if (failureCode == null && narrationJob != null) failureCode = nullableText(narrationJob.get("failure_code"));
 
         Long modelDurationMs = sumModelSpanMs(spans);
         Long modelDecodeMs = (modelDurationMs != null && ttftMs != null && modelDurationMs >= ttftMs)
@@ -621,9 +637,8 @@ public final class TraceStudioService {
         Map<String, Object> breakdown = parseContextBreakdown(
                 metricsRow == null ? null : (String) metricsRow.get("context_breakdown_json"));
 
-        String modelSlot = metricsRow == null || metricsRow.get("model_slot") == null
-                ? null
-                : String.valueOf(metricsRow.get("model_slot"));
+        Object rawModelSlot = metricsRow == null ? traceMeta.get("model_slot") : metricsRow.get("model_slot");
+        String modelSlot = rawModelSlot == null ? null : String.valueOf(rawModelSlot);
         String reasoningEffort = metricsRow == null || metricsRow.get("reasoning_effort") == null
                 ? null
                 : String.valueOf(metricsRow.get("reasoning_effort"));
@@ -657,10 +672,201 @@ public final class TraceStudioService {
         detail.put("blocked_tool_calls", dag.get("blocked_tool_calls"));
         detail.put("skipped_tool_calls", dag.get("skipped_tool_calls"));
         detail.put("tool_plan", dag.get("tool_plan"));
-        detail.put("stage_breakdown", stageBreakdown(ownerId, cleanAttemptId, metricsRow, tracePayload, spans, ledgerRawRows));
+        Map<String, Object> stageBreakdown = stageBreakdown(ownerId, cleanAttemptId, metricsRow, tracePayload, spans, ledgerRawRows);
+        stageBreakdown.put("delivery_path", deliveryPath);
+        detail.put("stage_breakdown", stageBreakdown);
+        detail.put("delivery_path", deliveryPath);
         detail.put("call_ledger", toCallLedgerViews(ledgerRawRows));
         if (narration != null) narration.addTo(detail, resolvedJobId);
+        detail.put("lifecycle_envelope", buildLifecycleEnvelope(
+                scenario, modelSlot, resolvedJobId, deliveryPath, status, totalMs, ttftMs, usageStatus,
+                ownerId, cleanAttemptId, failureCode, spans, narration, ledgerRawRows));
         return detail;
+    }
+
+    private String resolveDeliveryPath(long ownerId, @Nullable String jobId,
+            @Nullable Map<String, Object> metricsRow, @Nullable Object jobStatus) {
+        Map<String, Object> delivery = metricsRow;
+        boolean deliveryTimestampsMissing = delivery == null
+                || (delivery.get("outbox_delivered_at") == null
+                        && delivery.get("outbox_dead_lettered_at") == null);
+        if (deliveryTimestampsMissing && jobId != null && !jobId.isBlank()) {
+            List<Map<String, Object>> rows = db.queryForList("""
+                    SELECT j.status AS job_status, o.delivered_at AS outbox_delivered_at,
+                           o.dead_lettered_at AS outbox_dead_lettered_at
+                    FROM pf_job j LEFT JOIN pf_outbox o ON o.job_id=j.id
+                    WHERE j.id=? AND j.owner_id=? LIMIT 1
+                    """, jobId, ownerId);
+            if (!rows.isEmpty()) {
+                delivery = rows.getFirst();
+                if (jobStatus == null) jobStatus = delivery.get("job_status");
+            }
+        }
+        if (delivery != null && delivery.get("outbox_dead_lettered_at") != null) {
+            return "DEAD_LETTERED";
+        }
+        if (delivery != null && delivery.get("outbox_delivered_at") != null) {
+            return "BROKER_ACK";
+        }
+        String status = jobStatus == null ? null : String.valueOf(jobStatus);
+        if (status != null && Set.of("RUNNING", "SUCCEEDED", "FAILED", "CANCELLED").contains(status)) {
+            return "LOCAL_CONSUMED";
+        }
+        if ("QUEUED".equals(status)) {
+            return mqEnabled ? "BROKER_PENDING" : "LOCAL_QUEUED";
+        }
+        return "DIRECT";
+    }
+
+    private Map<String, Object> buildLifecycleEnvelope(
+            String scenario, @Nullable String modelSlot, @Nullable String jobId, String deliveryPath,
+            String status, long totalMs, @Nullable Long ttftMs, String usageStatus,
+            long ownerId, String attemptId, @Nullable String failureCode,
+            List<JsonNode> spans,
+            @Nullable NarrationSnapshot narration, List<Map<String, Object>> ledgerRows) {
+        Map<String, Object> prepared = new LinkedHashMap<>();
+        prepared.put("scenario", scenario);
+        prepared.put("model_slot", modelSlot);
+        prepared.put("job_id", jobId);
+        prepared.put("delivery_path", deliveryPath);
+        prepared.put("policy_bound", jobId != null);
+
+        List<WindowStage> stages = narration == null ? List.of() : narration.stages();
+        int unitCount = stages.isEmpty() ? 1 : stages.size();
+        int completedUnits = 0;
+        int failedUnits = 0;
+        int unknownUnits = 0;
+        if (stages.isEmpty()) {
+            if ("SUCCEEDED".equals(status)) {
+                completedUnits = 1;
+            } else if ("UNKNOWN".equals(status)) {
+                unknownUnits = 1;
+            } else if (!"DIRECT".equals(deliveryPath) || !"SUCCEEDED".equals(status)) {
+                failedUnits = 1;
+            }
+        } else {
+            for (WindowStage stage : stages) {
+                switch (stage.status()) {
+                    case "COMPLETED" -> completedUnits++;
+                    case "UNKNOWN" -> unknownUnits++;
+                    case "FAILED" -> failedUnits++;
+                    default -> {
+                        // Pending, running, and not-executed windows remain incomplete without being failed.
+                    }
+                }
+            }
+        }
+        Map<String, Object> execution = new LinkedHashMap<>();
+        execution.put("status", status);
+        execution.put("total_ms", totalMs);
+        execution.put("ttft_ms", ttftMs);
+        execution.put("unit_count", unitCount);
+        execution.put("completed_units", completedUnits);
+        execution.put("failed_units", failedUnits);
+        execution.put("unknown_units", unknownUnits);
+
+        long unknownLedgerCalls = ledgerRows.stream()
+                .filter(row -> "UNKNOWN".equals(row.get("state")) || "UNKNOWN_CHARGED".equals(row.get("state")))
+                .count();
+        boolean providerUnknown = unknownLedgerCalls > 0 || unknownUnits > 0;
+        boolean incomplete = "INCOMPLETE".equals(status) || stages.stream().anyMatch(stage ->
+                Set.of("PENDING", "RUNNING", "NOT_EXECUTED").contains(stage.status()));
+        boolean securityBlocked = "BLOCKED".equals(status) || scenario.endsWith("_BLOCKED")
+                || spans.stream().anyMatch(span -> "blocked".equalsIgnoreCase(span.path("status").asText()))
+                || (failureCode != null && (failureCode.startsWith("SECURITY")
+                        || "VIDEO_WITHDRAWN".equals(failureCode) || "WITHDRAWN".equals(failureCode)));
+        boolean videoAsr = "VIDEO_ASR".equals(scenario);
+        boolean captionsPublished = narration != null && narration.published();
+        boolean publishEligible = "SUCCEEDED".equals(status) && !providerUnknown
+                && (!videoAsr || captionsPublished);
+        String blockedReason = null;
+        String evidenceStatus;
+        if (securityBlocked) {
+            evidenceStatus = "BLOCKED";
+            blockedReason = "SECURITY_BLOCKED";
+        } else if (providerUnknown) {
+            evidenceStatus = "PARTIAL";
+            blockedReason = "PROVIDER_OUTCOME_UNKNOWN";
+        } else if (videoAsr && "SUCCEEDED".equals(status) && !captionsPublished) {
+            evidenceStatus = "PARTIAL";
+            blockedReason = "CAPTIONS_NOT_PUBLISHED";
+        } else if (incomplete) {
+            evidenceStatus = "PARTIAL";
+            blockedReason = "INCOMPLETE_TRACE";
+        } else if ("SUCCEEDED".equals(status)) {
+            evidenceStatus = "VERIFIED";
+        } else {
+            evidenceStatus = "UNVERIFIED";
+            blockedReason = "EXECUTION_FAILED";
+        }
+        Map<String, Object> evidence = new LinkedHashMap<>();
+        evidence.put("status", evidenceStatus);
+        evidence.put("publish_eligible", publishEligible);
+        evidence.put("blocked_reason", blockedReason);
+
+        String normalizedUsage = lifecycleUsageStatus(usageStatus, narration, ledgerRows);
+        if (providerUnknown) normalizedUsage = "PARTIAL";
+        Map<String, Object> usage = new LinkedHashMap<>();
+        usage.put("status", normalizedUsage);
+        usage.put("response_model_recorded", hasResponseModelRecorded(
+                ownerId, jobId, attemptId, ledgerRows, spans));
+        usage.put("ledger_unknown_calls", unknownLedgerCalls);
+
+        Map<String, Object> envelope = new LinkedHashMap<>();
+        envelope.put("prepared", prepared);
+        envelope.put("execution", execution);
+        envelope.put("evidence_completion", evidence);
+        envelope.put("usage", usage);
+        return envelope;
+    }
+
+    private static String lifecycleUsageStatus(String baseStatus, @Nullable NarrationSnapshot narration,
+            List<Map<String, Object>> ledgerRows) {
+        String candidate = baseStatus;
+        if (narration != null && narration.summary().get("usage_status") != null) {
+            candidate = String.valueOf(narration.summary().get("usage_status"));
+        } else if (!ledgerRows.isEmpty()) {
+            boolean reported = false;
+            boolean partial = false;
+            for (Map<String, Object> row : ledgerRows) {
+                String status = String.valueOf(row.get("usage_status"));
+                if ("REPORTED".equals(status)) reported = true;
+                if ("ESTIMATED".equals(status) || "UNKNOWN".equals(status)) partial = true;
+            }
+            if (reported && !partial) candidate = "REPORTED";
+            if (partial) candidate = "PARTIAL";
+        }
+        return switch (candidate) {
+            case "REPORTED" -> "REPORTED";
+            case "PARTIAL", "ESTIMATED" -> "PARTIAL";
+            default -> "UNREPORTED";
+        };
+    }
+
+    private boolean hasResponseModelRecorded(long ownerId, @Nullable String jobId, String attemptId,
+            List<Map<String, Object>> ledgerRows, List<JsonNode> spans) {
+        for (Map<String, Object> row : ledgerRows) {
+            if (isRecordedModel(row.get("response_model"))) return true;
+        }
+        List<Map<String, Object>> usageRows = db.queryForList("""
+                SELECT s.response_model
+                FROM pf_agent_usage_slot s JOIN pf_agent_call_ledger c ON c.call_id=s.call_id
+                WHERE c.owner_id=? AND (c.job_id=? OR c.attempt_id=?)
+                """, ownerId, jobId, attemptId);
+        for (Map<String, Object> row : usageRows) {
+            if (isRecordedModel(row.get("response_model"))) return true;
+        }
+        for (JsonNode span : spans) {
+            if ("model".equalsIgnoreCase(span.path("type").asText())
+                    && isRecordedModel(span.path("response_model").asText(null))) return true;
+        }
+        return false;
+    }
+
+    private static boolean isRecordedModel(@Nullable Object value) {
+        if (value == null) return false;
+        String model = String.valueOf(value).trim();
+        return !model.isEmpty() && !"unrecorded".equalsIgnoreCase(model);
     }
 
     private Map<String, Object> loadNarrationJob(String jobId, long ownerId) {
@@ -951,19 +1157,29 @@ public final class TraceStudioService {
 
         List<Map<String, Object>> outboxRows = db.queryForList("""
                 SELECT
-                  SUM(CASE WHEN o.delivered_at IS NULL AND o.dead_lettered_at IS NULL AND o.attempts=0 THEN 1 ELSE 0 END) AS pending_count,
-                  SUM(CASE WHEN o.delivered_at IS NULL AND o.dead_lettered_at IS NULL AND o.attempts>0 THEN 1 ELSE 0 END) AS retrying_count,
+                  SUM(CASE WHEN j.status = 'QUEUED' AND o.delivered_at IS NULL AND o.dead_lettered_at IS NULL AND o.attempts=0 THEN 1 ELSE 0 END) AS pending_count,
+                  SUM(CASE WHEN j.status = 'QUEUED' AND o.delivered_at IS NULL AND o.dead_lettered_at IS NULL AND o.attempts>0 THEN 1 ELSE 0 END) AS retrying_count,
                   SUM(CASE WHEN o.dead_lettered_at IS NOT NULL THEN 1 ELSE 0 END) AS dead_lettered_count,
-                  MIN(CASE WHEN o.delivered_at IS NULL AND o.dead_lettered_at IS NULL THEN o.created_at END) AS oldest_pending_at
-                FROM pf_outbox o JOIN pf_job j ON j.id=o.job_id WHERE j.owner_id=?
+                  MIN(CASE WHEN j.status = 'QUEUED' AND o.delivered_at IS NULL AND o.dead_lettered_at IS NULL THEN o.created_at END) AS oldest_pending_at,
+                  SUM(CASE WHEN o.delivered_at IS NOT NULL THEN 1 ELSE 0 END) AS broker_acked_count,
+                  SUM(CASE WHEN o.delivered_at IS NULL AND o.dead_lettered_at IS NULL
+                           AND j.status IN ('RUNNING','SUCCEEDED','FAILED','CANCELLED') THEN 1 ELSE 0 END) AS local_consumed_count,
+                  SUM(CASE WHEN j.status = 'QUEUED' AND o.delivered_at IS NULL AND o.dead_lettered_at IS NULL
+                           AND o.attempts=0 THEN 1 ELSE 0 END) AS local_queued_count
+                FROM pf_outbox o JOIN pf_job j ON j.id = o.job_id WHERE j.owner_id = ?
                 """, ownerId);
         Map<String, Object> outbox = new LinkedHashMap<>();
         Map<String, Object> outboxRow = outboxRows.isEmpty() ? Map.of() : outboxRows.getFirst();
-        outbox.put("pending_count", longOrZero(outboxRow.get("pending_count")));
+        long pendingCount = longOrZero(outboxRow.get("pending_count"));
+        outbox.put("pending_count", mqEnabled ? pendingCount : 0L);
         outbox.put("retrying_count", longOrZero(outboxRow.get("retrying_count")));
         outbox.put("dead_lettered_count", longOrZero(outboxRow.get("dead_lettered_count")));
         Long oldest = timestampMillis(outboxRow.get("oldest_pending_at"));
         outbox.put("oldest_pending_age_ms", oldest == null ? null : Math.max(0L, System.currentTimeMillis() - oldest));
+        outbox.put("delivery_mode", mqEnabled ? "ROCKETMQ_OUTBOX" : "LOCAL_POLLING");
+        outbox.put("broker_acked_count", longOrZero(outboxRow.get("broker_acked_count")));
+        outbox.put("local_consumed_count", longOrZero(outboxRow.get("local_consumed_count")));
+        outbox.put("local_queued_count", mqEnabled ? 0L : longOrZero(outboxRow.get("local_queued_count")));
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("budgets", budgets);
@@ -1609,6 +1825,13 @@ public final class TraceStudioService {
     @Nullable
     private static Long nullableLong(@Nullable Object value) {
         return value instanceof Number num ? num.longValue() : null;
+    }
+
+    @Nullable
+    private static String nullableText(@Nullable Object value) {
+        if (value == null) return null;
+        String text = String.valueOf(value).trim();
+        return text.isEmpty() ? null : text;
     }
 
     @Nullable

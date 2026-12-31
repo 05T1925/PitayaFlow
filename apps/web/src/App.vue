@@ -33,7 +33,7 @@ import DemoBanner from './features/demo/DemoBanner.vue';
 import {canSaveProgress} from './lib/playback-keys.js';
 import {CHUNK_SESSION_KEY,URL_IMPORTS_SESSION_KEY,WATCH_UNDO_STORAGE_KEY,PRACTICE_DRAFTS_KEY} from './lib/storage-keys.js';
 import {formatClock,formatStamp} from './lib/format.js';
-import {createRouter,getBasePrefix,isStaticDemoBuild} from './router.js';
+import {appHref,createRouter,getBasePrefix,isStaticDemoBuild} from './router.js';
 import {takeWatchRead} from './lib/watch-entry.js';
 import {createThemeController} from './lib/theme.js';
 import {applyReduceMotion,listenStorageSync,read as readPrefs,subscribe as subscribePrefs,update as updatePrefs} from './lib/prefs.js';
@@ -994,7 +994,7 @@ onBeforeUnmount(()=>{
     <!-- 双强调影院式三区吸顶导航栏：左(品牌+4主导航) · 中(胶囊全局搜索) · 右(任务+头像菜单+投稿按钮) -->
     <header class="topbar pf-ui-header">
       <div class="pf-ui-header__left">
-        <a class="brand" href="/" aria-label="PitayaFlow 发现首页" @click.prevent="goHome">
+        <a class="brand" :href="appHref('/')" aria-label="PitayaFlow 发现首页" @click.prevent="goHome">
           <span class="pf-ui-logo-mark" aria-hidden="true">
             <svg viewBox="0 0 28 28" width="24" height="24" fill="none">
               <rect x="3" y="7" width="22" height="16" rx="4.5" stroke="currentColor" stroke-width="2.2" />
@@ -1006,12 +1006,12 @@ onBeforeUnmount(()=>{
         </a>
 
         <nav class="topnav pf-ui-nav" :class="{'is-open':menuOpen}" aria-label="主导航">
-          <a class="nav-link" :class="{active:isCommunity||isSpace}" href="/" @click.prevent="goHome">发现</a>
-          <a class="nav-link" :class="{active:isWorkbench}" href="/workbench" @click.prevent="goWorkbench">工作台</a>
-          <a v-if="!demoMode" class="nav-link" :class="{active:isVideos}" href="/videos" title="音视频投稿与学习" @click.prevent="goVideos">投稿</a>
-          <a class="nav-link" :class="{active:isCreator}" href="/creator" @click.prevent="goCreator('watch')">创作中心</a>
-          <a v-if="hasAccess" class="nav-link pf-ui-mobile-only-nav" :class="{active:isAssistant}" href="/assistant" @click.prevent="goAssistant">个人助手</a>
-          <a v-if="hasAccess" class="nav-link pf-ui-mobile-only-nav" :class="{active:isTraces}" href="/traces" @click.prevent="goTraces('')">运行追踪</a>
+          <a class="nav-link" :class="{active:isCommunity||isSpace}" :href="appHref('/')" @click.prevent="goHome">发现</a>
+          <a class="nav-link" :class="{active:isWorkbench}" :href="appHref('/workbench')" @click.prevent="goWorkbench">工作台</a>
+          <a v-if="!demoMode" class="nav-link" :class="{active:isVideos}" :href="appHref('/videos')" title="音视频投稿与学习" @click.prevent="goVideos">投稿</a>
+          <a class="nav-link" :class="{active:isCreator}" :href="appHref('/creator')" @click.prevent="goCreator('watch')">创作中心</a>
+          <a v-if="hasAccess" class="nav-link pf-ui-mobile-only-nav" :class="{active:isAssistant}" :href="appHref('/assistant')" @click.prevent="goAssistant">个人助手</a>
+          <a v-if="hasAccess" class="nav-link pf-ui-mobile-only-nav" :class="{active:isTraces}" :href="appHref('/traces')" @click.prevent="goTraces('')">运行追踪</a>
           <a v-if="hasAccess" class="nav-link pf-ui-mobile-only-nav" href="#settings" @click.prevent="openSettings">外观与模型设置</a>
         </nav>
       </div>

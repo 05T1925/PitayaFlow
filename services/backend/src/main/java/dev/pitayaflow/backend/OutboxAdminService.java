@@ -56,7 +56,8 @@ final class OutboxAdminService {
         }
         Map<String, Object> result = Objects.requireNonNull(transaction.execute(tx -> {
             List<Map<String, Object>> rows = db.queryForList(
-                    "SELECT o.id, o.job_id, o.delivered_at, o.dead_lettered_at, j.status AS job_status, j.failure_code "
+                    "SELECT o.id, o.job_id, o.delivered_at, o.dead_lettered_at, j.subject_kind, j.media_id, "
+                            + "j.status AS job_status, j.failure_code "
                             + "FROM pf_outbox o LEFT JOIN pf_job j ON j.id=o.job_id WHERE o.id = ? FOR UPDATE",
                     outboxId);
             if (rows.size() != 1) {
@@ -67,6 +68,14 @@ final class OutboxAdminService {
                 throw ApiError.conflict("outbox row is not dead-lettered");
             }
             String jobId = String.valueOf(row.get("job_id"));
+            String subjectKind = row.get("subject_kind") == null ? "" : String.valueOf(row.get("subject_kind"));
+            if ("PUBLIC_VIDEO".equals(subjectKind)) {
+                List<String> videoStatuses = db.queryForList(
+                        "SELECT status FROM pf_public_video WHERE id = ?", String.class, row.get("media_id"));
+                if (videoStatuses.isEmpty() || "WITHDRAWN".equals(videoStatuses.getFirst())) {
+                    throw ApiError.conflict("video is not published");
+                }
+            }
             String jobStatus = row.get("job_status") == null ? "" : String.valueOf(row.get("job_status"));
             String failureCode = row.get("failure_code") == null ? "" : String.valueOf(row.get("failure_code"));
             if (Set.of("SUCCEEDED", "CANCELLED", "RUNNING").contains(jobStatus)
