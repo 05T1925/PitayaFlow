@@ -23,6 +23,7 @@ import {MAX_SEARCH_CHARS,SEARCH_HINT,searchFailureText,searchPath,searchScope} f
 import {QA_POLL_MS} from './lib/video-qa.js';
 import {httpError} from './lib/http-error.js';
 import {apiJson,notifyUnauthorized} from './lib/apiClient.js';
+import {appHref} from './router.js';
 
 const emit = defineEmits(['open-interview','open-course']);
 
@@ -70,7 +71,7 @@ const narrationWindowStages=computed(()=>Array.isArray(narrationJob.value?.windo
 const narrationWindowSummary=computed(()=>summarizeWindowStages(narrationJob.value));
 const narrationTraceHref=computed(()=>{
   const attemptId=narrationJob.value?.trace_attempt_id;
-  return typeof attemptId==='string'&&attemptId ? `/traces/${encodeURIComponent(attemptId)}` : '';
+  return typeof attemptId==='string'&&attemptId ? appHref(`/traces/${encodeURIComponent(attemptId)}`) : '';
 });
 const narrationLimit=computed(()=>narration.value?.asr_max_duration_ms || DEFAULT_UPLOAD_LIMITS.course_asr_ms);
 const audioOnly=computed(()=>selected.value?.media_kind==='MP3');

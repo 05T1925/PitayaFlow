@@ -57,7 +57,7 @@ final class OutboxAdminService {
         Map<String, Object> result = Objects.requireNonNull(transaction.execute(tx -> {
             List<Map<String, Object>> rows = db.queryForList(
                     "SELECT o.id, o.job_id, o.delivered_at, o.dead_lettered_at, j.subject_kind, j.media_id, "
-                            + "j.status AS job_status, j.failure_code "
+                            + "j.media_version, j.status AS job_status, j.failure_code "
                             + "FROM pf_outbox o LEFT JOIN pf_job j ON j.id=o.job_id WHERE o.id = ? FOR UPDATE",
                     outboxId);
             if (rows.size() != 1) {
@@ -70,10 +70,15 @@ final class OutboxAdminService {
             String jobId = String.valueOf(row.get("job_id"));
             String subjectKind = row.get("subject_kind") == null ? "" : String.valueOf(row.get("subject_kind"));
             if ("PUBLIC_VIDEO".equals(subjectKind)) {
-                List<String> videoStatuses = db.queryForList(
-                        "SELECT status FROM pf_public_video WHERE id = ?", String.class, row.get("media_id"));
-                if (videoStatuses.isEmpty() || "WITHDRAWN".equals(videoStatuses.getFirst())) {
+                var videos = db.queryForList(
+                        "SELECT status, source_version FROM pf_public_video WHERE id = ? FOR SHARE", row.get("media_id"));
+                if (videos.isEmpty() || !"PUBLISHED".equals(videos.getFirst().get("status"))) {
                     throw ApiError.conflict("video is not published");
+                }
+                if (!(row.get("media_version") instanceof Number jobVersion)
+                        || !(videos.getFirst().get("source_version") instanceof Number videoVersion)
+                        || jobVersion.longValue() != videoVersion.longValue()) {
+                    throw ApiError.conflict("video source version changed");
                 }
             }
             String jobStatus = row.get("job_status") == null ? "" : String.valueOf(row.get("job_status"));

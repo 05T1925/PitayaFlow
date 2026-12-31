@@ -445,13 +445,13 @@ public final class CommunityController {
             @RequestParam(required = false) String lastEventId,
             HttpServletRequest req) {
         community.requirePublishedVideo(videoId);
-        SseEmitter emitter = broadcaster.subscribe(videoId, optionalUser(req), ipResolver.resolve(req));
+        long currentVersion = learning != null ? learning.currentPublishedVersion(videoId) : 0L;
+        SseEmitter emitter = broadcaster.subscribe(videoId, optionalUser(req), ipResolver.resolve(req), currentVersion);
         if (learning == null) return emitter;
         try {
             String rawCursor = lastEventId == null || lastEventId.isBlank()
                     ? req.getHeader("Last-Event-ID") : lastEventId;
             DanmuCursor cursor = parseCursor(rawCursor);
-            long currentVersion = learning.currentPublishedVersion(videoId);
             if (cursor != null && cursor.version() != currentVersion) {
                 broadcaster.sendVersionChanged(videoId, emitter, cursor.version(), currentVersion);
             } else if (cursor != null || afterMs != null || afterId != null) {

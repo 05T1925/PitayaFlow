@@ -86,6 +86,15 @@ final class OutboxPublisher {
                     CLAIM_SECONDS, rowId, seq);
             if (claimed != 1) continue;
             long nextSeq = seq + 1;
+            List<String> jobStatuses = db.queryForList(
+                    "SELECT status FROM pf_job WHERE id = ?", String.class, jobId);
+            if (jobStatuses.isEmpty() || !"QUEUED".equals(jobStatuses.getFirst())) {
+                db.update(
+                        "UPDATE pf_outbox SET claim_until = NULL WHERE id = ? AND delivery_seq = ? "
+                                + "AND delivered_at IS NULL",
+                        rowId, nextSeq);
+                continue;
+            }
             if (contentDeferral != null) {
                 ContentLeaseDeferralService.DeferralDecision decision =
                         contentDeferral.checkAndDeferIfBusy(rowId, nextSeq, jobId);

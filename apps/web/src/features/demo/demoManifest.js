@@ -2,6 +2,7 @@
  * 轻量 Demo 首页/搜索清单：仅导出频道、热搜、基础统计与卡片摘要投影，
  * 严禁引入重字幕、全量评论弹幕、Trace 或助手对话回放数据。
  */
+import demoFeedSummary from './demoFeedSummary.json';
 
 export const DEMO_MEDIA_BASE = String(import.meta.env?.BASE_URL || '/').replace(/\/?$/, '/');
 
@@ -38,6 +39,123 @@ export const DEMO_MANIFEST_STATS = Object.freeze({
   channelCount: DEMO_CHANNELS.length,
   hotSearchCount: DEMO_HOT_SEARCHES.length,
 });
+
+export const DEMO_INTERVIEW_MEDIA_ID = 'demo-session-cache-01';
+
+export const DEMO_ACTIVE_TASKS = {
+  active_count: 4,
+  recommended_poll_ms: 15000,
+  max_concurrent_sse: 3,
+  tasks: [
+    {task_id: 'task-demo-asr-1', kind: 'JOB', subject_kind: 'MEDIA', target_id: DEMO_INTERVIEW_MEDIA_ID, operation: 'TRANSCRIBE', status: 'RUNNING', title: '高并发分布式缓存二面-转写中', updated_at: '2026-12-28T08:20:00Z'},
+    {task_id: 'task-demo-rev-2', kind: 'JOB', subject_kind: 'MEDIA', target_id: DEMO_INTERVIEW_MEDIA_ID, operation: 'REVIEW', status: 'RUNNING', title: '逐题复盘与证据核验', updated_at: '2026-12-28T08:19:40Z'},
+    {
+      task_id: 'task-demo-vid-3',
+      kind: 'JOB',
+      subject_kind: 'PUBLIC_VIDEO',
+      target_id: 'demo-video-zgc-onramp',
+      operation: 'VIDEO_ASR',
+      status: 'QUEUED',
+      detached: true,
+      title: 'ZGC 延迟解除映射与 GC On-Ramp 实践（FOSDEM 25 原声） · 转写索引',
+      updated_at: '2026-12-28T08:19:10Z',
+      trace_attempt_id: 'demo-trace-longasr-09',
+      captions_published: false,
+      window_stages: [
+        {window_index: 0, start_ms: 0, end_ms: 1_200_000, status: 'COMPLETED', call_id: 'call-longasr-w0', attempt_id: 'demo-trace-longasr-09', ledger_state: 'COMMITTED', reused: true},
+        {window_index: 1, start_ms: 1_200_000, end_ms: 2_400_000, status: 'COMPLETED', call_id: 'call-longasr-w1', attempt_id: 'demo-trace-longasr-09', ledger_state: 'COMMITTED', reused: true},
+        {window_index: 2, start_ms: 2_400_000, end_ms: 3_600_000, status: 'UNKNOWN', call_id: 'call-longasr-w2', attempt_id: 'demo-trace-longasr-09', ledger_state: 'UNKNOWN', failure_code: 'PROVIDER_OUTCOME_UNKNOWN', retryable: true},
+      ],
+      call_ledger_summary: {total_calls: 3, committed_calls: 2, unknown_calls: 1, unknown_charged_calls: 0, reused_windows: 2, usage_status: 'UNREPORTED'},
+    },
+    {task_id: 'task-demo-vid-4', kind: 'JOB', subject_kind: 'PUBLIC_VIDEO', target_id: 'demo-video-mysql84-booking', operation: 'KEYFRAME_INDEX', status: 'QUEUED', detached: false, title: 'Booking.com 升级 MySQL 8.4 LTS 实战复盘（FOSDEM 25 原声） · 关键帧索引', updated_at: '2026-12-28T08:18:50Z'},
+  ],
+};
+
+function lightMediaUrl(path) {
+  if (!path) return '';
+  const value = String(path);
+  if (/^(?:https?:|data:|blob:)/i.test(value)) return value;
+  const relative = value.replace(/^\/+/, '');
+  if (relative.startsWith('demo-media/') || relative.startsWith('demo-media-long/')) {
+    return DEMO_MEDIA_BASE + relative;
+  }
+  return value;
+}
+
+function lightSrcset(value) {
+  return String(value || '').split(',').map(part => {
+    const [path, descriptor] = part.trim().split(/\s+/, 2);
+    if (!path) return '';
+    return descriptor ? `${lightMediaUrl(path)} ${descriptor}` : lightMediaUrl(path);
+  }).filter(Boolean).join(', ');
+}
+
+function normalizeLightStoryboard(storyboard) {
+  if (!storyboard || typeof storyboard !== 'object') return null;
+  return {
+    interval_s: Number(storyboard.interval_s) || 0,
+    columns: Number(storyboard.columns) || 0,
+    rows: Number(storyboard.rows) || 0,
+    pages: Array.isArray(storyboard.pages) ? storyboard.pages.map(page => ({
+      ...page,
+      // resolveStoryboardCell() adds the long-media base itself.
+      src: String(page.src || '').replace(/^\/+/, '').replace(/^demo-media-long\//, '').replace(/^long\//, ''),
+    })) : [],
+  };
+}
+
+function toLightCard(item) {
+  if (!item || typeof item !== 'object') return null;
+  const storyboard = normalizeLightStoryboard(item.storyboard);
+  return {
+    ...item,
+    summary: item.description || '',
+    cover_url: lightMediaUrl(item.cover_url),
+    cover_srcset: lightSrcset(item.cover_srcset),
+    poster_path: lightMediaUrl(item.poster_path),
+    preview_url: lightMediaUrl(item.preview_url),
+    preview_sprite_url: lightMediaUrl(item.preview_sprite_url),
+    storyboard,
+    storyboard_path: lightMediaUrl(item.storyboard_path),
+    preview_frames: Array.isArray(item.preview_frames) ? item.preview_frames.map(frame => Array.isArray(frame) ? [...frame] : frame) : [],
+  };
+}
+
+export function buildLightDemoFeed() {
+  const items = (Array.isArray(demoFeedSummary?.items) ? demoFeedSummary.items : []).map(toLightCard).filter(Boolean);
+  const longCount = items.filter(item => item.long_demo).length;
+  return {
+    items,
+    cards: items,
+    channels: DEMO_CHANNELS.map(channel => ({...channel})),
+    hotSearches: DEMO_HOT_SEARCHES.map(item => ({...item})),
+    stats: {total: items.length, longCount, shortCount: items.length - longCount},
+  };
+}
+
+export function buildLightDemoHistory() {
+  const rawItems = Array.isArray(demoFeedSummary?.items) ? demoFeedSummary.items : [];
+  const byId = new Map(rawItems.map(item => [item.video_id, item]));
+  const byLegacy = new Map(rawItems.filter(item => item?.legacy_demo_id).map(item => [item.legacy_demo_id, item]));
+  return (Array.isArray(demoFeedSummary?.history) ? demoFeedSummary.history : []).map(entry => {
+    const matched = byId.get(entry.video_id) || byLegacy.get(entry.video_id);
+    if (!matched) {
+      return {...entry, cover_url: lightMediaUrl(entry.cover_url)};
+    }
+    return {
+      ...entry,
+      video_id: matched.video_id,
+      source_version: matched.source_version,
+      title: matched.title,
+      cover_url: lightMediaUrl(matched.cover_url),
+      author_name: matched.author_name,
+      channel_name: matched.channel_name,
+      duration_ms: matched.duration_ms,
+      position_ms: Math.min(matched.duration_ms, Math.round(matched.duration_ms * 0.28)),
+    };
+  });
+}
 
 /**
  * 将完整视频对象投影为首页卡片 / 搜索列表所需的轻量元数据，剥离重字幕与全量评论弹幕。

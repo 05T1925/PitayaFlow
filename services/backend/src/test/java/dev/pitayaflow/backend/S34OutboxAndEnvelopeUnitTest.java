@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.pitayaflow.backend.trace.TraceStudioService;
+import dev.pitayaflow.backend.narration.PipelineCheckpointStore;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -40,6 +41,7 @@ class S34OutboxAndEnvelopeUnitTest {
         localRow.put("broker_acked_count", 0L);
         localRow.put("local_consumed_count", 1L);
         localRow.put("local_queued_count", 0L);
+        localRow.put("recovery_consumed_count", 1L);
         Map<String, Object> brokerRow = new LinkedHashMap<>();
         brokerRow.put("pending_count", 3L);
         brokerRow.put("retrying_count", 2L);
@@ -48,6 +50,7 @@ class S34OutboxAndEnvelopeUnitTest {
         brokerRow.put("broker_acked_count", 4L);
         brokerRow.put("local_consumed_count", 2L);
         brokerRow.put("local_queued_count", 3L);
+        brokerRow.put("recovery_consumed_count", 2L);
         when(db.queryForList(contains("FROM pf_outbox o JOIN pf_job j"), anyLong()))
                 .thenReturn(List.of(localRow), List.of(brokerRow));
 
@@ -56,6 +59,7 @@ class S34OutboxAndEnvelopeUnitTest {
         Map<String, Object> localOutbox = outbox(local.health(7L));
         assertEquals(0L, localOutbox.get("pending_count"));
         assertEquals(1L, localOutbox.get("local_consumed_count"));
+        assertEquals(0L, localOutbox.get("recovery_consumed_count"));
         assertEquals(0L, localOutbox.get("local_queued_count"));
         assertEquals("LOCAL_POLLING", localOutbox.get("delivery_mode"));
         assertEquals(null, localOutbox.get("oldest_pending_age_ms"));
@@ -65,6 +69,7 @@ class S34OutboxAndEnvelopeUnitTest {
         Map<String, Object> brokerOutbox = outbox(broker.health(7L));
         assertEquals(3L, brokerOutbox.get("pending_count"));
         assertEquals(4L, brokerOutbox.get("broker_acked_count"));
+        assertEquals(2L, brokerOutbox.get("recovery_consumed_count"));
         assertEquals(2L, brokerOutbox.get("retrying_count"));
         assertEquals(1L, brokerOutbox.get("dead_lettered_count"));
         assertEquals(0L, brokerOutbox.get("local_queued_count"));
@@ -80,6 +85,8 @@ class S34OutboxAndEnvelopeUnitTest {
                         "delivery_seq", 0L, "attempts", 0)));
         when(db.update(contains("SET delivery_seq = delivery_seq + 1"), eq(45), eq(11L), eq(0L)))
                 .thenReturn(1);
+        when(db.queryForList("SELECT status FROM pf_job WHERE id = ?", String.class, "queued-job"))
+                .thenReturn(List.of("QUEUED"));
 
         new OutboxPublisher(db, mq).deliver();
 
@@ -111,7 +118,8 @@ class S34OutboxAndEnvelopeUnitTest {
     @SuppressWarnings("unchecked")
     void lifecycleEnvelopeCoversSuccessSecurityUnknownAndLocalConsumedWithoutRawText() throws Exception {
         JdbcTemplate db = mock(JdbcTemplate.class);
-        TraceStudioService studio = new TraceStudioService(db, MAPPER, null);
+        TraceStudioService studio = new TraceStudioService(db, MAPPER, null, null,
+                new PipelineCheckpointStore(db), true, false);
 
         Map<String, Object> successRow = metrics("success", "INTERVIEW_REVIEW", "job-success", "SUCCEEDED");
         when(db.queryForList(contains("WHERE m.attempt_id=?"), eq("success")))
@@ -164,6 +172,7 @@ class S34OutboxAndEnvelopeUnitTest {
         row.put("scenario", scenario);
         row.put("trace_job_id", jobId);
         row.put("job_status", status);
+        row.put("outbox_id", jobId == null ? null : 1L);
         row.put("total_ms", 100L);
         row.put("usage_status", "REPORTED");
         row.put("input_tokens", 10);
